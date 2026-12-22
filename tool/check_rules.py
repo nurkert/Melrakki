@@ -133,6 +133,7 @@ def check_private(path, text):
     for pattern, what in (
             (r"/Users/\w+|/home/(?!runner\b)\w+/", "personal path"),
             (r"-----BEGIN [A-Z ]*PRIVATE KEY", "private key"),
+            (r"DEVELOPMENT_TEAM\s*=\s*\"?[A-Z0-9]{10}\b", "Apple team ID"),
             (r"\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bAKIA[A-Z0-9]{16}\b|\bsyt_\w{10,}", "access token")):
         for m in re.finditer(pattern, text):
             fail(path, line_of(text, m.start()), f"{what} in a public repository")
