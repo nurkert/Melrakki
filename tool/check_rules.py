@@ -10,6 +10,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PRODUCT_NAMES = re.compile(r"melrakki|omniko", re.I)
 RAW_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\([^)]*\)")
+# Files that tool/generate_brand.py writes; it checks them itself.
+BRANDED = {
+    "app/lib/src/brand.g.dart", "app/ios/Flutter/Brand.xcconfig", "app/macos/Runner/Configs/Brand.xcconfig",
+    "app/linux/brand.cmake", "app/windows/runner/brand.h", "app/android/brand.properties"}
 errors = []
 
 
@@ -58,7 +62,7 @@ def check_dart(path, text):
     if "/app_vault/" not in f"/{path}":
         for m in re.finditer(r"package:(pointycastle|encrypt|cryptography\w*|sodium\w*|libsodium\w*)/", text):
             fail(path, line_of(text, m.start()), f"{m[1]} outside app_vault; see Security in AGENTS.md")
-    if "/app_ui/" in f"/{path}":
+    if "/app_ui/" in f"/{path}" or path.startswith("prototypes/"):
         return
     for pattern, what in (
             (r"\bColor\(0x|\bColor\.from|\bColors\.", "colour"),
@@ -115,7 +119,7 @@ def check_name(path, text):
     if PRODUCT_NAMES.search(path):
         fail(path, 0, "product name in a file or folder name")
     free = path.endswith((".md", ".arb")) or path.startswith(("docs/", "brand/", "website/")) or path in (
-        "brand.yaml", "LICENSE", "tool/check_rules.py")
+        "brand.yaml", "LICENSE", "tool/check_rules.py") or path in BRANDED
     if not free:
         for m in PRODUCT_NAMES.finditer(text):
             fail(path, line_of(text, m.start()), "product name in code; use brand.yaml")

@@ -2,3 +2,5 @@
 
 /// Shared models, errors, settings and the action registry. Depends on nothing else.
 library;
+
+export 'src/ids.g.dart';
