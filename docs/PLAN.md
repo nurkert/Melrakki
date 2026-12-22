@@ -1,6 +1,6 @@
 # Melrakki: implementation plan
 
-As of 2026-12-22. Code starts once the maintainer has confirmed this plan.
+As of 2026-12-23. Confirmed by the maintainer; progress is in `docs/STATUS.md`.
 
 ## 1. What Melrakki is
 
@@ -664,9 +664,15 @@ Every release publishes the complete matching source under the same tag. The app
 | **3b PGP and watcher** | OpenPGP, optional new-mail watcher | Mails work with Thunderbird and GnuPG in both directions; all EFAIL tests pass; the watcher's notice arrives at a test gateway without sender or subject. The check on a locked iPhone follows as soon as the Apple account exists, at the latest in stage 5 |
 | **4 Fusion** | People, topics, rules, order cards, classifiers | Fixed, invented sample mails give the expected cards; every merge and rule can be undone |
 | **5 Public beta** | Push through the gateway (started as soon as the Apple account exists), website, all Linux packages, beta on iOS, macOS and Linux | Every package installs, updates and is removed cleanly; messages and the watcher's "New mail" reach a locked iPhone as neutral notices |
-| **6 Release 1.0** | External security review, stores | No open high finding |
+| **6 Release 0.1.0** | First public release of everything above. Internal security review, release pipeline, `.deb` files for amd64 and arm64 on GitHub Releases with checksums, SBOM and provenance | The tagged release is built by CI. The `.deb` files downloaded from GitHub install, start, update and are removed cleanly on current Debian stable and the two latest Ubuntu LTS versions. No open high finding. Everything still waiting for the maintainer is listed in the release notes |
+| **Later: 1.0** | External security review, stores | No open high finding |
 | **Later: calls** | Voice and video calls that work with Element. LiveKit on the user's server. First step is a prototype for iOS, macOS and Linux | Decided after 1.0 |
 | **7 Windows and Android** | Polish and signed packages | End-to-end tests and a manual checklist pass on both |
+
+**Two kinds of "done".** `docs/STATUS.md` tracks both for every stage:
+
+- **Built and tested:** code, tests and written results exist and CI is green. Work moves to the next stage on this.
+- **Confirmed by the maintainer:** needs a person, an account or a device, such as daily use, a real iPhone, real bridge logins or the Apple account. These stay visibly open, are never reported as done, and do not stop the next stage. Two exceptions stop work: a prototype without a named fallback fails, or a step would store real data before the neutral domain is chosen.
 
 Accessibility, both languages, keyboard operation, reduced motion and the default-security tests are part of "done" in every stage. Every stage ends with an installable build.
 
@@ -716,6 +722,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - Linux: apt repository and `.deb` first, plus Flatpak, AppImage and an Arch package.
 - Logo: the sitting arctic fox with a tail of four lanes, approved on 2026-12-23. The files are in `brand/`: colour, app icon, single colour, and simplified versions for 32 and 16 pixels, plus a title banner with the name that is readable on any background.
 - Name: **Melrakki**, Icelandic for arctic fox, decided on 2026-12-23 as long as nobody objects and the maintainer has no second thoughts. The GitHub repository already has this name. A search on 2026-12-22 found no app with this name in the German App Store, but a Swedish app developer called Melrakki AB and an Icelandic word mark for tourism. The name therefore lives only in `brand.yaml`, and no permanent ID, folder or package contains it. A forced rename must cost no data and no updates.
+- First public release is **0.1.0** (decided on 2026-12-23): all features up to stage 5, with at least the `.deb` files on GitHub Releases. The external security review and the stores belong to 1.0. The maintainer confirmed this plan on 2026-12-23.
 
 ## 13. Open
 

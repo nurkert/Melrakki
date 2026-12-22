@@ -1,0 +1,15 @@
+# Status
+
+Built and tested means code, tests and written results exist and CI is green. Confirmed means the maintainer has checked what only a person, an account or a device can show. See section 10 of the [plan](PLAN.md).
+
+| Stage | Built and tested | Confirmed by the maintainer |
+|---|---|---|
+| 0 Foundation | In progress | Neutral domain for permanent IDs: open |
+| 1a Matrix core | Not started | Daily use on iPhone, Mac and Linux: open |
+| 1b Full chat | Not started | One check against Element: open |
+| 2 Bridges | Not started | One run with real accounts for each service: open |
+| 3a Mail | Not started | Two weeks with one real account: open |
+| 3b PGP and watcher | Not started | Locked iPhone, needs the Apple account: open |
+| 4 Fusion | Not started | None needed |
+| 5 Public beta | Not started | Apple account, signing keys for the package repositories, push on a locked iPhone: open |
+| 6 Release 0.1.0 | Not started | Approval of the release notes: open |
