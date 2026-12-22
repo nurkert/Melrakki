@@ -1,12 +1,14 @@
-<div align="center">
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/title-dark.svg">
+    <img src="brand/title-light.svg" alt="Melrakki" width="480">
+  </picture>
+</p>
 
-<img src="brand/logo.svg" alt="A white arctic fox, sitting, with a tail of four coloured lanes" width="220">
-
-# Melrakki
-
-**A calm, open-source Matrix messenger that brings your bridged chats and email together in one place.**
-
-</div>
+<p align="center">
+  A calm, open-source Matrix messenger that brings<br>
+  your bridged chats and email together in one place.
+</p>
 
 > **Early development.** There is nothing to install yet. This repository currently holds the plan and the design.
 
