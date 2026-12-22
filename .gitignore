@@ -1,0 +1,11 @@
+.DS_Store
+.dart_tool/
+.idea/
+*.iml
+build/
+target/
+coverage/
+.flutter-plugins-dependencies
+# Local secrets of the reference server
+server/.env
+server/data/
