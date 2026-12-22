@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // One tab after the other: hidden tabs do not render and would hang
 export default async tab=>{
 await tab('wachsen',1000,700,'t-fluss-light-.html',async t=>{await t.W(500);await t.click('[data-k=harz]');await t.W(180);await t.shot('a')});

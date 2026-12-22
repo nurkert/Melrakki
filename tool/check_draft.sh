@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Builds the clickable draft in a temporary folder and runs all click tests.
 # Set CHROME to use another browser binary.
 set -eu

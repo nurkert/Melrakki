@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // One graph for the whole timeline. Every parallel thing owns a lane that runs through time and never moves sideways.
 // Threads fork at the message they answer and merge back. Mails, services and orders start on their own and end with a check.
 // Bends stay inside one row, so the app can paint each row on its own.

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Checks the rules in AGENTS.md that a script can check. Standard library only."""
 import json
 import re
@@ -120,6 +121,12 @@ def check_name(path, text):
             fail(path, line_of(text, m.start()), "product name in code; use brand.yaml")
 
 
+def check_license(path, text):
+    if path.endswith((".dart", ".py", ".sh", ".js", ".mjs", ".css", ".rs", ".go")) \
+            and "SPDX-License-Identifier: AGPL-3.0-or-later" not in "\n".join(text.split("\n")[:3]):
+        fail(path, 1, "license header missing")
+
+
 def check_private(path, text):
     if path == "tool/check_rules.py":
         return
@@ -145,6 +152,7 @@ def main():
         if text is None:
             continue
         check_private(path, text)
+        check_license(path, text)
         if path.endswith(".css"):
             check_css(path, text)
         elif path.endswith(".dart"):

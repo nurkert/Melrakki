@@ -34,6 +34,7 @@ After a visible change, look at it: desktop and phone width, light and dark. If 
 
 - **The product name is a setting.** It appears in `brand.yaml`, documentation and legal texts only. Never use it in folders, packages, classes, database names or permanent IDs. Packages are named by their job: `app_core`, `app_ui`, `app_mail`.
 - Dependencies point inward to `app_core`.
+- New source files start with `SPDX-License-Identifier: AGPL-3.0-or-later`. Dependencies must have a licence that fits; see section 9 of the plan.
 - Tests come with the change. Never weaken or skip a test to make it pass.
 - Everything in the repository is in English. Exceptions are translation files and the German sample content in the draft.
 

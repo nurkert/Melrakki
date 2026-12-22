@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 /* React, reply, edit. Mouse: toolbar or right click. Touch: long press. Double click: heart. */
 I.copy='<rect x="8.500" y="8.500" width="11.500" height="11.500" rx="3"/><path d="M15.500 8.500V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v5.500a3 3 0 0 0 3 3h1.500"/>';I.trash='<path d="M5 7h14M10 7V4.500h4V7M7 7l.8 11a2 2 0 0 0 2 1.800h4.400a2 2 0 0 0 2-1.800L17 7"/>';

@@ -31,4 +31,4 @@ Planned first for iPhone, iPad, macOS and Linux, then for Windows and Android. E
 
 ## License
 
-See [LICENSE](LICENSE). A move to AGPL-3.0-or-later is planned before the first code is added.
+[AGPL-3.0-or-later](LICENSE), with an [exception for the Apple App Store](APP_STORE_EXCEPTION.md). Anyone who distributes a changed version, or runs one as a network service, must offer its source to the people who use it.
