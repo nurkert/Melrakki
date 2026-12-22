@@ -89,6 +89,7 @@ def main():
     brand, ids = load("brand.yaml"), load("ids.yaml")
     if args.name:
         brand["name"] = args.name
+        brand["package"] = args.name.lower()
     validate(brand, ids)
     if args.release and ids["status"] != "final":
         sys.exit("ids.yaml is provisional: choose the neutral domain before a release")
