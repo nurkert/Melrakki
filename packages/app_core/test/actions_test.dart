@@ -117,10 +117,10 @@ void main() {
     });
   });
 
-  group('ActionDispatcher', () {
+  group('ActionRegistry', () {
     test('runs the latest handler and returns to the one before', () {
       final log = <String>[];
-      final actions = ActionDispatcher()
+      final actions = ActionRegistry()
         ..register(AppAction.reply, () => log.add('chat'));
       final remove = actions.register(AppAction.reply, () => log.add('dialog'));
       expect(actions.run(AppAction.reply), isTrue);
@@ -133,7 +133,7 @@ void main() {
     test('does not run without a handler or while disabled', () {
       var enabled = false;
       var runs = 0;
-      final actions = ActionDispatcher();
+      final actions = ActionRegistry();
       expect(actions.run(AppAction.lock), isFalse);
       actions.register(AppAction.lock, () => runs++, isEnabled: () => enabled);
       expect(actions.run(AppAction.lock), isFalse);

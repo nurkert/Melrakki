@@ -7,7 +7,7 @@ typedef ActionHandler = void Function();
 ///
 /// The most recent registration wins, so an open dialog can take over an
 /// action and give it back when it closes.
-final class ActionDispatcher {
+final class ActionRegistry {
   final _handlers = <AppAction, List<_Registration>>{};
 
   /// Registers [handler] and returns a function that removes it again.
