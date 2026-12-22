@@ -56,7 +56,7 @@ python3 tool/check_rules.py    # design rules, name, links, private data; second
 sh tool/check_draft.sh         # clicks through the draft in Chrome; about a minute
 ```
 
-Run the first before every commit, and the second after any change in `docs/design/`. Add new rules to the script where a script can check them.
+Run the first before every commit, and the second after any change in `docs/design/`. Both also run on every pull request. Add new rules to the script where a script can check them.
 
 ## Git
 
