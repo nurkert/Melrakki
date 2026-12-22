@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 /* Keyboard: one registry of actions feeds shortcuts, palette, tooltips and settings. Every binding can be changed. */
 const MAC=/Mac|iP/.test(navigator.platform),lastMsg=f=>[...shown].reverse().find(m=>!m.day&&can(m)&&(!f||f(m)));

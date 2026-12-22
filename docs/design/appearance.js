@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 /* Appearance: each control changes one token, the whole app follows. */
 const LOOK={modus:[['light','Hell'],['dark','Dunkel']],dichte:[['.72','Kompakt'],['1','Normal'],['1.35','Luftig']],glas:[['klar','Klar'],['milch','Milchig'],['voll','Deckend']],ruhe:[['','Voll'],['1','Ruhig']]};

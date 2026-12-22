@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 N={'fluss':('Melrakki Fluss','light','Reine Flächen, Glas nur an schwebenden Bedienelementen. Eine farbige Linie zeigt den Dienst und verzweigt sich wie ein Git-Graph, wenn eine Mail dazukommt.')}
 r=lambda f:open(f).read()
 import sys,os;O=sys.argv[1] if len(sys.argv)>1 else '.'

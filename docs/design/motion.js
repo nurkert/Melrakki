@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 /* Motion: springs that start from the visible state and never block input. */
 const spring=(z,resp)=>{const w=2*Math.PI/resp,T=z<1?resp*2.1:resp*1.5,p=[];for(let i=0;i<=40;i++){const t=T*i/40,d=w*Math.sqrt(1-z*z);p.push((i===40?1:z<1?1-Math.exp(-z*w*t)*(Math.cos(d*t)+z*w/d*Math.sin(d*t)):1-(1+w*t)*Math.exp(-w*t)).toFixed(4))}return{duration:T*1000,easing:`linear(${p.join(',')})`}};

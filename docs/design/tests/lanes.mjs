@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Lanes: send, isolate, finish and undo, orders in parallel
 export default async tab=>{
 await tab('lanes',1100,760,'t-fluss-light-gruppe.html',async t=>{const say=async(n,x)=>console.log(n+':',await t.ev(x)),fin="[...document.querySelectorAll('.stem,#msgs .graph path[data-w]')].length";

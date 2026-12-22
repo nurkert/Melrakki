@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Where lanes meet the reply tabs: close-ups, plus a check that lines are only vertical, horizontal or round and arrive centred
 import {readFileSync,writeFileSync} from 'fs';
 const four=mode=>{const f=`t-four-${mode}.html`,h=readFileSync(`t-fluss-${mode}-gruppe.html`,'utf8'),at='D.amazon.lanes={';if(!h.includes(at))throw Error('four lanes: sample data moved');writeFileSync(f,h.replace(at,`Object.assign(H.lanes,{essen:{label:'Essen',color:'var(--l2)'},einkauf:{label:'Einkaufsliste',color:'var(--l3)'}});H.m.push({who:'Mira',text:'Wer kocht am Freitag?',t:'11:05',net:S,ln:'essen'},{who:'Jonas',text:'Ich kaufe Holz und Brot',t:'11:07',net:S,ln:'einkauf'});`+at));return f};
