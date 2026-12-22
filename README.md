@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="brand/title-dark.svg">
-    <img src="brand/title-light.svg" alt="Melrakki" width="480">
-  </picture>
+  <img src="brand/title.svg" alt="Melrakki" width="640">
 </p>
 
 <p align="center">
