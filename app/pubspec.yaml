@@ -19,7 +19,13 @@ dependencies:
   app_vault: any
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+
+flutter:
+  generate: true
