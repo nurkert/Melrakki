@@ -8,7 +8,7 @@
 2. Screens only assemble components from `app_ui`. A missing component is built there and gets a catalog entry.
 3. Every component covers normal, pressed, keyboard focus, disabled, light, dark, 130 % text and reduced motion. All of them are golden-tested.
 4. Color carries meaning: service, warning, selection. It is never the only cue.
-5. Glass is for floating controls only. Content sits on solid surfaces without gradients.
+5. Glass is for floating controls only. Content sits on solid surfaces without gradients. The only fade is at a scroll edge, into the background.
 6. Layouts survive text that is 40 % longer, so translations fit.
 
 ## Scales
@@ -17,7 +17,7 @@
 |---|---|
 | Type | caption 12, small 13, body 15, title 17, heading 20, large 24, display 28, hero 34 |
 | Radii | xs 6, s 10, m 14, l 18, xl 22, xxl 28, full |
-| Durations | fast 160 ms, base 300 ms, slow 450 ms, grow 520 ms |
+| Durations | press 80 ms, fast 160 ms, base 300 ms, slow 450 ms, grow 520 ms |
 | Springs | soft (damping 1, response 0.38 s) for everything; pop (0.78 / 0.36 s) only for momentum or delight |
 
 ## Global controls
@@ -25,6 +25,8 @@
 Text size, roundness, density, glass and motion are factors on top of all tokens. Users find them under "Appearance"; they follow the system settings first.
 
 ## Components
+
+Names in this list leave out the `App` prefix that the classes carry, such as `AppButton`.
 
 - **Surface:** `GlassSurface` (refracting, frosted, solid), `Card`, `Pane`
 - **Controls:** `Button` (primary, secondary, icon), `Segmented`, `Slider`, `SearchField`, `Toast` with undo
