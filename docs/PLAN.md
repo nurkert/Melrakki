@@ -418,9 +418,28 @@ Tests: a test gateway receives no content; every choice works; signing out remov
 
 ### Principles
 
-- No home-made cryptography. Matrix: vodozemac. Database: SQLCipher. Mail: rPGP or Sequoia. TLS: Dart's built-in library with the system's trusted certificates.
+- No home-made cryptography, only the trusted libraries below.
 - Locked means locked, not just a curtain; see "While locked".
 - No telemetry, no content in logs or crash reports.
+
+### Trusted libraries
+
+Everything that encrypts, signs, checks signatures, derives keys or creates random keys uses one of these:
+
+| Job | Library |
+|---|---|
+| Matrix encryption, device verification, key backup | vodozemac, through the Matrix SDK |
+| Encrypted database and attachments | SQLCipher |
+| Passphrase to key (Argon2id), wrapping the vault key, random keys, encrypted export file | libsodium is the candidate; confirmed in stage 0 |
+| Releasing the device key | The system: Keychain and Secure Enclave, Android Keystore, Windows Hello |
+| OpenPGP | rPGP or Sequoia-PGP, settled in stage 0 |
+| DKIM signatures | An established library, chosen before stage 3a |
+| TLS | Dart's built-in library with the system's trusted certificates |
+| Signing updates and packages | The platform tools, Sparkle (EdDSA) and GnuPG for apt |
+
+**A library qualifies only if** it is widely used, actively maintained, has a public way to report security problems and fixes them promptly, has a licence that fits AGPL-3.0, and can be pinned to an exact version. For cryptography it also needs a published independent review or long use in well-known security products. We use its high-level functions with its safe defaults and never build our own scheme from primitives.
+
+A new or replaced library in this table needs the maintainer's approval, a note on these points in the pull request, and an update of the threat model. Known test vectors run in CI, so a wrong binding is noticed.
 
 ### Secure by default
 
