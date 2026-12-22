@@ -720,7 +720,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - Mail client in 1.0 leaves out answering invitations, S/MIME, POP3, Exchange, contact and calendar sync, and server-side filters. Answering invitations is the first candidate afterwards.
 - GIF search only through the user's own server, off by default.
 - Linux: apt repository and `.deb` first, plus Flatpak, AppImage and an Arch package.
-- Logo: the sitting arctic fox with a tail of four lanes, approved on 2026-12-23. The files are in `brand/`: colour, app icon, single colour, and simplified versions for 32 and 16 pixels, plus a title banner: the fox at night, its tail turning into northern lights above the name.
+- Logo: the sitting arctic fox with a tail of four lanes, approved on 2026-12-23. The files are in `brand/`: colour, app icon, single colour, and simplified versions for 32 and 16 pixels, plus a title banner: the fox, whose tail lanes run on above the name and merge like a graph.
 - Name: **Melrakki**, Icelandic for arctic fox, decided on 2026-12-23 as long as nobody objects and the maintainer has no second thoughts. The GitHub repository already has this name. A search on 2026-12-22 found no app with this name in the German App Store, but a Swedish app developer called Melrakki AB and an Icelandic word mark for tourism. The name therefore lives only in `brand.yaml`, and no permanent ID, folder or package contains it. A forced rename must cost no data and no updates.
 - First public release is **0.1.0** (decided on 2026-12-23): all features up to stage 5, with at least the `.deb` files on GitHub Releases. The external security review and the stores belong to 1.0. The maintainer confirmed this plan on 2026-12-23.
 
