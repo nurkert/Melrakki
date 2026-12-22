@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="brand/title.svg" alt="Melrakki" width="640">
+  <img src="brand/title.svg" alt="Melrakki" width="830">
 </p>
 
 <p align="center">
