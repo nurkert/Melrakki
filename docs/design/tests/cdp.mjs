@@ -1,5 +1,5 @@
 import {spawn} from 'child_process';import {writeFileSync,rmSync} from 'fs';
-const dir=process.cwd(),port=20000+process.pid%20000,ch=spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new','--remote-debugging-port='+port,'--user-data-dir='+dir+'/prof'+process.pid,'--no-first-run','--hide-scrollbars','about:blank'],{stdio:'ignore'});
+const dir=process.cwd(),port=20000+process.pid%20000,ch=spawn(process.env.CHROME||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'google-chrome'),['--headless=new','--remote-debugging-port='+port,'--user-data-dir='+dir+'/prof'+process.pid,'--no-first-run','--hide-scrollbars','about:blank'],{stdio:'ignore'});
 const W=ms=>new Promise(r=>setTimeout(r,ms));setTimeout(()=>{console.log('TIMEOUT');ch.kill();process.exit(1)},+(process.env.T||50000));
 let ok;for(let i=0;i<60&&!ok;i++){await W(200);ok=await fetch(`http://127.0.0.1:${port}/json/version`).then(r=>r.ok,()=>0)}
 const errs=[];
