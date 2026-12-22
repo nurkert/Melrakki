@@ -13,3 +13,4 @@ server/data/
 app/ios/Flutter/Signing.xcconfig
 app/macos/Runner/Configs/Signing.xcconfig
 app/lib/l10n/generated/
+packages/*/tool_test/build/

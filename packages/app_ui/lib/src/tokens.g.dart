@@ -376,3 +376,17 @@ abstract final class AppSprings {
   static const soft = (damping: 1.0, response: 0.38);
   static const pop = (damping: 0.78, response: 0.36);
 }
+
+/// Colour pairs for people without a picture.
+abstract final class AppAvatarColors {
+  static const List<({Color light, Color deep})> pairs = [
+    (light: Color(0xFFFFB199), deep: Color(0xFFE8674F)),
+    (light: Color(0xFF9AA6D6), deep: Color(0xFF58639B)),
+    (light: Color(0xFF8FD0E8), deep: Color(0xFF2F87B0)),
+    (light: Color(0xFFFFC56B), deep: Color(0xFFE08A1E)),
+    (light: Color(0xFFB8DBA0), deep: Color(0xFF5F9A4F)),
+    (light: Color(0xFF86B4FF), deep: Color(0xFF3A69D6)),
+    (light: Color(0xFFF2D75C), deep: Color(0xFFC49A12)),
+    (light: Color(0xFFB9BDC7), deep: Color(0xFF777D8A)),
+  ];
+}

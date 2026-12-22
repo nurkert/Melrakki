@@ -99,6 +99,9 @@ def render():
     group("AppSprings", "Springs as damping ratio and response in seconds.",
           [f"static const {k} = (damping: {float(v['damping'])}, response: {float(v['response'])});"
            for k, v in t["springs"].items()])
+    group("AppAvatarColors", "Colour pairs for people without a picture.",
+          ["static const List<({Color light, Color deep})> pairs = [",
+           *(f"(light: {color(a['light'], {})}, deep: {color(a['deep'], {})})," for a in t["avatars"]), "];"])
     return "\n".join(out)
 
 
