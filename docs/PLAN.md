@@ -696,7 +696,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - GIF search only through the user's own server, off by default.
 - Linux: apt repository and `.deb` first, plus Flatpak, AppImage and an Arch package.
 - Logo: the sitting arctic fox with a tail of four lanes, approved on 2026-12-23. The files are in `brand/`: colour, app icon, single colour, and simplified versions for 32 and 16 pixels.
-- Name: **Melrakki**, Icelandic for arctic fox, decided on 2026-12-23 as long as nobody objects and the maintainer has no second thoughts. The GitHub repository and the local folder keep the old working name until the maintainer renames them. A search on 2026-12-22 found no app with this name in the German App Store, but a Swedish app developer called Melrakki AB and an Icelandic word mark for tourism. The name therefore lives only in `brand.yaml`, and no permanent ID, folder or package contains it. A forced rename must cost no data and no updates.
+- Name: **Melrakki**, Icelandic for arctic fox, decided on 2026-12-23 as long as nobody objects and the maintainer has no second thoughts. The GitHub repository already has this name. A search on 2026-12-22 found no app with this name in the German App Store, but a Swedish app developer called Melrakki AB and an Icelandic word mark for tourism. The name therefore lives only in `brand.yaml`, and no permanent ID, folder or package contains it. A forced rename must cost no data and no updates.
 
 ## 13. Open
 
