@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - &flutter
         uses: ./.github/actions/flutter
-      - run: sh tool/check_app.sh
+      - run: sh tool/with_homeserver.sh sh tool/check_app.sh
 
   dependencies:
     runs-on: ubuntu-24.04

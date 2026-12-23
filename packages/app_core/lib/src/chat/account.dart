@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'chat.dart';
+import 'timeline.dart';
+
+enum SignInMethod { password, browser }
+
+/// A server that answered, and the ways to sign in that it offers.
+final class ServerInfo {
+  ServerInfo(this.address, Set<SignInMethod> methods)
+    : methods = Set.unmodifiable(methods);
+
+  final Uri address;
+  final Set<SignInMethod> methods;
+}
+
+/// Who is signed in, and where.
+final class AccountIdentity {
+  const AccountIdentity({required this.userId, required this.server});
+
+  final String userId;
+  final Uri server;
+}
+
+enum AccountState {
+  signedOut,
+
+  /// Signed in, not in step with the server yet.
+  connecting,
+  online,
+  offline,
+
+  /// The server wants the password again. Nothing is lost.
+  passwordNeeded,
+
+  /// The server ended the session. Keys are gone and the messages hidden;
+  /// they are deleted by [ChatAccount.deleteEndedData] or after seven days.
+  ended,
+}
+
+enum AccountFailure {
+  invalidServer,
+
+  /// Plain HTTP or a certificate that does not hold.
+  insecureConnection,
+  unreachable,
+  wrongCredentials,
+  tooManyAttempts,
+
+  /// The encryption library is missing. Nothing is sent without it.
+  encryptionUnavailable,
+
+  /// Stored data could not be opened. It was left as it is.
+  startFailed,
+
+  /// Signing out now would lose messages that nobody else can open again.
+  keysNotBackedUp,
+
+  /// Somebody in the chat has a new identity that is not confirmed yet.
+  identityChanged,
+
+  /// Not possible in the current [AccountState].
+  wrongState,
+  refused,
+  unexpected,
+}
+
+/// Carries no text of the cause, which could contain messages or tokens.
+final class AccountException implements Exception {
+  const AccountException(this.failure);
+
+  final AccountFailure failure;
+
+  @override
+  String toString() => 'AccountException(${failure.name})';
+}
+
+/// One account for chats. Its methods throw only [AccountException].
+abstract interface class ChatAccount {
+  AccountState get state;
+  Stream<AccountState> get states;
+
+  /// Null while signed out.
+  AccountIdentity? get identity;
+
+  /// Newest activity first.
+  List<Chat> get chats;
+  Stream<List<Chat>> get chatUpdates;
+
+  /// Finds the server for a name such as `example.org` or an address.
+  Future<ServerInfo> findServer(String name);
+
+  Future<void> signIn(
+    ServerInfo server, {
+    required String user,
+    required String password,
+    required String deviceName,
+  });
+
+  /// Continues the session in [AccountState.passwordNeeded].
+  Future<void> continueSession(String password);
+
+  /// Ends the session on the server, then deletes everything of this account
+  /// here. Fails with [AccountFailure.keysNotBackedUp] unless [loseKeys].
+  Future<void> signOut({bool loseKeys = false});
+
+  /// Deletes what is left in [AccountState.ended].
+  Future<void> deleteEndedData();
+
+  /// Creates an encrypted chat and returns its ID. With one person and no
+  /// [name] it is a direct chat. With a slow connection the ID can come before
+  /// the chat is in [chats].
+  Future<String> createChat(List<String> userIds, {String? name});
+
+  Future<ChatTimeline> openTimeline(String chatId);
+
+  /// Accepts the new [identity] of a person, as named by [RecipientIssue].
+  Future<void> confirmIdentity(String userId, String identity);
+
+  /// Closes the databases. Unsent messages are sent after the next start. A
+  /// sign-in that is still running ends without a session.
+  Future<void> close();
+}

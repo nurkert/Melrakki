@@ -5,7 +5,7 @@ Built and tested means code, tests and written results exist and CI is green. Co
 | Stage | Built and tested | Confirmed by the maintainer |
 |---|---|---|
 | 0 Foundation | In progress | Neutral domain for permanent IDs: open |
-| 1a Matrix core | Not started | Daily use on iPhone, Mac and Linux: open |
+| 1a Matrix core | In progress: accounts, sync and sending text, without interface | Daily use on iPhone, Mac and Linux: open |
 | 1b Full chat | Not started | One check against Element: open |
 | 2 Bridges | Not started | One run with real accounts for each service: open |
 | 3a Mail | Not started | Two weeks with one real account: open |

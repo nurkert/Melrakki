@@ -1,0 +1,560 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:app_core/app_core.dart';
+import 'package:http/http.dart' as http;
+import 'package:matrix/matrix.dart';
+import 'package:meta/meta.dart';
+import 'package:sqflite_common/sqlite_api.dart';
+import 'package:vodozemac/vodozemac.dart' as vod;
+
+import 'matrix_client.dart';
+import 'matrix_store.dart';
+import 'matrix_timeline.dart';
+import 'quiet.dart';
+import 'secure_http.dart';
+import 'trust_store.dart';
+
+/// Opens the encrypted database [name] of this account. The app passes
+/// app_vault's function, so this package never sees a key.
+typedef OpenDatabase = Future<Database> Function(String name);
+
+/// A [ChatAccount] on a Matrix server.
+final class MatrixAccount implements ChatAccount {
+  MatrixAccount._(
+    this._http,
+    this._messages,
+    this._trustDatabase,
+    this._trust,
+    this._now,
+  );
+
+  static const _keepEndedData = Duration(days: 7);
+
+  final SecureHttpClient _http;
+  final Database _messages;
+  final Database _trustDatabase;
+  final TrustStore _trust;
+  final DateTime Function() _now;
+
+  MatrixClient? _client;
+  AccountIdentity? _identity;
+  Timer? _deletion;
+  Completer<void>? _password;
+
+  /// The last step that changed the session, see [_inTurn].
+  Future<void> _turn = Future.value();
+  Future<void>? _closing;
+  final _subscriptions = <StreamSubscription<void>>[];
+  final _timelines = <MatrixTimeline>{};
+  final _states = StreamController<AccountState>.broadcast();
+  final _chatUpdates = StreamController<List<Chat>>.broadcast();
+
+  @override
+  AccountState state = AccountState.signedOut;
+
+  @override
+  List<Chat> chats = const [];
+
+  /// Opens the account and continues its session without waiting for the
+  /// server. When this fails, all data stays as it is.
+  ///
+  /// The encryption library has to be loaded before.
+  static Future<MatrixAccount> open({
+    required OpenDatabase openDatabase,
+    http.Client? httpClient,
+    @visibleForTesting bool allowLoopbackHttp = false,
+    DateTime Function() now = DateTime.now,
+  }) => quietly(() async {
+    if (!vod.isInitialized()) {
+      throw const AccountException(AccountFailure.encryptionUnavailable);
+    }
+    final opened = <Database>[];
+    MatrixAccount? account;
+    try {
+      for (final name in ['matrix', 'matrix_trust']) {
+        opened.add(await openDatabase(name));
+        await _requireEncrypted(opened.last);
+      }
+      account = MatrixAccount._(
+        SecureHttpClient(inner: httpClient, allowLoopback: allowLoopbackHttp),
+        opened[0],
+        opened[1],
+        await TrustStore.open(opened[1]),
+        now,
+      );
+      await account._inTurn(account._resume);
+      return account;
+    } catch (_) {
+      await account?._stop();
+      for (final database in opened) {
+        await database.close();
+      }
+      throw const AccountException(AccountFailure.startFailed);
+    }
+  });
+
+  static Future<void> _requireEncrypted(Database database) async {
+    final status = await database.rawQuery('PRAGMA cipher_status');
+    if ('${status.firstOrNull?.values.first}' != '1') {
+      throw const AccountException(AccountFailure.startFailed);
+    }
+  }
+
+  Future<void> _resume() async {
+    final ended = _trust.ended;
+    if (ended != null) {
+      // Again, in case the program was stopped in between.
+      await MatrixStore.wipe(_messages, keepMessages: true);
+      await _showEnded(ended);
+      return;
+    }
+    final client = await _newClient();
+    await client.init(waitForFirstSync: false);
+    if (client.isLogged()) await _started(client);
+  }
+
+  Future<MatrixClient> _newClient() async => MatrixClient(
+    store: await MatrixStore.init(_messages, _trust),
+    trust: _trust,
+    httpClient: _http,
+    waitForPassword: () {
+      _setState(AccountState.passwordNeeded);
+      return (_password = Completer()).future;
+    },
+    onEnded: _onEnded,
+  );
+
+  /// Runs what begins or ends a session one after the other. Two at once would
+  /// delete each other's data.
+  Future<void> _inTurn(Future<void> Function() step) {
+    final done = _turn.then((_) {
+      _requireOpen();
+      return step();
+    });
+    _turn = done.then<void>((_) {}, onError: (_) {});
+    return done;
+  }
+
+  void _requireOpen() {
+    if (_closing != null) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
+  }
+
+  Future<void> _started(MatrixClient client) async {
+    // The SDK goes on without encryption when it cannot load it.
+    if (!(client.encryption?.enabled ?? false)) {
+      await client.stop();
+      throw const AccountException(AccountFailure.encryptionUnavailable);
+    }
+    _client = client;
+    _identity = AccountIdentity(
+      userId: client.userID!,
+      server: client.homeserver!,
+    );
+    _subscriptions
+      ..add(client.onSync.stream.listen((_) => _publishChats()))
+      ..add(client.onCancelSendEvent.stream.listen((_) => _publishChats()))
+      ..add(client.onSyncStatus.stream.listen(_onSyncStatus));
+    _setState(AccountState.connecting);
+    _publishChats();
+    await client.resumeSending();
+  }
+
+  void _onSyncStatus(SyncStatusUpdate update) {
+    if (update.status == SyncStatus.finished) {
+      _setState(AccountState.online);
+      _publishChats();
+    } else if (update.status == SyncStatus.error) {
+      final isExpected = switch (update.error?.exception) {
+        // The SDK gives the first sync only ten seconds, then tries again
+        // without a limit.
+        TimeoutException() => _client?.prevBatch == null,
+        // Has its own states.
+        MatrixException(error: MatrixError.M_UNKNOWN_TOKEN) => true,
+        _ => false,
+      };
+      if (!isExpected) _setState(AccountState.offline);
+    }
+  }
+
+  void _setState(AccountState value) {
+    if (state == value) return;
+    state = value;
+    _states.add(value);
+  }
+
+  void _publishChats() {
+    final client = _client;
+    chats = List.unmodifiable([
+      if (client != null)
+        for (final room in client.rooms)
+          if (room.membership == Membership.join && !room.isSpace)
+            _toChat(client, room),
+    ]);
+    _chatUpdates.add(chats);
+  }
+
+  static Chat _toChat(MatrixClient client, Room room) {
+    final last = room.lastEvent;
+    return Chat(
+      id: room.id,
+      name: room.name.isEmpty ? null : room.name,
+      people: [
+        for (final id in {?room.directChatMatrixID, ...?room.summary.mHeroes})
+          if (id != client.userID) nameOf(room, id),
+      ],
+      isDirect: room.isDirectChat,
+      isEncrypted: client.isEncrypted(room),
+      unread: room.notificationCount,
+      lastMessage: last == null ? null : toMessage(client, last),
+    );
+  }
+
+  @override
+  Stream<AccountState> get states => _states.stream;
+
+  @override
+  AccountIdentity? get identity => _identity;
+
+  @override
+  Stream<List<Chat>> get chatUpdates => _chatUpdates.stream;
+
+  static final _hostName = RegExp(r'^[\w.:-]+$');
+
+  @override
+  Future<ServerInfo> findServer(String name) => quietly(() async {
+    final entered = Uri.tryParse(name.contains('://') ? name : 'https://$name');
+    if (entered == null || !_hostName.hasMatch(entered.host)) {
+      throw const AccountException(AccountFailure.invalidServer);
+    }
+    if (!_http.accepts(entered)) throw const InsecureAddress();
+    final address = await _delegated(entered) ?? entered;
+    final api = _api(address);
+    final List<LoginFlow> flows;
+    try {
+      await api.getVersions().timeout(_lookupTimeout);
+      flows = await api.getLoginFlows().timeout(_lookupTimeout) ?? const [];
+    } on Exception catch (e) {
+      if (failureOf(e)
+          case AccountFailure.refused || AccountFailure.unexpected) {
+        throw const AccountException(AccountFailure.invalidServer);
+      }
+      rethrow;
+    }
+    return ServerInfo(address, {
+      for (final flow in flows)
+        ?switch (flow.type) {
+          AuthenticationTypes.password => SignInMethod.password,
+          AuthenticationTypes.sso => SignInMethod.browser,
+          _ => null,
+        },
+    });
+  });
+
+  static const _lookupTimeout = Duration(seconds: 30);
+
+  MatrixApi _api(Uri address, [String? token]) =>
+      MatrixApi(homeserver: address, accessToken: token, httpClient: _http);
+
+  /// The address that a domain names for its Matrix server.
+  Future<Uri?> _delegated(Uri domain) async {
+    final http.Response response;
+    try {
+      response = await _http
+          .getFollowing(domain.resolve('/.well-known/matrix/client'))
+          .timeout(_lookupTimeout);
+    } on InsecureAddress {
+      rethrow;
+    } on Exception {
+      return null; // the server itself decides whether it can be reached
+    }
+    if (response.statusCode != 200) return null;
+    final Uri address;
+    try {
+      address = DiscoveryInformation.fromJson(
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, Object?>,
+      ).mHomeserver.baseUrl;
+    } catch (_) {
+      return null; // some websites answer every address with a page
+    }
+    if (!_http.accepts(address)) throw const InsecureAddress();
+    return address;
+  }
+
+  Future<LoginResponse> _login(
+    Uri server,
+    String user,
+    String password, {
+    String? deviceId,
+    String? deviceName,
+  }) async {
+    try {
+      return await _api(server)
+          .login(
+            AuthenticationTypes.password,
+            identifier: AuthenticationUserIdentifier(user: user),
+            password: password,
+            deviceId: deviceId,
+            initialDeviceDisplayName: deviceName,
+            refreshToken: false,
+          )
+          .timeout(_lookupTimeout);
+    } on MatrixException catch (e) {
+      if (e.error == MatrixError.M_LIMIT_EXCEEDED) rethrow;
+      throw const AccountException(AccountFailure.wrongCredentials);
+    }
+  }
+
+  @override
+  Future<void> signIn(
+    ServerInfo server, {
+    required String user,
+    required String password,
+    required String deviceName,
+  }) => _step(() async {
+    _require(AccountState.signedOut);
+    final session = await _login(
+      server.address,
+      user,
+      password,
+      deviceName: deviceName,
+    );
+    try {
+      _requireOpen();
+      await _wipe();
+      final client = await _newClient();
+      await client.init(
+        newToken: session.accessToken,
+        newHomeserver: server.address,
+        newUserID: UserId(session.userId),
+        newDeviceID: DeviceId(session.deviceId),
+        newDeviceName: deviceName,
+        waitForFirstSync: false,
+      );
+      await _started(client);
+    } catch (_) {
+      // Nothing of the new session was in use yet.
+      try {
+        await _stop();
+        _setState(AccountState.signedOut);
+        await _wipe();
+      } finally {
+        await _logOut(server.address, session.accessToken).onError((_, _) {});
+      }
+      rethrow;
+    }
+  });
+
+  @override
+  Future<void> continueSession(String password) => _step(() async {
+    _require(AccountState.passwordNeeded);
+    final client = _client!;
+    final server = client.homeserver!;
+    final session = await _login(
+      server,
+      client.userID!,
+      password,
+      deviceId: client.deviceID,
+    );
+    if (session.userId != client.userID ||
+        session.deviceId != client.deviceID) {
+      await _logOut(server, session.accessToken);
+      throw const AccountException(AccountFailure.refused);
+    }
+    // Not through `init`: the SDK keeps a new token there only together with
+    // a refresh token.
+    await client.store.storeClient(
+      homeserverUrl: '$server',
+      token: session.accessToken,
+      userId: client.userID!,
+      deviceId: client.deviceID,
+      deviceName: client.deviceName,
+      prevBatch: client.prevBatch,
+      olmAccount: client.encryption!.pickledOlmAccount,
+    );
+    client.accessToken = session.accessToken;
+    _setState(AccountState.connecting);
+    _password!.complete();
+  });
+
+  @override
+  Future<void> signOut({bool loseKeys = false}) => _step(() async {
+    final client = _client;
+    if (client == null) throw const AccountException(AccountFailure.wrongState);
+    if (!loseKeys &&
+        (await client.store.getInboundGroupSessionsToUpload()).isNotEmpty) {
+      throw const AccountException(AccountFailure.keysNotBackedUp);
+    }
+    await _logOut(client.homeserver!, client.accessToken!);
+    await _stop();
+    await _wipe();
+    _setState(AccountState.signedOut);
+  });
+
+  /// If the server cannot be reached this fails: the session would live on.
+  Future<void> _logOut(Uri server, String token) async {
+    try {
+      await _api(server, token).logout().timeout(_lookupTimeout);
+    } on MatrixException catch (e) {
+      if (e.error != MatrixError.M_UNKNOWN_TOKEN) rethrow;
+    }
+  }
+
+  Future<void> _onEnded(MatrixClient client) => _inTurn(() async {
+    // Signed out in the meantime: a rejected token was the expected answer.
+    if (_client != client) return;
+    final session = (identity: _identity!, since: _now());
+    await _trust.markEnded(session);
+    await _stop();
+    await MatrixStore.wipe(_messages, keepMessages: true);
+    await _showEnded(session);
+  });
+
+  Future<void> _showEnded(EndedSession session) async {
+    final left = session.since.add(_keepEndedData).difference(_now());
+    if (left <= Duration.zero) return _wipe();
+    _identity = session.identity;
+    _setState(AccountState.ended);
+    _deletion = Timer(left, () => unawaited(deleteEndedData()));
+  }
+
+  @override
+  Future<void> deleteEndedData() => _step(() async {
+    _require(AccountState.ended);
+    await _wipe();
+    _setState(AccountState.signedOut);
+  });
+
+  /// Closes everything that shows or changes messages.
+  Future<void> _stop() async {
+    for (final timeline in _timelines.toList()) {
+      await timeline.close();
+    }
+    for (final subscription in _subscriptions) {
+      unawaited(subscription.cancel());
+    }
+    _subscriptions.clear();
+    final client = _client;
+    _client = null;
+    await client?.stop();
+    _publishChats();
+  }
+
+  Future<void> _wipe() async {
+    _deletion?.cancel();
+    _identity = null;
+    await MatrixStore.wipe(_messages);
+    await _trust.clear();
+  }
+
+  Future<void> _step(Future<void> Function() step) =>
+      quietly(() => _inTurn(step));
+
+  void _require(AccountState expected) {
+    if (state != expected) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
+  }
+
+  MatrixClient get _signedIn =>
+      _client ?? (throw const AccountException(AccountFailure.wrongState));
+
+  @override
+  Future<String> createChat(List<String> userIds, {String? name}) =>
+      quietly(() async {
+        final client = _signedIn;
+        final isDirect = userIds.length == 1 && name == null;
+        final id = await client.createRoom(
+          name: name,
+          invite: [...userIds.map(UserId.new)],
+          isDirect: isDirect,
+          preset: isDirect
+              ? CreateRoomPreset.trustedPrivateChat
+              : CreateRoomPreset.privateChat,
+        );
+        // From here on no plain text goes there, whatever the server says.
+        await _trust.rememberEncryptedRoom(id);
+        // The chat exists now. An error would make the caller try again and
+        // invite the person twice.
+        // Not only until it exists: its state arrives one by one.
+        if (!(client.getRoomById(id)?.encrypted ?? false)) {
+          try {
+            await client.onSync.stream
+                .firstWhere((_) => client.getRoomById(id) != null)
+                .timeout(const Duration(seconds: 10));
+          } on TimeoutException {
+            return id;
+          }
+        }
+        final room = client.getRoomById(id)!;
+        // The server could have left it out.
+        if (!room.encrypted) {
+          throw const AccountException(AccountFailure.refused);
+        }
+        if (isDirect) {
+          await room
+              .addToDirectChat(UserId(userIds.single))
+              .onError<Exception>((_, _) {});
+        }
+        return id;
+      });
+
+  @override
+  Future<ChatTimeline> openTimeline(String chatId) => quietly(() async {
+    final client = _signedIn;
+    final room = client.getRoomById(RoomId(chatId));
+    if (room == null) throw const AccountException(AccountFailure.refused);
+    final timeline = await MatrixTimeline.open(
+      client,
+      room,
+      onClosed: _timelines.remove,
+    );
+    _timelines.add(timeline);
+    if (_client != client) {
+      await timeline.close();
+      throw const AccountException(AccountFailure.wrongState);
+    }
+    return timeline;
+  });
+
+  @override
+  Future<void> confirmIdentity(String userId, String identity) =>
+      quietly(() async {
+        final client = _signedIn;
+        // It may have changed again since the user looked at it.
+        if (client.changedIdentityOf(userId) != identity) {
+          throw const AccountException(AccountFailure.identityChanged);
+        }
+        await client.renewKeysWith(userId);
+        await _trust.confirm(userId, identity);
+      });
+
+  /// Lets an own device receive secrets and old room keys. The verification
+  /// calls this with the key that was compared.
+  Future<void> addFullDevice(String deviceId, String ed25519Key) =>
+      quietly(() => _trust.addFullDevice(deviceId, ed25519Key));
+
+  Future<void> removeFullDevice(String deviceId) =>
+      quietly(() => _trust.removeFullDevice(deviceId));
+
+  /// For tests that act as the server or another device.
+  @visibleForTesting
+  Client? get sdkClient => _client;
+
+  @override
+  Future<void> close() => _closing ??= quietly(() async {
+    // A sign-in that is running can still end its session on the server. The
+    // lock must not wait longer for it.
+    await _turn.timeout(const Duration(seconds: 2), onTimeout: () {});
+    _deletion?.cancel();
+    await _stop();
+    _http.close();
+    await _messages.close();
+    await _trustDatabase.close();
+    unawaited(_states.close());
+    unawaited(_chatUpdates.close());
+  });
+}

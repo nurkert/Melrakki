@@ -57,6 +57,8 @@ sh tool/check_app.sh           # generated files, format, analysis, tests, cover
 sh tool/check_draft.sh         # clicks through the draft in Chrome; about a minute
 ```
 
+`sh tool/with_homeserver.sh sh tool/check_app.sh` adds the tests against a real Matrix server; it needs Docker. Use it after changes in `app_matrix`; CI always does.
+
 Run the first two before every commit, and the third after any change in `docs/design/`. All of them run on every pull request, and CI builds every platform.
 
 Generated files are never edited by hand: `tool/generate_tokens.py` writes the design tokens, `tool/generate_icons.py` the icons, `tool/generate_brand.py` the name and permanent IDs. Add new rules to the script where a script can check them.

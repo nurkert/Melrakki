@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:app_core/app_core.dart';
+import 'package:http/http.dart';
+
+import 'storage.dart';
+
+const userId = '@alice:example.test';
+const password = 'invented password';
+const roomId = '!room:example.test';
+
+typedef Call = ({
+  String method,
+  String path,
+  Uri url,
+  Map<String, Object?> body,
+});
+typedef Answer = FutureOr<(int, Object)> Function(Call call);
+
+/// Answers like a Matrix server in the cases a real one cannot be brought to.
+/// It holds no keys and says nothing about encryption between devices.
+final class FakeServer extends BaseClient {
+  final calls = <Call>[];
+
+  /// Answers by the start of the path, before the usual ones.
+  final overrides = <String, Answer>{};
+  final _syncs = StreamController<void>.broadcast();
+  final _pending = <Map<String, Object?>>[];
+  final _members = <Map<String, Object?>>[];
+  var isOnline = true;
+  var _logins = 0;
+  var _batch = 0;
+
+  /// Null while no token is valid.
+  String? validToken;
+
+  /// With this, an invalid token is a soft logout.
+  var softLogout = false;
+
+  Iterable<Call> called(String start) =>
+      calls.where((c) => c.path.startsWith(start));
+
+  /// Delivers [update] with the next sync.
+  void push(Map<String, Object?> update) {
+    _pending.add(update);
+    _syncs.add(null);
+  }
+
+  void pushRoom({
+    List<Map<String, Object?>> state = const [],
+    List<Map<String, Object?>> timeline = const [],
+    List<String>? heroes,
+
+    /// Set when messages before [timeline] were left out.
+    String? gapFrom,
+  }) {
+    _members.addAll(state.where((e) => e['type'] == 'm.room.member'));
+    push({
+      'rooms': {
+        'join': {
+          roomId: {
+            'summary': {
+              'm.joined_member_count': 1,
+              'm.invited_member_count': 0,
+              'm.heroes': ?heroes,
+            },
+            'state': {'events': state},
+            'timeline': {
+              'events': timeline,
+              'limited': gapFrom != null,
+              'prev_batch': gapFrom ?? 'before',
+            },
+          },
+        },
+      },
+    });
+  }
+
+  /// The SDK then deletes the chat and everything it knew about it.
+  void pushLeave() => push({
+    'rooms': {
+      'leave': {roomId: <String, Object?>{}},
+    },
+  });
+
+  void pushDevicesChanged(String user) => push({
+    'device_lists': {
+      'changed': [user],
+    },
+  });
+
+  void endSession({required bool soft}) {
+    validToken = null;
+    softLogout = soft;
+    _syncs.add(null);
+  }
+
+  @override
+  Future<StreamedResponse> send(BaseRequest request) async {
+    if (!isOnline) throw const SocketException('offline');
+    final bytes = await request.finalize().toBytes();
+    final Call call = (
+      method: request.method,
+      path: request.url.path.replaceFirst('/_matrix/client/v3', ''),
+      url: request.url,
+      body: bytes.isEmpty
+          ? {}
+          : jsonDecode(utf8.decode(bytes)) as Map<String, Object?>,
+    );
+    calls.add(call);
+    final override = overrides.entries
+        .where((e) => call.path.startsWith(e.key))
+        .firstOrNull;
+    final (status, body) =
+        await override?.value(call) ??
+        (_needsToken(call) && !_hasToken(request)
+            ? _unknownToken
+            : await _answer(call, request));
+    return StreamedResponse(
+      ByteStream.fromBytes(
+        utf8.encode(body is String ? body : jsonEncode(body)),
+      ),
+      status,
+      request: request,
+      isRedirect: status ~/ 100 == 3,
+      headers: {if (status ~/ 100 == 3) 'location': body as String},
+    );
+  }
+
+  bool _needsToken(Call call) =>
+      call.path != '/login' &&
+      !call.path.contains('/versions') &&
+      !call.path.startsWith('/.well-known');
+
+  bool _hasToken(BaseRequest request) =>
+      validToken != null &&
+      request.headers['authorization'] == 'Bearer $validToken';
+
+  (int, Object) get _unknownToken => (
+    401,
+    {'errcode': 'M_UNKNOWN_TOKEN', if (softLogout) 'soft_logout': true},
+  );
+
+  Future<(int, Object)> _answer(Call call, BaseRequest request) async {
+    final Call(:method, :path, :body) = call;
+    if (path.startsWith('/.well-known')) return (404, 'nothing here');
+    if (path == '/_matrix/client/versions') {
+      return (
+        200,
+        {
+          'versions': ['v1.11'],
+        },
+      );
+    }
+    if (path == '/login' && method == 'GET') {
+      return (
+        200,
+        {
+          'flows': [
+            {'type': 'm.login.password'},
+            {'type': 'm.login.sso'},
+            {'type': 'invented.other'},
+          ],
+        },
+      );
+    }
+    if (path == '/login') {
+      if (body['password'] != password) {
+        return (403, {'errcode': 'M_FORBIDDEN'});
+      }
+      validToken = 'invented-token-${++_logins}';
+      return (
+        200,
+        {
+          'access_token': validToken!,
+          'user_id': userId,
+          'device_id': body['device_id'] ?? 'FAKEDEVICE',
+        },
+      );
+    }
+    if (path == '/logout') {
+      validToken = null;
+      return (200, <String, Object?>{});
+    }
+    if (path == '/keys/upload') {
+      final keys = body['one_time_keys'] as Map<String, Object?>?;
+      return (
+        200,
+        {
+          'one_time_key_counts': {'signed_curve25519': keys?.length ?? 0},
+        },
+      );
+    }
+    if (path == '/keys/query') {
+      return (200, {'device_keys': <String, Object?>{}});
+    }
+    if (path == '/sync') return _sync(request);
+    if (path.endsWith('/filter')) return (200, {'filter_id': 'filter'});
+    if (path == '/createRoom') return (200, {'room_id': roomId});
+    if (path.endsWith('/members')) return (200, {'chunk': _members});
+    if (path.contains('/send/')) {
+      return (200, {'event_id': '\$${path.split('/').last}'});
+    }
+    return (200, <String, Object?>{});
+  }
+
+  Future<(int, Object)> _sync(BaseRequest request) async {
+    final query = request.url.queryParameters;
+    if (_pending.isEmpty &&
+        query.containsKey('since') &&
+        query['timeout'] != '0') {
+      await _syncs.stream.first.timeout(
+        const Duration(seconds: 25),
+        onTimeout: () {},
+      );
+      if (!isOnline) throw const SocketException('offline');
+      if (!_hasToken(request)) return _unknownToken;
+    }
+    return (
+      200,
+      {
+        'next_batch': 'batch${_batch++}',
+        'device_one_time_keys_count': {'signed_curve25519': 100},
+        'device_unused_fallback_key_types': ['signed_curve25519'],
+        if (_pending.isNotEmpty) ..._pending.removeAt(0),
+      },
+    );
+  }
+
+  void goOffline() {
+    isOnline = false;
+    _syncs.add(null);
+  }
+
+  /// The client closes when an account does; the server lives on.
+  @override
+  void close() {}
+}
+
+extension FakeSession on ChatAccount {
+  Future<void> signInTo(FakeServer server) async {
+    await signIn(
+      await findServer('example.test'),
+      user: 'alice',
+      password: password,
+      deviceName: 'Test',
+    );
+    await reaches(AccountState.online);
+  }
+
+  /// A chat of Alice alone, encrypted only if [state] says so.
+  Future<void> receiveChat(
+    FakeServer server,
+    List<Map<String, Object?>> timeline, {
+    List<Map<String, Object?>> state = const [],
+  }) async {
+    server.pushRoom(
+      state: [
+        event('m.room.create', {}, stateKey: ''),
+        member(userId, name: 'Alice'),
+        event('m.room.name', {'name': 'Invented'}, stateKey: ''),
+        ...state,
+      ],
+      timeline: timeline,
+    );
+    await until(chatUpdates, () => chats, (chats) => chats.isNotEmpty);
+  }
+}
+
+var _events = 0;
+
+Map<String, Object?> event(
+  String type,
+  Map<String, Object?> content, {
+  String sender = userId,
+  String? stateKey,
+  Map<String, Object?>? unsigned,
+}) => {
+  'type': type,
+  'content': content,
+  'sender': sender,
+  'event_id': '\$event${_events++}',
+  'origin_server_ts': DateTime.now().millisecondsSinceEpoch,
+  'state_key': ?stateKey,
+  'unsigned': ?unsigned,
+};
+
+Map<String, Object?> member(String id, {String? name}) => event(
+  'm.room.member',
+  {'membership': 'join', 'displayname': ?name},
+  sender: id,
+  stateKey: id,
+);
+
+Map<String, Object?> encryption([String? algorithm = 'm.megolm.v1.aes-sha2']) =>
+    event('m.room.encryption', {'algorithm': ?algorithm}, stateKey: '');
+
+Map<String, Object?> text(String body, {String sender = userId}) => event(
+  'm.room.message',
+  {'msgtype': 'm.text', 'body': body},
+  sender: sender,
+);
