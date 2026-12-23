@@ -13,6 +13,12 @@ dependencies:
   app_core: any
   flutter:
     sdk: flutter
+  path: 1.9.1
+  # Approved in section 12 of the plan.
+  sodium: 4.1.5+1
+  sqflite_common_ffi: 2.4.7
+  sqlite3: 3.9.3
+  unorm_dart: 0.3.4
 
 dev_dependencies:
   flutter_test:
