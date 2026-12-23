@@ -649,6 +649,51 @@ void main() {
     expect(find.textContaining('Being deleted'), findsOneWidget);
   });
 
+  testApp('nothing waits in a chat that has ended', (tester) async {
+    final app = await open(
+      tester,
+      standard()
+        ..timelines['b'] = FakeTimeline([
+          message('late', sender: anna, delivery: Delivery.sending),
+        ]),
+    );
+    await app.tap(tile('Ben'));
+    expect(find.textContaining('Waiting to be sent'), findsOneWidget);
+    await app.account.endChat('b');
+    await app.settle();
+    expect(find.text('late'), findsOneWidget);
+    expect(find.textContaining('Waiting to be sent'), findsNothing);
+  });
+
+  testApp('a typed reason stays when the dialog is closed', (tester) async {
+    final app = await open(tester);
+    Future<void> toRemoval() async {
+      await app.tap(find.byType(AppTitlePill));
+      await app.tap(find.text('People'));
+      await app.tap(inDialog(find.text('Ben')).first);
+      await app.tap(find.text('Remove'));
+    }
+
+    await app.tap(tile('Harz'));
+    await toRemoval();
+    await tester.enterText(
+      inDialog(find.byType(EditableText)),
+      'We start again',
+    );
+    await app.settle();
+    for (
+      var i = 0;
+      i < 4 && find.byType(AppDialog).evaluate().isNotEmpty;
+      i++
+    ) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await app.settle();
+    }
+    expect(find.byType(AppDialog), findsNothing);
+    await toRemoval();
+    expect(inDialog(find.text('We start again')), findsOneWidget);
+  });
+
   testApp('Option writes letters on a Mac', (tester) async {
     final app = await open(tester);
     await app.tap(tile('Ben'));

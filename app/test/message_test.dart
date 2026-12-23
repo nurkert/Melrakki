@@ -484,6 +484,11 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await app.settle();
       expect(timeline.calls, ['react $id 🦔']);
+      // The next time it is there without a search.
+      expect(find.text('Recently used'), findsNothing);
+      await keys(app, LogicalKeyboardKey.keyR, alt: true);
+      await app.tap(find.bySemanticsLabel('More emoji'));
+      await app.until(() => find.text('Recently used').evaluate().isNotEmpty);
     });
 
     testApp('shows who did', (tester) async {

@@ -570,6 +570,7 @@ void main() {
     Future<void> open(
       WidgetTester tester, {
       AppearanceSettings settings = const AppearanceSettings(),
+      Widget child = const Text('Words'),
     }) async {
       await tester.pumpWidget(
         app(
@@ -583,7 +584,7 @@ void main() {
                   title: 'A question',
                   closeLabel: 'Close',
                   actions: [AppButton(label: 'Fine', onPressed: () {})],
-                  child: const Text('Words'),
+                  child: child,
                 ),
               ),
             ),
@@ -614,6 +615,38 @@ void main() {
       await tester.tapAt(const Offset(4, 4));
       await tester.pumpAndSettle();
       expect(find.text('Words'), findsNothing);
+    });
+
+    testWidgets('shows that it goes on, and nothing at the end', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        child: Column(
+          children: [
+            const Text('Words'),
+            for (var i = 0; i < 99; i++) Text('line $i'),
+          ],
+        ),
+      );
+      final edge = tester.getRect(
+        find.descendant(
+          of: find.byType(AppDialog),
+          matching: find.byType(AppScrollEdge),
+        ),
+      );
+      final area = tester.getRect(find.byType(SingleChildScrollView));
+      expect(edge.bottom, area.bottom);
+      expect(edge.height, greaterThan(16));
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -9999),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.text('line 98')).bottom,
+        lessThanOrEqualTo(edge.top),
+      );
     });
 
     testWidgets('does without motion and glass if asked', (tester) async {
