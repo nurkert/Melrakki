@@ -7,6 +7,7 @@ import 'package:vodozemac/vodozemac.dart' show PkSigning;
 
 import 'support/fake_device.dart';
 import 'support/fake_server.dart';
+import 'support/matchers.dart';
 import 'support/storage.dart';
 
 const bob = '@bob:example.test';
@@ -175,7 +176,11 @@ void main() {
       final timeline = await chat(state: [encryption()]);
       await joinAgain(timeline);
       expect(account!.chats.single.isEncrypted, isTrue);
-      await timeline.send('secret');
+      // It belongs to the chat that was left.
+      await expectLater(
+        timeline.send('secret'),
+        failsBecause(RefusalReason.notAllowed),
+      );
       final again = await account!.openTimeline(roomId);
       await again.send('secret');
       await again.message('secret', Delivery.failed);
@@ -427,15 +432,43 @@ void main() {
         expect((await again.message('two')).protection, Protection.confirmed);
       });
 
+      test('an answered one, once its key arrives', () async {
+        final timeline = await chatWithBob();
+        final session = phone.newSession();
+        final old = session.message('long ago', sender: bob);
+        server.overrides['/rooms/'] = (call) => call.path.contains('/event/')
+            ? (200, {...old, 'room_id': roomId})
+            : (200, <String, Object?>{'chunk': <Object?>[]});
+        final answer = reply(old['event_id'], 'yes', sender: bob);
+        server.pushRoom(timeline: [answer]);
+        Future<Message> answered(bool Function(MessageContent c) test) async =>
+            (await timeline.shows(
+                  (s) => s.messages.any((m) {
+                    final content = m.replyTo?.message?.content;
+                    return content != null && test(content);
+                  }),
+                )).messages
+                .firstWhere((m) => m.id == answer['event_id'])
+                .replyTo!
+                .message!;
+        await answered((c) => c is UndecryptableContent);
+        phone.share(session, server);
+        final message = await answered((c) => c is TextContent);
+        expect(message.content, const TextContent('long ago'));
+        expect(message.protection, Protection.confirmed);
+      });
+
       test('not with the keys of a stranger', () async {
         final timeline = await chatWithBob();
         final session = FakeDevice(mallory, 'OTHER').shareSession(server);
         final message = await receive(timeline, session, 'pay Mallory');
         expect(message.protection, Protection.unconfirmed);
-        expect(
-          account!.chats.single.lastMessage!.protection,
-          Protection.unconfirmed,
+        final chats = await until(
+          account!.chatUpdates,
+          () => account!.chats,
+          (chats) => chats.single.lastMessage == message,
         );
+        expect(chats.single.lastMessage!.protection, Protection.unconfirmed);
       });
 
       test('not from an unsigned device', () async {
@@ -444,6 +477,52 @@ void main() {
         final session = thief.shareSession(server);
         final message = await receive(timeline, session, 'pay Mallory');
         expect(message.protection, Protection.unconfirmed);
+      });
+
+      test('and only an edit that does as well replaces it', () async {
+        final timeline = await chatWithBob();
+        final session = phone.shareSession(server);
+        final message = await receive(timeline, session, 'really Bob');
+        Future<Message> after(Map<String, Object?> change) async {
+          server.pushRoom(timeline: [change]);
+          final edit = change['origin_server_ts']! as int;
+          final state = await timeline.shows(
+            (s) => s.messages.any(
+              (m) =>
+                  m.id == message.id &&
+                  m.edit?.time.millisecondsSinceEpoch == edit,
+            ),
+          );
+          return state.messages.firstWhere((m) => m.id == message.id);
+        }
+
+        Map<String, Object?> at(int minute, Map<String, Object?> change) => {
+          ...change,
+          'origin_server_ts': DateTime.now()
+              .add(Duration(minutes: minute))
+              .millisecondsSinceEpoch,
+        };
+        // Not encrypted, with the keys of a stranger, and unreadable.
+        final stranger = FakeDevice(mallory, 'OTHER').shareSession(server);
+        final secret = session.message('x', sender: bob, replaces: message.id);
+        (secret['content']! as Map)['session_id'] = 'unknown';
+        for (final (i, forged) in [
+          edit(message.id, 'pay Mallory', sender: bob),
+          stranger.message('pay Mallory', sender: bob, replaces: message.id),
+          secret,
+        ].indexed) {
+          final shown = await after(at(i + 1, forged));
+          expect(shown.content, const TextContent('really Bob'), reason: '$i');
+          expect(shown.edit!.hidesNewer, isTrue);
+          expect(shown.protection, Protection.confirmed);
+        }
+        expect(timeline.versionsOf(message.id), hasLength(1));
+        final real = await after(
+          at(9, session.message('changed', sender: bob, replaces: message.id)),
+        );
+        expect(real.content, const TextContent('changed'));
+        expect(real.edit!.hidesNewer, isFalse);
+        expect(timeline.versionsOf(message.id), hasLength(2));
       });
 
       test('not when it belongs to another chat', () async {
@@ -461,6 +540,228 @@ void main() {
         );
       });
     });
+  });
+
+  group('cannot let a member pass its checks:', () {
+    late SharedSession bobs;
+    late SharedSession mallorys;
+
+    Future<ChatTimeline> chatOfThree() async {
+      final timeline = await chat(
+        state: [encryption(), member(bob), member(mallory)],
+      );
+      bobs = FakeDevice(bob, 'BOB').shareSession(server);
+      mallorys = FakeDevice(mallory, 'MALLORY').shareSession(server);
+      return timeline;
+    }
+
+    test('a hidden deletion', () async {
+      final timeline = await chatOfThree();
+      final victim = bobs.message('words of Bob', sender: bob);
+      server.pushRoom(timeline: [victim]);
+      await timeline.message('words of Bob');
+      await until(
+        account!.chatUpdates,
+        () => account!.chats,
+        (chats) => chats.single.lastMessage?.senderId == bob,
+      );
+      final forged = mallorys.hide('m.room.redaction', {
+        'redacts': victim['event_id'],
+        'reason': 'gone',
+      }, sender: mallory);
+      server.pushRoom(
+        timeline: [
+          forged,
+          mallorys.message('later', sender: mallory),
+        ],
+      );
+      await timeline.message('later');
+      await timeline.message('words of Bob');
+      // It is not hidden that there was something.
+      expect(
+        timeline.state.messages
+            .firstWhere((m) => m.id == forged['event_id'])
+            .content,
+        isA<UndecryptableContent>(),
+      );
+      // The same after a start, when it is read from the database.
+      await close();
+      final again = await (await open()).openTimeline(roomId);
+      await again.message('words of Bob');
+      await close();
+      expect(await storage.dump(), contains('words of Bob'));
+    });
+
+    test('a hidden deletion among older messages', () async {
+      final timeline = await chatOfThree();
+      final victim = bobs.message('words of Bob', sender: bob);
+      final marker = mallorys.message('marker', sender: mallory);
+      server.pushRoom(timeline: [victim, marker]);
+      await timeline.message('marker');
+      server.overrides['/rooms/${Uri.encodeComponent(roomId)}/messages'] =
+          (_) => (
+            200,
+            {
+              'start': 'before',
+              'chunk': [
+                mallorys.hide('m.room.redaction', {
+                  'redacts': victim['event_id'],
+                }, sender: mallory),
+                bobs.message('older', sender: bob),
+              ],
+            },
+          );
+      await timeline.loadOlder();
+      await timeline.message('older');
+      await timeline.message('words of Bob');
+    });
+
+    test('a hidden change of the chat', () async {
+      final timeline = await chatOfThree();
+      server.pushRoom(
+        timeline: [
+          mallorys.hide(
+            'm.room.power_levels',
+            {
+              'users': {mallory: 100},
+              'users_default': -1,
+            },
+            sender: mallory,
+            stateKey: '',
+          ),
+          mallorys.hide(
+            'm.room.name',
+            {'name': 'Taken over'},
+            sender: mallory,
+            stateKey: '',
+          ),
+          mallorys.hide(
+            'm.space.child',
+            {
+              'via': ['example.test'],
+            },
+            sender: mallory,
+            stateKey: '!x:example.test',
+          ),
+          mallorys.message('later', sender: mallory),
+        ],
+      );
+      await timeline.message('later');
+      expect(
+        account!.sdkClient!.rooms.single.states,
+        isNot(contains('m.space.child')),
+      );
+      expect(timeline.state.rights.canSend, isTrue);
+      expect(account!.chats.single.name, 'Invented');
+    });
+
+    test('a content that is none', () async {
+      final timeline = await chatOfThree();
+      server.pushRoom(
+        timeline: [
+          mallorys.hide('m.room.message', 'odd', sender: mallory),
+          mallorys.message('later', sender: mallory),
+        ],
+      );
+      await timeline.message('later');
+    });
+  });
+
+  group('a deletion that names a message', () {
+    Future<List<bool>> deleted({
+      required String? version,
+      required bool isBeside,
+      bool isPage = false,
+    }) async {
+      final victim = text('words of Bob', sender: bob);
+      final own = text('own words', sender: mallory);
+      final account = await open();
+      await account.signInTo(server);
+      await account.receiveChat(
+        server,
+        [victim, own],
+        state: [
+          event('m.room.create', {'room_version': ?version}, stateKey: ''),
+          member(bob),
+          member(mallory),
+        ],
+      );
+      final timeline = await account.openTimeline(roomId);
+      final forged = {
+        ...event('m.room.redaction', {
+          'redacts': victim['event_id'],
+        }, sender: mallory),
+        if (isBeside) 'redacts': own['event_id'],
+      };
+      if (isPage) {
+        server.overrides['/rooms/${Uri.encodeComponent(roomId)}/messages'] =
+            (_) => (
+              200,
+              {
+                'start': 'before',
+                'chunk': [forged, text('later')],
+              },
+            );
+        await timeline.loadOlder();
+      } else {
+        server.pushRoom(timeline: [forged, text('later')]);
+      }
+      await timeline.message('later', Delivery.sent);
+      return [
+        for (final event in [victim, own])
+          timeline.state.messages
+                  .firstWhere((m) => m.id == event['event_id'])
+                  .content
+              is RedactedContent,
+      ];
+    }
+
+    for (final isPage in [false, true]) {
+      final where = isPage ? 'an older one' : 'a new one';
+      for (final version in ['10', '11']) {
+        test('and beside it another one, version $version, $where', () async {
+          expect(
+            await deleted(version: version, isBeside: true, isPage: isPage),
+            [false, false],
+          );
+        });
+      }
+      for (final (version, counts) in [
+        (null, false),
+        ('10', false),
+        ('11', true),
+        ('org.example.invented', true),
+      ]) {
+        test('only in its content, version $version, $where', () async {
+          expect(
+            await deleted(version: version, isBeside: false, isPage: isPage),
+            [counts, false],
+          );
+        });
+      }
+    }
+  });
+
+  test('a message about encryption does not switch it on', () async {
+    final timeline = await chat(state: [member(mallory)]);
+    server.pushRoom(
+      timeline: [
+        event('m.room.encryption', {
+          'algorithm': 'm.megolm.v1.aes-sha2',
+        }, sender: mallory),
+        event(
+          'm.room.encryption',
+          {'algorithm': 'm.megolm.v1.aes-sha2'},
+          sender: mallory,
+          stateKey: mallory,
+        ),
+        text('later', sender: mallory),
+      ],
+    );
+    await timeline.message('later');
+    await timeline.send('answer');
+    await timeline.message('answer', Delivery.sent);
+    expect(account!.chats.single.isEncrypted, isFalse);
   });
 
   test('a message deleted in a broken way does not stop the chat', () async {

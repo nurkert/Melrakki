@@ -4,7 +4,8 @@ import 'dart:async';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:matrix/matrix.dart' show EventId, RoomId, StateEvent, UserId;
+import 'package:matrix/matrix.dart'
+    show EventId, Membership, RoomId, StateEvent, UserId;
 
 import 'support/fake_server.dart';
 import 'support/matchers.dart';
@@ -135,6 +136,61 @@ void main() {
     );
   });
 
+  test('a name is shared as long as somebody else has it', () async {
+    const bob = '@bob:example.test';
+    const eve = '@eve:evil.test';
+    final first = text('from bob', sender: bob);
+    final timeline = await chat(
+      state: [member(bob, name: 'Bob')],
+      timeline: [first],
+    );
+    expect(timeline.state.messages.single.isNameShared, isFalse);
+    // Somebody comes later and takes the name.
+    server.pushRoom(
+      state: [member(eve, name: 'BOB')],
+      timeline: [
+        event('m.room.message', {
+          'msgtype': 'm.text',
+          'body': 'answer',
+          'm.relates_to': {
+            'm.in_reply_to': {'event_id': first['event_id']},
+          },
+        }, sender: eve),
+      ],
+    );
+    final both = await timeline.shows(
+      (s) => s.messages.length == 2 && s.messages.last.isNameShared,
+    );
+    expect(both.messages.first.isNameShared, isTrue);
+    expect(both.messages.first.replyTo!.message!.isNameShared, isTrue);
+    server.pushRoom(state: [member(eve, name: 'Eve')]);
+    final again = await timeline.shows(
+      (s) => s.messages.every((m) => !m.isNameShared),
+    );
+    expect(again.messages.first.senderName, 'Eve');
+    expect(again.messages.first.replyTo!.message!.isNameShared, isFalse);
+
+    // The SDK also takes in members without telling anybody.
+    server.overrides['/rooms/${Uri.encodeComponent(roomId)}/members'] = (_) => (
+      200,
+      {
+        'chunk': [
+          member(bob, name: 'Bob'),
+          member('@mallory:evil.test', name: 'bob'),
+        ],
+      },
+    );
+    await account!.sdkClient!.rooms.single.requestParticipants(
+      [Membership.join],
+      true,
+      true,
+      true,
+    );
+    server.pushRoom(timeline: [text('later', sender: eve)]);
+    await timeline.message('later');
+    expect(timeline.state.messages.last.isNameShared, isTrue);
+  });
+
   test('marks as read without telling the others', () async {
     final timeline = await chat(
       state: [member('@bob:example.test', name: 'Bob')],
@@ -142,9 +198,13 @@ void main() {
     );
     final newest = timeline.state.messages.first.id;
     await account!.markRead(roomId, tellOthers: false);
-    final body = server.calls
-        .lastWhere((c) => c.path.endsWith('/read_markers'))
-        .body;
+    // It is stored now and goes to the server after that.
+    bool isMark(Call c) => c.path.endsWith('/read_markers');
+    for (var i = 0; !server.calls.any(isMark); i++) {
+      expect(i, lessThan(1000), reason: 'the server is never told');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    final body = server.calls.lastWhere(isMark).body;
     expect(body['m.fully_read'], newest);
     expect(body['m.read.private'], newest);
     expect(body, isNot(contains('m.read')));
@@ -179,6 +239,8 @@ void main() {
     expect(sent().single.body, {
       'msgtype': 'm.text',
       'body': '/create @bob:example.test',
+      // Bob is not called because his name is in it.
+      'm.mentions': <String, Object?>{},
     });
   });
 
@@ -660,7 +722,7 @@ void main() {
       expect(database.supportsFileStoring, isFalse);
       expect(
         storage.directory.listSync().map((f) => f.path.split('/').last),
-        everyElement(matches(r'^matrix(_trust)?\.db(-wal|-shm)?$')),
+        everyElement(matches(r'^matrix(_trust|_work)?\.db(-wal|-shm)?$')),
       );
       expect(
         await database.getEventById(

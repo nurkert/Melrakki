@@ -1,0 +1,686 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
+
+import 'package:app_core/app_core.dart';
+
+const anna = '@anna:example.org';
+const ben = '@ben:example.org';
+const mira = '@mira:example.org';
+
+const _names = {anna: 'Anna', ben: 'Ben', mira: 'Mira'};
+
+/// [id] with an invented name.
+Person person(String id) =>
+    Person(id, _names[id] ?? id.substring(1).split(':').first);
+
+var _ids = 0;
+
+/// A new ID for anything.
+String newId(String prefix) => '$prefix${_ids++}';
+
+Message message(
+  String text, {
+  String sender = ben,
+  String? name,
+  DateTime? time,
+  Delivery? delivery,
+  Protection protection = Protection.confirmed,
+  MessageContent? content,
+  bool isNameShared = false,
+  MessageReference? replyTo,
+  MessageEdit? edit,
+  List<Reaction> reactions = const [],
+  List<ReadReceipt> readBy = const [],
+  bool mentionsMe = false,
+}) => Message(
+  id: newId('m'),
+  senderId: sender,
+  senderName: name ?? person(sender).name,
+  time: time ?? DateTime.now(),
+  isNameShared: isNameShared,
+  content: content ?? TextContent(text),
+  protection: protection,
+  delivery: delivery ?? (sender == anna ? Delivery.sent : null),
+  replyTo: replyTo,
+  edit: edit,
+  reactions: reactions,
+  readBy: readBy,
+  mentionsMe: mentionsMe,
+);
+
+/// What every part of the invented account can do: note what is called, wait,
+/// and fail.
+mixin FakeCalls {
+  final calls = <String>[];
+
+  /// What the next call fails with.
+  AccountFailure? failure;
+
+  /// With [AccountFailure.refused].
+  RefusalReason? reason;
+
+  /// Calls wait for this.
+  Future<void> delay = Future.value();
+
+  Future<void> call(String name) async {
+    calls.add(name);
+    await delay;
+    final now = failure;
+    final why = reason;
+    failure = reason = null;
+    if (now != null) throw AccountException(now, why);
+  }
+}
+
+/// Fails as an account does with what the user may not do.
+void require(
+  bool isAllowed, [
+  RefusalReason reason = RefusalReason.notAllowed,
+]) {
+  if (!isAllowed) throw AccountException.refused(reason);
+}
+
+/// What the server says to messages and changes.
+enum FakeAnswer {
+  accepts,
+
+  /// Nothing, as while offline: everything stays on its way.
+  waits,
+  refuses,
+}
+
+/// Something done with a message that the server has not accepted.
+final class _Change {
+  _Change(this.kind, this.messageId, this.text);
+
+  final String id = newId('c');
+  final time = DateTime.now();
+  final ChangeKind kind;
+
+  /// Follows the message when that gets its final ID.
+  String messageId;
+  final String? text;
+  bool hasFailed = false;
+
+  bool get isPin => kind == ChangeKind.pin || kind == ChangeKind.unpin;
+
+  PendingChange get shown => PendingChange(
+    id: id,
+    kind: kind,
+    delivery: hasFailed ? Delivery.failed : Delivery.sending,
+    text: text,
+  );
+}
+
+/// A conversation without a server. It keeps the rules of [ChatTimeline]:
+/// changes show at once, wait, fail and can be repeated, see [answer].
+final class FakeTimeline with FakeCalls implements ChatTimeline {
+  /// Newest first.
+  FakeTimeline(List<Message> messages, {List<Message> older = const []})
+    : _messages = [...messages],
+      _older = [...older] {
+    _show();
+  }
+
+  static const everything = ChatRights(
+    canSend: true,
+    canReact: true,
+    canDeleteOwn: true,
+    canDeleteOthers: true,
+    canPin: true,
+  );
+
+  /// As the server has them, and own ones that it does not have yet.
+  List<Message> _messages;
+  List<Message> _older;
+  final _changes = <_Change>[];
+  final _versions = <String, List<MessageVersion>>{};
+  final _pins = <String>[];
+  var _loadsPins = false;
+
+  /// Messages that are answered or pinned and not in the list. A pinned one
+  /// that is nowhere is missing.
+  final elsewhere = <String, Message>{};
+
+  List<RecipientIssue> _issues = const [];
+  List<Person> _typing = const [];
+  ChatRights _rights = everything;
+  String? _readUpTo;
+  bool _isMember = true;
+  Set<String> _ignored = const {};
+  FakeAnswer _answer = FakeAnswer.accepts;
+  final _states = StreamController<TimelineState>.broadcast();
+  int closes = 0;
+
+  @override
+  TimelineState state = TimelineState(
+    messages: const [],
+    hasOlder: false,
+    issues: const [],
+  );
+
+  @override
+  Stream<TimelineState> get states => _states.stream;
+
+  FakeAnswer get answer => _answer;
+
+  /// Also answers everything that waits.
+  set answer(FakeAnswer value) {
+    _answer = value;
+    _settle();
+    _show();
+  }
+
+  set messages(List<Message> value) => _set(() => _messages = [...value]);
+  set older(List<Message> value) => _set(() => _older = [...value]);
+  set issues(List<RecipientIssue> value) => _set(() => _issues = value);
+  set typing(List<Person> value) => _set(() => _typing = value);
+  set rights(ChatRights value) => _set(() => _rights = value);
+  set readUpTo(String? value) => _set(() => _readUpTo = value);
+  set isMember(bool value) => _set(() => _isMember = value);
+
+  /// People of whom nothing is shown.
+  set ignored(Set<String> value) => _set(() => _ignored = {...value});
+
+  /// The IDs of the pinned messages, the one pinned last at the end.
+  set pins(List<String> value) => _set(
+    () => _pins
+      ..clear()
+      ..addAll(value),
+  );
+
+  void _set(void Function() change) {
+    change();
+    _show();
+  }
+
+  void receive(Message message) =>
+      _set(() => _messages = [message, ..._messages]);
+
+  /// Somebody else has edited a message, or an own edit has arrived.
+  void changeText(String id, String text, {DateTime? time}) => _set(() {
+    final old = _stored(id)!;
+    final at = time ?? DateTime.now();
+    (_versions[old.key] ??= [
+      MessageVersion(old.content, old.time, old.protection),
+    ]).add(MessageVersion(TextContent(text), at, old.protection));
+    _replace(
+      old,
+      _with(old, content: TextContent(text), edit: MessageEdit(at)),
+    );
+  });
+
+  Message? _stored(String id) => _messages.where((m) => m.id == id).firstOrNull;
+
+  void _replace(Message old, Message next) =>
+      _messages = [for (final m in _messages) identical(m, old) ? next : m];
+
+  static Message _with(
+    Message m, {
+    String? id,
+    MessageContent? content,
+    Delivery? delivery,
+    MessageEdit? edit,
+    List<Reaction>? reactions,
+    List<PendingChange>? pending,
+  }) => Message(
+    id: id ?? m.id,
+    key: m.key,
+    senderId: m.senderId,
+    senderName: m.senderName,
+    isNameShared: m.isNameShared,
+    time: m.time,
+    content: content ?? m.content,
+    protection: m.protection,
+    delivery: delivery ?? m.delivery,
+    replyTo: m.replyTo,
+    edit: edit ?? m.edit,
+    mentionsMe: m.mentionsMe,
+    reactions: reactions ?? m.reactions,
+    readBy: m.readBy,
+    pending: pending ?? m.pending,
+  );
+
+  static Message _deleted(Message m, String? reason) => Message(
+    id: m.id,
+    key: m.key,
+    senderId: m.senderId,
+    senderName: m.senderName,
+    isNameShared: m.isNameShared,
+    time: m.time,
+    content: RedactedContent(
+      byId: anna,
+      byName: person(anna).name,
+      reason: reason,
+    ),
+    protection: Protection.unconfirmed,
+    delivery: m.delivery,
+    readBy: m.readBy,
+    pending: m.pending,
+  );
+
+  static List<Reaction> _react(
+    List<Reaction> before,
+    String symbol, {
+    required bool isMine,
+  }) {
+    final me = person(anna);
+    final isThere = before.any((r) => r.symbol == symbol);
+    return List.unmodifiable([
+      for (final r in before)
+        if (r.symbol != symbol)
+          r
+        else if (isMine || r.people.any((p) => p.id != anna))
+          Reaction(symbol, [
+            ...r.people.where((p) => p.id != anna),
+            if (isMine) me,
+          ], isMine: isMine),
+      if (isMine && !isThere) Reaction(symbol, [me], isMine: true),
+    ]);
+  }
+
+  /// [m] after [change].
+  static Message _after(Message m, _Change change) => switch (change.kind) {
+    ChangeKind.edit => _with(
+      m,
+      content: TextContent(change.text!),
+      edit: MessageEdit(change.time),
+    ),
+    ChangeKind.reaction => _with(
+      m,
+      reactions: _react(m.reactions, change.text!, isMine: true),
+    ),
+    ChangeKind.takeBackReaction => _with(
+      m,
+      reactions: _react(m.reactions, change.text!, isMine: false),
+    ),
+    ChangeKind.delete => _deleted(m, change.text),
+    ChangeKind.pin || ChangeKind.unpin => m,
+  };
+
+  Message _shown(Message stored) {
+    final changes = _changes.where((c) => c.messageId == stored.id).toList();
+    if (changes.isEmpty) return stored;
+    var result = stored;
+    for (final change in changes) {
+      if (!change.hasFailed) result = _after(result, change);
+    }
+    return _with(result, pending: [for (final c in changes) c.shown]);
+  }
+
+  void _show() {
+    if (_states.isClosed) return;
+    final before = {for (final m in state.messages) m.key: m};
+    final messages = [
+      for (final m in _messages)
+        if (!_ignored.contains(m.senderId))
+          // The same object as long as nothing about it has changed.
+          if (_shown(m) case final next)
+            before[next.key] == next ? before[next.key]! : next,
+    ];
+    final next = state.next(
+      messages: sameItems(messages, state.messages) ? null : messages,
+      hasOlder: _older.isNotEmpty,
+      issues: _issues,
+      typing: _typing,
+      pins: _pinned(),
+      rights: _isMember ? _rights : const ChatRights(),
+      readUpTo: _readUpTo,
+      isMember: _isMember,
+    );
+    if (identical(next.messages, state.messages) &&
+        next.hasOlder == state.hasOlder &&
+        sameItems(next.issues, state.issues) &&
+        sameItems(next.typing, state.typing) &&
+        sameItems(next.pins, state.pins) &&
+        next.rights == state.rights &&
+        next.readUpTo == state.readUpTo &&
+        next.isMember == state.isMember) {
+      return;
+    }
+    state = next;
+    _states.add(next);
+  }
+
+  /// [id] for a message that answers it, or as a pinned one.
+  MessageReference reference(String id, {bool isFetched = true}) {
+    final stored = _stored(id);
+    final found = stored == null
+        ? (isFetched ? elsewhere[id] : null)
+        : _shown(stored);
+    if (found == null) {
+      return MessageReference(
+        id,
+        isFetched ? ReferenceState.missing : ReferenceState.notLoaded,
+      );
+    }
+    return MessageReference(
+      id,
+      ReferenceState.found,
+      Message(
+        id: found.id,
+        key: found.key,
+        senderId: found.senderId,
+        senderName: found.senderName,
+        isNameShared: found.isNameShared,
+        time: found.time,
+        content: found.content,
+        protection: found.protection,
+        delivery: found.delivery,
+        edit: found.edit,
+        mentionsMe: found.mentionsMe,
+      ),
+    );
+  }
+
+  List<Pin> _pinned() {
+    final pinned = <String, PendingChange?>{for (final id in _pins) id: null};
+    for (final change in _changes.where((c) => c.isPin)) {
+      change.kind == ChangeKind.unpin && !change.hasFailed
+          ? pinned.remove(change.messageId)
+          : pinned[change.messageId] = change.shown;
+    }
+    return [
+      for (final (i, MapEntry(:key, :value)) in pinned.entries.indexed)
+        Pin(
+          reference(key, isFetched: _loadsPins || i == pinned.length - 1),
+          pending: value,
+        ),
+    ];
+  }
+
+  /// Gives the server's answer to everything that is on its way.
+  void _settle() {
+    if (_answer == FakeAnswer.waits) return;
+    final isAccepted = _answer == FakeAnswer.accepts;
+    for (final m in [..._messages]) {
+      if (m.delivery != Delivery.sending) continue;
+      final next = _with(
+        m,
+        // It gets its final ID from the server.
+        id: isAccepted ? newId('m') : null,
+        delivery: isAccepted ? Delivery.sent : Delivery.failed,
+      );
+      _replace(m, next);
+      if (_readUpTo == m.id) _readUpTo = next.id;
+      _rename(m.id, next.id);
+    }
+    for (final change in [..._changes]) {
+      if (change.hasFailed) continue;
+      if (!isAccepted) {
+        change.hasFailed = true;
+        continue;
+      }
+      _changes.remove(change);
+      final old = _stored(change.messageId);
+      // A test has taken the message away meanwhile.
+      if (old == null && !change.isPin) continue;
+      switch (change.kind) {
+        case ChangeKind.pin:
+          _pins
+            ..remove(change.messageId)
+            ..add(change.messageId);
+        case ChangeKind.unpin:
+          _pins.remove(change.messageId);
+        case ChangeKind.edit:
+          changeText(change.messageId, change.text!, time: change.time);
+        case ChangeKind.delete:
+          _versions.remove(old!.key);
+          _replace(old, _after(old, change));
+        case ChangeKind.reaction || ChangeKind.takeBackReaction:
+          _replace(old!, _after(old, change));
+      }
+    }
+  }
+
+  /// Changes of a message that was not sent follow it.
+  void _rename(String from, String to) {
+    for (final change in _changes) {
+      if (change.messageId == from) change.messageId = to;
+    }
+  }
+
+  void _add(ChangeKind kind, String messageId, [String? text]) {
+    _changes.add(_Change(kind, messageId, text));
+    _settle();
+    _show();
+  }
+
+  void _requireOpen() {
+    if (closes > 0 || _states.isClosed) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
+  }
+
+  void _requireKnownIdentities() {
+    if (_issues.any((i) => i.problem == RecipientProblem.identityChanged)) {
+      throw const AccountException(AccountFailure.identityChanged);
+    }
+  }
+
+  /// A message that something can be done with, as it shows now.
+  Message _present(String id, [bool Function(Message)? isAllowed]) {
+    final found = state.messages.where((m) => m.id == id).firstOrNull;
+    if (found == null || found.content is RedactedContent) {
+      throw const AccountException(AccountFailure.refused);
+    }
+    if (isAllowed != null && !isAllowed(found)) {
+      throw const AccountException(AccountFailure.refused);
+    }
+    return found;
+  }
+
+  @override
+  Future<void> loadOlder() async {
+    await call('loadOlder');
+    _set(() {
+      _messages = [..._messages, ..._older];
+      _older = [];
+    });
+  }
+
+  /// Storing a message waits for this.
+  Future<void> storing = Future.value();
+
+  @override
+  Future<void> send(String text, {String? replyTo}) async {
+    _requireOpen();
+    _requireKnownIdentities();
+    require(state.rights.canSend);
+    final answered = replyTo == null ? null : _present(replyTo);
+    await storing;
+    await call(answered == null ? 'send $text' : 'send $text > ${answered.id}');
+    receive(
+      message(
+        text,
+        sender: anna,
+        delivery: Delivery.sending,
+        replyTo: answered == null ? null : reference(answered.id),
+      ),
+    );
+    _settle();
+    _show();
+  }
+
+  @override
+  Future<void> edit(String messageId, String text) async {
+    _requireOpen();
+    _requireKnownIdentities();
+    final now = _present(messageId, state.canEdit);
+    if (text.trim().isEmpty) {
+      throw const AccountException(AccountFailure.refused);
+    }
+    await call('edit $messageId $text');
+    if (now.delivery == Delivery.failed) {
+      // Nobody has the first text.
+      final old = _stored(messageId)!;
+      _replace(
+        old,
+        _with(old, content: TextContent(text), delivery: Delivery.sending),
+      );
+      _settle();
+      return _show();
+    }
+    _changes.removeWhere(
+      (c) => c.messageId == messageId && c.kind == ChangeKind.edit,
+    );
+    if (_stored(messageId)!.content == TextContent(text)) return _show();
+    _add(ChangeKind.edit, messageId, text);
+  }
+
+  @override
+  List<MessageVersion> versionsOf(String messageId) {
+    final stored = _stored(messageId);
+    if (stored == null || stored.content is RedactedContent) return const [];
+    return [
+      ...?_versions[stored.key],
+      if (!_versions.containsKey(stored.key))
+        MessageVersion(stored.content, stored.time, stored.protection),
+      for (final c in _changes)
+        if (c.messageId == messageId &&
+            c.kind == ChangeKind.edit &&
+            !c.hasFailed)
+          MessageVersion(TextContent(c.text!), c.time, stored.protection),
+    ];
+  }
+
+  @override
+  Future<void> delete(String messageId, {String? reason}) async {
+    _requireOpen();
+    final now = _present(messageId, state.canDelete);
+    await call('delete $messageId $reason');
+    _changes.removeWhere((c) => c.messageId == messageId && !c.isPin);
+    if (now.isMine && now.delivery != Delivery.sent) {
+      return _set(() => _messages.removeWhere((m) => m.id == messageId));
+    }
+    _add(ChangeKind.delete, messageId, reason);
+  }
+
+  static final _letters = RegExp(r'[\p{L}\s]', unicode: true);
+
+  @override
+  Future<void> react(String messageId, String symbol) async {
+    _requireOpen();
+    _requireKnownIdentities();
+    final now = _present(messageId, state.canReact);
+    if (symbol.isEmpty || symbol.contains(_letters)) {
+      throw const AccountException(AccountFailure.refused);
+    }
+    await call('react $messageId $symbol');
+    if (now.reactions.any((r) => r.symbol == symbol && r.isMine)) return;
+    // Also one that failed, or that was being taken back.
+    final hadOne = _removeReactions(messageId, symbol);
+    if (hadOne && _hasReaction(messageId, symbol)) return _show();
+    _add(ChangeKind.reaction, messageId, symbol);
+  }
+
+  @override
+  Future<void> takeBackReaction(String messageId, String symbol) async {
+    _requireOpen();
+    _present(messageId);
+    await call('takeBackReaction $messageId $symbol');
+    _removeReactions(messageId, symbol);
+    if (!_hasReaction(messageId, symbol)) return _show();
+    _add(ChangeKind.takeBackReaction, messageId, symbol);
+  }
+
+  bool _hasReaction(String id, String symbol) =>
+      _stored(id)!.reactions.any((r) => r.symbol == symbol && r.isMine);
+
+  bool _removeReactions(String id, String symbol) {
+    final count = _changes.length;
+    _changes.removeWhere(
+      (c) =>
+          c.messageId == id &&
+          c.text == symbol &&
+          (c.kind == ChangeKind.reaction ||
+              c.kind == ChangeKind.takeBackReaction),
+    );
+    return _changes.length < count;
+  }
+
+  @override
+  Future<void> pin(String messageId) async {
+    _requireOpen();
+    _present(messageId, state.canPin);
+    await call('pin $messageId');
+    _changePin(ChangeKind.pin, messageId);
+  }
+
+  @override
+  Future<void> unpin(String messageId) async {
+    _requireOpen();
+    if (!state.rights.canPin) {
+      throw const AccountException(AccountFailure.refused);
+    }
+    await call('unpin $messageId');
+    _changePin(ChangeKind.unpin, messageId);
+  }
+
+  void _changePin(ChangeKind kind, String messageId) {
+    _changes.removeWhere((c) => c.messageId == messageId && c.isPin);
+    if (_pins.contains(messageId) == (kind == ChangeKind.pin)) return _show();
+    _add(kind, messageId);
+  }
+
+  @override
+  Future<void> report(String messageId, {String? reason}) async {
+    _requireOpen();
+    final found = state.messages.where((m) => m.id == messageId).firstOrNull;
+    if (found == null || !state.canReport(found)) {
+      throw const AccountException(AccountFailure.refused);
+    }
+    await call('report $messageId $reason');
+  }
+
+  @override
+  Future<void> loadPins() async {
+    _requireOpen();
+    await call('loadPins');
+    _set(() => _loadsPins = true);
+  }
+
+  @override
+  Future<void> setTyping(bool isTyping) => call('setTyping $isTyping');
+
+  @override
+  Future<void> retry(String id) async {
+    await call('retry $id');
+    final change = _changes.where((c) => c.id == id).firstOrNull;
+    final failed = _stored(id);
+    if (change != null) {
+      change.hasFailed = false;
+    } else if (failed?.delivery == Delivery.failed) {
+      _requireKnownIdentities();
+      _replace(failed!, _with(failed, delivery: Delivery.sending));
+    } else {
+      return;
+    }
+    _settle();
+    _show();
+  }
+
+  @override
+  Future<void> cancel(String id) async {
+    await call('cancel $id');
+    _set(() {
+      _changes.removeWhere((c) => c.id == id);
+      final unsent = _stored(id);
+      if (unsent == null || !unsent.isMine) return;
+      if (unsent.delivery == Delivery.sent) return;
+      _changes.removeWhere((c) => c.messageId == id);
+      _messages.removeWhere((m) => m.id == id);
+    });
+  }
+
+  /// Can be opened again.
+  @override
+  Future<void> close() async => closes++;
+
+  /// For good, because the user has left the chat.
+  Future<void> end() async {
+    isMember = false;
+    closes++;
+    await _states.close();
+  }
+}

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:app_matrix/native_library.dart';
+import 'package:app_matrix/pictures.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -54,7 +55,10 @@ final class AppEnvironment {
       File('${(await vaultDirectory()).parent.path}/brightness');
 
   static Future<ChatAccount> _openAccount(OpenDatabase openDatabase) =>
-      MatrixAccount.open(openDatabase: openDatabase);
+      MatrixAccount.open(
+        openDatabase: openDatabase,
+        preparePicture: redrawnPicture,
+      );
 }
 
 final environmentProvider = Provider((_) => const AppEnvironment());

@@ -308,7 +308,7 @@ void main() {
       account.timelines['a']!.receive(failed);
       final app = await open(tester, account);
       await app.tap(find.text('Ben Brandt'));
-      final timeline = account.timelines['a']!;
+      final timeline = account.timelines['a']!..answer = FakeAnswer.refuses;
       await app.tap(find.text('Send again'));
       expect(timeline.calls.last, 'retry ${failed.id}');
       await keys(tester, LogicalKeyboardKey.keyW, alt: true);
@@ -487,6 +487,7 @@ void main() {
       app.account.calls.clear();
       app.account.failure = AccountFailure.unreachable;
       app.account.timelines['b']!.receive(message('y', sender: mira));
+      app.account.changeChat('b', unread: 1);
       await app.settle();
       app.account.state = AccountState.online;
       await app.settle();
@@ -605,6 +606,24 @@ void main() {
         expect(bubble.semanticLabel, contains(id));
       }
     });
+  });
+
+  testApp('somebody who has left a chat with one person is named', (
+    tester,
+  ) async {
+    final account = twoChats();
+    final last = message('from Mira', sender: mira);
+    account.timelines['a'] = FakeTimeline([last, message('from Ben')]);
+    account.chats = [chat('a', name: 'Talk', contactId: ben, last: last)];
+    final app = await open(tester, account);
+    expect(find.textContaining('Mira'), findsOneWidget, reason: 'in the list');
+    await app.tap(find.text('Talk'));
+    final senders = {
+      for (final bubble in tester.widgetList<AppBubble>(find.byType(AppBubble)))
+        bubble.text: bubble.sender,
+    };
+    expect(senders['from Mira'], contains('Mira'));
+    expect(senders['from Ben'], isNull);
   });
 
   testApp('the search ends with what was found', (tester) async {

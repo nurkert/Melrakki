@@ -4,117 +4,76 @@ import 'dart:async';
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
 
+import 'action_queue.dart';
 import 'matrix_client.dart';
+import 'message_index.dart';
 import 'quiet.dart';
-
-const _shownTypes = {EventTypes.Message, EventTypes.Encrypted};
-const _textTypes = {MessageTypes.Text, MessageTypes.Notice, MessageTypes.Emote};
-
-/// The name a member chose, without what could hide something.
-String nameOf(Room room, String userId) {
-  final member = room.getState(EventTypes.RoomMember, userId);
-  final name = member?.content['displayname'];
-  final clean = name is String ? cleanName(name) : '';
-  return clean.isEmpty ? UserId(userId).localpart : clean;
-}
-
-/// The names in one chat at one moment. Members the server has not told about
-/// yet are missing.
-final class RoomNames {
-  RoomNames(this._room);
-
-  final Room _room;
-
-  /// How many members have a name that looks the same.
-  late final _counts = () {
-    final counts = <String, int>{};
-    for (final id in _room.states[EventTypes.RoomMember]?.keys ?? <String>[]) {
-      counts.update(
-        comparableName(nameOf(_room, id)),
-        (n) => n + 1,
-        ifAbsent: () => 1,
-      );
-    }
-    return counts;
-  }();
-
-  final _known = <String, (String, bool)>{};
-
-  /// The name of [userId], and whether it does not say who that is: somebody
-  /// else has it too, or it poses as an ID.
-  (String, bool) of(String userId) => _known.putIfAbsent(userId, () {
-    final name = nameOf(_room, userId);
-    final isShared =
-        (_counts[comparableName(name)] ?? 0) > 1 ||
-        name.contains(_idLike) && name != userId;
-    return (name, isShared);
-  });
-
-  static final _idLike = RegExp(r'@\S+:\S');
-}
-
-/// Null for events that are not messages.
-Message? toMessage(MatrixClient client, Event event, [RoomNames? names]) {
-  if (!_shownTypes.contains(event.type)) return null;
-  final (name, isShared) = event.senderId == client.userID
-      ? (nameOf(event.room, event.senderId), false)
-      : (names ?? RoomNames(event.room)).of(event.senderId);
-  return Message(
-    id: event.eventId,
-    senderId: event.senderId,
-    senderName: name,
-    isNameShared: isShared,
-    time: event.originServerTs,
-    content: event.redacted
-        ? const RedactedContent()
-        : event.type == EventTypes.Encrypted
-        ? const UndecryptableContent()
-        : _textTypes.contains(event.messageType)
-        ? TextContent(event.text)
-        : const UnsupportedContent(),
-    protection: client.protectionOf(event),
-    delivery: event.senderId != client.userID
-        ? null
-        : event.status.isError
-        ? Delivery.failed
-        : event.status.isSending
-        ? Delivery.sending
-        : Delivery.sent,
-  );
-}
+import 'untrusted.dart';
+import 'work_store.dart';
 
 final class MatrixTimeline implements ChatTimeline {
-  MatrixTimeline._(this._client, this._room, this._onClosed);
+  MatrixTimeline._(this._client, this._room, this._queue, this._onClosed)
+    : _index = MessageIndex(_client, _room, _queue);
+
+  /// The server is told again this often while somebody goes on writing.
+  static const _typingRepeat = Duration(seconds: 20);
+  static const _typingEnd = Duration(seconds: 30);
 
   final MatrixClient _client;
   final Room _room;
+  final ActionQueue _queue;
+  final MessageIndex _index;
   final void Function(MatrixTimeline) _onClosed;
   late final Timeline _timeline;
   final _subscriptions = <StreamSubscription<void>>[];
   Timer? _update;
   Future<void>? _loading;
 
+  List<RecipientIssue> _issues = const [];
+  List<String> _typing = const [];
+  Stopwatch? _ownTyping;
+  Future<void> _typingSent = Future.value();
+
+  var _isOpen = false;
+
+  /// The list of the index that [state] was made of.
+  List<Message>? _published;
+  var _loadsPins = false;
+  var _isFetching = false;
+
+  /// Messages that could not be fetched, until [_fetchPause] ends.
+  final _notFetched = <String>{};
+  Timer? _fetchPause;
+  var _fetchFailures = 0;
+  var _isOffline = false;
+  final _askedPeople = <String>{};
+
   /// Whether the database can have older messages than the timeline.
   var _hasStored = true;
   final _states = StreamController<TimelineState>.broadcast();
 
   @override
-  late TimelineState state;
+  TimelineState state = TimelineState(
+    messages: const [],
+    hasOlder: false,
+    issues: const [],
+  );
 
   static Future<MatrixTimeline> open(
     MatrixClient client,
     Room room, {
+    required ActionQueue queue,
     required void Function(MatrixTimeline) onClosed,
   }) async {
-    final result = MatrixTimeline._(client, room, onClosed);
+    final result = MatrixTimeline._(client, room, queue, onClosed);
     var ready = false;
     // In a transaction, so that no message is sent while the list is read. It
     // would be missing, as its ID changes.
     await client.store.transaction(() async {
       result._timeline = await room.getTimeline(
         // Once for all events that arrive together.
-        onUpdate: () => ready && !(result._update?.isActive ?? false)
-            ? result._update = Timer(Duration.zero, result._publish)
+        onUpdate: () => ready
+            ? result._update ??= Timer(Duration.zero, result._onTimer)
             : null,
       );
     });
@@ -124,15 +83,43 @@ final class MatrixTimeline implements ChatTimeline {
       ..add(
         client.onSyncStatus.stream
             .where((s) => s.status == SyncStatus.finished)
-            .listen((_) => result._publish()),
+            .listen((_) => result._onInStep()),
+      )
+      ..add(
+        client.onSyncStatus.stream
+            .where((s) => s.status == SyncStatus.error)
+            .listen((_) => result._onOffline()),
       )
       // After the SDK, which began to listen in `getTimeline`.
       ..add(
         client.onSync.stream
             .where((s) => s.rooms?.join?[room.id]?.timeline?.limited ?? false)
             .listen((_) => result._restoreUnsent()),
+      )
+      ..add(
+        client.onSync.stream
+            .map((s) => s.rooms?.join?[room.id])
+            .where((update) => update != null)
+            .listen((update) => result._onUpdate(update!)),
+      )
+      ..add(
+        room.onSessionKeyReceived.stream.listen((_) {
+          result._index.forgetUnreadable();
+          result._publish();
+        }),
+      )
+      ..add(
+        queue.changes
+            .where((id) => id == room.id)
+            .listen((_) => result._publish()),
       );
-    result._publish();
+    result
+      .._issues = result._findIssues()
+      .._index.update(result._timeline.events);
+    await result._loadPeople();
+    result
+      .._isOpen = true
+      .._publish();
     if (room.encrypted) unawaited(result._loadRecipients());
     return result;
   }
@@ -140,6 +127,62 @@ final class MatrixTimeline implements ChatTimeline {
   /// Members come late, and their devices only with the first message.
   Future<void> _loadRecipients() async {
     await _room.getUserDeviceKeys();
+    _issues = _findIssues();
+    _index.refreshNames();
+    _publish();
+  }
+
+  String get chatId => _room.id;
+
+  /// The user ignores other people than before.
+  void refreshIgnored() {
+    _typing = [
+      for (final id in _typing)
+        if (!_client.ignored.contains(id)) id,
+    ];
+    _index.refreshIgnored();
+    _publish();
+  }
+
+  void _onInStep() {
+    _issues = _findIssues();
+    _index.refreshProtection();
+    if (_isOffline) {
+      _isOffline = false;
+      _fetchFailures = 0;
+      // Unless the server has asked for it.
+      if (!_isLimited) _endFetchPause();
+    }
+    _publish();
+  }
+
+  void _onOffline() {
+    _isOffline = true;
+    // The server says only when the writing begins and ends, and the end would
+    // be missed.
+    _typing = const [];
+    _publish();
+  }
+
+  void _onUpdate(JoinedRoomUpdate update) {
+    final events = [...?update.state, ...?update.timeline?.events];
+    if (events.any((e) => e.type == EventTypes.RoomMember)) {
+      _index.refreshNames();
+    }
+    for (final ephemeral in update.ephemeral ?? const <BasicEvent>[]) {
+      if (ephemeral.type == 'm.receipt') _index.refreshReceipts();
+      if (ephemeral.type == 'm.typing') {
+        final ids = ephemeral.content['user_ids'];
+        _typing = [
+          if (ids is List)
+            for (final id in {...ids.whereType<String>()}.take(20))
+              if (id != _client.userID &&
+                  !_client.ignored.contains(id) &&
+                  id.isValidMatrixIdStrict())
+                id,
+        ];
+      }
+    }
     _publish();
   }
 
@@ -160,22 +203,172 @@ final class MatrixTimeline implements ChatTimeline {
   }
 
   void _publish() {
-    if (_states.isClosed) return;
-    final names = RoomNames(_room);
-    state = TimelineState(
-      messages: [
-        for (final event in _timeline.events)
-          if (!_client.isCancelled(event)) ?toMessage(_client, event, names),
-      ],
+    if (_states.isClosed || !_isOpen) return;
+    final before = state;
+    _index.update(_timeline.events);
+    final hasNewMessages = !identical(_published, _index.messages);
+    _published = _index.messages;
+    final next = before.next(
+      messages: hasNewMessages ? _index.messages : null,
       hasOlder:
           (_hasStored || _room.prev_batch != null) &&
           _timeline.events.lastOrNull?.type != EventTypes.RoomCreate,
-      issues: _client.isEncrypted(_room) ? _issues() : const [],
+      issues: _issues,
+      typing: [for (final id in _typing) _index.person(id)],
+      pins: _pins(),
+      rights: _rights,
+      readUpTo: _index.readUpTo,
+      isMember: _isMember,
     );
-    _states.add(state);
+    unawaited(_fetchWanted());
+    unawaited(_loadPeople());
+    if (!hasNewMessages &&
+        next.hasOlder == before.hasOlder &&
+        sameItems(next.issues, before.issues) &&
+        sameItems(next.typing, before.typing) &&
+        sameItems(next.pins, before.pins) &&
+        next.rights == before.rights &&
+        next.isMember == before.isMember &&
+        next.readUpTo == before.readUpTo) {
+      return;
+    }
+    state = next;
+    _states.add(next);
   }
 
-  List<RecipientIssue> _issues() => [
+  /// The SDK does not tell the room when it is left, which goes on saying that
+  /// the user is in it.
+  bool get _isMember => identical(_client.getRoomById(_room.id), _room);
+
+  ChatRights get _rights {
+    if (!_isMember) return const ChatRights();
+    final canDelete = _room.canSendEvent(EventTypes.Redaction);
+    return ChatRights(
+      canSend: _room.canSendDefaultMessages,
+      canReact: _room.canSendEvent(EventTypes.Reaction),
+      canDeleteOwn: canDelete,
+      canDeleteOthers: canDelete && _room.canRedact,
+      canPin: _room.canChangeStateEvent(EventTypes.RoomPinnedEvents),
+    );
+  }
+
+  List<Pin> _pins() {
+    final pinned = <String, PendingChange?>{
+      for (final id in pinnedIn(_room)) id: null,
+    };
+    for (final action in _queue.of(_room.id)) {
+      final isPin = action.kind == ActionKind.pin;
+      if (!isPin && action.kind != ActionKind.unpin) continue;
+      if (!isPin && !action.hasFailed) {
+        pinned.remove(action.target);
+        continue;
+      }
+      pinned[action.target] = PendingChange(
+        id: action.id,
+        kind: isPin ? ChangeKind.pin : ChangeKind.unpin,
+        delivery: action.hasFailed ? Delivery.failed : Delivery.sending,
+      );
+    }
+    return [
+      for (final (i, MapEntry(:key, :value)) in pinned.entries.indexed)
+        Pin(
+          _index.reference(key, isWanted: _loadsPins || i == pinned.length - 1),
+          pending: value,
+        ),
+    ];
+  }
+
+  /// One after the other, from the server of the account. Anybody can name
+  /// any number of messages that are nowhere, so a server that is in trouble
+  /// is asked less and less.
+  Future<void> _fetchWanted() async {
+    if (_isFetching || _fetchPause != null) return;
+    _isFetching = true;
+    Duration? limit;
+    try {
+      while (limit == null && !_states.isClosed) {
+        final ids = _index.wanted.difference(_notFetched);
+        if (ids.isEmpty) break;
+        // Together, as this reads all of the chat that is stored.
+        final edits = await _client.store.editsOf(_room, ids);
+        for (final id in ids) {
+          if (_states.isClosed) return;
+          try {
+            final message = await _client
+                .fetchMessage(_room, EventId(id), edits[id] ?? const [])
+                .timeout(const Duration(seconds: 35));
+            _index.addFetched(id, message);
+            _fetchFailures = 0;
+          } catch (e) {
+            _notFetched.add(id);
+            limit = limitOf(e);
+            if (limit != null) break;
+            // The others would fare no better.
+            if (failureOf(e) == AccountFailure.unreachable) {
+              _notFetched.addAll(ids);
+              break;
+            }
+            continue;
+          }
+          _update ??= Timer(Duration.zero, _onTimer);
+        }
+      }
+    } catch (_) {
+      return; // closed meanwhile
+    } finally {
+      _isFetching = false;
+    }
+    if (_states.isClosed || limit == null && _notFetched.isEmpty) return;
+    _isLimited = limit != null;
+    _fetchPause = Timer(limit ?? waitAfter(++_fetchFailures), () {
+      _endFetchPause();
+      _publish();
+    });
+  }
+
+  var _isLimited = false;
+
+  void _endFetchPause() {
+    _fetchPause?.cancel();
+    _fetchPause = null;
+    _notFetched.clear();
+    _isLimited = false;
+  }
+
+  void _onTimer() {
+    _update = null;
+    _publish();
+  }
+
+  /// The SDK keeps only a few members in memory.
+  Future<void> _loadPeople() async {
+    final unknown = _index.unknownPeople.difference(_askedPeople);
+    if (unknown.isEmpty) return;
+    _askedPeople.addAll(unknown);
+    try {
+      await _loadMembers(unknown);
+    } catch (_) {
+      return; // closed meanwhile
+    }
+    _index.refreshNames();
+    _publish();
+  }
+
+  Future<void> _loadMembers(Set<String> ids) async {
+    for (final id in ids) {
+      if (_room.getState(EventTypes.RoomMember, id) != null) continue;
+      if (await _client.store.getUser(UserId(id), _room) case final user?) {
+        // ignore: invalid_use_of_internal_member, as the SDK's own paging
+        _room.setState(user);
+      }
+    }
+  }
+
+  List<RecipientIssue> _findIssues() => [
+    if (_client.isEncrypted(_room)) ..._findIssuesOfPeople(),
+  ];
+
+  List<RecipientIssue> _findIssuesOfPeople() => [
     if (_client.changedIdentityOf(_client.userID!) case final key?)
       RecipientIssue(
         _client.userID!,
@@ -239,40 +432,235 @@ final class MatrixTimeline implements ChatTimeline {
         start: events.where((e) => e.status.isSent).length,
         limit: Room.defaultHistoryCount,
       );
-      for (final id in {for (final event in older) event.senderId}) {
-        if (_room.getState(EventTypes.RoomMember, id) != null) continue;
-        if (await store.getUser(id, _room) case final user?) {
-          // ignore: invalid_use_of_internal_member, as the SDK's own paging
-          _room.setState(user);
-        }
-      }
+      await _loadMembers({for (final event in older) event.senderId});
       _hasStored = older.isNotEmpty;
       events.addAll(older);
     });
     if (!_hasStored) await _client.loadHistory(_room);
+    _index.refreshNames();
     _publish();
   }
 
   @override
-  Future<void> send(String text) => quietly(() async {
+  Future<void> send(String text, {String? replyTo}) => quietly(() async {
     _requireKnownIdentities();
-    await _client.post(_room, {'msgtype': MessageTypes.Text, 'body': text});
+    if (!_rights.canSend) {
+      throw const AccountException.refused(RefusalReason.notAllowed);
+    }
+    final answered = replyTo == null ? null : _index.answerable(replyTo);
+    if (replyTo != null && answered == null) throw _refused;
+    unawaited(setTyping(false));
+    // Without the quote of the answered message that older apps expect: it
+    // would go on when that message is deleted.
+    await _client.post(_room, {
+      'msgtype': MessageTypes.Text,
+      'body': text,
+      // Always: without it everybody whose name is in the text is called.
+      'm.mentions': {
+        if (answered != null && answered.senderId != _client.userID)
+          'user_ids': [answered.senderId],
+      },
+      if (answered != null)
+        'm.relates_to': {
+          'm.in_reply_to': {'event_id': answered.eventId},
+        },
+    });
+  });
+
+  static const _refused = AccountException(AccountFailure.refused);
+
+  /// The event of a message that something can be done with.
+  Event _present(String messageId) {
+    _requireOpen();
+    final message = _index.message(messageId);
+    final event = _index.messageEvent(messageId);
+    if (event == null || message?.content is RedactedContent) throw _refused;
+    return event;
+  }
+
+  @override
+  Future<void> edit(String messageId, String text) => quietly(() async {
+    final event = _present(messageId);
+    final message = _index.message(messageId)!;
+    _requireKnownIdentities();
+    if (!state.canEdit(message) || text.trim().isEmpty) throw _refused;
+    final type = event.messageType;
+    final unsent = _index.unsentRelations(messageId, onlyEdits: true);
+    if (event.status.isError) {
+      // Nobody has the first text.
+      await _client.postAgain(
+        event,
+        content: {
+          for (final key in ['m.mentions', 'm.relates_to'])
+            key: ?event.content[key],
+          'msgtype': type,
+          'body': text,
+        },
+      );
+      return _cancelAll(unsent);
+    }
+    if (unsent.isEmpty && message.content == TextContent(text)) return;
+    // The new one first: nothing is lost if the program ends in between.
+    await _client.post(_room, {
+      'msgtype': type,
+      'body': '* $text',
+      // Whoever was named by the message is not called again.
+      'm.mentions': <String, Object?>{},
+      'm.new_content': {
+        'msgtype': type,
+        'body': text,
+        'm.mentions': ?event.content['m.mentions'],
+      },
+      'm.relates_to': {
+        'rel_type': RelationshipTypes.edit,
+        'event_id': event.eventId,
+      },
+    });
+    await _cancelAll(unsent);
   });
 
   @override
-  Future<void> retry(String messageId) => quietly(() async {
-    _requireKnownIdentities();
-    final event = await _unsent(messageId);
-    if (event != null && event.status.isError) await _client.postAgain(event);
+  List<MessageVersion> versionsOf(String messageId) =>
+      _index.versionsOf(messageId);
+
+  @override
+  Future<void> delete(String messageId, {String? reason}) => quietly(() async {
+    final event = _present(messageId);
+    if (!state.canDelete(_index.message(messageId)!)) throw _refused;
+    await _cancelAll(_index.unsentRelations(messageId));
+    if (!event.status.isSent) return _cancelAll([event]);
+    final words = cleanText(reason, maxReason).trim();
+    await _queue.add(
+      _room.id,
+      ActionKind.delete,
+      target: event.eventId,
+      value: words.isEmpty ? null : words,
+    );
   });
 
   @override
-  Future<void> cancel(String messageId) => quietly(() async {
-    final event = await _unsent(messageId);
-    if (event == null) return;
-    await _client.cancel(_room, event.eventId);
+  Future<void> react(String messageId, String symbol) => quietly(() async {
+    final event = _present(messageId);
+    _requireKnownIdentities();
+    if (!state.rights.canReact || !isSingleSymbol(symbol)) throw _refused;
+    final own = _index.ownReactions(messageId, symbol);
+    if (own.isNotEmpty) {
+      return _postFailedAgain(own);
+    }
+    final gone = _index.ownReactions(messageId, symbol, takenBack: true);
+    if (await _queue.keepReaction(_room.id, gone.map((e) => e.eventId))) {
+      return;
+    }
+    await _client.post(_room, {
+      'm.relates_to': {
+        'rel_type': RelationshipTypes.reaction,
+        'event_id': event.eventId,
+        'key': symbol,
+      },
+    }, type: EventTypes.Reaction);
+  });
+
+  @override
+  Future<void> takeBackReaction(String messageId, String symbol) =>
+      quietly(() async {
+        _present(messageId);
+        for (final event in _index.ownReactions(messageId, symbol)) {
+          event.status.isSent
+              ? await _queue.add(
+                  _room.id,
+                  ActionKind.takeBackReaction,
+                  target: event.eventId,
+                )
+              : await _cancelAll([event]);
+        }
+      });
+
+  @override
+  Future<void> pin(String messageId) => quietly(() async {
+    final event = _present(messageId);
+    if (!state.canPin(_index.message(messageId)!)) throw _refused;
+    await _queue.add(_room.id, ActionKind.pin, target: event.eventId);
+  });
+
+  @override
+  Future<void> unpin(String messageId) => quietly(() async {
+    _requireOpen();
+    final id = _index.messageEvent(messageId)?.eventId ?? messageId;
+    if (!state.rights.canPin || !isEventId(id)) throw _refused;
+    await _queue.add(_room.id, ActionKind.unpin, target: id);
+  });
+
+  @override
+  Future<void> report(String messageId, {String? reason}) => quietly(() async {
+    _requireOpen();
+    final event = _index.messageEvent(messageId);
+    if (event == null || !state.canReport(_index.message(messageId)!)) {
+      throw _refused;
+    }
+    await _client
+        .reportEvent(
+          _room.id,
+          event.eventId,
+          reason: cleanLines(reason, maxReason) ?? '',
+        )
+        .timeout(const Duration(seconds: 35));
+  });
+
+  @override
+  Future<void> loadPins() => quietly(() async {
+    _requireOpen();
+    _loadsPins = true;
     _publish();
   });
+
+  @override
+  Future<void> setTyping(bool isTyping) => quietly(() async {
+    if (_states.isClosed) return;
+    final since = _ownTyping?.elapsed;
+    if (isTyping ? since != null && since < _typingRepeat : since == null) {
+      return;
+    }
+    _ownTyping = isTyping ? (Stopwatch()..start()) : null;
+    // In order, or a late "is writing" would stay.
+    _typingSent = _typingSent
+        .then(
+          (_) => _room.setTyping(isTyping, timeout: _typingEnd.inMilliseconds),
+        )
+        .onError((_, _) {});
+  });
+
+  @override
+  Future<void> retry(String id) => quietly(() async {
+    if (await _queue.retry(id)) return;
+    _requireKnownIdentities();
+    final event = await _unsent(id);
+    if (event == null || !event.status.isError) return;
+    final changes = _index.unsentRelations(id);
+    await _client.postAgain(event);
+    // They failed because of the message.
+    await _postFailedAgain(changes);
+  });
+
+  Future<void> _postFailedAgain(List<Event> events) async {
+    for (final event in events) {
+      if (event.status.isError) await _client.postAgain(event);
+    }
+  }
+
+  @override
+  Future<void> cancel(String id) => quietly(() async {
+    if (await _queue.cancel(id)) return;
+    final event = await _unsent(id);
+    if (event == null) return;
+    await _cancelAll([..._index.unsentRelations(id), event]);
+  });
+
+  Future<void> _cancelAll(List<Event> events) async {
+    for (final event in events) {
+      await _client.cancel(_room, event.eventId);
+    }
+    _publish();
+  }
 
   /// From the database, because the SDK's list has holes at times.
   Future<Event?> _unsent(String messageId) async {
@@ -282,10 +670,14 @@ final class MatrixTimeline implements ChatTimeline {
         : event;
   }
 
-  void _requireKnownIdentities() {
+  void _requireOpen() {
     if (_states.isClosed) {
       throw const AccountException(AccountFailure.wrongState);
     }
+  }
+
+  void _requireKnownIdentities() {
+    _requireOpen();
     if (_client.hasChangedIdentity(_room)) {
       throw const AccountException(AccountFailure.identityChanged);
     }
@@ -294,8 +686,10 @@ final class MatrixTimeline implements ChatTimeline {
   @override
   Future<void> close() async {
     if (_states.isClosed) return;
+    if (_ownTyping != null) unawaited(setTyping(false));
     _timeline.cancelSubscriptions();
     _update?.cancel();
+    _fetchPause?.cancel();
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }

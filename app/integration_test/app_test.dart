@@ -11,6 +11,7 @@ import 'package:app/src/app.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
 import 'package:app_matrix/app_matrix.dart';
+import 'package:app_matrix/pictures.dart';
 import 'package:app_matrix/testing.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
@@ -143,6 +144,8 @@ void main() {
     await app.waitFor(find.text('$marker one'));
     await app.waitFor(find.text('$marker two'));
     expect(find.text('$marker draft'), findsOneWidget);
+    // Long enough for tool/check_accessibility.swift to read this screen.
+    await tester.pump(const Duration(seconds: 2));
     await app.send('$marker three');
     await app.waitFor(find.text('Waiting to be sent'), isGone: true);
     expect(find.text('Not sent'), findsNothing);
@@ -212,6 +215,7 @@ final class _App {
           openVault: (prompt) => platformVault(vaultFolder, prompt),
           openAccount: (openDatabase) => MatrixAccount.open(
             openDatabase: openDatabase,
+            preparePicture: redrawnPicture,
             // Only the throwaway server on this computer has no certificate.
             allowLoopbackHttp: true,
           ),
@@ -229,6 +233,10 @@ final class _App {
     // what was in a field before.
     tester.testTextInput.register();
     addTearDown(tester.testTextInput.unregister);
+    // Somebody may work in other windows meanwhile. When this one is left, the
+    // field loses the keyboard, and what the test types next is lost.
+    SystemChannels.lifecycle.setMessageHandler((_) async => null);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,

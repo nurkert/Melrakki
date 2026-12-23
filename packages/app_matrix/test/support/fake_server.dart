@@ -53,6 +53,8 @@ final class FakeServer extends BaseClient {
     List<Map<String, Object?>> state = const [],
     List<Map<String, Object?>> timeline = const [],
     List<String>? heroes,
+    int? unread,
+    int? highlights,
 
     /// Set when messages before [timeline] were left out.
     String? gapFrom,
@@ -67,6 +69,11 @@ final class FakeServer extends BaseClient {
               'm.invited_member_count': 0,
               'm.heroes': ?heroes,
             },
+            if (unread != null || highlights != null)
+              'unread_notifications': {
+                'notification_count': unread ?? 0,
+                'highlight_count': highlights ?? 0,
+              },
             'state': {'events': state},
             'timeline': {
               'events': timeline,
@@ -77,6 +84,79 @@ final class FakeServer extends BaseClient {
         },
       },
     });
+  }
+
+  /// What is not kept as an event, such as who is writing.
+  void pushEphemeral(String type, Map<String, Object?> content) =>
+      _pushOther('ephemeral', type, content);
+
+  void pushAccountData(String type, Map<String, Object?> content) =>
+      _pushOther('account_data', type, content);
+
+  void _pushOther(String part, String type, Map<String, Object?> content) =>
+      push({
+        'rooms': {
+          'join': {
+            roomId: {
+              part: {
+                'events': [
+                  {'type': type, 'content': content},
+                ],
+              },
+            },
+          },
+        },
+      });
+
+  /// An invitation as [inviter]'s server describes it.
+  void pushInvite({
+    String chat = '!invited:example.test',
+    String inviter = '@bob:example.test',
+    bool isDirect = false,
+    List<Map<String, Object?>> state = const [],
+  }) => push({
+    'rooms': {
+      'invite': {
+        chat: {
+          'invite_state': {
+            'events': [
+              ...state,
+              {
+                'type': 'm.room.member',
+                'sender': inviter,
+                'state_key': userId,
+                'content': {'membership': 'invite', 'is_direct': isDirect},
+              },
+            ],
+          },
+        },
+      },
+    },
+  });
+
+  /// Something for a chat that is not [roomId].
+  void pushOther(
+    String part,
+    String chat, [
+    Map<String, Object?> update = const {},
+  ]) => push({
+    'rooms': {
+      part: {chat: update},
+    },
+  });
+
+  /// Has every state that is set come back with the next sync, as a real
+  /// server does.
+  void echoState() {
+    overrides['/rooms/${Uri.encodeComponent(roomId)}/state/'] = (call) {
+      if (call.method != 'PUT') {
+        return (404, {'errcode': 'M_NOT_FOUND'});
+      }
+      final type = Uri.decodeComponent(call.path.split('/')[4]);
+      final set = event(type, call.body, stateKey: '');
+      pushRoom(timeline: [set]);
+      return (200, {'event_id': set['event_id']!});
+    };
   }
 
   /// The SDK then deletes the chat and everything it knew about it.
@@ -104,7 +184,10 @@ final class FakeServer extends BaseClient {
     final bytes = await request.finalize().toBytes();
     final Call call = (
       method: request.method,
-      path: request.url.path.replaceFirst('/_matrix/client/v3', ''),
+      path: request.url.path.replaceFirst(
+        RegExp(r'^/_matrix/client/v[13]'),
+        '',
+      ),
       url: request.url,
       body: bytes.isEmpty
           ? {}
@@ -201,7 +284,16 @@ final class FakeServer extends BaseClient {
     if (path.endsWith('/filter')) return (200, {'filter_id': 'filter'});
     if (path == '/createRoom') return (200, {'room_id': roomId});
     if (path.endsWith('/members')) return (200, {'chunk': _members});
-    if (path.contains('/send/')) {
+    if (path.contains('/relations/')) {
+      return (200, {'chunk': <Object?>[]});
+    }
+    if (path.contains('/event/') ||
+        path.contains('/state/') && method == 'GET') {
+      return (404, {'errcode': 'M_NOT_FOUND'});
+    }
+    if (path.contains('/send/') ||
+        path.contains('/state/') ||
+        path.contains('/redact/')) {
       return (200, {'event_id': '\$${path.split('/').last}'});
     }
     return (200, <String, Object?>{});
@@ -235,9 +327,12 @@ final class FakeServer extends BaseClient {
     _syncs.add(null);
   }
 
-  /// The client closes when an account does; the server lives on.
+  /// The client closes when an account does; the server lives on. What it still
+  /// waits for ends, so that it takes nothing meant for the next one.
   @override
-  void close() {}
+  void close() {
+    if (_pending.isEmpty) _syncs.add(null);
+  }
 }
 
 extension FakeSession on ChatAccount {
@@ -303,3 +398,50 @@ Map<String, Object?> text(String body, {String sender = userId}) => event(
   {'msgtype': 'm.text', 'body': body},
   sender: sender,
 );
+
+Map<String, Object?> edit(
+  Object? target,
+  String body, {
+  String sender = userId,
+}) => event('m.room.message', {
+  'msgtype': 'm.text',
+  'body': '* $body',
+  'm.new_content': {'msgtype': 'm.text', 'body': body},
+  'm.relates_to': {'rel_type': 'm.replace', 'event_id': target},
+}, sender: sender);
+
+Map<String, Object?> reaction(
+  Object? target,
+  Object? symbol, {
+  String sender = userId,
+}) => event('m.reaction', {
+  'm.relates_to': {
+    'rel_type': 'm.annotation',
+    'event_id': target,
+    'key': symbol,
+  },
+}, sender: sender);
+
+Map<String, Object?> reply(
+  Object? target,
+  String body, {
+  String sender = userId,
+}) => event('m.room.message', {
+  'msgtype': 'm.text',
+  'body': body,
+  'm.relates_to': {
+    'm.in_reply_to': {'event_id': target},
+  },
+}, sender: sender);
+
+Map<String, Object?> redaction(
+  Object? target, {
+  String sender = userId,
+  Object? reason,
+}) => {
+  ...event('m.room.redaction', {
+    'redacts': target,
+    'reason': ?reason,
+  }, sender: sender),
+  'redacts': target,
+};
