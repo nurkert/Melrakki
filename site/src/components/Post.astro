@@ -1,0 +1,14 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The letter box in front of the house. Its flag is up when there is a name on it.
+interface Props { full: boolean }
+const { full } = Astro.props;
+---
+<svg class="post" viewBox="0 0 48 72" aria-hidden="true">
+  <rect x="20" y="36" width="7" height="36" fill="var(--fur-deep)"/>
+  <path fill="var(--fur-shade)" d="M14 14H34A11 11 0 0 1 45 25V42H14Z"/>
+  <path fill="var(--fur-light)" d="M2 26A12 12 0 0 1 26 26V42H2Z"/>
+  <path fill="none" stroke="var(--scene-ink)" stroke-width="3" stroke-linecap="round" d="M9 28H19"/>
+  <path fill="none" stroke="var(--fur-white)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" d="M13 13H34A11 11 0 0 1 44 20"/>
+  <g transform={full ? undefined : 'rotate(90 36 33)'}><rect x="34.500" y="4" width="3" height="31" rx="1.500" fill="var(--scene-ink)"/><path fill={full ? 'var(--lane-4)' : 'var(--fur-deep)'} d="M37 4H46V13H37Z"/></g>
+</svg>

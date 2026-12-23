@@ -1,0 +1,141 @@
+{
+  "chrome": {
+    "security": "Sicherheit",
+    "source": "Quelltext",
+    "day": "Tag oder Nacht",
+    "language": "Deutsch",
+    "skip": "Zum Inhalt",
+    "nav": "Seite",
+    "languages": "Sprache",
+    "downloads": "Downloads",
+    "footer": "Fußzeile",
+    "imprint": "Impressum",
+    "privacy": "Datenschutz",
+    "invented": "Alle Namen, Nachrichten und Preise in den Beispielen sind erfunden."
+  },
+  "meta": {
+    "home": "{short} bringt Chats und E-Mails in eine App. Quelloffen, in Entwicklung.",
+    "imprint": "Wer hinter der Webseite von {name} steht.",
+    "privacy": "Was beim Besuch der Webseite von {name} passiert und was nicht."
+  },
+  "hero": {
+    "lede": ["War das auf WhatsApp?", "Oder in einer Mail?", "Egal.", "Hier ist es einfach euer Gespräch."],
+    "status": "{short} ist in Entwicklung und noch nicht erschienen. Diese Seite zeigt, was für Version 0.1.0 geplant ist."
+  },
+  "chat": {
+    "title": "Ein Mensch, eine Unterhaltung",
+    "text": "Lena schreibt über WhatsApp und schickt den Vertrag per E‑Mail. In {short} steht beides beieinander. Die Linie am Rand zeigt, woher eine Nachricht kam und welchen Weg deine Antwort nimmt.",
+    "try": "Öffne die Mail oder schreib eine Antwort. Tippe doppelt auf eine Nachricht, um ein Herz zu setzen.",
+    "services": "WhatsApp und E‑Mail",
+    "example": "Beispiel einer Unterhaltung",
+    "first": "Hast du den Mietvertrag schon gesehen?",
+    "second": "Noch nicht, schickst du ihn mir?",
+    "mailKind": "Verschlüsselte Mail",
+    "mailTitle": "Entwurf Mietvertrag",
+    "mailText": "Hier der Entwurf vom Vermieter. Schau dir bitte Paragraf 4 an.",
+    "mailMore": "Da geht es um die Nebenkosten. Die Pauschale kommt mir hoch vor. Wenn für dich alles passt, unterschreiben wir am Freitag.",
+    "mailSigned": "Mit OpenPGP verschlüsselt und signiert",
+    "mailFile": "Mietvertrag.pdf",
+    "third": "Bin um sieben da",
+    "route": "Weg der Antwort",
+    "lease": "Mietvertrag",
+    "message": "Nachricht",
+    "send": "Senden",
+    "draft1": "Nachricht über WhatsApp",
+    "draft2": "Mail zu Mietvertrag",
+    "sentHead": "Mail an Lena",
+    "sentTitle": "Re: Entwurf Mietvertrag"
+  },
+  "order": {
+    "title": "Drei Mails, eine Bestellung",
+    "text": "Bestätigung, Versand, Zustellung: {short} erkennt Mails, die zusammengehören, und schlägt eine Karte vor. Du entscheidest. Die Mails bleiben erhalten.",
+    "shop": "Laden am Hafen",
+    "monday": "Mo",
+    "confirmed": "Danke für deine Bestellung",
+    "shipped": "Dein Paket ist unterwegs",
+    "arrived": "Dein Paket ist da",
+    "hint": "Diese Mails gehören zu einer Bestellung.",
+    "combine": "Zusammenfassen",
+    "state": "Zugestellt",
+    "when": "Heute um 11:26, Haustür",
+    "item": "Emaillebecher, 2 Stück",
+    "price": "24,00 €",
+    "split": "3 Mails ansehen"
+  },
+  "server": {
+    "title": "Deine Chats laufen auf deinem Server zusammen",
+    "text": "{short} baut auf Matrix auf, einem offenen Standard für Nachrichten. Für WhatsApp, Signal, Telegram, Instagram und Messenger brauchst du einen eigenen Matrix-Server mit Brücken. Das sind kleine Programme, die diese Dienste anbinden. Eine Anleitung dazu ist geplant.",
+    "bridges": "Brücken sind inoffiziell. Ein Dienst kann dein Konto deshalb sperren. {short} warnt dich davor, verhindern kann es das nicht. E‑Mails holt die App direkt aus deinem Postfach."
+  },
+  "security": {
+    "title": "Was {short} schützt und was nicht",
+    "note": "So ist es für Version 0.1.0 geplant.",
+    "list": "Beispiel der Chatliste",
+    "lock": "Sperren",
+    "mira": "Ich bringe das Raclette mit",
+    "parcel": "Zugestellt: Emaillebecher",
+    "jonas": "Perfekt, danke dir",
+    "utilities": "Stadtwerke",
+    "invoice": "Rechnung Dezember, 64,20 €",
+    "lockedTitle": "{short} ist gesperrt",
+    "lockedText": "Deine Nachrichten liegen verschlüsselt auf diesem Gerät.",
+    "unlock": "Entsperren",
+    "protected": "Geschützt",
+    "protected1": "Neue Chats sind ab der ersten Nachricht verschlüsselt.",
+    "protected2": "Nachrichten, Mails und Schlüssel speichert {short} auf dem Gerät nur verschlüsselt. Du entsperrst sie mit Gesicht, Finger, Passwort oder Wiederherstellungsschlüssel.",
+    "protected3": "Mails führen keine Skripte aus. Fremde Bilder lädt {short} erst, wenn du es willst. OpenPGP ist eingebaut.",
+    "protected4": "Für die Verschlüsselung nutzt {short} nur bewährte, öffentliche Bibliotheken. Nutzungsdaten sammelt es nicht.",
+    "limits": "Grenzen",
+    "limits1": "Eine Brücke entschlüsselt Nachrichten auf deinem Server, um sie weiterzugeben. Solche Chats sind bis zur Brücke gesichert, nicht durchgehend.",
+    "limits2": "Wer dein Gerät kontrolliert, während {short} offen ist, kann mitlesen. Das kann keine App verhindern.",
+    "limits3": "Versteckten Text in Mails erkennt {short} oft, aber nicht immer.",
+    "limits4": "Unabhängig geprüft ist {short} noch nicht. Das ist vor Version 1.0 geplant."
+  },
+  "systems": {
+    "title": "Noch gibt es nichts herunterzuladen",
+    "text": "Version 0.1.0 erscheint zuerst als Paket für Debian und Ubuntu. Danach folgen die anderen Systeme.",
+    "linux": "in Entwicklung, kommt zuerst",
+    "mac": "in Entwicklung",
+    "iosName": "iPhone und iPad",
+    "ios": "in Entwicklung",
+    "laterName": "Windows und Android",
+    "later": "in Entwicklung, etwas später"
+  },
+  "source": {
+    "title": "Der Quelltext ist offen",
+    "text": "{short} steht unter der AGPL‑3.0. Du darfst den Quelltext lesen, ändern und weitergeben. Wer eine geänderte Fassung verbreitet oder als Dienst anbietet, muss auch ihren Quelltext offenlegen.",
+    "button": "Quelltext auf GitHub"
+  },
+  "ending": {
+    "title": "{short} heißt Polarfuchs",
+    "text": "Das Wort ist isländisch. In Finnland erzählt man von einem Fuchs, der mit dem Schweif über den Schnee fegt und so das Nordlicht an den Himmel wirft."
+  },
+  "imprint": {
+    "title": "Impressum",
+    "lede": "Wer hinter dieser Seite steht und wie du Kontakt aufnimmst.",
+    "noneLede": "Hier wohnt noch niemand.",
+    "noneTitle": "Diese Fassung",
+    "none": "Diese Fassung der Seite wurde ohne Impressum gebaut. Sie ist eine Vorschau oder die Kopie von jemandem, der noch keins eingetragen hat.",
+    "forkTitle": "Du veröffentlichst sie selbst?",
+    "fork": "Dann setze beim Bauen die Variable IMPRINT_URL auf die Adresse deines eigenen Impressums. Sein Text erscheint danach hier. Das Impressum des ursprünglichen Projekts gilt für deine Fassung nicht."
+  },
+  "privacy": {
+    "title": "Datenschutz",
+    "lede": "Diese Webseite will nichts über dich wissen.",
+    "hereTitle": "Auf dieser Seite",
+    "here": "Diese Webseite setzt keine Cookies, enthält keine Tracker und lädt nichts von anderen Servern nach, auch keine Schriften. Stellst du auf Tag oder Nacht um, merkt sich das nur der geöffnete Tab, bis du ihn schließt. Sonst speichert sie nichts in deinem Browser. Was du in den Beispielen schreibst, bleibt in deinem Browser und ist weg, sobald du die Seite schließt.",
+    "hostTitle": "Beim Aufruf",
+    "host": "Veröffentlicht wird sie über GitHub Pages. Wie jeder Webserver sieht GitHub beim Aufruf deine IP‑Adresse und speichert sie aus Sicherheitsgründen, auch wenn du dort kein Konto hast. Mehr dazu schreibt GitHub in seiner Datenschutzerklärung.",
+    "hostLink": "Datenschutzerklärung von GitHub",
+    "whoTitle": "Fragen",
+    "who": "Wer für diese Webseite verantwortlich ist und wie du ihn erreichst, steht im Impressum.",
+    "whoLink": "Zum Impressum",
+    "appTitle": "Nur die Webseite",
+    "app": "Dieser Text gilt für diese Webseite, nicht für die App. {short} ist noch nicht erschienen und bekommt einen eigenen."
+  },
+  "missing": {
+    "title": "Hier endet die Spur",
+    "text": "Unter dieser Adresse gibt es keine Seite.",
+    "button": "Zur Startseite"
+  }
+}

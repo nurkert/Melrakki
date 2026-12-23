@@ -1,0 +1,21 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Text } from '../../lib/site';
+import { home } from '../../lib/lanes';
+import Lanes from '../Lanes.astro';
+interface Props { t: Text }
+const { t } = Astro.props;
+---
+<section id="download"><noscript><Lanes of={home.systems()} /></noscript><svg class="edge" viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path fill="var(--ground)" d="M0 34C260 66 520 78 800 56C1060 36 1260 16 1440 40V101H0Z"/></svg><div class="wrap">
+  <div class="text">
+    <h2>{t.systems.title}</h2>
+    <p>{t.systems.text}</p>
+  </div>
+  <ul class="sys" id="sys">
+    <li><noscript><Lanes of={home.row(0)} /></noscript><h3>Linux</h3><p>{t.systems.linux}</p></li>
+    <li><noscript><Lanes of={home.row(1)} /></noscript><h3>macOS</h3><p>{t.systems.mac}</p></li>
+    <li><noscript><Lanes of={home.row(2)} /></noscript><h3>{t.systems.iosName}</h3><p>{t.systems.ios}</p></li>
+    <li><noscript><Lanes of={home.row(3)} /></noscript><h3>{t.systems.laterName}</h3><p>{t.systems.later}</p></li>
+  </ul>
+  <div class="join"><noscript><Lanes of={home.join()} /></noscript></div>
+</div></section>

@@ -1,0 +1,14 @@
+{
+  "root": true,
+  "extends": ["html-validate:recommended", "html-validate:a11y"],
+  "rules": {
+    "tel-non-breaking": "off",
+    "long-title": "off",
+    "no-inline-style": "off",
+    "no-trailing-whitespace": "off",
+    "doctype-style": "off",
+    "attribute-boolean-style": "off",
+    "attribute-empty-style": "off",
+    "void-style": "off"
+  }
+}

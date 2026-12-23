@@ -756,7 +756,10 @@ Test before the beta: an update from the previous build on macOS, including reje
 
 ### Website and downloads
 
-An Astro site under `site/`, deployed to GitHub Pages with GitHub Actions. It uses the same tokens as the app.
+An Astro site under `site/`, deployed to GitHub Pages with GitHub Actions. It uses the same tokens as the app: `tokens.json` becomes CSS while it is built. Home, imprint, privacy and the page for wrong addresses are built. Downloads, bridge guides and changelog follow with their content.
+
+- **It goes live with the first beta.** The deploy jobs run only when the maintainer sets the repository variable `SITE_LIVE` to `true` and Pages to "GitHub Actions".
+- **Change these texts first**, in `site/src/text/de.json` and `en.json`; they say that nothing is released yet: `meta.home`, `hero.status`, `server.text`, `security.note`, the group `systems` and `privacy.app`.
 
 - **Content:** home, downloads, security, bridge guides, changelog. English and German.
 - **The download page** detects the system and reads versions, sizes and checksums from the GitHub release at build time. It only lists packages that really exist.
@@ -765,12 +768,13 @@ An Astro site under `site/`, deployed to GitHub Pages with GitHub Actions. It us
 - **Pull requests** build the site and attach it as an artifact without publishing it.
 - **Permissions:** actions are pinned to commit hashes, every job has only the rights it needs, and only the deploy job may write to Pages.
 - **No trackers**, no third-party fonts, no cookies.
-- **Imprint:** the maintainer's address never stands in the repository. The official build sets `IMPRINT_URL` to `https://nurkert.de/impressum` and fetches the page once per build, as the maintainer's other projects do.
-  - HTTPS only, no redirects, a time limit. An established HTML library reduces the page to a few text tags without attributes.
-  - If the address does not answer or the text looks empty, the build stops and the old site stays online.
-  - Forks set their own address or show a note, so nobody publishes a foreign imprint by accident.
+- **Imprint:** a page of its own in the site's design. The maintainer's address never stands in the repository; `tool/check_rules.py` refuses the common German forms of one; that is a net, not a guarantee. The official build sets `IMPRINT_URL` to `https://nurkert.de/impressum` and fetches the page once per build.
+  - HTTPS only, no redirects, 15 seconds, 64 KB. `hast-util-sanitize` reduces the page to a few text tags without attributes; only `https`, `mailto` and `tel` links stay links.
+  - If the address does not answer, the page is not titled as an imprint or it has no postal address, the build stops and the old site stays online. A maintenance notice therefore never replaces the imprint.
+  - Forks set their own address (`IMPRINT_URL`, and `IMPRINT_TITLE` if the page is not called "Impressum", "Imprint" or "Legal notice") or show a note, so nobody publishes a foreign imprint by accident.
   - Pull request builds never fetch it, because their files can be downloaded. The site is deployed through the Pages action, never through a branch, so the address does not end up in a commit.
-  - A daily build keeps the imprint current.
+  - The Pages artifact holds the imprint, and anyone signed in to GitHub can download artifacts of a public repository. It is kept for one day at most and deleted right after the deployment.
+  - A daily build keeps the imprint current. The full check runs too, but its failure does not hold this build back; the check of links and files inside the build still does.
 
 ## 9. License
 

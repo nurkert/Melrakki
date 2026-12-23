@@ -1,0 +1,33 @@
+{
+  "name": "site",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build && node scripts/check-dist.mjs",
+    "test": "node tests/unit/run.mjs && node tests/build.mjs && node scripts/check-dist.mjs && node scripts/check-dist.mjs test-results/with-imprint && node scripts/check-dist.mjs test-results/with-long-imprint && html-validate dist test-results/with-imprint test-results/with-long-imprint && playwright test"
+  },
+  "dependencies": {
+    "astro": "7.4.14",
+    "hast-util-from-html": "2.1.0",
+    "hast-util-sanitize": "5.0.2",
+    "hast-util-to-html": "9.0.7",
+    "hast-util-to-string": "3.0.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "axe-core": "4.14.1",
+    "html-validate": "11.27.0"
+  },
+  "overrides": {
+    "svgo": {
+      "css-select": "7.0.0",
+      "css-what": "8.1.0",
+      "domutils": "4.1.2"
+    }
+  }
+}

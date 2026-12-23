@@ -1,0 +1,126 @@
+name: Site
+on:
+  pull_request:
+    paths: &paths
+      - site/**
+      - docs/design/tokens.json
+      - brand/**
+      - brand.yaml
+      - tool/check_npm_age.py
+      - .github/workflows/site.yml
+  push:
+    branches: [main]
+    paths: *paths
+  # Daily, so a changed imprint reaches the site.
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: site-${{ github.event_name == 'pull_request' && github.ref || 'live' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  ASTRO_TELEMETRY_DISABLED: 1
+defaults:
+  run:
+    shell: bash
+jobs:
+  # Never sees IMPRINT_URL: anyone with a GitHub account can download what is attached here.
+  check:
+    if: github.event_name != 'schedule' || vars.SITE_LIVE == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: python3 tool/check_npm_age.py
+      - name: Look for known vulnerabilities
+        run: |
+          curl -sSfLo osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+          echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  osv-scanner" | sha256sum --check --strict
+          chmod +x osv-scanner
+          ./osv-scanner scan source --lockfile site/package-lock.json
+      - run: npm ci
+        working-directory: site
+      - run: npx playwright install --with-deps chromium firefox webkit
+        working-directory: site
+      - run: npm test
+        working-directory: site
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-without-imprint
+          path: site/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  # The site goes live with the first beta. Until the maintainer sets the repository
+  # variable SITE_LIVE to "true", the three jobs below do nothing.
+  build:
+    needs: check
+    # The daily run only refreshes the imprint of a site that is already on main. A new advisory
+    # or a failed browser download must not hold a corrected address back.
+    if: >-
+      !cancelled() && (needs.check.result == 'success' || github.event_name == 'schedule')
+      && vars.SITE_LIVE == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact_id }}
+    steps:
+      - *checkout
+      - *node
+      - run: npm ci
+        working-directory: site
+      # Prints file names and sizes, never page text. If the imprint cannot be fetched, the old site stays online.
+      - run: npm run build
+        working-directory: site
+        env:
+          # Only this repository, by its number, which survives a new name. Forks set their own variable IMPRINT_URL.
+          IMPRINT_URL: ${{ github.repository_id == '1507728816' && 'https://nurkert.de/impressum' || vars.IMPRINT_URL }}
+          IMPRINT_TITLE: ${{ vars.IMPRINT_TITLE }}
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        id: upload
+        with:
+          path: site/dist
+          retention-days: 1
+
+  deploy:
+    needs: build
+    # Without this line a failed check would skip the job although the build succeeded.
+    if: "!cancelled() && needs.build.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # Everyone who is signed in to GitHub can download artifacts of a public repository, and this one
+  # holds the imprint. It is deleted right after the deployment, also after a failed one.
+  # To repeat a failed deployment, run the whole workflow again.
+  tidy:
+    needs: [build, deploy]
+    if: always() && needs.build.outputs.artifact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
