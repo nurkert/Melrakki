@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { certificate } from '../https.mjs';
 
 const files = certificate();
-const { status } = spawnSync(process.execPath, ['--test', fileURLToPath(new URL('.', import.meta.url))], {
+const { status } = spawnSync(process.execPath, ['--test', fileURLToPath(new URL('*.test.mjs', import.meta.url))], {
   stdio: 'inherit',
   env: { ...process.env, NODE_EXTRA_CA_CERTS: files.cert, TEST_CERT: files.cert, TEST_KEY: files.key },
 });
