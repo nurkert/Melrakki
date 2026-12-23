@@ -1,4 +1,4 @@
-# Threat model
+# <picture><source media="(prefers-color-scheme: dark)" srcset="../brand/headers/threat-model-dark.svg"><img src="../brand/headers/threat-model-light.svg" alt="Threat model" width="830"></picture><rp>Threat model</rp>
 
 What Melrakki protects, against whom, and where it stops. Every pull request that touches encryption, sign-in, storage, notifications, bridges or mail rendering checks this file and updates it. The measures are specified in section 6 of the [plan](PLAN.md); the "Proof" column says how we know they work. Until the named stage is built, a measure is planned, not present.
 
@@ -33,9 +33,9 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 
 | # | Threat | Attacker | Measure | Proof | Stage |
 |---|---|---|---|---|---|
-| T1 | Reading files of a locked or closed app | A1, A3 | SQLCipher for everything, key only in slots, `cipher_version` checked before any write | Marker-text test over all files, also after killing a process that is sending; cipher check in each packaged app | 0, 1a |
-| T2 | Guessing the passphrase from a copied vault | A1 | Argon2id with a fixed minimum cost; on Apple and Android the slot lies only in the system's key store, so a copy lacks it; random recovery key | Known test vectors; cost measured in stage 0 | 0, 1a |
-| T3 | Open computer | A2 | Automatic lock that closes the database and drops keys; desktop process restarts | Lock test looks for keys and text in files; timing test | 1a |
+| T1 | Reading files of a locked or closed app | A1, A3 | SQLCipher for everything, key only in slots, `cipher_version` checked before any write | Marker-text test over all files, also after killing a process, among others while it is sending; cipher check in each packaged app | 0, 1a |
+| T2 | Guessing the passphrase from a copied vault | A1 | Argon2id with a fixed minimum cost; on Android and in signed Apple builds the slot lies only in the system's key store, so a copy lacks it; on Linux, Windows and in an unsigned Mac build it is a file and Argon2id is the protection; random recovery key; wrong passphrases are delayed, also after a restart | Known test vectors; cost measured in stage 0; the options sent to the key store are tested | 0, 1a |
+| T3 | Open computer | A2 | Automatic lock that closes the database and drops keys, even if a transaction hangs; a clock set back locks at once; desktop process restarts | Lock test looks for keys and text in files; timing and clock tests | 1a |
 | T4 | Leaks beside the vault: temporary files, logs, clipboard, previews | A3 | Decrypt in memory, logger takes event codes only, sensitive clipboard flag, covered app switcher | Marker-text test after opening media; logger has no text parameter; test that the Matrix SDK's own logger prints nothing | 1a |
 | T5 | Sending to a device the user never approved | A6 | Keys only to cross-signed devices, stop on changed identity. The first identity seen is trusted and kept in our own table, because the SDK forgets it. Listed keys count only under their own name and for their own use | Tests against Synapse with unsigned device, changed identity and contact without keys; tests with a server that lists false identities and devices of others | 1a |
 | T6 | A chat that is silently unencrypted | A6 | Rooms created in one place with encryption in the initial state. A chat that was ever encrypted stays so in our own table, whatever the server says | `tool/check_rules.py` finds the SDK's create functions outside `app_matrix`; tests with every one of them, and with a server that leaves the encryption out or removes it by a leave and a join | 1a |
@@ -55,7 +55,9 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 
 - **An open app on a computer someone else controls (A4).** Screen, keyboard and memory are readable then. No app can prevent it.
 - **A replaced app or a recorded passphrase (A4).** The next unlock gives everything away.
-- **Remains in memory.** Dart cannot guarantee that memory is overwritten. We overwrite native key buffers and end processes or isolates; copies in the managed heap may stay until the memory is reused. On iOS and Android keys can remain in a suspended process until the lock time is checked on return.
+- **Remains in memory.** Dart cannot guarantee that memory is overwritten. We overwrite native key buffers and end processes or isolates; copies in the managed heap may stay until the memory is reused. On iOS and Android keys can remain in a suspended process until the lock time is checked on return. SQLite cannot be stopped inside a statement: one that runs longer than the lock waits (two seconds) keeps its database and key until it ends.
+- **Android's key store holds a key, not our entry.** The passphrase slot and the device key lie in the app's private preferences, encrypted with a key that never leaves the Android Keystore. A copy to another device is useless; someone who runs code as this app on the unlocked device can read the passphrase slot and then guess.
+- **Old slots.** Changing the passphrase or recovery key does not change the vault key. An old copy of a slot still opens the vault with the old secret.
 - **Swap and hibernation files.** They depend on the disk encryption of the system.
 - **Metadata.** Homeserver, bridges and mail providers see who communicates and when. The network sees which servers are used.
 - **Bridges (A7).** They must decrypt to do their job.
@@ -65,4 +67,4 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 
 ## Open points
 
-The OpenPGP library (T9) is settled by the remaining results of stage 0 in `docs/prototypes/`.
+The OpenPGP library (T9) is Sequoia-PGP. Hidden text in mail (T8) is detected as well as possible and can still pass; the source text is therefore on every mail.

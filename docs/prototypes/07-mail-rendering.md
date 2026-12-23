@@ -2,12 +2,12 @@
 
 **Question.** Can mail be shown from sanitized HTML in our own widgets, without scripts, requests, forms or hidden text, and without blocking the interface?
 
-**Verdict: plan change.** The reading view works, but two parts of the criterion are not met:
+**Verdict: plan change, accepted by the maintainer on 2026-12-23.** The reading view works, but two parts of the criterion are not met:
 
 - **No hidden text shown as visible.** Hidden text can still pass, in most known cases with the note "this mail hid text", in some without it. This cannot be closed without a browser engine.
 - **16 ms.** One of 90 passes blocked the interface isolate for 16.2 ms.
 
-The proposed wording for both is under "Proposed plan change". Scripts, requests and forms do not get through in any test. The original view was not built.
+The accepted wording for both is under "Accepted plan change". Scripts, requests and forms do not get through in any test. The original view was not built.
 
 ## Setup
 
@@ -112,14 +112,14 @@ The benchmark therefore measures without a timer. *Longest pause* is the longest
 
 **Mails made to keep the parser busy.** 100,000 nested elements and 40,000 style rules both run into the limit and show the source after 5 s. 2,000 nested parts show the source at once; before, they gave an empty mail with one nameless attachment. Gaps on the interface were not measured for these three, and they were not repeated with the new rules except where a test covers them.
 
-## Proposed plan change
+## Accepted plan change
 
 1. **Hidden text.** Replace "no hidden text shown as visible" with:
 
    > Detection of hidden text is best effort. Everything that is not understood is flagged. The reading view offers the original source.
 
    Even "everything not understood is flagged" is a goal and not a proven property, as the four known cases without the note show. So the way to the source has to be there on every mail, not only on those with the note, and the note must never be described as proof that a mail without it is clean. If this is not accepted, the fallback applies: plain text plus the original view.
-2. **16 ms.** Replace the limit with one that says how it is measured and allows for single outliers. Proposal: a 1 MB mail is parsed off the interface isolate; the longest time between two messages of the isolate to itself is at most 16 ms in 99 % of the passes; no frame build is longer than 16 ms. Our 90 passes cannot decide this: 89 of 90 were within the limit, which is 98.9 %. Until the maintainer agrees, the criterion counts as not met.
+2. **16 ms.** Replace the limit with one that says how it is measured and allows for single outliers. Proposal: a 1 MB mail is parsed off the interface isolate; the longest time between two messages of the isolate to itself is at most 16 ms in 99 % of the passes; no frame build is longer than 16 ms. Our 90 passes cannot decide this: 89 of 90 were within the limit, which is 98.9 %. Whether the limit holds is therefore measured again in stage 3a, with more passes.
 3. **Linux.** The plan lets this prototype decide whether Linux gets the original view in 1.0. Proposal: **no**; Linux gets the reading view and the source text. No engine was tested. The packages found on pub.dev are pre-releases (`flutter_inappwebview_linux` 0.1.0-beta.1, `webview_flutter_linux` 0.1.0-dev.5) or a bundle whose latest release was two days old when it was looked up (`webview_all`). On the other platforms the original view still has to prove its isolation before it is built in.
 
 ## Not tested

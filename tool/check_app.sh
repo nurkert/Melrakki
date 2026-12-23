@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 python3 tool/generate_brand.py --check
 python3 tool/generate_tokens.py --check
 python3 tool/generate_icons.py --check
+python3 tool/generate_headers.py --check
 python3 tool/check_l10n.py
 (cd app && flutter gen-l10n)
 dart format --output none --set-exit-if-changed app/lib app/test packages

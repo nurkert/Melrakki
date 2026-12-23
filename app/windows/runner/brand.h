@@ -2,8 +2,9 @@
 #ifndef RUNNER_BRAND_H_
 #define RUNNER_BRAND_H_
 
-#define APP_DISPLAY_NAME "Melrakki"
-#define APP_DISPLAY_NAME_W L"Melrakki"
+#define APP_DISPLAY_NAME "Melrakki Messenger"
+#define APP_DISPLAY_NAME_W L"Melrakki Messenger"
+#define APPLICATION_ID_W L"x7f3q9.messenger.app"
 #define APP_PUBLISHER "The Melrakki contributors"
 
 #endif  // RUNNER_BRAND_H_

@@ -34,8 +34,10 @@ final class KeySlots {
 
   /// Wraps [vaultKey] with a new random key that [holder] keeps.
   ///
-  /// The old key is deleted only when the new slot is in place, so an
-  /// interruption at any point leaves a slot that opens.
+  /// The new key replaces the old one only after the system has released it
+  /// once, and the old one is deleted last. An interruption at any point
+  /// leaves a slot that opens. [vaultKey] is not used after the first wait,
+  /// because the prompt of the system can stay open for long.
   Future<void> writeDeviceSlot(
     SecureKey vaultKey,
     DeviceKeyHolder holder,
@@ -43,8 +45,17 @@ final class KeySlots {
     final id = base64Url.encode(_sodium.randombytes.buf(16));
     final key = _aead.keygen();
     try {
+      final content = _wrap(Slot.device, {'keyId': id}, vaultKey, key);
       await holder.store(id, key);
-      await _write(Slot.device, {'keyId': id}, vaultKey, key);
+      final released = await holder.release(id);
+      final opens = released == key;
+      released?.dispose();
+      if (!opens) {
+        // The new key stays behind. It opens nothing, and the next
+        // replacement deletes it.
+        throw const SlotNotOpened(Slot.device, SlotFailure.unavailable);
+      }
+      await _store.write(Slot.device, content);
       await holder.keepOnly(id);
     } finally {
       key.dispose();
@@ -77,15 +88,18 @@ final class KeySlots {
     final salt = _sodium.randombytes.buf(_sodium.crypto.pwhash.saltBytes);
     final key = await _derive(passphrase, salt, cost);
     try {
-      await _write(
+      await _store.write(
         Slot.passphrase,
-        {
-          'salt': base64.encode(salt),
-          'operations': cost.operations,
-          'memoryBytes': cost.memoryBytes,
-        },
-        vaultKey,
-        key,
+        _wrap(
+          Slot.passphrase,
+          {
+            'salt': base64.encode(salt),
+            'operations': cost.operations,
+            'memoryBytes': cost.memoryBytes,
+          },
+          vaultKey,
+          key,
+        ),
       );
     } finally {
       key.dispose();
@@ -131,7 +145,10 @@ final class KeySlots {
   Future<void> writeRecoverySlot(SecureKey vaultKey, String recoveryKey) async {
     final key = _parseRecoveryKey(recoveryKey);
     try {
-      await _write(Slot.recovery, const {}, vaultKey, key);
+      await _store.write(
+        Slot.recovery,
+        _wrap(Slot.recovery, const {}, vaultKey, key),
+      );
     } finally {
       key.dispose();
     }
@@ -182,7 +199,7 @@ final class KeySlots {
     );
   }
 
-  Future<void> _write(
+  Uint8List _wrap(
     Slot slot,
     Map<String, Object> parameters,
     SecureKey vaultKey,
@@ -200,14 +217,11 @@ final class KeySlots {
         additionalData: header,
       ),
     );
-    return _store.write(
-      slot,
-      (BytesBuilder(copy: false)
-            ..add(header)
-            ..add(nonce)
-            ..add(wrapped))
-          .takeBytes(),
-    );
+    return (BytesBuilder(copy: false)
+          ..add(header)
+          ..add(nonce)
+          ..add(wrapped))
+        .takeBytes();
   }
 
   Future<_SlotContent> _read(Slot slot) async {

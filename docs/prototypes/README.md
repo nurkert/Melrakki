@@ -1,4 +1,4 @@
-# Stage 0 prototypes and checks
+# <picture><source media="(prefers-color-scheme: dark)" srcset="../../brand/headers/prototypes-dark.svg"><img src="../../brand/headers/prototypes-light.svg" alt="Stage 0 prototypes" width="830"></picture><rp>Stage 0 prototypes</rp>
 
 The pass criteria below were written on 2026-12-23, before any prototype started. They are not changed afterwards; if one turns out to be wrong, the result says so and gives the reason.
 

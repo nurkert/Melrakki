@@ -8,6 +8,21 @@
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // The app was started a second time: show the window that is there. The
+  // system frees the mutex when the process ends.
+  HANDLE mutex =
+      ::CreateMutexW(nullptr, FALSE, L"Local\\" APPLICATION_ID_W);
+  if (mutex != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS) {
+    HWND running = ::FindWindowW(APPLICATION_ID_W, nullptr);
+    if (running != nullptr) {
+      if (::IsIconic(running)) {
+        ::ShowWindow(running, SW_RESTORE);
+      }
+      ::SetForegroundWindow(running);
+    }
+    return EXIT_SUCCESS;
+  }
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {

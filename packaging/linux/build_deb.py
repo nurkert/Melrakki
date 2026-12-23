@@ -74,12 +74,12 @@ def main():
         (tree / "usr/bin" / package).symlink_to(f"../lib/{app_id}/app")
 
         write(tree / f"usr/share/applications/{app_id}.desktop", "\n".join([
-            "[Desktop Entry]", "Type=Application", f"Name={brand['name']}",
-            "GenericName=Messenger", "GenericName[de]=Messenger",
+            "[Desktop Entry]", "Type=Application", f"Name={brand['short_name']}",
+            f"X-GNOME-FullName={brand['name']}", "GenericName=Messenger", "GenericName[de]=Messenger",
             "Comment=Chats and email in one place", "Comment[de]=Chats und E-Mail an einem Ort",
             f"Exec={package}", f"Icon={app_id}", "Terminal=false",
             "Categories=Network;InstantMessaging;Email;", "Keywords=Matrix;Chat;Mail;",
-            f"StartupWMClass={app_id}", ""]))
+            f"StartupWMClass={app_id}", "StartupNotify=true", ""]))
         icons = ROOT / "app/linux/icons"
         hicolor = tree / "usr/share/icons/hicolor"
         for size in (48, 128, 256, 512):

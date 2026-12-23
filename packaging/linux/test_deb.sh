@@ -6,7 +6,7 @@ set -eu
 export DEBIAN_FRONTEND=noninteractive
 name=$(dpkg-deb -f "$1" Package)
 apt-get update -qq
-apt-get install -qq --no-install-recommends xvfb xauth xdotool desktop-file-utils procps > /dev/null
+apt-get install -qq --no-install-recommends xvfb xauth xdotool desktop-file-utils procps dbus > /dev/null
 find / -xdev \( -path /proc -o -path /sys -o -path /tmp -o -path /var -o -path /run \) -prune -o -type f -print | sort > /tmp/before
 
 echo "== install"
@@ -26,15 +26,18 @@ done
 [ -n "${window:-}" ] || { cat /tmp/out.log; echo "no window appeared"; exit 1; }
 echo "window: $(xdotool getwindowname "$window")"
 sleep 3
+# A second start ends by itself and leaves one window, the first one.
+timeout 20 "$1" > /tmp/second.log 2>&1 || { cat /tmp/second.log; echo "the second copy did not end"; exit 1; }
+test "$(xdotool search --onlyvisible --name "$(xdotool getwindowname "$window")" | wc -l)" -eq 1
 kill -0 "$pid" || { cat /tmp/out.log; echo "the app ended by itself"; exit 1; }
 kill "$pid"
 S
-su tester -c "LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a sh /tmp/start.sh $name"
+su tester -c "LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a dbus-run-session -- sh /tmp/start.sh $name"
 
 echo "== update"
 apt-get install -qq --no-install-recommends "$2" > /dev/null
 test "$(dpkg-query -W -f '${Version}' "$name")" = "$(dpkg-deb -f "$2" Version)"
-su tester -c "LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a sh /tmp/start.sh $name"
+su tester -c "LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a dbus-run-session -- sh /tmp/start.sh $name"
 
 echo "== remove"
 apt-get purge -qq "$name" > /dev/null

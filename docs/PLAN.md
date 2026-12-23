@@ -1,4 +1,4 @@
-# Melrakki: implementation plan
+# <picture><source media="(prefers-color-scheme: dark)" srcset="../brand/headers/plan-dark.svg"><img src="../brand/headers/plan-light.svg" alt="Implementation plan" width="830"></picture><rp>Implementation plan</rp>
 
 As of 2026-12-23. Confirmed by the maintainer; progress is in `docs/STATUS.md`.
 
@@ -30,13 +30,13 @@ A Dart workspace of small packages. Dependencies only point inward to `app_core`
 
 Libraries: `matrix` (Famedly) with `vodozemac`, `sqlite3` with SQLCipher, `flutter_secure_storage`, `riverpod`, `re2`, and `enough_mail` (MPL-2.0) behind our own interface, at least 3.0.0 because older versions have serious security bugs. If it fails the stage 3a check (QRESYNC, IDLE, OAuth, large mailboxes, malformed mails), a Rust IMAP and MIME library takes its place.
 
-**UI library:** none off the shelf. forui, shadcn_ui and Material give Melrakki the look of other apps. We build about 25 components of our own on Flutter's primitives for focus, keyboard and screen readers. forui would also need Flutter 3.50; 3.44.8 is installed.
+**UI library:** none off the shelf. forui, shadcn_ui and Material give Melrakki the look of other apps. We build about 25 components of our own on Flutter's primitives for focus, keyboard and screen readers.
 
 ### The name can change
 
 The product name may have to change, for example after a trademark objection. So it is a setting, not part of the structure.
 
-**The name lives in one file,** `brand.yaml`: display name, short name for package files, description, website, repository address, and paths to logo and icons. A small generator writes it into the platform projects, the Linux packages, the store texts and the website. CI fails if generated files are out of date.
+**The name lives in one file,** `brand.yaml`: full name, short name for the place under the icon, package name, description, website, repository address, and paths to logo and icons. A small generator writes it into the platform projects, the Linux packages, the store texts and the website. CI fails if generated files are out of date.
 
 **Neutral everywhere else:**
 
@@ -242,6 +242,7 @@ Tests: forged header, wrong server name, two headers, forwarded mail, lookalike 
 ### Rendering and untrusted content
 
 - **Reading view**, the default: strictly sanitized HTML converted into Melrakki's own widgets. No browser engine, same on every platform.
+- **Hidden text** is detected as well as possible, not with certainty; that would take a browser engine. What is not understood is flagged. The source text can be reached from every mail, not only from flagged ones, and the note is never described as proof that a mail without it is clean. Independent attackers test the rules again before release.
 - **Original view** means original layout, not original rights. The platform's web engine shows the sanitized HTML with JavaScript off, a policy that blocks everything, no network, no cookies, temporary storage and no navigation. If an engine cannot enforce this, only the reading view and the source text are offered. Linux offers only the reading view and the source text in 1.0, because no mature engine package exists there; none was tested.
 - **Remote images** are never loaded by a view. After a click Melrakki fetches them itself, without cookies or referrer, and checks type and size.
 - **Encrypted mail** always uses the reading view and never loads remote content, not even after a click. MIME parts are rendered separately, so decrypted text never mixes with foreign HTML.
@@ -253,7 +254,11 @@ The prototype uses synthetic newsletters and hostile mails from the repository p
 
 ### OpenPGP
 
-Melrakki writes no key-validity logic. The chosen library must handle expiry, revocation, key flags, rejection of SHA-1 and MD5 signatures, and refusal of messages without integrity protection. The stage 0 prototype first settles whether Sequoia-PGP (LGPL) can ship in the App Store. If so, it is compared with rPGP plus rpgpie, which its authors call experimental. If not, rPGP plus rpgpie is used and the external review covers it explicitly. The binding is a small, fuzzed Rust crate with high-level calls only.
+Melrakki writes no key-validity logic. The library must handle expiry, revocation, key flags, rejection of SHA-1 and MD5 signatures, and refusal of messages without integrity protection. It is Sequoia-PGP with OpenSSL, used under version 2 of the LGPL. rPGP with rpgpie accepted SHA-1 and MD5 signatures that claimed to be old enough, so it is not used. Before the first store upload the Sequoia project is asked in writing whether it agrees with our reading of its licence.
+
+**Known gap:** GnuPG 2.5 asks for its own message format (packet 20) in keys it makes with default settings. Sequoia cannot read such mails. Melrakki says so plainly and never shows them as damaged; on desktop the installed GnuPG can open them later. Keys made by Melrakki do not ask for this format. Two libraries are not combined, because secret session keys would have to pass between them.
+
+The binding is a small, fuzzed Rust crate with high-level calls only.
 
 New keys are Ed25519/X25519 in v4 format; RSA keys can be imported. A signature is valid only if the key's address matches the From address.
 
@@ -497,7 +502,7 @@ Everything that encrypts, signs, checks signatures, derives keys or creates rand
 | Encrypted database and attachments | SQLCipher |
 | Passphrase to key (Argon2id), wrapping the vault key, random keys, encrypted export file | libsodium, through the Dart package `sodium`. Its binding has a single maintainer, so the version is pinned and known test vectors run in CI |
 | Releasing the device key | The system: Keychain and Secure Enclave, Android Keystore, Windows Hello |
-| OpenPGP | rPGP or Sequoia-PGP, settled in stage 0 |
+| OpenPGP | Sequoia-PGP with OpenSSL |
 | DKIM signatures | An established library, chosen before stage 3a |
 | TLS | Dart's built-in library with the system's trusted certificates |
 | Signing updates and packages | The platform tools, Sparkle (EdDSA) and GnuPG for apt |
@@ -567,7 +572,7 @@ Changed biometrics invalidate only slot 1; passphrase or recovery key opens the 
 
 The Matrix recovery key is a different key. It restores messages and synced data on a new device and never opens the vault. Both are on one sheet, clearly labelled. If every way in is lost, the vault is deleted and set up again; mail passwords and PGP keys without another copy are gone, and setup says so.
 
-Vault files and keys are excluded from system backups and never go to iCloud. On macOS every signed build, including the DMG, uses the data protection keychain with a provisioning profile. Unsigned CI builds cannot use it: a test-only build flag, which release builds reject, lets setup create the recovery slot alone, and the macOS end-to-end test unlocks with the recovery key. The other two slots are tested in a signed build on the maintainer's Mac.
+Vault files and keys are excluded from system backups and never go to iCloud. On macOS a build signed with a provisioning profile uses the data protection keychain. An unsigned build has no access to it and works like Linux: the passphrase is mandatory, its slot is a file, and there is no Touch ID. The app decides this by the entitlement in its own signature, never by a Keychain that fails. A vault from an unsigned build opens in a signed one, and its passphrase slot moves to the Keychain with the next change of the passphrase. Only one copy of the app can use a vault at a time; a second start shows the running window.
 
 SQLCipher comes from `package:sqlite3` 3.x with `source: sqlcipher`. Before any write the app checks `PRAGMA cipher_version` and refuses to start if it is empty, because Dart can silently load the system's unencrypted SQLite. CI checks this in the packaged app on all five platforms.
 
@@ -665,11 +670,11 @@ This needs the Apple Developer Program and, for stage 7, a Play and a Microsoft 
 | **`.deb` through our own apt repository** (first priority) | Debian and Ubuntu, amd64 and arm64 | `apt upgrade` |
 | `.deb` as a single download | Same systems without the repository | Manual; the app announces new versions |
 | Flatpak from our own signed repository | Every distribution, with a sandbox | Automatic |
-| Arch package: `melrakki-bin` in the AUR | Arch and relatives | AUR helper |
+| Arch package: `melrakki-messenger-bin` in the AUR | Arch and relatives | AUR helper |
 | AppImage | Everything else | Manual; the app announces new versions |
 
 - The apt repository is static and signed with an OpenPGP key used only for it, kept outside the repository. Setup uses `signed-by` with a key file in `/etc/apt/keyrings`, never the global key list. The download page shows the fingerprint. Stable and beta are separate suites.
-- A small `melrakki-archive-keyring` package carries the key, so it can be replaced before it expires.
+- A small `melrakki-messenger-archive-keyring` package carries the key, so it can be replaced before it expires.
 - All packages come from the same build and carry the same version. Dependencies are declared, not bundled twice; SQLCipher stays bundled so the unencrypted system SQLite is never loaded.
 - Only Flatpak has a sandbox. The security page says so.
 - CI installs, starts, updates and removes each package in clean containers: current Debian stable, the two latest Ubuntu LTS versions, Arch, and Fedora for Flatpak and AppImage.
@@ -693,7 +698,7 @@ Test before the beta: an update from the previous build on macOS, including reje
 
 **Until the beta** the maintainer and an invited team use internal TestFlight once the Apple account exists. Before that, Apple builds go only to the maintainer's own devices, installed directly (see section 10).
 
-**After stage 3b at the latest** a first build goes through external TestFlight review, so a refusal shows up long before 1.0. It needs a demo server with invented data and a simulated bridge, plus review notes.
+**Once the Apple account exists, ideally after stage 3b,** a first build goes through external TestFlight review, so a refusal shows up long before 1.0. It needs a demo server with invented data and a simulated bridge, plus review notes.
 
 **Before the public beta:** encryption answers in App Store Connect, the French encryption declaration or leaving France out at first, a privacy policy and a published contact address.
 
@@ -708,6 +713,12 @@ An Astro site under `site/`, deployed to GitHub Pages with GitHub Actions. It us
 - **Pull requests** build the site and attach it as an artifact without publishing it.
 - **Permissions:** actions are pinned to commit hashes, every job has only the rights it needs, and only the deploy job may write to Pages.
 - **No trackers**, no third-party fonts, no cookies.
+- **Imprint:** the maintainer's address never stands in the repository. The official build sets `IMPRINT_URL` to `https://nurkert.de/impressum` and fetches the page once per build, as the maintainer's other projects do.
+  - HTTPS only, no redirects, a time limit. An established HTML library reduces the page to a few text tags without attributes.
+  - If the address does not answer or the text looks empty, the build stops and the old site stays online.
+  - Forks set their own address or show a note, so nobody publishes a foreign imprint by accident.
+  - Pull request builds never fetch it, because their files can be downloaded. The site is deployed through the Pages action, never through a branch, so the address does not end up in a commit.
+  - A daily build keeps the imprint current.
 
 ## 9. License
 
@@ -742,7 +753,9 @@ Every release publishes the complete matching source under the same tag. The app
 
 Accessibility, both languages, keyboard operation, reduced motion and the default-security tests are part of "done" in every stage. Every stage ends with an installable build.
 
-**Until the Apple Developer Program account exists** (the maintainer joins later), Apple builds run on the maintainer's own devices with free development signing. Such a build stops starting after seven days and is then reinstalled over the old one, which keeps its data. These builds use a separate, neutral development app ID, never the final one, because an ID registered under free signing may not be available to the later account. The move to the final ID is a new installation: sign in again and restore from the Matrix recovery key; local-only data moves with the encrypted export file. Push, TestFlight, the notarized DMG and the final keychain setup stay unproven until then. The account is needed at the latest after stage 3b, when the first build goes to external TestFlight; neutral push is built as soon as it exists. Joining earlier removes this risk earlier.
+**Signing may come at any time or never** (decided on 2026-12-23). Nothing else waits for it: whatever depends on it is postponed, stays listed as open in `docs/STATUS.md`, and is kept possible in the design. Every feature has a way that works unsigned or a clear notice why it is missing. The dates for the Apple account in this plan mean "once it exists".
+
+**Until the Apple Developer Program account exists**, Apple builds run on the maintainer's own devices with free development signing. Such a build stops starting after seven days and is then reinstalled over the old one, which keeps its data. These builds use a separate, neutral development app ID, never the final one, because an ID registered under free signing may not be available to the later account. The move to the final ID is a new installation: sign in again and restore from the Matrix recovery key; local-only data moves with the encrypted export file. Push, TestFlight, the notarized DMG and the final keychain setup stay unproven until then. External TestFlight and neutral push follow as soon as the account exists. An unsigned Mac app can be built from the source; a public download for the Mac waits for signing.
 
 ## 11. Biggest risks
 
@@ -752,7 +765,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 4. **Scope:** messenger and mail client are two products. Every stage must be usable on its own.
 5. **Apple may refuse in-app access to unofficial bridges.** Fallback: a build without bridge login, with bridges connected on the server.
 6. **Google may demand a costly assessment** before Gmail sign-in is open to everyone. We ask Google in writing, naming both the device-only client and the self-hosted watcher.
-7. **No Apple account yet.** Push and signing on Apple devices are proven late, see section 10.
+7. **No Apple account yet, perhaps never.** Push and signing on Apple devices are proven late or stay open, see section 10.
 
 ## 12. Decided
 
@@ -795,6 +808,9 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - Devices are trusted with secrets through a list of full devices, not refused through a mark, because the mark could arrive too late (result of prototype 3).
 - The Matrix SDK loses a message in rare cases after a restart. It is reported as [matrix-dart-sdk #2641](https://github.com/famedly/matrix-dart-sdk/issues/2641). Until it is fixed there, a pinned, tested correction of `Box.get`, `Box.getAll` and `Box.getAllKeys` is carried (2026-12-23).
 - Flutter moves to 3.50.2 before stage 1a, because the current SQLCipher and libsodium packages need it (2026-12-23).
+- Hidden text in mail is detected as well as possible, with the source text on every mail. A 1 MB mail is parsed away from the interface; the interface isolate is blocked for at most 16 ms in 99 % of the passes, measured without a timer, and no frame takes longer than 16 ms to build (result of prototype 7, 2026-12-23).
+- OpenPGP is Sequoia-PGP alone. Mails in the format only GnuPG uses show a clear notice (result of prototype 6, 2026-12-23).
+- The product, the project and the repository are called **Melrakki Messenger**; package files are called `melrakki-messenger`. Where space is short, such as under the app icon, and in running text it is "Melrakki" (decided on 2026-12-23).
 
 ## 13. Open
 
@@ -805,4 +821,4 @@ None of these blocks the start of stage 0.
 - Trademark registers (DPMA, EUIPO, WIPO) for the name: checked by the maintainer before the public beta.
 - Push for other people's iPhones: before the public beta.
 - Google verification: before the public beta.
-- When to join the Apple Developer Program: at the latest after stage 3b.
+- Whether and when to join the Apple Developer Program. No stage waits for it, see section 10.
