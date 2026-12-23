@@ -126,6 +126,8 @@ void main() {
     expect(sent().single.body, {
       'msgtype': 'm.text',
       'body': '/create @bob:example.test',
+      // Bob is not called because his name is in it.
+      'm.mentions': <String, Object?>{},
     });
   });
 
@@ -607,7 +609,7 @@ void main() {
       expect(database.supportsFileStoring, isFalse);
       expect(
         storage.directory.listSync().map((f) => f.path.split('/').last),
-        everyElement(matches(r'^matrix(_trust)?\.db(-wal|-shm)?$')),
+        everyElement(matches(r'^matrix(_trust|_work)?\.db(-wal|-shm)?$')),
       );
       expect(
         await database.getEventById(

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'chat.dart';
+import 'chat_settings.dart';
+import 'directory.dart';
+import 'draft.dart';
 import 'timeline.dart';
 
 enum SignInMethod { password, browser }
@@ -64,14 +67,40 @@ enum AccountFailure {
   unexpected,
 }
 
+/// More about [AccountFailure.refused], where it is known.
+enum RefusalReason {
+  /// No such person, chat or address, or nobody who knows it answered.
+  notFound,
+
+  /// The user may not do this. Joining: not without an invitation, or banned.
+  notAllowed,
+
+  /// Something entered cannot be an ID, an address or a name.
+  invalidInput,
+  tooLong,
+  addressTaken,
+
+  /// The server left out the encryption of a new chat. It exists, and nothing
+  /// is sent there.
+  notEncrypted,
+
+  /// The server or this version cannot do it.
+  notSupported,
+}
+
 /// Carries no text of the cause, which could contain messages or tokens.
 final class AccountException implements Exception {
-  const AccountException(this.failure);
+  const AccountException(this.failure, [this.reason]);
+
+  const AccountException.refused(RefusalReason this.reason)
+    : failure = AccountFailure.refused;
 
   final AccountFailure failure;
+  final RefusalReason? reason;
 
   @override
-  String toString() => 'AccountException(${failure.name})';
+  String toString() =>
+      'AccountException(${[failure.name, ?reason?.name].join(', ')})';
 }
 
 /// One account for chats. Its methods throw only [AccountException].
@@ -112,6 +141,52 @@ abstract interface class ChatAccount {
   Future<String> createChat(List<String> userIds, {String? name});
 
   Future<ChatTimeline> openTimeline(String chatId);
+
+  /// Finds people and chats, and holds the invitations.
+  ChatDirectory get directory;
+
+  Future<ChatSettings> openSettings(String chatId);
+
+  /// Leaves a chat for good and deletes it here and from the server's list.
+  /// Its open timelines and settings close. Others keep what was written.
+  Future<void> leave(String chatId);
+
+  /// About which messages of a chat the user is told, on all devices. The
+  /// server knows it. Needs a connection.
+  Future<void> setNotices(String chatId, ChatNotices notices);
+
+  /// IDs of the people of whom nothing is shown.
+  Set<String> get ignoredPeople;
+  Stream<Set<String>> get ignoredUpdates;
+
+  /// Hides the messages and invitations of a person on all devices. They are
+  /// not told, but the server knows it. The chats with them stay. Needs a
+  /// connection.
+  Future<void> ignore(String userId);
+
+  /// Shows a person again, also what they wrote in the meantime.
+  Future<void> stopIgnoring(String userId);
+
+  /// Marks a chat as read up to [messageId], or all of it. Nothing moves back.
+  /// Kept while offline and sent later.
+  ///
+  /// The own devices always learn it, and so does the server. The others in
+  /// the chat are told only with [tellOthers].
+  Future<void> markRead(
+    String chatId, {
+    String? messageId,
+    required bool tellOthers,
+  });
+
+  /// Marks a chat as unread for the own devices. [markRead] ends it.
+  Future<void> markUnread(String chatId);
+
+  /// What was written into a chat and not sent. It never leaves this device.
+  Draft? draftOf(String chatId);
+
+  /// Completes once it is stored. Null or an empty draft deletes it. Can be
+  /// called for every letter.
+  Future<void> saveDraft(String chatId, Draft? draft);
 
   /// Accepts the new [identity] of a person, as named by [RecipientIssue].
   Future<void> confirmIdentity(String userId, String identity);

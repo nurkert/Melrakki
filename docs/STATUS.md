@@ -5,7 +5,7 @@ Built and tested means code, tests and written results exist and CI is green. Co
 | Stage | Built and tested | Confirmed by the maintainer |
 |---|---|---|
 | 0 Foundation | Done, with [results](prototypes/README.md). The detailed OpenPGP result is not published yet; its decision is in the plan | Neutral domain for permanent IDs: open |
-| 1a Matrix core | In progress: vault with its lock, accounts, sync and sending text, first components; no screens yet | Daily use on iPhone, Mac and Linux: open. Waits for signing: Touch ID, Face ID and Keychain. The signed Mac build needs a provisioning profile and the entitlement `keychain-access-groups` |
+| 1a Matrix core | In progress: vault with its lock, accounts, sync and sending text, first components; no screens yet. Without screens: answers, edits, deleting, reactions, receipts, typing, read position, pins and drafts; new chats, invitations, groups and rooms with their roles, asking to join, Matrix links, ignoring, reporting and muting; who ended a chat and why. Stickers, polls and calls of other apps show only that they are there | Daily use on iPhone, Mac and Linux: open. Waits for signing: Touch ID, Face ID and Keychain. The signed Mac build needs a provisioning profile and the entitlement `keychain-access-groups` |
 | 1b Full chat | Not started | One check against Element: open |
 | 2 Bridges | Not started | One run with real accounts for each service: open |
 | 3a Mail | Not started | Two weeks with one real account: open |

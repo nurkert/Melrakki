@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'account.dart';
 import 'message.dart';
+import 'message_change.dart';
 
 enum RecipientProblem {
   /// The identity is not the known one. Nothing is sent to the chat until it
@@ -22,6 +24,64 @@ final class RecipientIssue {
 
   /// The new identity key with [RecipientProblem.identityChanged].
   final String? identity;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RecipientIssue &&
+      other.userId == userId &&
+      other.problem == problem &&
+      other.identity == identity;
+
+  @override
+  int get hashCode => Object.hash(userId, problem, identity);
+}
+
+/// What the user may do in a chat now. Nothing once they have left it or were
+/// removed. After coming back the timeline has to be opened again.
+final class ChatRights {
+  const ChatRights({
+    this.canSend = false,
+    this.canReact = false,
+    this.canDeleteOwn = false,
+    this.canDeleteOthers = false,
+    this.canPin = false,
+  });
+
+  final bool canSend;
+  final bool canReact;
+  final bool canDeleteOwn;
+  final bool canDeleteOthers;
+  final bool canPin;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChatRights &&
+      other.canSend == canSend &&
+      other.canReact == canReact &&
+      other.canDeleteOwn == canDeleteOwn &&
+      other.canDeleteOthers == canDeleteOthers &&
+      other.canPin == canPin;
+
+  @override
+  int get hashCode =>
+      Object.hash(canSend, canReact, canDeleteOwn, canDeleteOthers, canPin);
+}
+
+/// A pinned message.
+final class Pin {
+  const Pin(this.message, {this.pending});
+
+  final MessageReference message;
+
+  /// Pinning or taking it off, if the server has not accepted that yet.
+  final PendingChange? pending;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Pin && other.message == message && other.pending == pending;
+
+  @override
+  int get hashCode => Object.hash(message, pending);
 }
 
 final class TimelineState {
@@ -29,33 +89,166 @@ final class TimelineState {
     required List<Message> messages,
     required this.hasOlder,
     required List<RecipientIssue> issues,
+    List<MessageChange> changes = const [],
+    List<Person> typing = const [],
+    List<Pin> pins = const [],
+    this.rights = const ChatRights(),
+    this.readUpTo,
+    this.isMember = true,
   }) : messages = List.unmodifiable(messages),
-       issues = List.unmodifiable(issues);
+       issues = List.unmodifiable(issues),
+       changes = List.unmodifiable(changes),
+       typing = List.unmodifiable(typing),
+       pins = List.unmodifiable(pins);
 
-  /// Newest first.
+  TimelineState._next(
+    TimelineState before, {
+    required List<Message>? messages,
+    required this.hasOlder,
+    required List<RecipientIssue> issues,
+    required List<Person> typing,
+    required List<Pin> pins,
+    required this.rights,
+    required this.readUpTo,
+    required this.isMember,
+  }) : messages = messages == null
+           ? before.messages
+           : List.unmodifiable(messages),
+       changes = messages == null
+           ? const []
+           : List.unmodifiable(changesBetween(before.messages, messages)),
+       issues = List.unmodifiable(issues),
+       typing = List.unmodifiable(typing),
+       pins = List.unmodifiable(pins);
+
+  /// Newest first. The same list as before if no message changed, and in a new
+  /// list the same objects for all messages that did not.
   final List<Message> messages;
+
+  /// The steps from the messages of the state before to these.
+  final List<MessageChange> changes;
   final bool hasOlder;
   final List<RecipientIssue> issues;
+
+  /// Others who are writing now.
+  final List<Person> typing;
+
+  /// The one pinned last comes last.
+  final List<Pin> pins;
+  final ChatRights rights;
+
+  /// The newest message the user has read on any device. Null if it is not
+  /// among [messages].
+  final String? readUpTo;
+
+  /// False once the user has left the chat or was put out of it. Who did it is
+  /// in `ChatDirectory.entries`.
+  final bool isMember;
+
+  /// The state that follows this one. Without [messages] none has changed.
+  TimelineState next({
+    List<Message>? messages,
+    required bool hasOlder,
+    required List<RecipientIssue> issues,
+    required List<Person> typing,
+    required List<Pin> pins,
+    required ChatRights rights,
+    required String? readUpTo,
+    bool isMember = true,
+  }) => TimelineState._next(
+    this,
+    messages: messages,
+    hasOlder: hasOlder,
+    issues: issues,
+    typing: typing,
+    pins: pins,
+    rights: rights,
+    readUpTo: readUpTo,
+    isMember: isMember,
+  );
+
+  bool canReply(Message message) =>
+      rights.canSend && message.content is! RedactedContent;
+
+  bool canEdit(Message message) =>
+      rights.canSend && message.isMine && message.content is TextContent;
+
+  bool canReact(Message message) =>
+      rights.canReact && message.content is! RedactedContent;
+
+  bool canPin(Message message) =>
+      rights.canPin &&
+      message.content is! RedactedContent &&
+      (message.delivery ?? Delivery.sent) == Delivery.sent;
+
+  /// Messages of others that the server has, also deleted ones.
+  bool canReport(Message message) => !message.isMine;
+
+  bool canDelete(Message message) =>
+      message.content is! RedactedContent &&
+      (message.isMine ? rights.canDeleteOwn : rights.canDeleteOthers);
 }
 
 /// The open messages of one chat.
+///
+/// What is done with a message is stored first, also while offline, and shows
+/// as [Message.pending] or as the delivery of a new message until the server
+/// has accepted it. It fails with [AccountFailure.refused] if the user may not
+/// do it or the message is not one it can be done with.
 abstract interface class ChatTimeline {
   TimelineState get state;
 
-  /// Ends when the timeline or its account is closed.
+  /// Only when something has changed. Ends when the timeline or its account is
+  /// closed.
   Stream<TimelineState> get states;
 
   Future<void> loadOlder();
 
   /// Completes once [text] is stored; its delivery shows in [states].
-  Future<void> send(String text);
+  Future<void> send(String text, {String? replyTo});
 
-  /// Sends a failed message again.
-  Future<void> retry(String messageId);
+  /// Gives an own message a new text. A second change replaces the first one
+  /// if that was not sent.
+  Future<void> edit(String messageId, String text);
 
-  /// Takes back a message that is not sent. If the server got it in the same
-  /// moment, it stays and shows as sent.
-  Future<void> cancel(String messageId);
+  /// All versions of an edited message, the first one first.
+  List<MessageVersion> versionsOf(String messageId);
+
+  /// Deletes a message and its earlier versions for everybody. Others may keep
+  /// copies. One that is not sent yet is taken back like with [cancel].
+  ///
+  /// The [reason] is not encrypted.
+  Future<void> delete(String messageId, {String? reason});
+
+  /// Adds an emoji to a message. It is not encrypted, so only a single symbol
+  /// is accepted and no text.
+  Future<void> react(String messageId, String symbol);
+
+  Future<void> takeBackReaction(String messageId, String symbol);
+
+  Future<void> pin(String messageId);
+  Future<void> unpin(String messageId);
+
+  /// Points out a message of somebody else to whoever runs the user's server.
+  /// They see the [reason], who wrote it and when, but cannot read it if it is
+  /// encrypted. Needs a connection.
+  Future<void> report(String messageId, {String? reason});
+
+  /// Fetches the pinned messages that are not here. The one pinned last comes
+  /// by itself.
+  Future<void> loadPins();
+
+  /// Tells the others that the user is writing. It can be called for every
+  /// letter, ends by itself after a while and with [send], and is lost while
+  /// offline.
+  Future<void> setTyping(bool isTyping);
+
+  /// Sends a failed message again, or does a failed [PendingChange] again.
+  Future<void> retry(String id);
+
+  /// Takes back a message that is not sent, or a [PendingChange]. If the server
+  /// got a message in the same moment, it stays and shows as sent.
+  Future<void> cancel(String id);
 
   Future<void> close();
 }
