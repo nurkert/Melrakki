@@ -152,6 +152,8 @@ def check_links(path, text):
 
 def main():
     for path in tracked():
+        if path.startswith("third_party/matrix/"):
+            continue  # published code, compared with its source by tool/vendor.py
         text = read(path)
         check_name(path, text or "")
         if text is None:

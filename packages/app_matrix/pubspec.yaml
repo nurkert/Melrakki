@@ -13,7 +13,11 @@ dependencies:
   app_core: any
   flutter:
     sdk: flutter
+  # 20.0.0 with a correction, see third_party/README.md.
+  matrix:
+    path: ../../third_party/matrix
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  sqflite_common_ffi: 2.4.7

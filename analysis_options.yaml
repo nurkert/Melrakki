@@ -7,6 +7,8 @@ analyzer:
     strict-raw-types: true
   exclude:
     - prototypes/**
+    # Published code, compared with its source by tool/vendor.py.
+    - third_party/**
     - "**/build/**"
     # Written by flutter gen-l10n and not in the repository.
     - app/lib/l10n/generated/**
