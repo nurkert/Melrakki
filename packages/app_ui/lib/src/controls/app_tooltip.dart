@@ -25,7 +25,7 @@ class AppTooltip extends StatelessWidget {
     final theme = AppTheme.of(context);
     return RawTooltip(
       semanticsTooltip: null,
-      hoverDelay: const Duration(milliseconds: 500),
+      hoverDelay: AppDurations.hint,
       ignorePointer: true,
       positionDelegate: (position) => positionDependentBox(
         size: position.overlaySize,

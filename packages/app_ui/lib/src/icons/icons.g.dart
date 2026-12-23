@@ -139,6 +139,181 @@ abstract final class AppIcons {
       fill: false,
     ),
   ]);
+  static final unlocked = AppIconData('unlocked', [
+    IconLayer(
+      Path()..addRRect(
+        RRect.fromLTRBR(5.5, 10.5, 18.5, 20, const Radius.circular(2.5)),
+      ),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..moveTo(8.5, 10.5)
+        ..lineTo(8.5, 8)
+        ..arcToPoint(
+          const Offset(15.3, 6.8),
+          radius: const Radius.elliptical(3.5, 3.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        ),
+      fill: false,
+    ),
+  ]);
+  static final eye = AppIconData('eye', [
+    IconLayer(
+      Path()
+        ..moveTo(3.5, 12)
+        ..cubicTo(5.5, 8.5, 8.5, 6.5, 12, 6.5)
+        ..cubicTo(15.5, 6.5, 18.5, 8.5, 20.5, 12)
+        ..cubicTo(18.5, 15.5, 15.5, 17.5, 12, 17.5)
+        ..cubicTo(8.5, 17.5, 5.5, 15.5, 3.5, 12)
+        ..close(),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 2.5)),
+      fill: false,
+    ),
+  ]);
+  static final eyeOff = AppIconData('eyeOff', [
+    IconLayer(
+      Path()
+        ..moveTo(9, 7.1)
+        ..arcToPoint(
+          const Offset(12, 6.5),
+          radius: const Radius.elliptical(8.6, 8.6),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..cubicTo(15.5, 6.5, 18.5, 8.5, 20.5, 12)
+        ..arcToPoint(
+          const Offset(18.2, 14.9),
+          radius: const Radius.elliptical(13, 13),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..moveTo(15, 16.9)
+        ..arcToPoint(
+          const Offset(12, 17.5),
+          radius: const Radius.elliptical(8.6, 8.6),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..cubicTo(8.5, 17.5, 5.5, 15.5, 3.5, 12)
+        ..arcToPoint(
+          const Offset(5.8, 9.1),
+          radius: const Radius.elliptical(13, 13),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..moveTo(4.5, 4.5)
+        ..lineTo(19.5, 19.5),
+      fill: false,
+    ),
+  ]);
+  static final check = AppIconData('check', [
+    IconLayer(
+      Path()
+        ..moveTo(5.5, 12.5)
+        ..lineTo(10, 17)
+        ..lineTo(18.5, 7.5),
+      fill: false,
+    ),
+  ]);
+  static final clock = AppIconData('clock', [
+    IconLayer(
+      Path()
+        ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 8.5)),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..moveTo(12, 7.5)
+        ..lineTo(12, 12)
+        ..lineTo(15, 14),
+      fill: false,
+    ),
+  ]);
+  static final warning = AppIconData('warning', [
+    IconLayer(
+      Path()
+        ..moveTo(12, 4.5)
+        ..lineTo(20.5, 19)
+        ..lineTo(3.5, 19)
+        ..close()
+        ..moveTo(12, 10)
+        ..lineTo(12, 14)
+        ..moveTo(12, 16.5)
+        ..lineTo(12, 16.51),
+      fill: false,
+    ),
+  ]);
+  static final person = AppIconData('person', [
+    IconLayer(
+      Path()
+        ..addOval(Rect.fromCircle(center: const Offset(12, 8.5), radius: 4)),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..moveTo(4.5, 20)
+        ..cubicTo(5.3, 16.2, 8.3, 14.5, 12, 14.5)
+        ..cubicTo(15.7, 14.5, 18.7, 16.2, 19.5, 20),
+      fill: false,
+    ),
+  ]);
+  static final retry = AppIconData('retry', [
+    IconLayer(
+      Path()
+        ..moveTo(19, 12)
+        ..arcToPoint(
+          const Offset(16.8, 6.9),
+          radius: const Radius.elliptical(7, 7),
+          rotation: 0,
+          largeArc: true,
+          clockwise: true,
+        )
+        ..moveTo(19.5, 4)
+        ..lineTo(19.5, 8)
+        ..lineTo(15.5, 8),
+      fill: false,
+    ),
+  ]);
+  static final fingerprint = AppIconData('fingerprint', [
+    IconLayer(
+      Path()
+        ..moveTo(6.5, 9.5)
+        ..arcToPoint(
+          const Offset(18, 12),
+          radius: const Radius.elliptical(6, 6),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..cubicTo(18, 14, 18.1, 15.5, 17.5, 17.5)
+        ..moveTo(8.5, 18.5)
+        ..cubicTo(9.2, 16.8, 9.5, 15, 9.5, 12)
+        ..arcToPoint(
+          const Offset(14.5, 12),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..cubicTo(14.5, 15, 14.3, 17.5, 13.3, 20)
+        ..moveTo(12, 12)
+        ..cubicTo(12, 15.5, 11.7, 17.5, 10.8, 19.5)
+        ..moveTo(6, 13)
+        ..cubicTo(6, 14.5, 5.9, 15.5, 5.5, 16.5),
+      fill: false,
+    ),
+  ]);
   static final lock = AppIconData('lock', [
     IconLayer(
       Path()..addRRect(
@@ -520,6 +695,32 @@ abstract final class AppIcons {
         ..lineTo(13.5, 12.5)
         ..moveTo(7, 16)
         ..lineTo(11, 16),
+      fill: false,
+    ),
+  ]);
+  static final sun = AppIconData('sun', [
+    IconLayer(
+      Path()..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 4)),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..moveTo(12, 3.5)
+        ..lineTo(12, 5.5)
+        ..moveTo(12, 18.5)
+        ..lineTo(12, 20.5)
+        ..moveTo(3.5, 12)
+        ..lineTo(5.5, 12)
+        ..moveTo(18.5, 12)
+        ..lineTo(20.5, 12)
+        ..moveTo(6, 6)
+        ..lineTo(7.4, 7.4)
+        ..moveTo(16.6, 16.6)
+        ..lineTo(18, 18)
+        ..moveTo(18, 6)
+        ..lineTo(16.6, 7.4)
+        ..moveTo(7.4, 16.6)
+        ..lineTo(6, 18),
       fill: false,
     ),
   ]);

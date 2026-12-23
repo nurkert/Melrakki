@@ -10,5 +10,6 @@ export 'src/actions/keymap.dart';
 export 'src/chat/account.dart';
 export 'src/chat/chat.dart';
 export 'src/chat/message.dart';
+export 'src/chat/names.dart';
 export 'src/chat/timeline.dart';
 export 'src/ids.g.dart';

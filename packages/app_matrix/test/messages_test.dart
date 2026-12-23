@@ -102,6 +102,59 @@ void main() {
     expect(account!.chats.single.isEncrypted, isTrue);
   });
 
+  test('tells members with the same name apart', () async {
+    final timeline = await chat(
+      state: [
+        member('@bob:example.test', name: 'Bob'),
+        // Looks the same, but is somebody else.
+        member('@eve:evil.test', name: '\u200Bbob '),
+        member('@carol:example.test', name: 'Carol'),
+        member('@dave:example.test', name: '@bob:example.test'),
+        member('@fay:example.test', name: '\u2800'),
+      ],
+      timeline: [
+        for (final name in ['bob', 'carol', 'dave', 'fay'])
+          text('from $name', sender: '@$name:example.test'),
+        text('from eve', sender: '@eve:evil.test'),
+        text('mine'),
+      ],
+    );
+    expect(
+      {
+        for (final m in timeline.state.messages)
+          (m.content as TextContent).text: (m.senderName, m.isNameShared),
+      },
+      {
+        'from bob': ('Bob', true),
+        'from eve': ('bob', true),
+        'from carol': ('Carol', false),
+        'from dave': ('@bob:example.test', true),
+        'from fay': ('fay', false),
+        'mine': ('Alice', false),
+      },
+    );
+  });
+
+  test('marks as read without telling the others', () async {
+    final timeline = await chat(
+      state: [member('@bob:example.test', name: 'Bob')],
+      timeline: [text('hello', sender: '@bob:example.test')],
+    );
+    final newest = timeline.state.messages.first.id;
+    await account!.markRead(roomId, tellOthers: false);
+    final body = server.calls
+        .lastWhere((c) => c.path.endsWith('/read_markers'))
+        .body;
+    expect(body['m.fully_read'], newest);
+    expect(body['m.read.private'], newest);
+    expect(body, isNot(contains('m.read')));
+    expect(account!.chats.single.unread, 0);
+    await expectLater(
+      account!.markRead('!other:example.test', tellOthers: false),
+      failsWith(AccountFailure.refused),
+    );
+  });
+
   test('loads older messages', () async {
     final timeline = await chat();
     expect(timeline.state.hasOlder, isTrue);

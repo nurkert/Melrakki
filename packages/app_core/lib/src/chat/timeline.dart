@@ -15,9 +15,12 @@ enum RecipientProblem {
 
 /// Why somebody in an encrypted chat cannot read what is sent now.
 final class RecipientIssue {
-  const RecipientIssue(this.userId, this.problem, {this.identity});
+  const RecipientIssue(this.userId, this.problem, {this.name, this.identity});
 
   final String userId;
+
+  /// What this person calls themselves.
+  final String? name;
   final RecipientProblem problem;
 
   /// The new identity key with [RecipientProblem.identityChanged].

@@ -13,6 +13,7 @@ class AppConversationTile extends StatelessWidget {
     required this.name,
     required this.preview,
     required this.time,
+    this.timeLabel,
     this.unread = 0,
     this.unreadLabel,
     this.muted = false,
@@ -24,6 +25,9 @@ class AppConversationTile extends StatelessWidget {
   final String name;
   final String preview;
   final String time;
+
+  /// The whole date where [time] is a short form. Read aloud.
+  final String? timeLabel;
   final int unread;
 
   /// The number in words, such as "3 unread messages". Read aloud.
@@ -43,7 +47,12 @@ class AppConversationTile extends StatelessWidget {
       onPressed: onPressed,
       selected: selected,
       radius: AppRadii.l,
-      label: [name, if (unread > 0) unreadLabel!, preview, time].join(', '),
+      label: [
+        name,
+        if (unread > 0) unreadLabel!,
+        preview,
+        timeLabel ?? time,
+      ].where((part) => part.isNotEmpty).join(', '),
       builder: (context, state) => AnimatedContainer(
         duration: theme.duration(AppDurations.fast),
         padding: EdgeInsets.symmetric(horizontal: 10, vertical: theme.space(9)),

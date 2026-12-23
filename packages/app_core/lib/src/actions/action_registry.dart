@@ -10,6 +10,12 @@ typedef ActionHandler = void Function();
 final class ActionRegistry {
   final _handlers = <AppAction, List<_Registration>>{};
 
+  /// Called when [canRun] may answer differently, for a menu that shows it.
+  void Function()? onChanged;
+
+  /// Whoever registered with `isEnabled` says that its answer has changed.
+  void changed() => onChanged?.call();
+
   /// Registers [handler] and returns a function that removes it again.
   void Function() register(
     AppAction action,
@@ -18,7 +24,11 @@ final class ActionRegistry {
   }) {
     final registration = _Registration(handler, isEnabled);
     final stack = _handlers.putIfAbsent(action, () => [])..add(registration);
-    return () => stack.remove(registration);
+    changed();
+    return () {
+      stack.remove(registration);
+      changed();
+    };
   }
 
   bool canRun(AppAction action) {

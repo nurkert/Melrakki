@@ -23,6 +23,20 @@ class _WindowFrameState extends State<WindowFrame> {
   final _removers = <VoidCallback>[];
   ActionRegistry? _registry;
   (Color, double, bool)? _painted;
+  bool _isWindow = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _window.addListener(_onState);
+  }
+
+  /// The menu shows whether there is a window to close.
+  void _onState() {
+    if (_isWindow == _window.value.canDrag) return;
+    _isWindow = !_isWindow;
+    _registry?.changed();
+  }
 
   @override
   void didChangeDependencies() {

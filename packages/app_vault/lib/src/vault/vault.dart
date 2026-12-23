@@ -82,6 +82,19 @@ final class Vault {
     return directory.exists();
   }
 
+  /// The ways in that are set up here. Asks for nothing and opens nothing.
+  Future<Set<Slot>> waysIn() => _inTurn(
+    () async => {
+      for (final slot in Slot.values)
+        if ((slot != Slot.device || deviceKeys != null) &&
+            await _slots.has(slot))
+          slot,
+    },
+  );
+
+  /// How long [unlockWithPassphrase] still refuses, also after a restart.
+  Future<Duration> passphraseWait() => _limiter.remaining;
+
   /// For [create] and [VaultSession.replaceRecoveryKey]. Nothing is stored.
   NewRecoveryKey newRecoveryKey() => NewRecoveryKey(_slots.createRecoveryKey());
 

@@ -129,4 +129,31 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a conversation without messages has a clean name', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    Future<void> show({String time = '', String? timeLabel}) =>
+        tester.pumpWidget(
+          WidgetsApp(
+            color: AppColors.light.accent,
+            builder: (_, _) => AppTheme(
+              child: AppConversationTile(
+                avatar: const AppAvatar(id: 'a', name: 'Lena'),
+                name: 'Lena',
+                preview: '',
+                time: time,
+                timeLabel: timeLabel,
+                onPressed: () {},
+              ),
+            ),
+          ),
+        );
+    await show();
+    expect(find.bySemanticsLabel('Lena'), findsOneWidget);
+    await show(time: 'Oct 30', timeLabel: 'October 30, 2029');
+    expect(find.bySemanticsLabel(RegExp('October 30, 2029')), findsOneWidget);
+    semantics.dispose();
+  });
 }

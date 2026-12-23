@@ -10,20 +10,60 @@ import 'quiet.dart';
 const _shownTypes = {EventTypes.Message, EventTypes.Encrypted};
 const _textTypes = {MessageTypes.Text, MessageTypes.Notice, MessageTypes.Emote};
 
-/// The name a member chose. It is whatever the other server sent.
+/// The name a member chose, without what could hide something.
 String nameOf(Room room, String userId) {
   final member = room.getState(EventTypes.RoomMember, userId);
   final name = member?.content['displayname'];
-  return name is String && name.isNotEmpty ? name : UserId(userId).localpart;
+  final clean = name is String ? cleanName(name) : '';
+  return clean.isEmpty ? UserId(userId).localpart : clean;
+}
+
+/// The names in one chat at one moment. Members the server has not told about
+/// yet are missing.
+final class RoomNames {
+  RoomNames(this._room);
+
+  final Room _room;
+
+  /// How many members have a name that looks the same.
+  late final _counts = () {
+    final counts = <String, int>{};
+    for (final id in _room.states[EventTypes.RoomMember]?.keys ?? <String>[]) {
+      counts.update(
+        comparableName(nameOf(_room, id)),
+        (n) => n + 1,
+        ifAbsent: () => 1,
+      );
+    }
+    return counts;
+  }();
+
+  final _known = <String, (String, bool)>{};
+
+  /// The name of [userId], and whether it does not say who that is: somebody
+  /// else has it too, or it poses as an ID.
+  (String, bool) of(String userId) => _known.putIfAbsent(userId, () {
+    final name = nameOf(_room, userId);
+    final isShared =
+        (_counts[comparableName(name)] ?? 0) > 1 ||
+        name.contains(_idLike) && name != userId;
+    return (name, isShared);
+  });
+
+  static final _idLike = RegExp(r'@\S+:\S');
 }
 
 /// Null for events that are not messages.
-Message? toMessage(MatrixClient client, Event event) {
+Message? toMessage(MatrixClient client, Event event, [RoomNames? names]) {
   if (!_shownTypes.contains(event.type)) return null;
+  final (name, isShared) = event.senderId == client.userID
+      ? (nameOf(event.room, event.senderId), false)
+      : (names ?? RoomNames(event.room)).of(event.senderId);
   return Message(
     id: event.eventId,
     senderId: event.senderId,
-    senderName: nameOf(event.room, event.senderId),
+    senderName: name,
+    isNameShared: isShared,
     time: event.originServerTs,
     content: event.redacted
         ? const RedactedContent()
@@ -121,10 +161,11 @@ final class MatrixTimeline implements ChatTimeline {
 
   void _publish() {
     if (_states.isClosed) return;
+    final names = RoomNames(_room);
     state = TimelineState(
       messages: [
         for (final event in _timeline.events)
-          if (!_client.isCancelled(event)) ?toMessage(_client, event),
+          if (!_client.isCancelled(event)) ?toMessage(_client, event, names),
       ],
       hasOlder:
           (_hasStored || _room.prev_batch != null) &&
@@ -154,6 +195,7 @@ final class MatrixTimeline implements ChatTimeline {
       return RecipientIssue(
         userId,
         RecipientProblem.identityChanged,
+        name: nameOf(_room, userId),
         identity: changed,
       );
     }
@@ -162,11 +204,19 @@ final class MatrixTimeline implements ChatTimeline {
       return null; // not known yet
     }
     if (keys.deviceKeys.isEmpty) {
-      return RecipientIssue(userId, RecipientProblem.noKeys);
+      return RecipientIssue(
+        userId,
+        RecipientProblem.noKeys,
+        name: nameOf(_room, userId),
+      );
     }
     return keys.deviceKeys.values.every(_client.isConfirmed)
         ? null
-        : RecipientIssue(userId, RecipientProblem.unconfirmedDevices);
+        : RecipientIssue(
+            userId,
+            RecipientProblem.unconfirmedDevices,
+            name: nameOf(_room, userId),
+          );
   }
 
   @override

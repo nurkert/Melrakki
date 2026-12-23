@@ -163,6 +163,33 @@ class _AppPressableState extends State<AppPressable> {
   }
 }
 
+/// The ring of the keyboard focus around something that is not a control.
+class AppFocusRing extends StatelessWidget {
+  const AppFocusRing({
+    super.key,
+    required this.isVisible,
+    required this.radius,
+    required this.child,
+  });
+
+  final bool isVisible;
+
+  /// One of [AppRadii].
+  final double radius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppTheme.of(context);
+    return CustomPaint(
+      foregroundPainter: isVisible
+          ? _FocusRing(theme.colors.accent, theme.radius(radius))
+          : null,
+      child: child,
+    );
+  }
+}
+
 /// Drawn outside the control, so it never changes the layout.
 class _FocusRing extends CustomPainter {
   const _FocusRing(this.color, this.radius, [this.gap = 2]);

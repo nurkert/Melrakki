@@ -21,14 +21,22 @@ enum AppAction {
   highlightLane(ActionGroup.conversation, 'alt+S'),
   finishLane(ActionGroup.conversation, 'alt+Enter'),
 
+  scrollUp(ActionGroup.conversation, 'PageUp'),
+  scrollDown(ActionGroup.conversation, 'PageDown'),
+  toNewest(ActionGroup.conversation, 'primary+End'),
+
   previousMessage(ActionGroup.message, 'alt+K'),
   nextMessage(ActionGroup.message, 'alt+J'),
+  copyMessage(ActionGroup.message, 'primary+C'),
   react(ActionGroup.message, 'alt+R'),
   reply(ActionGroup.message, 'alt+A'),
   editLastMessage(ActionGroup.message, 'alt+B'),
+  retryFailed(ActionGroup.message, 'alt+W'),
+  takeBackFailed(ActionGroup.message, 'alt+Z'),
   playVoiceMessage(ActionGroup.message, 'alt+P'),
   openLastMail(ActionGroup.message, 'alt+M'),
 
+  openAccount(ActionGroup.app, 'primary+shift+A'),
   openAppearance(ActionGroup.app, 'primary+,'),
   toggleBrightness(ActionGroup.app, 'alt+D'),
   lock(ActionGroup.app, 'primary+shift+L'),

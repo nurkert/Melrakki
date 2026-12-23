@@ -448,7 +448,7 @@ Every command is registered once in the action layer (see 5d) with a name, a gro
 
 - Ctrl/Cmd+K finds chats and commands.
 - Every binding can be changed or removed. A binding already in use is swapped, and the app says so. One button restores the defaults.
-- Configurable bindings need Ctrl/Cmd, Alt or a function key, so they never collide with typing. A few context keys are fixed and not configurable, such as arrow up in an empty composer, Esc, and Enter on a focused message.
+- Configurable bindings need Ctrl/Cmd, Alt, a function key or Page Up/Down, so they never collide with typing. A few context keys are fixed and not configurable, such as arrow up in an empty composer, Esc, and Enter on a focused message.
 - Defaults differ per platform where the system reserves a combination. Bindings store the logical key, so other keyboard layouts work.
 - A test fails when a command has no name in every language or two defaults collide.
 

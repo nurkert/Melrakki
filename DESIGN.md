@@ -6,7 +6,7 @@
 
 1. No screen contains its own colors, sizes, radii or durations. A lint test in CI rejects them outside `app_ui`.
 2. Screens only assemble components from `app_ui`. A missing component is built there and gets a catalog entry.
-3. Every component covers normal, pressed, keyboard focus, disabled, light, dark, 130 % text and reduced motion. All of them are golden-tested.
+3. Every component covers normal, pressed, keyboard focus, disabled, light, dark, 130 % text and reduced motion. Tests run every component and screen through these. They compare no stored pictures, because macOS and Linux draw edges and text differently; `app/test/screens_test.dart` writes pictures to look at instead.
 4. Color carries meaning: service, warning, selection. It is never the only cue.
 5. Glass is for floating controls only. Content sits on solid surfaces without gradients. The only fade is at a scroll edge, into the background.
 6. Layouts survive text that is 40 % longer, so translations fit.
@@ -18,7 +18,7 @@
 |---|---|
 | Type | caption 12, small 13, body 15, title 17, heading 20, large 24, display 28, hero 34 |
 | Radii | xs 6, s 10, m 14, l 18, xl 22, xxl 28, full |
-| Durations | press 80 ms, fast 160 ms, base 300 ms, slow 450 ms, grow 520 ms |
+| Durations | press 80 ms, fast 160 ms, base 300 ms, slow 450 ms, grow 520 ms, late 400 ms, hint 500 ms, spin 900 ms |
 | Springs | soft (damping 1, response 0.38 s) for everything; pop (0.78 / 0.36 s) only for momentum or delight |
 
 ## Global controls
@@ -29,14 +29,27 @@ Text size, roundness, density, glass and motion are factors on top of all tokens
 
 Names in this list leave out the `App` prefix that the classes carry, such as `AppButton`.
 
-- **Surface:** `GlassSurface` (refracting, frosted, solid), `Card`, `Pane`
-- **Controls:** `Button` (primary, secondary, icon), `Segmented`, `Slider`, `SearchField`, `Toast` with undo
-- **People:** `Avatar`, `ServiceBadge`, `ConversationTile`, `PinnedTile`
-- **Timeline:** `Bubble`, `MailCard`, `OrderCard`, `VoiceMessage`, `Album`, `Poll`, `Quote`, `LaneGutter`, `LaneHead`
+- **Surface:** `Glass` (frosted, solid; refracting follows; solid where text has to be read on it), `ScrollEdge`, `Split` (list beside or before what is open)
+- **Controls:** `Button` (primary, secondary, danger, quiet, icon), `TextLink`, `Segmented`, `SwitchRow`, `Spinner` (`LateSpinner` where it is usually fast), `Tooltip` with the shortcut; later `Slider`, `Toast` with undo
+- **People:** `Avatar`, `ServiceBadge`, `ConversationTile`, `TitlePill`; later `PinnedTile`
+- **Timeline:** `TimelineView`, `Bubble`, `MessageNote`, `DayLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Album`, `Poll`, `Quote`, `LaneGutter`, `LaneHead`
 - **Reactions:** `ReactionChip`, `ReactionPicker`, `MessageMenu`
-- **Input:** `Composer`, `ChannelButton`, `ReplyBar`
-- **Layers:** `Dialog`, `Panel`, `LockScreen`, later `Assistant`
+- **Input:** `TextField`, `SearchField`, `Composer`, `TextMenu`; later `ChannelButton`, `ReplyBar`
+- **Layers:** `Page` (one question on an empty screen, with a place for a picture), `Dialog`, `Notice` and its short form `NoticeLine`, `KeySheet`, `Fact`; later `Panel`, `Assistant`
 - **Window:** `WindowFrame`, `WindowColumn`, `WindowRow`, `WindowSpace`
+
+## Conversation
+
+- Time and state stand once below a block of messages from one person. A block ends after five minutes, at midnight, and where something has to be explained.
+- Protection is mentioned only when something is wrong, in `warning` with a symbol and words.
+- Somebody who reads older messages keeps their place when others arrive. At the bottom the view follows. A solid pill centered above the composer leads back and says how many are new.
+- A chat counts as read when its newest message is on the screen and the app is in front. The badge in the list goes at once. Others are not told.
+- Two people with the same name are shown with their Matrix IDs.
+- A link is underlined. A click shows the server and the whole address first; only a second one opens it.
+- What can be done with a message is in its menu: right click, long press, or Enter on the focused message.
+- Somebody who cannot read along is explained in full once, afterwards on one line that opens the explanation.
+- Below 760 px the list and the conversation take turns, and the search moves to the bottom. Both keep their place when the window changes between the two.
+- The scroll edge is 28 px high, at the top and at the bottom. It covers no more, or it would smear dark bubbles.
 
 The draft shows call buttons in the header. Version 1.0 leaves them out; they return with calls.
 

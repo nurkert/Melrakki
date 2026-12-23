@@ -93,6 +93,9 @@ def check_dart(path, text):
             (r"\bRadius\.circular\(\s*\d|\bBorderRadius\.circular\(\s*\d", "radius")):
         for m in re.finditer(pattern, text):
             fail(path, line_of(text, m.start()), f"raw {what}; use app_ui")
+    if path.startswith("app/lib/") and "package:app_ui/" in text:
+        for m in re.finditer(r"\bDuration\((?!\))", text):
+            fail(path, line_of(text, m.start()), "raw duration; use AppDurations")
 
 
 def luminance(hex_color):
@@ -117,7 +120,7 @@ def check_tokens():
     light = {**light, **site["light"]}
     dark = {**dark, **site["dark"]}
     for mode, values in (("light", light), ("dark", {**light, **dark})):
-        for text in ("ink", "mut"):
+        for text in ("ink", "mut", "warn"):
             for ground in ("bg", "base", "card", "pane", "them", "ground", "paper", "sky", "slope"):
                 a, b = values[text], values[ground]
                 if not (a.startswith("#") and b.startswith("#")):
