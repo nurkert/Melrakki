@@ -38,10 +38,11 @@ class ActionButton extends StatelessWidget {
   );
 }
 
-/// The way back in the corner of a page.
+/// The way back in the corner of a page of an [AppPageStack].
 class BackCorner extends StatelessWidget {
-  const BackCorner({super.key, required this.onPressed});
+  const BackCorner({super.key, this.onPressed});
 
+  /// Null does what the [AppPageStack] around it does.
   final VoidCallback? onPressed;
 
   @override
@@ -49,6 +50,6 @@ class BackCorner extends StatelessWidget {
     icon: AppIcon(AppIcons.back, mirrored: true),
     label: AppLocalizations.of(context).back,
     touch: true,
-    onPressed: onPressed,
+    onPressed: onPressed ?? AppPageStack.backOf(context),
   );
 }

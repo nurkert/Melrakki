@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../controls/app_pressable.dart';
 import '../theme/app_theme.dart';
 import '../tokens.g.dart';
+import 'app_text_input.dart' show isTouchPlatform;
 
 /// Cut, copy, paste and select all, beside the selection.
 class AppTextMenu extends StatelessWidget {
@@ -121,9 +122,12 @@ class _MenuPanel extends StatelessWidget {
                 autofocus: takesFocus && i == 0,
                 radius: AppRadii.s,
                 builder: (context, state) => Container(
-                  constraints: const BoxConstraints(
-                    minHeight: AppControlSizes.compact,
+                  constraints: BoxConstraints(
+                    minHeight: isTouchPlatform
+                        ? AppControlSizes.touch
+                        : AppControlSizes.compact,
                   ),
+
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 6,
@@ -134,11 +138,15 @@ class _MenuPanel extends StatelessWidget {
                         : null,
                     borderRadius: theme.radius(AppRadii.s),
                   ),
-                  child: Text(
-                    entry.label,
-                    style: theme.text(
-                      AppTextSizes.small,
-                      weight: FontWeight.w500,
+                  child: Center(
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: Text(
+                      entry.label,
+                      style: theme.text(
+                        AppTextSizes.small,
+                        weight: FontWeight.w500,
+                      ),
                     ),
                   ),
                 ),

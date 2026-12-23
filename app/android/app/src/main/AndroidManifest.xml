@@ -5,6 +5,7 @@
     <!-- No backup and no transfer to another device: neither vault nor keys may leave this one. -->
     <application
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
         android:label="${appName}"

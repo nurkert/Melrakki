@@ -10,6 +10,7 @@ enum ActionGroup { navigation, conversation, message, app }
 /// The name of a value is stored in people's settings: never rename one.
 enum AppAction {
   openPalette(ActionGroup.navigation, 'primary+K'),
+  goBack(ActionGroup.navigation, 'alt+G'),
   nextConversation(ActionGroup.navigation, 'alt+ArrowDown'),
   previousConversation(ActionGroup.navigation, 'alt+ArrowUp'),
   searchList(ActionGroup.navigation, 'primary+shift+F'),
@@ -23,6 +24,7 @@ enum AppAction {
 
   scrollUp(ActionGroup.conversation, 'PageUp'),
   scrollDown(ActionGroup.conversation, 'PageDown'),
+  scrollToTop(ActionGroup.conversation, 'primary+Home'),
   toNewest(ActionGroup.conversation, 'primary+End'),
 
   previousMessage(ActionGroup.message, 'alt+K'),

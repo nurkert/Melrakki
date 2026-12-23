@@ -44,11 +44,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(setupProvider);
     final texts = AppLocalizations.of(context);
-    final back = state.step == SetupStep.welcome
-        ? null
-        : BackCorner(onPressed: state.isBusy ? null : _setup.back);
-    final page = switch (state.step) {
+    AppPage page(SetupStep step) => switch (step) {
       SetupStep.welcome => AppPage(
+        key: ValueKey(step),
         picture: pictureFor(AppScene.welcome),
         title: texts.welcomeTitle(Brand.shortName),
         text: texts.welcomeText,
@@ -63,9 +61,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
           ),
         ],
       ),
-      SetupStep.passphrase => _passphrase(texts, state, back),
+      SetupStep.passphrase => _passphrase(texts, state),
       SetupStep.showKey => AppPage(
-        leading: back,
+        key: ValueKey(step),
+        leading: const BackCorner(),
         width: 460,
         title: texts.setupKeyTitle,
         text: texts.setupKeyText(Brand.shortName),
@@ -91,21 +90,22 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
           ),
         ],
       ),
-      SetupStep.confirmKey => _confirm(texts, state, back),
+      SetupStep.confirmKey => _confirm(texts, state),
     };
-    return PopScope(
-      canPop: state.step == SetupStep.welcome,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !state.isBusy) _setup.back();
-      },
-      child: KeyedSubtree(key: ValueKey(state.step), child: page),
+    return AppPageStack(
+      onBack: state.isBusy ? null : _setup.back,
+      pages: [
+        for (final step in SetupStep.values.take(state.step.index + 1))
+          page(step),
+      ],
     );
   }
 
-  Widget _passphrase(AppLocalizations texts, SetupState state, Widget? back) {
+  AppPage _passphrase(AppLocalizations texts, SetupState state) {
     void choose() => _setup.choosePassphrase(_first.text, _second.text);
     return AppPage(
-      leading: back,
+      key: const ValueKey(SetupStep.passphrase),
+      leading: const BackCorner(),
       title: texts.setupPassTitle,
       text: texts.setupPassText(Brand.shortName),
       children: [
@@ -155,10 +155,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
     );
   }
 
-  Widget _confirm(AppLocalizations texts, SetupState state, Widget? back) {
+  AppPage _confirm(AppLocalizations texts, SetupState state) {
     void confirm() => unawaited(_setup.confirm(_typedKey.text));
     return AppPage(
-      leading: back,
+      key: const ValueKey(SetupStep.confirmKey),
+      leading: const BackCorner(),
       width: 460,
       title: texts.setupConfirmTitle,
       text: texts.setupConfirmText,

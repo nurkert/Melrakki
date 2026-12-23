@@ -85,3 +85,14 @@ Set<String>? parsePeople(String text, String own) {
   }
   return ids;
 }
+
+/// What was typed for a new chat that nobody has created yet.
+final newChatInputProvider = Provider((ref) {
+  ref.watch(userIdProvider);
+  return NewChatInput();
+});
+
+final class NewChatInput {
+  String people = '';
+  String name = '';
+}
