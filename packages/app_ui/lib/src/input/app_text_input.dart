@@ -144,12 +144,19 @@ class _AppTextInputState extends State<AppTextInput>
         items: state.contextMenuButtonItems,
       ),
     );
+    final isMac = defaultTargetPlatform == TargetPlatform.macOS;
+    // Flutter 3.50.2 for macOS crashes if a field is switched off and changes
+    // its text at once while VoiceOver or another tool reads the window
+    // (AccessibilityBridgeMac::MacOSEventsFromAXEvent). Switched off, it is
+    // therefore plain text there.
+    final isPlain = isMac && !widget.enabled;
     final input = MouseRegion(
       cursor: widget.enabled ? SystemMouseCursors.text : MouseCursor.defer,
       child: MergeSemantics(
         child: Semantics(
           label: widget.label,
           enabled: widget.enabled,
+          value: isPlain && !widget.obscure ? widget.controller.text : null,
           child: _gestures.buildGestureDetector(
             behavior: HitTestBehavior.translucent,
             child: RepaintBoundary(
@@ -172,7 +179,7 @@ class _AppTextInputState extends State<AppTextInput>
                             : const SizedBox(),
                       ),
                     ),
-                  field,
+                  ExcludeSemantics(excluding: isPlain, child: field),
                 ],
               ),
             ),
@@ -182,7 +189,7 @@ class _AppTextInputState extends State<AppTextInput>
     );
     // Flutter gives a native text field on macOS its text, but no name. The
     // group around it has one.
-    return defaultTargetPlatform == TargetPlatform.macOS
+    return isMac
         ? Semantics(
             container: true,
             explicitChildNodes: true,
