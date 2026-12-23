@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:app_core/app_core.dart';
 import 'package:http/http.dart' show ClientException;
@@ -25,7 +26,11 @@ Future<T> quietly<T>(Future<T> Function() action) {
       try {
         result.complete(await action());
       } catch (e) {
-        result.completeError(AccountException(failureOf(e)));
+        result.completeError(
+          e is AccountException
+              ? e
+              : AccountException(failureOf(e), reasonOf(e)),
+        );
       }
     }),
   );
@@ -54,6 +59,31 @@ void _silenceLogger() {
     };
 }
 
+/// What the server means by a refusal.
+RefusalReason? reasonOf(Object error) => switch (error) {
+  AccountException(:final reason) => reason,
+  MatrixException(error: MatrixError.M_NOT_FOUND) => RefusalReason.notFound,
+  MatrixException(error: MatrixError.M_FORBIDDEN) => RefusalReason.notAllowed,
+  MatrixException(
+    error: MatrixError.M_ROOM_IN_USE || MatrixError.M_EXCLUSIVE,
+  ) =>
+    RefusalReason.addressTaken,
+  MatrixException(error: MatrixError.M_INVALID_PARAM) =>
+    RefusalReason.invalidInput,
+  MatrixException(error: MatrixError.M_TOO_LARGE) => RefusalReason.tooLong,
+  MatrixException(
+    error: MatrixError.M_UNRECOGNIZED ||
+        MatrixError.M_UNSUPPORTED_ROOM_VERSION ||
+        MatrixError.M_INCOMPATIBLE_ROOM_VERSION,
+  ) =>
+    RefusalReason.notSupported,
+  // Synapse, for a chat that no server it could ask knows.
+  MatrixException(error: MatrixError.M_UNKNOWN, :final response?)
+      when response.statusCode == 404 =>
+    RefusalReason.notFound,
+  _ => null,
+};
+
 AccountFailure failureOf(Object error) => switch (error) {
   AccountException(:final failure) => failure,
   InsecureAddress() || TlsException() => AccountFailure.insecureConnection,
@@ -66,3 +96,14 @@ AccountFailure failureOf(Object error) => switch (error) {
   TimeoutException() => AccountFailure.unreachable,
   _ => AccountFailure.unexpected,
 };
+
+/// How long the server asks to wait, if it has refused with that.
+Duration? limitOf(Object error) =>
+    error is MatrixException && error.error == MatrixError.M_LIMIT_EXCEEDED
+    ? Duration(milliseconds: (error.retryAfterMs ?? 5000).clamp(100, 600000))
+    : null;
+
+/// How long to wait before the next try after so many [failures]: longer each
+/// time, up to five minutes.
+Duration waitAfter(int failures) =>
+    Duration(seconds: min(1 << min(failures - 1, 10), 300));

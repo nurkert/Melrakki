@@ -160,24 +160,24 @@ class _PhasesState extends ConsumerState<_Phases> {
       // with it.
       child: switch (phase) {
         Starting() || Covered() => const CoverScreen(),
-        InUseElsewhere() => _Stage(
+        InUseElsewhere() => AppStage(
           key: const ValueKey('in use'),
           child: InUseScreen(onRetry: _start),
         ),
-        StartFailed() => _Stage(
+        StartFailed() => AppStage(
           key: const ValueKey('failed'),
           child: StartFailedScreen(onRetry: _start),
         ),
-        FirstStart() => const _Stage(
+        FirstStart() => const AppStage(
           key: ValueKey('first start'),
           child: SetupScreen(),
         ),
-        Locked() => _Stage(
+        Locked() => AppStage(
           // A new one for each lock, or a passphrase would stay in the field.
           key: ObjectKey(phase),
           child: LockScreen(ways: phase.ways),
         ),
-        AccountNotOpened() => _Stage(
+        AccountNotOpened() => AppStage(
           key: const ValueKey('not opened'),
           child: AccountNotOpenedScreen(
             failure: phase.failure,
@@ -188,63 +188,9 @@ class _PhasesState extends ConsumerState<_Phases> {
         Unlocked(:final content) => UncontrolledProviderScope(
           key: ObjectKey(content),
           container: content,
-          child: const _Stage(child: HomeScreen()),
+          child: const AppStage(child: HomeScreen()),
         ),
       },
     );
   }
-}
-
-/// The layer for dialogs and menus of one phase.
-class _Stage extends StatefulWidget {
-  const _Stage({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  State<_Stage> createState() => _StageState();
-}
-
-class _StageState extends State<_Stage> with WidgetsBindingObserver {
-  final _navigator = GlobalKey<NavigatorState>();
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  /// The back button and gesture of Android.
-  @override
-  Future<bool> didPopRoute() async =>
-      await _navigator.currentState?.maybePop() ?? false;
-
-  @override
-  Widget build(BuildContext context) => Navigator(
-    key: _navigator,
-    onDidRemovePage: (_) {},
-    pages: [_StillPage(child: widget.child)],
-  );
-}
-
-/// A page that is there at once.
-class _StillPage extends Page<void> {
-  const _StillPage({required this.child});
-
-  final Widget child;
-
-  @override
-  Route<void> createRoute(BuildContext context) => PageRouteBuilder(
-    settings: this,
-    transitionDuration: Duration.zero,
-    reverseTransitionDuration: Duration.zero,
-    pageBuilder: (context, _, _) =>
-        (ModalRoute.of(context)!.settings as _StillPage).child,
-  );
 }

@@ -32,10 +32,12 @@ final class Storage {
 
   Future<MatrixAccount> openAccount({
     http.Client? httpClient,
+    PreparePicture? preparePicture,
     DateTime Function() now = DateTime.now,
   }) => MatrixAccount.open(
     openDatabase: open,
     httpClient: httpClient,
+    preparePicture: preparePicture,
     allowLoopbackHttp: true,
     now: now,
   );
@@ -65,7 +67,7 @@ final class Storage {
   /// All values of all tables.
   Future<String> dump() async {
     final text = StringBuffer();
-    for (final name in ['matrix', 'matrix_trust']) {
+    for (final name in ['matrix', 'matrix_trust', 'matrix_work']) {
       await inspect(name, (db) async {
         final tables = await db.query('sqlite_master', where: "type = 'table'");
         for (final table in tables) {

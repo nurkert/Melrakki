@@ -132,7 +132,14 @@ void main() {
       () async => alice.chats.single.unread == 1 ? true : null,
     );
     await alice.markRead(chat.id, tellOthers: false);
-    expect(alice.chats.single.unread, 0);
+    await eventually(
+      'the end of the count, here and at the server',
+      () async =>
+          alice.chats.single.unread == 0 &&
+              alice.sdkClient!.rooms.single.notificationCount == 0
+          ? true
+          : null,
+    );
     final receipts = bob.sdkClient!.rooms.single.receiptState;
     expect(receipts.global.otherUsers, isNot(contains(idOf(alice))));
 

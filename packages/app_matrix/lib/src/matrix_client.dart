@@ -5,13 +5,18 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
-import 'package:http/http.dart' show BaseResponse, Request;
+import 'package:http/http.dart' show BaseResponse, Request, Response;
+import 'package:matrix/encryption.dart' show Encryption;
 import 'package:matrix/matrix.dart';
 
+import 'careful_encryption.dart';
 import 'identity_guard.dart';
+import 'links.dart';
 import 'matrix_store.dart';
+import 'message_index.dart' show shownTypes;
 import 'secure_http.dart';
 import 'trust_store.dart';
+import 'untrusted.dart';
 
 /// What the chat list needs first: state without members and one message.
 ///
@@ -28,23 +33,68 @@ final slimFilter = Filter(
 
 /// Leaves only what is needed of the part of each event that is not the
 /// sender's. The SDK keeps its own notes there, such as "still to be sent", and
-/// would believe them also from the server: it could make us send its words.
-void _clean(Iterable<MatrixEvent>? events) {
+/// would believe them also from the server: it could make us send its words, or
+/// replace a message by naming its ID as the transaction of another one.
+void _clean(Iterable<MatrixEvent>? events, String ownId) {
   for (final event in events ?? const <MatrixEvent>[]) {
     final unsigned = event.unsigned;
     if (unsigned == null) continue;
+    final transaction = unsigned['transaction_id'];
     event.unsigned = {
-      for (final key in const ['transaction_id', 'prev_content'])
-        key: ?unsigned[key],
-      // An event as well. That there is one is enough.
+      if (event.senderId == ownId &&
+          transaction is String &&
+          !isEventId(transaction))
+        'transaction_id': transaction,
+      'prev_content': ?unsigned['prev_content'],
+      // An event as well, of which only this is shown.
       if (unsigned.containsKey('redacted_because'))
-        'redacted_because': {
-          'type': EventTypes.Redaction,
-          'sender': event.senderId,
+        'redacted_because': switch (unsigned['redacted_because']) {
+          {'sender': final String sender, 'content': final Object? content} => {
+            'type': EventTypes.Redaction,
+            'sender': sender,
+            'content': {
+              if (content case {'reason': final String reason})
+                'reason': cleanText(reason, maxReason),
+            },
+          },
+          _ => {'type': EventTypes.Redaction, 'sender': ''},
         },
     };
   }
 }
+
+/// Makes sure that a deletion names one message only, as [json] came.
+///
+/// It is named beside the content up to version 10 of a room and in the content
+/// from then on. Servers check only the right one and write it to both places.
+/// The SDK believes the content, also where nobody has checked it.
+void _checkDeletions(Object? json) {
+  if (json is! Map) return;
+  final events = switch (json) {
+    {'chunk': final events} => events,
+    {'timeline': {'events': final events}} => events,
+    _ => null,
+  };
+  for (final event in events is List ? events : const <Object?>[]) {
+    if (event
+        case {
+          'type': EventTypes.Redaction,
+          'content': final Map<String, Object?> content,
+        }
+        when content.containsKey('redacts')) {
+      // Whether that is right depends on the room.
+      if (event['redacts'] == null) continue;
+      final isClear = event['redacts'] == content.remove('redacts');
+      if (!isClear) event.remove('redacts');
+    }
+  }
+}
+
+/// How much of the reason for a deletion is shown.
+const maxReason = 500;
+
+/// A message that is not in the open timeline, with later versions of it.
+typedef FetchedMessage = ({Event event, List<Event> edits});
 
 /// The SDK's client with our defaults. All ways of the SDK to create a room,
 /// to send a message and to give away a key end in a method overridden here.
@@ -55,11 +105,13 @@ final class MatrixClient extends Client with IdentityGuard {
     required SecureHttpClient httpClient,
     required Future<void> Function() waitForPassword,
     required this.onEnded,
+    required this.beforeSync,
   }) : super(
          'account',
          database: store,
          httpClient: httpClient,
          shareKeysWith: ShareKeysWith.crossVerified,
+         roomPreviewLastEvents: {...shownTypes},
          onSoftLogout: (client) {
            (client as MatrixClient)._refusedToken = client.accessToken;
            return waitForPassword();
@@ -69,6 +121,10 @@ final class MatrixClient extends Client with IdentityGuard {
        );
 
   static const _requestTimeout = Duration(seconds: 35);
+  static const _ignoredList = 'm.ignored_user_list';
+
+  /// Many times what an honest answer to [ask] or a small picture has.
+  static const _maxAnswer = 5 * 1000 * 1000;
 
   final MatrixStore store;
   @override
@@ -78,9 +134,38 @@ final class MatrixClient extends Client with IdentityGuard {
   final Future<void> Function(MatrixClient client) onEnded;
 
   final _cancelled = <EventId>{};
+
+  /// What the server called the events sent from here, by their transaction.
+  final _sentIds = <String, EventId>{};
+
+  /// Told about a reaction or an edit that the server got although it was
+  /// taken back. Unlike a message nobody would notice it.
+  void Function(RoomId roomId, EventId id)? onArrivedAnyway;
+
+  /// Asked before a reaction goes out, which waits for the answer.
+  Future<void> Function(Room room, String message, String symbol)?
+  beforeReaction;
+
+  /// Told what a sync says before the SDK forgets what was there.
+  final Future<void> Function(MatrixClient client, SyncUpdate update)
+  beforeSync;
   final _cancellations = StreamController<void>.broadcast();
   var _stopped = false;
   String? _refusedToken;
+
+  Encryption? _replaced;
+  CarefulEncryption? _encryption;
+
+  /// The SDK has no way to be given another one, and makes its own in `init`.
+  @override
+  Encryption? get encryption {
+    final made = super.encryption;
+    if (!identical(made, _replaced)) {
+      _replaced = made;
+      _encryption = made == null ? null : CarefulEncryption(client: this);
+    }
+    return _encryption;
+  }
 
   /// Whether the last sync worked. The next one after a failure does not wait
   /// for news, so that the state shows at once.
@@ -100,14 +185,27 @@ final class MatrixClient extends Client with IdentityGuard {
   /// The SDK takes a [MatrixException] as the final answer to a message, also
   /// if it came while the keys were shared, and tries again after anything
   /// else. A session to be renewed and a fault of the server are not final.
+  ///
+  /// What stands before the server answers in its own words, which the SDK does
+  /// not understand.
   @override
   Never unexpectedResponse(BaseResponse response, Uint8List body) {
     try {
       super.unexpectedResponse(response, body);
     } on MatrixException catch (e) {
       if (response.statusCode < 500 && e.error != MatrixError.M_UNKNOWN_TOKEN) {
+        // Left out by the SDK, and M_UNKNOWN alone says nothing.
+        if (response.statusCode == 404) {
+          e.response ??= Response.bytes(body, response.statusCode);
+        }
         rethrow;
       }
+      throw const AccountException(AccountFailure.unreachable);
+    } catch (_) {
+      if (response.statusCode == 429) {
+        throw MatrixException.fromJson({'errcode': 'M_LIMIT_EXCEEDED'});
+      }
+      if (response.statusCode < 500) rethrow;
       throw const AccountException(AccountFailure.unreachable);
     }
   }
@@ -160,26 +258,32 @@ final class MatrixClient extends Client with IdentityGuard {
     final body = await response.stream.toBytes();
     // Not ours: the loop has to see that the session ended.
     if (response.statusCode != 200) super.unexpectedResponse(response, body);
-    final update = await _decode(body);
+    final update = await _decode(body, userID!);
+    await _prepare(update);
     _inStep = true;
     return update;
   }
 
   // Static, so that the closure for the helper isolate captures only bytes.
-  static Future<SyncUpdate> _decode(List<int> body) => Isolate.run(() {
-    final update = SyncUpdate.fromJson(
-      jsonDecode(utf8.decode(body)) as Map<String, Object?>,
-    );
-    for (final room in update.rooms?.join?.values ?? <JoinedRoomUpdate>[]) {
-      _clean(room.state);
-      _clean(room.timeline?.events);
-    }
-    for (final room in update.rooms?.leave?.values ?? <LeftRoomUpdate>[]) {
-      _clean(room.state);
-      _clean(room.timeline?.events);
-    }
-    return update;
-  });
+  static Future<SyncUpdate> _decode(List<int> body, String ownId) =>
+      Isolate.run(() {
+        final json = jsonDecode(utf8.decode(body)) as Map<String, Object?>;
+        if (json['rooms'] case final Map<String, Object?> rooms) {
+          for (final part in [rooms['join'], rooms['leave']]) {
+            if (part is Map) part.values.forEach(_checkDeletions);
+          }
+        }
+        final update = SyncUpdate.fromJson(json);
+        for (final room in update.rooms?.join?.values ?? <JoinedRoomUpdate>[]) {
+          _clean(room.state, ownId);
+          _clean(room.timeline?.events, ownId);
+        }
+        for (final room in update.rooms?.leave?.values ?? <LeftRoomUpdate>[]) {
+          _clean(room.state, ownId);
+          _clean(room.timeline?.events, ownId);
+        }
+        return update;
+      });
 
   @override
   Future<GetRoomEventsResponse> getRoomEvents(
@@ -190,17 +294,38 @@ final class MatrixClient extends Client with IdentityGuard {
     int? limit,
     String? filter,
   }) async {
-    final page = await super.getRoomEvents(
-      roomId,
-      dir,
-      from: from,
-      to: to,
-      limit: limit,
-      filter: filter,
+    // Not through the generated method, which reads the deletions itself.
+    final json = await ask(
+      'v3/rooms/${Uri.encodeComponent(roomId)}/messages',
+      query: {
+        'from': ?from,
+        'to': ?to,
+        'dir': dir.name,
+        'limit': ?limit?.toString(),
+        'filter': ?filter,
+      },
     );
-    _clean(page.chunk);
-    _clean(page.state);
+    _checkDeletions(json);
+    final page = GetRoomEventsResponse.fromJson(json);
+    _clean(page.chunk, userID!);
+    _clean(page.state, userID!);
+    _dropUnchecked(page.chunk, getRoomById(roomId)?.roomVersion);
     return page;
+  }
+
+  /// Forgets what a deletion names only in its content, unless the servers of
+  /// this kind of room have looked there.
+  static void _dropUnchecked(Iterable<MatrixEvent>? events, String? version) {
+    // Without a version it is the first one.
+    final number = int.tryParse(version ?? '1');
+    if (number == null || number > 10) return;
+    for (final event in events ?? const <MatrixEvent>[]) {
+      if (event.type == EventTypes.Redaction &&
+          event.content.containsKey('redacts')) {
+        event.redacts = null;
+        event.content.remove('redacts');
+      }
+    }
   }
 
   @override
@@ -216,7 +341,7 @@ final class MatrixClient extends Client with IdentityGuard {
       membership: membership,
       notMembership: notMembership,
     );
-    _clean(members);
+    _clean(members, userID!);
     return members;
   }
 
@@ -249,6 +374,60 @@ final class MatrixClient extends Client with IdentityGuard {
       for (final MapEntry(:key, :value) in known.entries)
         if (!isOpen(key, value)) key: value,
     };
+  }
+
+  @override
+  Future<MatrixEvent> getOneRoomEvent(RoomId roomId, EventId eventId) async {
+    final event = await super.getOneRoomEvent(roomId, eventId);
+    _clean([event], userID!);
+    return event;
+  }
+
+  /// The message [id] from the database or the server, with the stored [edits]
+  /// of it. Null if the server does not have or show it. Nothing is stored: it
+  /// has no place in the timeline.
+  Future<FetchedMessage?> fetchMessage(
+    Room room,
+    EventId id,
+    List<Event> edits,
+  ) async {
+    final stored = await store.getEventById(id, room);
+    if (stored != null) {
+      return (event: await _readable(stored), edits: edits);
+    }
+    final MatrixEvent event;
+    MatrixEvent? edit;
+    try {
+      event = await super.getOneRoomEvent(room.id, id);
+      if (event.unsigned case {
+        'm.relations': {'m.replace': final Map<String, Object?> newest},
+      }) {
+        edit = MatrixEvent.fromJson(newest);
+      }
+    } on MatrixException catch (e) {
+      if (e.error == MatrixError.M_LIMIT_EXCEEDED) rethrow;
+      return null;
+    } on TypeError {
+      return null; // not an event
+    }
+    if (event.eventId != id) return null;
+    _clean([event, ?edit], userID!);
+    return (
+      event: await _readable(Event.fromMatrixEvent(event, room)),
+      edits: [
+        ...edits,
+        if (edit != null) await _readable(Event.fromMatrixEvent(edit, room)),
+      ],
+    );
+  }
+
+  /// With its key, which tells who wrote it.
+  Future<Event> _readable(Event event) async {
+    final id = (event.originalSource ?? event).content['session_id'];
+    if (id is String) {
+      await encryption?.keyManager.loadInboundGroupSession(event.room.id, id);
+    }
+    return await encryption?.decryptRoomEvent(event) ?? event;
   }
 
   /// Without keys under a name or for a use that is not their own. The SDK
@@ -318,6 +497,267 @@ final class MatrixClient extends Client with IdentityGuard {
     topic: topic,
     visibility: visibility,
   );
+
+  /// The only way to a chat without encryption. The user has decided it.
+  Future<RoomId> createUnencryptedRoom({
+    required String name,
+    required CreateRoomPreset preset,
+    required List<StateEvent> initialState,
+    String? topic,
+    String? roomAliasName,
+  }) => super.createRoom(
+    name: name,
+    preset: preset,
+    initialState: initialState,
+    topic: topic,
+    roomAliasName: roomAliasName,
+  );
+
+  /// The answer of the server as it is. The SDK's own functions for profiles,
+  /// people and previews fail as a whole when one field is odd, and anybody
+  /// can write such a field into their profile.
+  Future<Map<String, Object?>> ask(
+    String path, {
+    Map<String, Object?>? query,
+    Map<String, Object?>? body,
+  }) async {
+    final request =
+        Request(
+            body == null ? 'GET' : 'POST',
+            baseUri!.resolveUri(
+              Uri(path: '_matrix/client/$path', queryParameters: query),
+            ),
+          )
+          ..headers['authorization'] = 'Bearer ${bearerToken!}'
+          ..headers['content-type'] = 'application/json';
+    if (body != null) request.bodyBytes = utf8.encode(jsonEncode(body));
+    final answer = jsonDecode(utf8.decode(await _fetch(request)));
+    if (answer is Map<String, Object?>) return answer;
+    throw const AccountException(AccountFailure.unexpected);
+  }
+
+  Future<Uint8List> _fetch(Request request) => () async {
+    final response = await httpClient.send(request);
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.stream) {
+      bytes.add(chunk);
+      if (bytes.length > _maxAnswer) {
+        throw const AccountException(AccountFailure.unexpected);
+      }
+    }
+    final body = bytes.takeBytes();
+    if (response.statusCode != 200) unexpectedResponse(response, body);
+    return body;
+  }().timeout(_requestTimeout);
+
+  /// A small version of the picture [address], through the own server.
+  Future<Uint8List> thumbnail(Uri address, int size) async {
+    final uri = await address.getThumbnailUri(
+      this,
+      width: size,
+      height: size,
+      animated: null,
+    );
+    return _fetch(
+      Request('GET', uri)..headers['authorization'] = 'Bearer ${bearerToken!}',
+    );
+  }
+
+  /// Waits until the sync shows what the server has accepted. Not for ever:
+  /// it is done either way, and shows later.
+  Future<void> sees(bool Function() isThere) async {
+    if (isThere()) return;
+    await onSync.stream
+        .firstWhere((_) => isThere())
+        .timeout(const Duration(seconds: 10))
+        .then<void>((_) {}, onError: (_) {});
+  }
+
+  Future<void> setState(
+    Room room,
+    String type,
+    Map<String, Object?> content,
+  ) async {
+    final id = await setRoomStateWithKey(
+      room.id,
+      type,
+      '',
+      content,
+    ).timeout(_requestTimeout);
+    await sees(
+      () => switch (room.getState(type)) {
+        final MatrixEvent event => event.eventId == id,
+        _ => false,
+      },
+    );
+  }
+
+  /// Changes a state that others change as well. It is read just before, so
+  /// that nothing of theirs is lost. [change] gets null if there is none.
+  Future<void> changeState(
+    Room room,
+    String type,
+    Map<String, Object?> Function(Map<String, Object?>? now) change,
+  ) async {
+    Map<String, Object?>? now;
+    try {
+      now = await getRoomStateWithKey(
+        room.id,
+        type,
+        '',
+      ).timeout(_requestTimeout);
+    } on MatrixException catch (e) {
+      if (e.error != MatrixError.M_NOT_FOUND) rethrow;
+    }
+    await setState(room, type, change(now));
+  }
+
+  Future<void> _accountDataTurn = Future.value();
+
+  /// Changes a list that other devices change as well, read just before. One
+  /// after the other. [change] gives null if there is nothing to do.
+  Future<void> changeAccountData(
+    String type,
+    Map<String, Object?>? Function(Map<String, Object?> now) change,
+  ) {
+    final done = _accountDataTurn.then((_) async {
+      var now = const <String, Object?>{};
+      try {
+        now = await getAccountData(userID!, type).timeout(_requestTimeout);
+      } on MatrixException catch (e) {
+        if (e.error != MatrixError.M_NOT_FOUND) rethrow;
+      }
+      final next = change(now);
+      if (next != null) {
+        await setAccountData(userID!, type, next).timeout(_requestTimeout);
+      }
+      if (_stopped) return;
+      // What comes next must not wait for the sync.
+      await store.transaction(
+        () => handleSync(
+          SyncUpdate(
+            nextBatch: '',
+            accountData: [BasicEvent(type: type, content: next ?? now)],
+          ),
+        ),
+      );
+    });
+    _accountDataTurn = done.onError((_, _) {});
+    return done;
+  }
+
+  /// Whether nobody but the user and [userId] is in [room], as far as it is
+  /// known here. A mark says little: the inviter sets it for both, and others
+  /// can join later.
+  bool isOnlyWith(Room room, String userId) {
+    final RoomSummary(:mJoinedMemberCount, :mInvitedMemberCount, :mHeroes) =
+        room.summary;
+    final count = (mJoinedMemberCount ?? 0) + (mInvitedMemberCount ?? 0);
+    return count <= 2 &&
+        [
+          for (final user in room.getParticipants([
+            Membership.join,
+            Membership.invite,
+          ]))
+            user.id,
+          // With fewer it names people who have left.
+          if (count == 2) ...?mHeroes,
+        ].every((id) => id == userId || id == userID);
+  }
+
+  /// Notes that [chatId] is the chat with [userId] alone, or with null that it
+  /// is no such chat any more.
+  Future<void> markDirect(String chatId, String? userId) =>
+      changeAccountData('m.direct', (now) {
+        final next = <String, Object?>{};
+        now.forEach((user, chats) {
+          final others = chats is List
+              ? [
+                  for (final chat in chats)
+                    if (chat != chatId) chat,
+                ]
+              : const <Object?>[];
+          if (others.isNotEmpty) next[user] = others;
+        });
+        final isListed = now.values.any((v) => v is List && v.contains(chatId));
+        if (userId == null) return isListed ? next : null;
+        return {
+          ...next,
+          userId: [...?next[userId] as List?, chatId],
+        };
+      });
+
+  BasicEvent? _ignoredFrom;
+  Set<String> _ignored = const {};
+
+  /// People of whom nothing is shown. The server leaves out what they write,
+  /// but not what is here already.
+  Set<String> get ignored {
+    final data = accountData[_ignoredList];
+    if (!identical(data, _ignoredFrom)) {
+      _ignoredFrom = data;
+      final users = data?.content['ignored_users'];
+      _ignored = Set.unmodifiable({
+        if (users is Map)
+          for (final id in users.keys)
+            if (id != userID && isUserId(id)) id as String,
+      });
+    }
+    return _ignored;
+  }
+
+  /// Not through the SDK's own functions: they delete everything that is
+  /// stored, also messages that wait to be sent.
+  Future<void> setIgnored(String userId, {required bool isIgnored}) =>
+      changeAccountData(_ignoredList, (now) {
+        final list = now['ignored_users'];
+        final users = <String, Object?>{
+          if (list is Map<String, Object?>) ...list,
+        };
+        if (users.containsKey(userId) == isIgnored) return null;
+        isIgnored ? users[userId] = <String, Object?>{} : users.remove(userId);
+        return {...now, 'ignored_users': users};
+      });
+
+  /// Reads the newest messages of [room] again, as after a gap in the sync.
+  Future<void> reloadNewest(Room room) async {
+    for (var tries = 0; tries < 5; tries++) {
+      final before = _news[room.id];
+      final page = await getRoomEvents(
+        room.id,
+        Direction.b,
+        limit: Room.defaultHistoryCount,
+        filter: jsonEncode(StateFilter(lazyLoadMembers: true).toJson()),
+      );
+      var isStored = false;
+      await store.transaction(() async {
+        // A sync has brought more in between, which would be dropped.
+        if (_stopped || _news[room.id] != before) return;
+        isStored = true;
+        await handleSync(
+          SyncUpdate(
+            nextBatch: '',
+            rooms: RoomsUpdate(
+              join: {
+                room.id: JoinedRoomUpdate(
+                  state: page.state,
+                  timeline: TimelineUpdate(
+                    events: [...page.chunk.reversed],
+                    limited: true,
+                    prevBatch: page.end,
+                  ),
+                ),
+              },
+            ),
+          ),
+        );
+      });
+      if (isStored || _stopped) return;
+    }
+  }
+
+  /// Counts the updates of each chat that brought events.
+  final _news = <String, int>{};
 
   /// The new identity key of [userId], if it is not the known one. A first
   /// one is known a moment later, when the SDK stores it.
@@ -454,15 +894,37 @@ final class MatrixClient extends Client with IdentityGuard {
         room == null ||
         // The SDK sends plain text when it could not load its encryption, and
         // when the server says that the user left and joined a plain chat.
-        eventType != EventTypes.Encrypted && isEncrypted(room) ||
+        eventType != EventTypes.Encrypted &&
+            isEncrypted(room) &&
+            !(eventType == EventTypes.Reaction && isBareReaction(body)) ||
         hasChangedIdentity(room)) {
-      throw MatrixException.fromJson({'errcode': 'M_FORBIDDEN'});
+      throw _refused;
     }
+    final related = await _withSentIds(room, body);
+    if (related['m.relates_to'] case {
+      'rel_type': RelationshipTypes.reaction,
+      'event_id': final String message,
+      'key': final String symbol,
+    }) {
+      await beforeReaction?.call(room, message, symbol);
+      if (_cancelled.contains(txnId)) throw _refused;
+    }
+    if (_stopped) return Completer<EventId>().future;
     try {
-      return await super
-          .sendMessage(roomId, eventType, txnId, body)
+      final id = await super
+          .sendMessage(roomId, eventType, txnId, related)
           .timeout(_requestTimeout);
+      _sentIds[txnId] = id;
+      if (_cancelled.contains(txnId) &&
+          (related['m.relates_to'] as Map?)?['rel_type'] != null) {
+        onArrivedAnyway?.call(roomId, id);
+      }
+      return id;
     } catch (e) {
+      if (e is MatrixException && e.errcode == 'M_DUPLICATE_ANNOTATION') {
+        // The reaction is there already, from another device.
+        await cancel(room, EventId(txnId));
+      }
       if (e is EventTooLarge || e is MatrixException) rethrow;
       await Future.any([
         onSyncStatus.stream.firstWhere((s) => s.status == SyncStatus.finished),
@@ -472,12 +934,55 @@ final class MatrixClient extends Client with IdentityGuard {
     }
   }
 
-  /// Stores the message and starts sending it.
-  Future<void> post(Room room, Map<String, Object?> content) =>
-      _enqueue(room, EventId(generateUniqueTransactionId()), content);
+  static MatrixException get _refused =>
+      MatrixException.fromJson({'errcode': 'M_FORBIDDEN'});
 
-  Future<void> postAgain(Event event) =>
-      _enqueue(event.room, event.eventId, event.content);
+  /// An answer, an edit or a reaction can be written before the message it is
+  /// about has reached the server. Here it has, as they go out in order.
+  Future<Map<String, Object?>> _withSentIds(
+    Room room,
+    Map<String, Object?> body,
+  ) async {
+    final relation = body.tryGetMap<String, Object?>('m.relates_to');
+    if (relation == null) return body;
+    final target = relation['event_id'];
+    if (target is String && !isEventId(target)) {
+      relation['event_id'] = await sentIdOf(room, target) ?? (throw _refused);
+    }
+    final answered = relation.tryGetMap<String, Object?>(
+      'm.in_reply_to',
+    )?['event_id'];
+    if (answered is String && !isEventId(answered)) {
+      final id = await sentIdOf(room, answered);
+      if (id != null) {
+        relation['m.in_reply_to'] = {'event_id': id};
+      } else if (await store.getEventById(EventId(answered), room) == null) {
+        relation.remove('m.in_reply_to'); // taken back
+      } else {
+        throw _refused;
+      }
+    }
+    return {
+      for (final MapEntry(:key, :value) in body.entries)
+        if (key != 'm.relates_to') key: value,
+      if (relation.isNotEmpty) 'm.relates_to': relation,
+    };
+  }
+
+  /// What the server calls the event that was sent as [transaction].
+  Future<EventId?> sentIdOf(Room room, String transaction) async =>
+      _sentIds[transaction] ?? await store.sentIdOf(room, transaction);
+
+  /// Stores the event and starts sending it.
+  Future<void> post(
+    Room room,
+    Map<String, Object?> content, {
+    String type = EventTypes.Message,
+  }) => _enqueue(room, EventId(generateUniqueTransactionId()), content, type);
+
+  /// Also with other words, if the server refused the first ones.
+  Future<void> postAgain(Event event, {Map<String, Object?>? content}) =>
+      _enqueue(event.room, event.eventId, content ?? event.content, event.type);
 
   /// Completes when the message is stored and has its place in the SDK's queue,
   /// which sends one after the other.
@@ -485,9 +990,10 @@ final class MatrixClient extends Client with IdentityGuard {
     Room room,
     EventId id,
     Map<String, Object?> content,
+    String type,
   ) async {
     final stored = onTimelineEvent.stream.firstWhere((e) => e.eventId == id);
-    final sent = room.sendEvent({...content}, txid: id);
+    final sent = room.sendEvent({...content}, type: type, txid: id);
     // The second one fails if the message could not be stored.
     await Future.any([stored, sent]);
     sent.ignore();
@@ -526,11 +1032,60 @@ final class MatrixClient extends Client with IdentityGuard {
   /// faster it has a new ID by now and is stored.
   @override
   Future<void> handleSync(SyncUpdate sync, {Direction? direction}) {
-    for (final room in sync.rooms?.join?.values ?? <JoinedRoomUpdate>[]) {
-      room.timeline?.events?.removeWhere((e) => _cancelled.contains(e.eventId));
+    for (final update in sync.rooms?.join?.values ?? <JoinedRoomUpdate>[]) {
+      update.timeline?.events?.removeWhere(
+        (e) => _cancelled.contains(e.eventId),
+      );
     }
+    _countNews(sync);
     return super.handleSync(sync, direction: direction);
   }
+
+  void _countNews(SyncUpdate sync) => sync.rooms?.join?.forEach((id, update) {
+    if (update.timeline?.events?.isNotEmpty ?? false) {
+      _news[id] = (_news[id] ?? 0) + 1;
+    }
+  });
+
+  /// Before the SDK handles a sync, which does not go through [handleSync].
+  ///
+  /// The SDK would keep what the inviter said about a chat wherever the chat
+  /// itself says nothing, such as a topic or an encryption. The server sends
+  /// the whole state after joining.
+  Future<void> _prepare(SyncUpdate sync) async {
+    await roomsLoading;
+    _countNews(sync);
+    sync.rooms?.join?.forEach((id, update) {
+      final events = update.timeline?.events;
+      final created = [...?update.state, ...?events]
+          .where((e) => e.type == EventTypes.RoomCreate && e.stateKey == '')
+          .firstOrNull;
+      _dropUnchecked(
+        events,
+        created == null
+            ? getRoomById(RoomId(id))?.roomVersion
+            : created.content.tryGet<String>('room_version'),
+      );
+    });
+    if (!_stopped) await beforeSync(this, sync);
+    for (final id in sync.rooms?.join?.keys ?? const <String>[]) {
+      final room = getRoomById(RoomId(id));
+      if (_stopped || room?.membership != Membership.invite) continue;
+      await store.transaction(() => store.forgetRoom(RoomId(id)));
+      rooms.remove(room);
+    }
+  }
+
+  /// Shows and stores now what the next sync will say as well.
+  Future<void> applyLocally(Room room, JoinedRoomUpdate update) =>
+      store.transaction(
+        () => handleSync(
+          SyncUpdate(
+            nextBatch: '',
+            rooms: RoomsUpdate(join: {room.id: update}),
+          ),
+        ),
+      );
 
   /// Sends what was not sent when the program ended, before anything new.
   Future<void> resumeSending() async {
@@ -548,6 +1103,16 @@ final class MatrixClient extends Client with IdentityGuard {
       }
     }
   }
+
+  /// Removes a chat here that the server does not have any more.
+  Future<void> applyLeave(Room room) => store.transaction(
+    () => handleSync(
+      SyncUpdate(
+        nextBatch: '',
+        rooms: RoomsUpdate(leave: {room.id: LeftRoomUpdate()}),
+      ),
+    ),
+  );
 
   /// Fetches and stores a page of older messages.
   ///

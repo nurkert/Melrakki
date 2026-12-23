@@ -195,6 +195,7 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
             : null,
         AppAction.scrollUp: view.isOpen ? _scroll.pageUp : null,
         AppAction.scrollDown: view.isOpen ? _scroll.pageDown : null,
+        AppAction.scrollToTop: view.isOpen ? _scroll.toOldest : null,
         AppAction.toNewest: view.isOpen ? _scroll.toNewest : null,
         AppAction.previousMessage: view.isOpen ? _scroll.focusOlder : null,
         AppAction.nextMessage: view.isOpen ? _scroll.focusNewer : null,
@@ -225,11 +226,7 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
             bottom: 0,
             child: AppScrollEdge(
               atTop: false,
-              covered:
-                  12 +
-                  (media.viewInsets.bottom > 0
-                      ? media.viewInsets.bottom
-                      : safe.bottom),
+              covered: 12 + media.viewInsets.bottom + safe.bottom,
             ),
           ),
           Positioned(
@@ -244,12 +241,7 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
               child: Row(
                 children: [
                   if (isNarrow) ...[
-                    AppGlass(
-                      child: BackCorner(
-                        onPressed: () =>
-                            ref.read(openChatProvider.notifier).open(null),
-                      ),
-                    ),
+                    const AppGlass(child: BackCorner()),
                     const SizedBox(width: 8),
                   ],
                   Flexible(
@@ -280,11 +272,7 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
           Positioned(
             left: safe.left + 14,
             right: safe.right + 14,
-            bottom:
-                12 +
-                (media.viewInsets.bottom > 0
-                    ? media.viewInsets.bottom
-                    : safe.bottom),
+            bottom: 12 + media.viewInsets.bottom + safe.bottom,
             child: _Measured(
               onHeight: (height) => setState(() => _bottom = height),
               child: _footer(texts, view),
@@ -322,7 +310,6 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
       );
     }
     final now = DateTime.now();
-    final isDirect = chat?.isDirect ?? true;
     return FocusTraversalGroup(
       child: AppTimelineView(
         controller: _scroll,
@@ -362,7 +349,8 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
         itemBuilder: (context, i) => _MessageView(
           row: _rows[i],
           now: now,
-          showsSender: !isDirect,
+          showsSender:
+              chat != null && texts.namesSender(chat, _rows[i].message),
           warnsPlain: chat?.isEncrypted ?? true,
           onRetry: _timeline.retry,
           onTakeBack: _timeline.cancel,
@@ -560,7 +548,7 @@ class _MessageView extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         20,
-        row.isFirst ? theme.space(12) : 3,
+        (row.isFirst ? theme.space(12) : 3) - AppBubble.reach,
         20,
         0,
       ),

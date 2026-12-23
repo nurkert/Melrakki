@@ -7,6 +7,7 @@ import 'generated/app_localizations.dart';
 extension ActionLabels on AppLocalizations {
   String action(AppAction action) => switch (action) {
     AppAction.openPalette => actionOpenPalette,
+    AppAction.goBack => back,
     AppAction.nextConversation => actionNextConversation,
     AppAction.previousConversation => actionPreviousConversation,
     AppAction.searchList => actionSearchList,
@@ -18,6 +19,7 @@ extension ActionLabels on AppLocalizations {
     AppAction.finishLane => actionFinishLane,
     AppAction.scrollUp => actionScrollUp,
     AppAction.scrollDown => actionScrollDown,
+    AppAction.scrollToTop => actionScrollToTop,
     AppAction.toNewest => toNewest,
     AppAction.previousMessage => actionPreviousMessage,
     AppAction.nextMessage => actionNextMessage,
@@ -66,6 +68,7 @@ extension ActionLabels on AppLocalizations {
         'ArrowRight' => '→',
         'PageUp' => onApple ? '⇞' : keyPageUp,
         'PageDown' => onApple ? '⇟' : keyPageDown,
+        'Home' => onApple ? '↖' : keyHome,
         'End' => onApple ? '↘' : keyEnd,
         final key => key,
       },

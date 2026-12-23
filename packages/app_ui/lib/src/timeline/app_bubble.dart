@@ -8,6 +8,7 @@ import '../icons/icon_data.dart';
 import '../input/app_text_input.dart' show isTouchPlatform;
 import '../theme/app_theme.dart';
 import '../tokens.g.dart';
+import '../touch/app_haptics.dart';
 
 /// A part of a text that can be pressed.
 @immutable
@@ -69,6 +70,10 @@ class AppBubble extends StatefulWidget {
 
   /// What a screen reader says about [onMenu].
   final String? menuHint;
+
+  /// Fingers also reach it this far above and below what is drawn, because one
+  /// line alone is a little too low for them. Part of its size.
+  static double get reach => isTouchPlatform ? 2 : 0;
 
   @override
   State<AppBubble> createState() => _AppBubbleState();
@@ -226,13 +231,30 @@ class _AppBubbleState extends State<AppBubble> {
                     onSecondaryTapUp: onMenu == null
                         ? null
                         : (tap) => onMenu(tap.globalPosition),
-                    onLongPressStart: onMenu == null || !isTouchPlatform
-                        ? null
-                        : (press) => onMenu(press.globalPosition),
-                    child: AppFocusRing(
-                      isVisible: widget.isFocused,
-                      radius: AppRadii.xl,
-                      child: bubble,
+                    child: GestureDetector(
+                      excludeFromSemantics: true,
+                      behavior: HitTestBehavior.opaque,
+                      // A mouse has its other button.
+                      supportedDevices: const {
+                        PointerDeviceKind.touch,
+                        PointerDeviceKind.stylus,
+                      },
+                      onLongPressStart: onMenu == null
+                          ? null
+                          : (press) {
+                              AppHaptics.of(context).mark();
+                              onMenu(press.globalPosition);
+                            },
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          vertical: AppBubble.reach,
+                        ),
+                        child: AppFocusRing(
+                          isVisible: widget.isFocused,
+                          radius: AppRadii.xl,
+                          child: bubble,
+                        ),
+                      ),
                     ),
                   ),
                 ),

@@ -191,12 +191,13 @@ void main() {
             children: [for (var i = 0; i < 99; i++) Text('d$i')],
           ),
           empty: const SizedBox(),
+          onBack: null,
         ),
       ),
     );
     List<double> places() => [
       for (final list in tester.stateList<ScrollableState>(
-        find.byType(Scrollable),
+        find.byType(Scrollable, skipOffstage: false),
       ))
         list.position.pixels,
     ];
@@ -237,6 +238,7 @@ void main() {
               list: pane('list'),
               detail: pane('detail'),
               empty: const SizedBox(),
+              onBack: null,
             ),
           ),
         ),

@@ -9,13 +9,22 @@ import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
 
+import 'action_queue.dart';
+import 'chat_overviews.dart';
+import 'links.dart';
 import 'matrix_client.dart';
+import 'matrix_directory.dart';
+import 'matrix_settings.dart';
 import 'matrix_store.dart';
 import 'matrix_timeline.dart';
+import 'message_index.dart';
+import 'notices.dart';
 import 'own_identity.dart';
 import 'quiet.dart';
 import 'secure_http.dart';
 import 'trust_store.dart';
+import 'untrusted.dart';
+import 'work_store.dart';
 
 /// Opens the encrypted database [name] of this account. The app passes
 /// app_vault's function, so this package never sees a key.
@@ -28,7 +37,10 @@ final class MatrixAccount implements ChatAccount {
     this._messages,
     this._trustDatabase,
     this._trust,
+    this._workDatabase,
+    this._work,
     this._now,
+    this._preparePicture,
   );
 
   static const _keepEndedData = Duration(days: 7);
@@ -37,11 +49,25 @@ final class MatrixAccount implements ChatAccount {
   final Database _messages;
   final Database _trustDatabase;
   final TrustStore _trust;
+  final Database _workDatabase;
+  final WorkStore _work;
   final DateTime Function() _now;
+  final PreparePicture? _preparePicture;
+
+  @override
+  late final MatrixDirectory directory = MatrixDirectory(
+    () => _signedIn,
+    _work,
+    _publishChats,
+  );
+  final _noticeRules = NoticeRules();
 
   late final _own = MatrixIdentity(_trust, accepts: _http.accepts);
 
   MatrixClient? _client;
+  ActionQueue? _queue;
+  ChatOverviews? _overviews;
+  Future<void> _looking = Future.value();
   AccountIdentity? _identity;
   Timer? _deletion;
   Completer<void>? _password;
@@ -51,8 +77,13 @@ final class MatrixAccount implements ChatAccount {
   Future<void>? _closing;
   final _subscriptions = <StreamSubscription<void>>[];
   final _timelines = <MatrixTimeline>{};
+  final _settings = <MatrixSettings>{};
   final _states = StreamController<AccountState>.broadcast();
   final _chatUpdates = StreamController<List<Chat>>.broadcast();
+  final _ignoredUpdates = StreamController<Set<String>>.broadcast();
+
+  @override
+  Set<String> ignoredPeople = const {};
 
   @override
   AccountState state = AccountState.signedOut;
@@ -63,10 +94,12 @@ final class MatrixAccount implements ChatAccount {
   /// Opens the account and continues its session without waiting for the
   /// server. When this fails, all data stays as it is.
   ///
-  /// The encryption library has to be loaded before.
+  /// The encryption library has to be loaded before. Without [preparePicture],
+  /// which the app takes from `pictures.dart`, no picture can be set.
   static Future<MatrixAccount> open({
     required OpenDatabase openDatabase,
     http.Client? httpClient,
+    PreparePicture? preparePicture,
     @visibleForTesting bool allowLoopbackHttp = false,
     DateTime Function() now = DateTime.now,
   }) => quietly(() async {
@@ -76,7 +109,7 @@ final class MatrixAccount implements ChatAccount {
     final opened = <Database>[];
     MatrixAccount? account;
     try {
-      for (final name in ['matrix', 'matrix_trust']) {
+      for (final name in ['matrix', 'matrix_trust', 'matrix_work']) {
         opened.add(await openDatabase(name));
         await _requireEncrypted(opened.last);
       }
@@ -85,7 +118,10 @@ final class MatrixAccount implements ChatAccount {
         opened[0],
         opened[1],
         await TrustStore.open(opened[1]),
+        opened[2],
+        await WorkStore.open(opened[2]),
         now,
+        preparePicture,
       );
       await account._inTurn(account._resume);
       return account;
@@ -127,6 +163,7 @@ final class MatrixAccount implements ChatAccount {
       return (_password = Completer()).future;
     },
     onEnded: _onEnded,
+    beforeSync: directory.beforeSync,
   );
 
   /// Runs what begins or ends a session one after the other. Two at once would
@@ -157,20 +194,90 @@ final class MatrixAccount implements ChatAccount {
       userId: client.userID!,
       server: client.homeserver!,
     );
+    final queue = _queue = ActionQueue(_work, client);
+    _overviews = ChatOverviews(client, queue);
+    ignoredPeople = client.ignored;
     _subscriptions
-      ..add(client.onSync.stream.listen((_) => _publishChats()))
+      ..add(client.onSync.stream.listen(_onSync))
+      ..add(
+        client.onDecryptedTimelineEvent.stream.listen(
+          (event) => _look([event.room]),
+        ),
+      )
+      ..add(
+        queue.changes.listen((id) => _look([?client.getRoomById(RoomId(id))])),
+      )
       ..add(client.onCancelSendEvent.stream.listen((_) => _publishChats()))
       ..add(client.onSyncStatus.stream.listen(_onSyncStatus));
     _own.attach(client);
     _setState(AccountState.connecting);
     _publishChats();
+    _look([...client.rooms]);
     await client.resumeSending();
+    queue.start();
+  }
+
+  void _onSync(SyncUpdate update) {
+    // What it notes is in memory at once.
+    unawaited(directory.onSync(update));
+    if (update.accountData?.isNotEmpty ?? false) _onAccountData();
+    _look([
+      for (final id in update.rooms?.join?.keys ?? const <String>[])
+        ?_client?.getRoomById(RoomId(id)),
+    ]);
+  }
+
+  void _onAccountData() {
+    final client = _client;
+    if (client == null) return;
+    final before = ignoredPeople;
+    final now = client.ignored;
+    if (before.length == now.length && before.containsAll(now)) return;
+    ignoredPeople = now;
+    _ignoredUpdates.add(now);
+    for (final timeline in _timelines) {
+      timeline.refreshIgnored();
+    }
+    _look([...client.rooms]);
+    unawaited(_showAgain(client, before.difference(now)).onError((_, _) {}));
+  }
+
+  /// The server has left out what [people] wrote while they were ignored.
+  Future<void> _showAgain(MatrixClient client, Set<String> people) async {
+    if (people.isEmpty) return;
+    for (final room in [...client.rooms]) {
+      if (room.membership != Membership.join) continue;
+      for (final id in people) {
+        if (room.directChatMatrixID == id ||
+            await client.store.getUser(UserId(id), room) != null) {
+          await client.reloadNewest(room);
+          break;
+        }
+      }
+    }
+  }
+
+  /// Looks into [rooms] and shows the list once that is done.
+  void _look(List<Room> rooms) {
+    final overviews = _overviews;
+    if (overviews == null) return;
+    // As after the first sync. The list is not held up, only its counts are.
+    if (rooms.length > 20) _publishChats();
+    _looking = _looking.then((_) async {
+      if (_overviews != overviews) return;
+      try {
+        await overviews.refresh(rooms);
+      } catch (_) {
+        // Closed meanwhile, or the database failed. The list stays usable.
+      }
+      if (_overviews == overviews) _publishChats();
+    });
   }
 
   void _onSyncStatus(SyncStatusUpdate update) {
     if (update.status == SyncStatus.finished) {
       _setState(AccountState.online);
-      _publishChats();
+      _look(const []);
     } else if (update.status == SyncStatus.error) {
       final isExpected = switch (update.error?.exception) {
         // The SDK gives the first sync only ten seconds, then tries again
@@ -191,6 +298,7 @@ final class MatrixAccount implements ChatAccount {
   }
 
   void _publishChats() {
+    if (_chatUpdates.isClosed) return;
     final client = _client;
     chats = List.unmodifiable([
       if (client != null)
@@ -199,21 +307,28 @@ final class MatrixAccount implements ChatAccount {
             _toChat(client, room),
     ]);
     _chatUpdates.add(chats);
+    directory.refresh(client);
   }
 
-  static Chat _toChat(MatrixClient client, Room room) {
-    final last = room.lastEvent;
+  Chat _toChat(MatrixClient client, Room room) {
+    final name = cleanName(room.name);
+    final contact = room.directChatMatrixID;
+    final isDirect = contact != null && client.isOnlyWith(room, contact);
     return Chat(
       id: room.id,
-      name: room.name.isEmpty ? null : room.name,
+      name: name.isEmpty ? null : name,
       people: [
         for (final id in {?room.directChatMatrixID, ...?room.summary.mHeroes})
           if (id != client.userID) nameOf(room, id),
       ],
-      isDirect: room.isDirectChat,
+      isDirect: isDirect,
+      contactId: isDirect ? contact : null,
       isEncrypted: client.isEncrypted(room),
-      unread: room.notificationCount,
-      lastMessage: last == null ? null : toMessage(client, last),
+      unread: _overviews!.unread(room),
+      mentions: _overviews!.mentions(room),
+      isMarkedUnread: _queue!.isMarkedUnread(room),
+      notices: _noticeRules.of(client, room.id),
+      lastMessage: _overviews!.lastMessage(room),
     );
   }
 
@@ -443,6 +558,9 @@ final class MatrixAccount implements ChatAccount {
     for (final timeline in _timelines.toList()) {
       await timeline.close();
     }
+    for (final settings in _settings.toList()) {
+      await settings.close();
+    }
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }
@@ -450,6 +568,10 @@ final class MatrixAccount implements ChatAccount {
     await _own.detach();
     final client = _client;
     _client = null;
+    _overviews = null;
+    ignoredPeople = const {};
+    await _queue?.stop();
+    _queue = null;
     await client?.stop();
     _publishChats();
   }
@@ -459,6 +581,7 @@ final class MatrixAccount implements ChatAccount {
     _identity = null;
     await MatrixStore.wipe(_messages);
     await _trust.clear();
+    await _work.clear();
   }
 
   Future<void> _step(Future<void> Function() step) =>
@@ -475,50 +598,16 @@ final class MatrixAccount implements ChatAccount {
 
   @override
   Future<String> createChat(List<String> userIds, {String? name}) =>
-      quietly(() async {
-        final client = _signedIn;
-        final isDirect = userIds.length == 1 && name == null;
-        final id = await client.createRoom(
-          name: name,
-          invite: [...userIds.map(UserId.new)],
-          isDirect: isDirect,
-          preset: isDirect
-              ? CreateRoomPreset.trustedPrivateChat
-              : CreateRoomPreset.privateChat,
-        );
-        // From here on no plain text goes there, whatever the server says.
-        await _trust.rememberEncryptedRoom(id);
-        // The chat exists now. An error would make the caller try again and
-        // invite the person twice, so without news of it the ID is returned.
-        // Its state can arrive one by one: being there is not enough.
-        bool isReady() =>
-            client.getRoomById(id)?.getState(EventTypes.Encryption) != null;
-        if (!isReady()) {
-          await client.onSync.stream
-              .firstWhere((_) => isReady())
-              .timeout(const Duration(seconds: 10))
-              .then<void>((_) {}, onError: (_) {});
-        }
-        final room = client.getRoomById(id);
-        if (room == null) return id;
-        // The server left it out.
-        if (!isReady()) throw const AccountException(AccountFailure.refused);
-        if (isDirect) {
-          await room
-              .addToDirectChat(UserId(userIds.single))
-              .onError<Exception>((_, _) {});
-        }
-        return id;
-      });
+      directory.createChat(userIds, name: name);
 
   @override
   Future<ChatTimeline> openTimeline(String chatId) => quietly(() async {
     final client = _signedIn;
-    final room = client.getRoomById(RoomId(chatId));
-    if (room == null) throw const AccountException(AccountFailure.refused);
+    final room = _joined(chatId);
     final timeline = await MatrixTimeline.open(
       client,
       room,
+      queue: _queue!,
       onClosed: _timelines.remove,
     );
     _timelines.add(timeline);
@@ -529,25 +618,120 @@ final class MatrixAccount implements ChatAccount {
     return timeline;
   });
 
+  /// Not an invitation, of which nothing may be loaded.
+  Room _joined(String chatId) {
+    final room = _signedIn.getRoomById(RoomId(chatId));
+    if (room?.membership != Membership.join) {
+      throw const AccountException.refused(RefusalReason.notFound);
+    }
+    return room!;
+  }
+
+  @override
+  Future<ChatSettings> openSettings(String chatId) => quietly(() async {
+    final client = _signedIn;
+    final settings = await MatrixSettings.open(
+      client,
+      _joined(chatId),
+      preparePicture: _preparePicture,
+      onClosed: _settings.remove,
+    );
+    _settings.add(settings);
+    if (_client != client) {
+      await settings.close();
+      throw const AccountException(AccountFailure.wrongState);
+    }
+    return settings;
+  });
+
+  @override
+  Future<void> leave(String chatId) => quietly(() async {
+    await directory.leave(_signedIn, _joined(chatId));
+    for (final timeline in _timelines.toList()) {
+      if (timeline.chatId == chatId) await timeline.close();
+    }
+    for (final settings in _settings.toList()) {
+      if (settings.chatId == chatId) await settings.close();
+    }
+  });
+
+  @override
+  Future<void> setNotices(String chatId, ChatNotices notices) =>
+      quietly(() async {
+        await _noticeRules.set(_signedIn, _joined(chatId).id, notices);
+        _publishChats();
+      });
+
+  @override
+  Stream<Set<String>> get ignoredUpdates => _ignoredUpdates.stream;
+
+  @override
+  Future<void> ignore(String userId) => _setIgnored(userId, isIgnored: true);
+
+  @override
+  Future<void> stopIgnoring(String userId) =>
+      _setIgnored(userId, isIgnored: false);
+
+  Future<void> _setIgnored(String userId, {required bool isIgnored}) =>
+      quietly(() async {
+        final client = _signedIn;
+        if (!isUserId(userId) || userId == client.userID) {
+          throw const AccountException.refused(RefusalReason.invalidInput);
+        }
+        await client.setIgnored(userId, isIgnored: isIgnored);
+      });
+
   @override
   Future<void> markRead(
     String chatId, {
     String? messageId,
     required bool tellOthers,
   }) => quietly(() async {
-    final room = _signedIn.getRoomById(RoomId(chatId));
-    if (room == null) throw const AccountException(AccountFailure.refused);
-    final newest = room.lastEvent?.eventId;
-    final id = messageId ?? newest;
-    // An own message that the server does not have yet is no place to mark.
-    if (id == null || !id.startsWith(r'$')) return;
-    await room.setReadMarker(EventId(id), mRead: id, public: tellOthers);
-    if (id != newest) return;
-    // The server says the same with its next answer. No function of the SDK
-    // sets it earlier.
-    // ignore: invalid_use_of_internal_member
-    room.notificationCount = 0;
-    _publishChats();
+    final room = _joined(chatId);
+    final queue = _queue!;
+    final index = MessageIndex(_client!, room, queue)
+      ..update(await _client!.store.getEventList(room, limit: 100));
+    final target = messageId == null
+        ? index.newestSent
+        : index.readTarget(messageId);
+    if (target == null || !isEventId(target)) return;
+    // Of all events: the user can have opened a very old message.
+    final stored = await _client!.store.eventIds(room);
+    if (_queue != queue) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
+    final own = index.ownPositions;
+    final read = stored.indexWhere(own.contains);
+    final position = stored.indexOf(target);
+    // One that is not here is older than all that are.
+    final isRead = read >= 0 && (position < 0 || read <= position);
+    if (isRead && !queue.isMarkedUnread(room)) return;
+    await queue.add(
+      chatId,
+      ActionKind.read,
+      // Then only the mark goes.
+      target: isRead ? stored[read] : target,
+      // The others are not told of more than was asked for.
+      value: tellOthers && (!isRead || read == position)
+          ? StoredAction.public
+          : null,
+    );
+  });
+
+  @override
+  Future<void> markUnread(String chatId) => quietly(() async {
+    if (_queue!.isMarkedUnread(_joined(chatId))) return;
+    await _queue!.add(chatId, ActionKind.markUnread);
+  });
+
+  @override
+  Draft? draftOf(String chatId) =>
+      _client == null ? null : _work.draftOf(_identity!.userId, chatId);
+
+  @override
+  Future<void> saveDraft(String chatId, Draft? draft) => quietly(() async {
+    final client = _signedIn;
+    await _work.saveDraft(client.userID!, client.deviceID!, chatId, draft);
   });
 
   @override
@@ -586,10 +770,14 @@ final class MatrixAccount implements ChatAccount {
     _deletion?.cancel();
     await _stop();
     _http.close();
+    await _work.finish().onError((_, _) {});
     await _messages.close();
     await _trustDatabase.close();
     await _own.close();
+    await _workDatabase.close();
     unawaited(_states.close());
     unawaited(_chatUpdates.close());
+    unawaited(_ignoredUpdates.close());
+    directory.close();
   });
 }

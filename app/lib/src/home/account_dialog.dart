@@ -48,11 +48,60 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
       AccountState.passwordNeeded => texts.statePassword,
       _ => texts.stateConnecting,
     };
-    return AppDialog(
-      title: _isLeaving ? texts.signOut : texts.accountTitle,
+    return AppDialog.pages(
       closeLabel: texts.close,
-      actions: _isLeaving
-          ? [
+      backLabel: texts.back,
+      onBack: isBusy ? null : () => setState(() => _isLeaving = false),
+      pages: [
+        AppDialogPage(
+          key: const ValueKey('account'),
+          title: texts.accountTitle,
+          actions: [
+            AppButton(
+              label: texts.devicesOpen,
+              onPressed: () => unawaited(
+                showAppDialog<void>(
+                  context,
+                  closeLabel: texts.close,
+                  builder: (_) => const DevicesDialog(),
+                ),
+              ),
+            ),
+            AppButton(
+              label: texts.signOut,
+              onPressed: () => setState(() => _isLeaving = true),
+            ),
+          ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AppFact(label: texts.accountId, value: identity?.userId ?? ''),
+              const SizedBox(height: 14),
+              AppFact(
+                label: texts.accountServer,
+                value: identity?.server.host ?? '',
+              ),
+              const SizedBox(height: 14),
+              AppFact(label: texts.accountState, value: state),
+              if (ref.read(accountProvider).identityKey case final key?) ...[
+                const SizedBox(height: 14),
+                AppFact(label: texts.accountKey, value: texts.accountKeyHint),
+                const SizedBox(height: 10),
+                AppKeySheet(text: inGroups(key), label: texts.accountKey),
+              ],
+              const SizedBox(height: 14),
+              AppFact(
+                label: texts.backupTitle,
+                value: texts.backup(ref.watch(identityStatusProvider)),
+              ),
+            ],
+          ),
+        ),
+        if (_isLeaving)
+          AppDialogPage(
+            key: const ValueKey('sign out'),
+            title: texts.signOut,
+            actions: [
               AppButton(
                 label: texts.cancel,
                 autofocus: true,
@@ -64,25 +113,8 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
                 busy: isBusy,
                 onPressed: () => unawaited(_signOut(loseKeys: losesKeys)),
               ),
-            ]
-          : [
-              AppButton(
-                label: texts.devicesOpen,
-                onPressed: () => unawaited(
-                  showAppDialog<void>(
-                    context,
-                    closeLabel: texts.close,
-                    builder: (_) => const DevicesDialog(),
-                  ),
-                ),
-              ),
-              AppButton(
-                label: texts.signOut,
-                onPressed: () => setState(() => _isLeaving = true),
-              ),
             ],
-      child: _isLeaving
-          ? Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
@@ -103,31 +135,9 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
                   ),
                 ],
               ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AppFact(label: texts.accountId, value: identity?.userId ?? ''),
-                const SizedBox(height: 14),
-                AppFact(
-                  label: texts.accountServer,
-                  value: identity?.server.host ?? '',
-                ),
-                const SizedBox(height: 14),
-                AppFact(label: texts.accountState, value: state),
-                if (ref.read(accountProvider).identityKey case final key?) ...[
-                  const SizedBox(height: 14),
-                  AppFact(label: texts.accountKey, value: texts.accountKeyHint),
-                  const SizedBox(height: 10),
-                  AppKeySheet(text: inGroups(key), label: texts.accountKey),
-                ],
-                const SizedBox(height: 14),
-                AppFact(
-                  label: texts.backupTitle,
-                  value: texts.backup(ref.watch(identityStatusProvider)),
-                ),
-              ],
             ),
+          ),
+      ],
     );
   }
 }

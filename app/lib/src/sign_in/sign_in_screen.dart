@@ -68,63 +68,62 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     final serverError = state.failure == AccountFailure.unreachable
         ? texts.signInUnreachable
         : error;
-    return PopScope(
-      canPop: server == null,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !state.isBusy) _back();
-      },
-      child: server == null
-          ? AppPage(
-              key: const ValueKey('server'),
-              title: texts.signInTitle,
-              text: texts.signInText,
-              children: [
-                AppTextField(
-                  label: texts.signInAddress,
-                  controller: _address,
-                  hint: texts.signInAddressHint,
-                  error: serverError,
-                  autofocus: true,
-                  enabled: !state.isBusy,
-                  keyboardType: TextInputType.url,
-                  action: TextInputAction.done,
-                  onSubmitted: (_) => unawaited(_findServer()),
-                ),
-                const SizedBox(height: 26),
-                Center(
-                  child: AppButton(
-                    label: texts.next,
-                    kind: AppButtonKind.primary,
-                    busy: state.isBusy,
-                    onPressed: () => unawaited(_findServer()),
-                  ),
-                ),
-              ],
-            )
-          : AppPage(
-              key: const ValueKey('password'),
-              leading: BackCorner(onPressed: state.isBusy ? null : _back),
-              title: texts.signInTitle,
-              text: texts.signInAt(foreignName(server.address.authority)),
-              children: state.offersPassword
-                  ? _passwordForm(texts, state, error)
-                  : [
-                      AppNotice(
-                        icon: AppIcon(AppIcons.info),
-                        text: (server.methods.contains(SignInMethod.browser)
-                            ? texts.signInBrowserOnly
-                            : texts.signInNoWay)(Brand.shortName),
-                      ),
-                      const SizedBox(height: 26),
-                      Center(
-                        child: AppButton(
-                          label: texts.signInOther,
-                          autofocus: true,
-                          onPressed: _back,
-                        ),
-                      ),
-                    ],
+    return AppPageStack(
+      onBack: state.isBusy ? null : _back,
+      pages: [
+        AppPage(
+          key: const ValueKey('server'),
+          title: texts.signInTitle,
+          text: texts.signInText,
+          children: [
+            AppTextField(
+              label: texts.signInAddress,
+              controller: _address,
+              hint: texts.signInAddressHint,
+              error: serverError,
+              autofocus: true,
+              enabled: !state.isBusy,
+              keyboardType: TextInputType.url,
+              action: TextInputAction.done,
+              onSubmitted: (_) => unawaited(_findServer()),
             ),
+            const SizedBox(height: 26),
+            Center(
+              child: AppButton(
+                label: texts.next,
+                kind: AppButtonKind.primary,
+                busy: state.isBusy,
+                onPressed: () => unawaited(_findServer()),
+              ),
+            ),
+          ],
+        ),
+        if (server != null)
+          AppPage(
+            key: const ValueKey('password'),
+            leading: const BackCorner(),
+            title: texts.signInTitle,
+            text: texts.signInAt(foreignName(server.address.authority)),
+            children: state.offersPassword
+                ? _passwordForm(texts, state, error)
+                : [
+                    AppNotice(
+                      icon: AppIcon(AppIcons.info),
+                      text: (server.methods.contains(SignInMethod.browser)
+                          ? texts.signInBrowserOnly
+                          : texts.signInNoWay)(Brand.shortName),
+                    ),
+                    const SizedBox(height: 26),
+                    Center(
+                      child: AppButton(
+                        label: texts.signInOther,
+                        autofocus: true,
+                        onPressed: _back,
+                      ),
+                    ),
+                  ],
+          ),
+      ],
     );
   }
 

@@ -206,7 +206,7 @@ final class AppTester {
 
   /// A few frames: longer than every animation, but a spinner never ends.
   Future<void> settle() async {
-    for (var i = 0; i < 6; i++) {
+    for (var i = 0; i < 9; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
   }
@@ -238,6 +238,14 @@ final class AppTester {
 
   /// Writes what is on the screen to the folder in PICTURES, for looking at.
   Future<void> picture(String name) async {
+    // A finger needs room on every screen.
+    if (isTouchPlatform) {
+      await expectLater(
+        tester,
+        meetsGuideline(iOSTapTargetGuideline),
+        reason: name,
+      );
+    }
     final folder = Platform.environment['PICTURES'];
     if (folder == null) return;
     final boundary =

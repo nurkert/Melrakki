@@ -99,13 +99,18 @@ final class FakeDevice {
     };
   }
 
-  /// Gives the keys of a session for [chat] to the account at [server]: of a
-  /// new one, or passed on from [relayed].
-  SharedSession shareSession(
-    FakeServer server, {
-    String chat = roomId,
-    SharedSession? relayed,
-  }) {
+  /// A session of which nobody has the key yet.
+  SharedSession newSession() =>
+      SharedSession._(GroupSession(), _identityKey, id);
+
+  /// Gives the keys of a new session for [chat] to the account at [server].
+  SharedSession shareSession(FakeServer server, {String chat = roomId}) {
+    final session = newSession();
+    share(session, server, chat: chat);
+    return session;
+  }
+
+  void share(SharedSession session, FakeServer server, {String chat = roomId}) {
     final uploads = [
       for (final call in server.called('/keys/upload')) call.body,
     ];
@@ -117,7 +122,6 @@ final class FakeDevice {
         .map((u) => u['one_time_keys'] as Map<String, Object?>?)
         .firstWhere((keys) => keys?.isNotEmpty ?? false)!;
     final receiverKey = receiver['curve25519:FAKEDEVICE']! as String;
-    final group = relayed?._group ?? GroupSession();
     final message = _account
         .createOutboundSession(
           identityKey: Curve25519PublicKey.fromBase64(receiverKey),
@@ -137,8 +141,8 @@ final class FakeDevice {
             'content': {
               'algorithm': 'm.megolm.v1.aes-sha2',
               'room_id': chat,
-              'session_id': group.sessionId,
-              'session_key': group.sessionKey,
+              'session_id': session._group.sessionId,
+              'session_key': session._key,
             },
           }),
         );
@@ -162,32 +166,67 @@ final class FakeDevice {
         ],
       },
     });
-    return SharedSession._(group, _identityKey, id);
   }
 
   static var _used = 0;
 }
 
 final class SharedSession {
-  SharedSession._(this._group, this._senderKey, this._device);
+  SharedSession._(this._group, this._senderKey, this._device)
+    : _key = _group.sessionKey;
+
+  String get id => _group.sessionId;
+
+  /// Its key as a backup has it, from the next message on.
+  String get exported => exportOf(_group);
 
   final GroupSession _group;
+
+  /// Opens all messages. Later the session gives out only a key for new ones.
+  final String _key;
   final String _senderKey;
   final String _device;
 
-  /// [body] as an encrypted event that claims to be from [sender].
-  Map<String, Object?> message(String body, {required String sender}) =>
-      event('m.room.encrypted', {
-        'algorithm': 'm.megolm.v1.aes-sha2',
-        'session_id': _group.sessionId,
-        'sender_key': _senderKey,
-        'device_id': _device,
-        'ciphertext': _group.encrypt(
-          jsonEncode({
-            'type': 'm.room.message',
-            'room_id': roomId,
-            'content': {'msgtype': 'm.text', 'body': body},
-          }),
-        ),
-      }, sender: sender);
+  /// [body] as an encrypted event that claims to be from [sender]. With
+  /// [replaces] it is an edit of that message.
+  Map<String, Object?> message(
+    String body, {
+    required String sender,
+    Object? replaces,
+  }) => hide(
+    'm.room.message',
+    {
+      'msgtype': 'm.text',
+      'body': body,
+      if (replaces != null)
+        'm.new_content': {'msgtype': 'm.text', 'body': body},
+    },
+    sender: sender,
+    relation: replaces == null
+        ? null
+        : {'rel_type': 'm.replace', 'event_id': replaces},
+  );
+
+  /// An encrypted event with one of any [type] inside.
+  Map<String, Object?> hide(
+    String type,
+    Object? content, {
+    required String sender,
+    Map<String, Object?>? relation,
+    String? stateKey,
+  }) => event(
+    'm.room.encrypted',
+    {
+      'algorithm': 'm.megolm.v1.aes-sha2',
+      'session_id': _group.sessionId,
+      'sender_key': _senderKey,
+      'device_id': _device,
+      'ciphertext': _group.encrypt(
+        jsonEncode({'type': type, 'room_id': roomId, 'content': content}),
+      ),
+      'm.relates_to': ?relation,
+    },
+    sender: sender,
+    stateKey: stateKey,
+  );
 }

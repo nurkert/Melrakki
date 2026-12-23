@@ -78,7 +78,6 @@ class _ChatsState extends ConsumerState<_Chats> {
     final openId = ref.watch(openChatProvider);
     final open = ref.read(openChatProvider.notifier);
     final hasChats = ref.watch(chatsProvider.select((c) => c.isNotEmpty));
-    final isNarrow = AppSplit.isNarrow(context);
     VoidCallback? unlessDialog(VoidCallback action) =>
         _hasDialog ? null : action;
     void newChat() => unawaited(_open(const NewChatDialog()));
@@ -92,40 +91,38 @@ class _ChatsState extends ConsumerState<_Chats> {
         AppAction.previousConversation: unlessDialog(() => open.move(-1)),
         AppAction.searchList: unlessDialog(() => _search(open)),
       },
-      child: PopScope(
-        canPop: !isNarrow || openId == null,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) open.open(null);
-        },
-        child: AppSplit(
-          list: ChatList(searchFocus: _searchFocus),
-          detail: openId == null
-              ? null
-              : ConversationView(key: ValueKey(openId), chatId: openId),
-          empty: AppPage(
-            picture: pictureFor(AppScene.empty),
-            title: hasChats ? texts.noChatTitle : texts.firstChatTitle,
-            text: hasChats ? texts.noChatText : texts.firstChatText,
-            children: [
+      child: AppSplit(
+        onBack: () => open.open(null),
+        list: ChatList(searchFocus: _searchFocus),
+        detail: openId == null
+            ? null
+            : AppKeyboardSpace(
+                key: ValueKey(openId),
+                child: ConversationView(chatId: openId),
+              ),
+        empty: AppPage(
+          picture: pictureFor(AppScene.empty),
+          title: hasChats ? texts.noChatTitle : texts.firstChatTitle,
+          text: hasChats ? texts.noChatText : texts.firstChatText,
+          children: [
+            Center(
+              child: AppButton(
+                label: texts.newChatTitle,
+                icon: AppIcon(AppIcons.edit),
+                kind: hasChats
+                    ? AppButtonKind.secondary
+                    : AppButtonKind.primary,
+                onPressed: newChat,
+              ),
+            ),
+            const SizedBox(height: 14),
+            if (!isTouchPlatform)
               Center(
-                child: AppButton(
-                  label: texts.newChatTitle,
-                  icon: AppIcon(AppIcons.edit),
-                  kind: hasChats
-                      ? AppButtonKind.secondary
-                      : AppButtonKind.primary,
-                  onPressed: newChat,
+                child: AppKeyCaps(
+                  shortcutOf(context, AppAction.newConversation),
                 ),
               ),
-              const SizedBox(height: 14),
-              if (!isTouchPlatform)
-                Center(
-                  child: AppKeyCaps(
-                    shortcutOf(context, AppAction.newConversation),
-                  ),
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );

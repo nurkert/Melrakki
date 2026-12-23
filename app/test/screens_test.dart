@@ -321,6 +321,52 @@ void main() {
         await app.picture('identity-2-${look.name}');
       });
 
+      if (look.size != desktop) {
+        testWidgets('on the way back', variant: platform, (tester) async {
+          final app = await open(
+            tester,
+            prepare: (app) => app.account = sampleAccount(),
+          );
+          await app.unlock();
+          await app.tap(find.text('Ben Brandt'));
+          final finger = await tester.startGesture(const Offset(4, 400));
+          for (var i = 0; i < 24; i++) {
+            if (i % 6 == 0) await app.picture('back-${i ~/ 6}-${look.name}');
+            await finger.moveBy(const Offset(9, 0));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          await app.picture('back-4-${look.name}');
+          await finger.up();
+          await tester.pump(const Duration(milliseconds: 16));
+          await tester.pump(const Duration(milliseconds: 96));
+          await app.picture('back-5-${look.name}');
+          await app.settle();
+          await app.picture('back-6-${look.name}');
+
+          await app.tap(find.bySemanticsLabel(t('Account', 'Konto')));
+          final pull = await tester.startGesture(
+            tester.getCenter(find.byType(AppFact).first),
+          );
+          for (var i = 0; i < 12; i++) {
+            await pull.moveBy(const Offset(0, 9));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          await app.picture('pull-${look.name}');
+          await pull.cancel();
+          await app.settle();
+          await app.press(t('Sign out', 'Abmelden'));
+          final page = tester.getRect(find.byType(AppPageStack).last);
+          final back = await tester.startGesture(page.centerLeft);
+          for (var i = 0; i < 15; i++) {
+            await back.moveBy(const Offset(9, 0));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          await app.picture('back-inside-${look.name}');
+          await back.cancel();
+          await app.settle();
+        });
+      }
+
       testWidgets('messages with trouble', variant: platform, (tester) async {
         final app = await open(
           tester,
@@ -369,11 +415,10 @@ void main() {
         );
         await app.settle();
         final place = tester.getCenter(find.textContaining('huts.example'));
-        final byTouch = await tester.startGesture(place);
-        await tester.pump(const Duration(seconds: 1));
-        await byTouch.up();
         if (look.size == desktop) {
           await tester.tapAt(place, buttons: kSecondaryButton);
+        } else {
+          await tester.longPressAt(place);
         }
         await app.settle();
         await app.picture('menu-${look.name}');

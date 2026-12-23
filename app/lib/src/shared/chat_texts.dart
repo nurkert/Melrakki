@@ -50,6 +50,12 @@ extension ChatTexts on AppLocalizations {
         : foreignName(name);
   }
 
+  /// Whether a message needs the name of its sender. In a chat with one person
+  /// it does not, unless somebody else wrote it, who has left since.
+  bool namesSender(Chat chat, Message message) =>
+      !chat.isDirect ||
+      chat.contactId != null && message.senderId != chat.contactId;
+
   String content(MessageContent content) => switch (content) {
     TextContent(:final text) => text,
     RedactedContent() => contentDeleted,
@@ -65,9 +71,9 @@ extension ChatTexts on AppLocalizations {
     final text = content(message.content).replaceAll(RegExp(r'\s+'), ' ');
     return message.delivery != null
         ? previewOwn(text)
-        : chat.isDirect
-        ? text
-        : previewFrom(sender(message), text);
+        : namesSender(chat, message)
+        ? previewFrom(sender(message), text)
+        : text;
   }
 
   String clock(BuildContext context, DateTime time) =>
