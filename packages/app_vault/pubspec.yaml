@@ -11,9 +11,16 @@ resolution: workspace
 
 dependencies:
   app_core: any
+  # Lock and sleep signals of the Linux desktop.
+  dbus: 0.8.1
+  ffi: 2.2.0
   flutter:
     sdk: flutter
+  # Named in section 2 of the plan. Used on Apple and Android only.
+  flutter_secure_storage: 11.2.0
   path: 1.9.1
+  # Not used here. From 2.3.0 on it links a Java runtime into the Linux and Windows builds.
+  path_provider_android: 2.2.23
   # Approved in section 12 of the plan.
   sodium: 4.1.5+1
   sqflite_common_ffi: 2.4.7
@@ -21,5 +28,6 @@ dependencies:
   unorm_dart: 0.3.4
 
 dev_dependencies:
+  fake_async: 1.3.3
   flutter_test:
     sdk: flutter
