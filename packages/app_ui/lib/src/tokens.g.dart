@@ -360,6 +360,12 @@ abstract final class AppSizes {
   static const double contentMaxWidth = 920;
   static const double laneStart = 27;
   static const double contentStart = 66;
+  static const double windowBand = 60;
+  static const double windowControlCentre = 36;
+  static const double windowControl = 28;
+  static const double windowControlIcon = 16;
+  static const double windowCaptionWidth = 46;
+  static const double windowCaptionHeight = 48;
 }
 
 /// Durations of motion that is not a spring.

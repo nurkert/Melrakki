@@ -3,6 +3,7 @@ import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
   private let systemLock = SystemLock()
+  private var controls: WindowFrame?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -15,8 +16,13 @@ class MainFlutterWindow: NSWindow {
       name: "app/system_lock",
       binaryMessenger: flutterViewController.engine.binaryMessenger
     ).setStreamHandler(systemLock)
+    controls = WindowFrame(window: self, content: flutterViewController)
 
     super.awakeFromNib()
+  }
+
+  override func sendEvent(_ event: NSEvent) {
+    if controls?.take(event) != true { super.sendEvent(event) }
   }
 }
 
