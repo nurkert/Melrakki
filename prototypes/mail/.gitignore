@@ -1,0 +1,5 @@
+# Written by `flutter create`, see README.md
+macos/
+analysis_options.yaml
+*.iml
+.metadata
