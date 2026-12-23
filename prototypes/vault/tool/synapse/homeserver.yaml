@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Throwaway server for the prototype. The secret protects nothing.
+server_name: vault.test
+report_stats: false
+signing_key_path: /data/signing.key
+media_store_path: /data/media
+pid_file: /data/homeserver.pid
+registration_shared_secret: prototype-only
+suppress_key_server_warning: true
+trusted_key_servers: []
+listeners:
+  - port: 8008
+    type: http
+    bind_addresses: ["0.0.0.0"]
+    resources:
+      - names: [client]
+database:
+  name: sqlite3
+  args:
+    database: /data/homeserver.db
+# Seeding creates thousands of events; limits would only slow it down.
+rc_message: {per_second: 100000, burst_count: 100000}
+rc_room_creation: {per_second: 100000, burst_count: 100000}
+rc_invites:
+  per_room: {per_second: 100000, burst_count: 100000}
+  per_user: {per_second: 100000, burst_count: 100000}
+  per_issuer: {per_second: 100000, burst_count: 100000}
+rc_joins:
+  local: {per_second: 100000, burst_count: 100000}
+rc_login:
+  address: {per_second: 100000, burst_count: 100000}
+  account: {per_second: 100000, burst_count: 100000}
+# Without this the second of two equal sync requests would be answered from memory.
+caches:
+  sync_response_cache_duration: 0s

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+formatters:
+  plain:
+    format: "%(asctime)s %(levelname)s %(name)s %(message)s"
+handlers:
+  file:
+    class: logging.FileHandler
+    filename: "@DIR@/homeserver.log"
+    formatter: plain
+root:
+  level: WARNING
+  handlers: [file]

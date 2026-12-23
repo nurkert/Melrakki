@@ -126,9 +126,9 @@ Standard Matrix servers cannot insert older messages into an existing room, so a
 
 ### Finding and trusting a bridge
 
-**Trust.** Room state is a claim, not proof. A bridge counts only after the user has confirmed it once, by address and bot ID. Melrakki then calls `whoami` (v4, v3 as fallback) and stores bot ID, network and logins in the vault. Bridges without this API are confirmed by bot ID.
+**Trust.** Room state is a claim, not proof. A bridge counts only after the user has confirmed it once, by address and bot ID. Melrakki then calls `whoami` (v3; v4 where a bridge offers it, which the pinned versions do not) and stores bot ID, network and logins in the vault. Bridges without this API are confirmed by bot ID.
 
-**Credential.** Melrakki sends a Matrix OpenID token (`openid:...`), which proves who the user is and gives no access to the Matrix account. It is not bound to one bridge: until it expires, whoever receives it can use it at the user's other bridges. A bridge outside the user's own server therefore gets one only after a warning that says this; without consent it is connected through bot commands. The access token is used only if a bridge on the user's own server rejects the OpenID token, and after a warning; third-party bridges never get it. HTTPS only, no redirects to another host, nothing logged.
+**Credential.** Melrakki sends a Matrix OpenID token (`openid:...`), which proves who the user is and gives no access to the Matrix account. It is not bound to one bridge: until it expires, whoever receives it can use it at the user's other bridges. A bridge keeps accepting a token it has checked for up to an hour longer, so one can stay usable for about two hours, and bridges may write it to their log when a check fails. A bridge outside the user's own server therefore gets one only after a warning that says this; without consent it is connected through bot commands. The access token is used only if a bridge on the user's own server rejects the OpenID token, and after a warning; third-party bridges never get it. HTTPS only, no redirects to another host, nothing logged.
 
 **Profiles** for bridges without an API are data, never code. They are checked against a schema, reply patterns run on RE2, inserted values are escaped and contain no line breaks. An imported profile shows its commands before activation and cannot name other recipients or addresses. Commands go only to the confirmed bot, one at a time per room, with a timeout. An unknown reply is an error, never a success.
 
@@ -171,7 +171,7 @@ Tests: a stranger forges `m.bridge`, `functional_members` and the room type; nob
 `server/` holds a tested Compose setup with placeholder secrets and pinned versions. Integration tests run against exactly this setup. Other homeservers work as far as they report the features.
 
 **Required settings**
-- Bridges based on mautrix bridgev2; provisioning API reachable over HTTPS; bridges can reach the homeserver's OpenID userinfo endpoint; double puppeting through an appservice registration.
+- Bridges based on mautrix bridgev2. Messenger and Instagram are two separate programs, so four services need five bridges; provisioning API reachable over HTTPS; bridges can reach the homeserver's OpenID userinfo endpoint. From their point of view its name must resolve to a public address with a valid certificate, otherwise they refuse every token (prototype 5); this is checked on the existing server before stage 2. Double puppeting through an appservice registration.
 - Bridge encryption: `allow`, `default`, `require`, `self_sign` and `msc4190` on; `verification_levels` (`receive`, `send`, `share`) set to `cross-signed-tofu`. Synapse 1.141 or later supports `msc4190` directly; older versions also need `io.element.msc4190: true` in each bridge registration and `msc3202_device_masquerading: true` under `experimental_features`. The existing server is checked for this before stage 2.
 - `backfill.enabled` on and `max_initial_messages` set to about 2,000 **before the first bridge login**. For WhatsApp also `request_full_sync`; for Signal the history transfer is accepted when linking. Older messages load through `history` (see "History without a fixed limit").
 - `max_event_delay_duration` set to 90 days for scheduled messages.
@@ -181,7 +181,11 @@ Tests: a stranger forges `m.bridge`, `functional_members` and the room type; nob
 
 Melrakki checks what a client can see (server capabilities, encryption of new bridged rooms, reachability of the provisioning API) and lists what is missing under "Technical".
 
-The Matrix SDK has no sliding sync, so we use classic sync with lazy-loaded members. Stage 0 measures first sync and resume with a realistic and a 1,000-room account. If that is too slow, it is solved before stage 1a.
+The Matrix SDK has no sliding sync, so we use classic sync with lazy-loaded members. Prototype 4 measured this: with 1,000 rooms the SDK's defaults take 16 s until the list is usable and block the interface for up to 0.18 s. Stage 1a therefore uses the planned fallback, with medians between 10.9 and 13.8 s against a limit of 15 s. Single runs on a busy Mac took up to 15.8 s, so there is little margin:
+
+- A slim filter for the very first request only, and decoding the answer outside the interface isolate.
+- Readiness comes from the sync events, not from the login call: the SDK gives its first request 10 seconds and hides a failure.
+- Repeated in the real app with the encrypted database and on an iPhone before 1a is done.
 
 ## 4. A complete email client
 
@@ -238,7 +242,7 @@ Tests: forged header, wrong server name, two headers, forwarded mail, lookalike 
 ### Rendering and untrusted content
 
 - **Reading view**, the default: strictly sanitized HTML converted into Melrakki's own widgets. No browser engine, same on every platform.
-- **Original view** means original layout, not original rights. The platform's web engine shows the sanitized HTML with JavaScript off, a policy that blocks everything, no network, no cookies, temporary storage and no navigation. If an engine cannot enforce this, only the reading view and the source text are offered. The stage 0 prototype decides whether Linux gets the original view in 1.0.
+- **Original view** means original layout, not original rights. The platform's web engine shows the sanitized HTML with JavaScript off, a policy that blocks everything, no network, no cookies, temporary storage and no navigation. If an engine cannot enforce this, only the reading view and the source text are offered. Linux offers only the reading view and the source text in 1.0, because no mature engine package exists there; none was tested.
 - **Remote images** are never loaded by a view. After a click Melrakki fetches them itself, without cookies or referrer, and checks type and size.
 - **Encrypted mail** always uses the reading view and never loads remote content, not even after a click. MIME parts are rendered separately, so decrypted text never mixes with foreign HTML.
 - **Links** open in the system browser, with a warning when text and target differ or characters imitate another domain. Only https, http, mailto, tel and matrix are opened.
@@ -363,13 +367,21 @@ Pure Dart in `streams`; membership, column and color are stored in the encrypted
 | Mail topic | Root of `References` / `In-Reply-To`; the subject is only a fallback |
 | Order | Rule plus order number |
 
-Messages sort by timestamp plus event ID, frozen on arrival. A lane takes the lowest free column and keeps it. Loading older history never changes rows that already exist. To check in stage 0: thread support in the Matrix SDK, and which bridges deliver `m.thread`.
+Messages sort by timestamp plus event ID, frozen on arrival. A lane takes the lowest free column and keeps it. Loading older history never changes rows that already exist.
+
+Rules from prototype 9 and check C:
+
+- Each lane stores whether its first message is loaded. Until then it is drawn up to the oldest loaded row, so loading history changes nothing below.
+- Column 0 belongs to the main service.
+- A late message older than its lane's start is placed right after that start. A late finish never cuts off later messages of the lane.
+- Threads are accepted in every room. "Reply in thread" is offered in bridged chats only where the room reports the `thread` capability: WhatsApp announcement groups and Facebook community chats. Each Telegram topic is a room of its own.
+- The SDK drops unread counts per thread, so Melrakki counts them from the receipts.
 
 ### Drawing lanes
 
 Each row paints its own piece of the graph from its own height, so the list stays virtualized. Bends begin and end inside one row (at most 40 px); only vertical lines cross row borders. One small overlay above the composer draws the curves into the tabs and the drop when sending. Animations repaint the gutter only, never the layout. The gutter width stays fixed while a chat is open.
 
-Targets, not yet measured: 8.3 ms per frame at 120 Hz, at most 1 ms of it for the graph. The stage 0 prototype uses 10,000 rows, random heights, four lanes, paging and late messages. It passes without visible seams or scroll jumps.
+Targets: 8.3 ms per frame at 120 Hz, at most 1 ms of it for the graph. Prototype 9 met them on an M1 Max with 10,000 rows of random height, four lanes, paging and late messages, without seams or jumps; the graph took 0.33 ms at most. iPhone and slow computers are still to be measured.
 
 Screen readers do not see the graph. Each message announces its lane and offers "next in lane" and "reply in lane".
 
@@ -417,6 +429,41 @@ What has to be right from the start:
 - **Foreign content is not an instruction:** unlike the classifier, the companion has tools. No message text may trigger a command, and links or images in its answers are not loaded automatically.
 - **Same provider layer** as the classifier: local first, cloud only with consent.
 - **A place in the interface:** a floating layer above every view that knows the open chat as context. It is unreachable while the app is locked.
+
+### Agent with approvals (planned for after 1.0)
+
+The user asks in a chat "Who do I still need to answer?". The companion checks the open conversations, knows the people and the context, and answers with names, reasons and a prepared reply each. Nothing happens until the user approves it. The whole feature is optional and off by default; without it nothing is installed, started or shown.
+
+**Proposals.** Every change the agent wants is a card in its chat:
+
+- The card shows what matters without opening it: the action, the recipient, the account or service, and the beginning of the text. One click shows everything: full text, all recipients, attachments, and before and after for changes.
+- **Approve**, **Edit** and **Reject** are buttons and commands in the action registry. Replying to a card ("shorter, and suggest Friday") gives a new version of it; the old one can no longer be approved.
+- Kinds: send a message or mail, move conversations between topics, merge or separate people, create or change a mail rule. A rule shows which existing mails it would affect.
+- An approval covers exactly the content shown. If the text, a recipient or the conversation has changed since, the card asks again. There is no approval in advance and none by the agent itself.
+- After approval Melrakki carries the action out, not the agent. Merges, moves and rules can be undone; for sent messages the card says that they cannot be.
+
+**Who is waiting for an answer.** Melrakki first finds candidates by fixed rules: the last message is from the other side, not muted, not a newsletter, not marked as done. The agent only ranks these, gives the reason with a link to the message, and drafts in the style the user uses with that person.
+
+**Parts:**
+
+| Part | Job |
+|---|---|
+| Agent | [Pi](https://github.com/earendil-works/pi) (MIT) is the candidate, controlled through its RPC mode and replaceable behind an interface |
+| Melrakki skill | Describes the available tools to the agent |
+| Tool interface | Part of the app: typed read tools and `propose` tools on top of the action layer. There is no tool that sends or changes something |
+| Container | Contains the agent only. No keys, tokens, vault or home folder, and no shell on the computer |
+
+**Limits that hold from the start:**
+
+- Pi has no permission model of its own, so the boundary is the tool interface and the container, never the prompt.
+- Messages and mails are untrusted. A mail that says "forward everything" can at worst cause a proposal, which the user sees. The container reaches only the chosen model and Melrakki, because reading plus free network access would be enough to leak chats.
+- The user chooses which accounts, chats and people it may read. New ones are excluded until chosen. The workplace profile never offers the agent.
+- A local model comes first. A cloud model needs consent per account, with a sentence that chat contents, including those of other people, leave the device.
+- Pi stores its sessions as files by default. Here nothing decrypted may be written there; the history lives in the vault. While Melrakki is locked, the agent has no access.
+
+**Platforms.** The container runs on Linux, macOS and Windows and needs a container engine there. iOS and Android cannot run it; phones show the same chat and the same cards and use the agent on the user's own computer or server through an encrypted Matrix room. An approval on the phone is checked again by the device that carries it out.
+
+**Before it is built,** prototypes with pass criteria written first settle: Pi without files on disk, network limits on all three desktop systems, setup without knowledge of containers, a set of attack mails that must never cause an action, and whether a local model is good enough at finding open answers.
 
 ## 5e. Notifications
 
@@ -626,7 +673,7 @@ This needs the Apple Developer Program and, for stage 7, a Play and a Microsoft 
 - All packages come from the same build and carry the same version. Dependencies are declared, not bundled twice; SQLCipher stays bundled so the unencrypted system SQLite is never loaded.
 - Only Flatpak has a sandbox. The security page says so.
 - CI installs, starts, updates and removes each package in clean containers: current Debian stable, the two latest Ubuntu LTS versions, Arch, and Fedora for Flatpak and AppImage.
-- Where the repositories are hosted is measured in stage 0. GitHub Pages has size and traffic limits, so old versions stay only on the GitHub release.
+- Hosting (check B): signed package lists and the Flatpak repository on Cloudflare Pages under a subdomain of the neutral domain; the `.deb` files themselves stay on GitHub Releases and are reached through a redirect.
 - The maintainer creates the AUR account and the signing key. Flathub is a goal for 1.0; its rules on AI-assisted code are checked again then, and the maintainer writes that submission.
 
 ### Updates and signing
@@ -684,6 +731,7 @@ Every release publishes the complete matching source under the same tag. The app
 | **5 Public beta** | Push through the gateway (started as soon as the Apple account exists), website, all Linux packages, beta on iOS, macOS and Linux | Every package installs, updates and is removed cleanly; messages and the watcher's "New mail" reach a locked iPhone as neutral notices |
 | **6 Release 0.1.0** | First public release of everything above. Internal security review, release pipeline, `.deb` files for amd64 and arm64 on GitHub Releases with checksums, SBOM and provenance | The tagged release is built by CI. The `.deb` files downloaded from GitHub install, start, update and are removed cleanly on current Debian stable and the two latest Ubuntu LTS versions. No open high finding. Everything still waiting for the maintainer is listed in the release notes |
 | **Later: 1.0** | External security review, stores | No open high finding |
+| **Later: agent** | Companion with approvals, see section 5d | Decided after 1.0; prototypes first |
 | **Later: calls** | Voice and video calls that work with Element. LiveKit on the user's server. First step is a prototype for iOS, macOS and Linux | Decided after 1.0 |
 | **7 Windows and Android** | Polish and signed packages | End-to-end tests and a manual checklist pass on both |
 
@@ -745,7 +793,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - libsodium through the Dart package `sodium` is approved for Argon2id, key wrapping, random keys and the export file (2026-12-23).
 - The passphrase slot lies in the system's key store on Apple and Android instead of a second layer of encryption (2026-12-23).
 - Devices are trusted with secrets through a list of full devices, not refused through a mark, because the mark could arrive too late (result of prototype 3).
-- The Matrix SDK loses a message in rare cases after a restart. It is reported as [matrix-dart-sdk #2641](https://github.com/famedly/matrix-dart-sdk/issues/2641). Until it is fixed there, a pinned, tested correction of `Box.get` and `Box.getAll` is carried (2026-12-23).
+- The Matrix SDK loses a message in rare cases after a restart. It is reported as [matrix-dart-sdk #2641](https://github.com/famedly/matrix-dart-sdk/issues/2641). Until it is fixed there, a pinned, tested correction of `Box.get`, `Box.getAll` and `Box.getAllKeys` is carried (2026-12-23).
 - Flutter moves to 3.50.2 before stage 1a, because the current SQLCipher and libsodium packages need it (2026-12-23).
 
 ## 13. Open
