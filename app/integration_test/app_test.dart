@@ -301,5 +301,11 @@ final class _App {
     await tester.pumpWidget(const SizedBox());
     await _controller.vault.release();
     container.dispose();
+    // tool/check_accessibility.swift switches the screen reader's tree on at
+    // any moment, and a test may not leave it on.
+    if (tester.platformDispatcher.semanticsEnabled) {
+      tester.platformDispatcher.semanticsEnabledTestValue = false;
+      addTearDown(tester.platformDispatcher.clearSemanticsEnabledTestValue);
+    }
   }
 }
