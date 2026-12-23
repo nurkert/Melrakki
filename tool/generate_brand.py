@@ -4,7 +4,7 @@
 
 --check    compare only, fail if a generated file is out of date
 --release  additionally fail while the permanent IDs are provisional
---name X   use another display name; CI builds with an invented one
+--name X   use another name; CI builds with an invented one
 """
 import argparse
 import json
@@ -31,8 +31,9 @@ def load(path):
 
 def validate(brand, ids):
     errors = []
-    if not re.fullmatch(r"[^\"\\$<>&;/\n]{1,30}", brand["name"]):
-        errors.append("name must be 1 to 30 characters without quotes, $, <, >, &, ; or slashes")
+    for key, longest in (("name", 30), ("short_name", 12)):
+        if not re.fullmatch(r"[^\"\\$<>&;/\n]{1,%d}" % longest, brand[key]):
+            errors.append(f"{key} must be 1 to {longest} characters without quotes, $, <, >, &, ; or slashes")
     if not re.fullmatch(r"[a-z0-9][a-z0-9+.-]+", brand["package"]):
         errors.append("package must be a valid Debian package name")
     if len(brand["description"]) > 120:
@@ -40,7 +41,7 @@ def validate(brand, ids):
     if ids["status"] not in ("provisional", "final"):
         errors.append("status must be provisional or final")
     for key, value in ids.items():
-        if brand["name"].lower() in value.lower() or brand["package"] in value.lower():
+        if brand["short_name"].lower() in value.lower() or brand["package"] in value.lower():
             errors.append(f"{key} contains the product name")
         if key not in ("status", "domain") and not REVERSE_DNS.fullmatch(value):
             errors.append(f"{key} must be a lower-case reverse domain name")
@@ -56,12 +57,12 @@ def dart(doc, name, values):
 
 
 def outputs(brand, ids):
-    name, app_id = brand["name"], ids["app_id"]
-    xcconfig = f"// {NOTE}\nAPP_DISPLAY_NAME = {name}\nAPP_ID = {app_id}\n"
+    name, short, app_id = brand["name"], brand["short_name"], ids["app_id"]
+    xcconfig = f"// {NOTE}\nAPP_DISPLAY_NAME = {name}\nAPP_SHORT_NAME = {short}\nAPP_ID = {app_id}\n"
     return {
         "app/lib/src/brand.g.dart": dart(
             "Name and addresses shown to people.", "Brand",
-            {"name": name, "website": brand["website"], "repository": brand["repository"]}),
+            {"name": name, "shortName": short, "website": brand["website"], "repository": brand["repository"]}),
         "packages/app_core/lib/src/ids.g.dart": dart(
             "Permanent IDs. They never contain the product name.", "PermanentIds",
             {"dataDirectory": ids["data_directory"], "keychainGroup": ids["keychain_group"],
@@ -76,7 +77,7 @@ def outputs(brand, ids):
             f"// {NOTE}\n#ifndef RUNNER_BRAND_H_\n#define RUNNER_BRAND_H_\n\n"
             f'#define APP_DISPLAY_NAME "{name}"\n#define APP_DISPLAY_NAME_W L"{name}"\n'
             f'#define APP_PUBLISHER "{brand["publisher"]}"\n\n#endif  // RUNNER_BRAND_H_\n',
-        "app/android/brand.properties": f"# {NOTE}\nappName={name}\nappId={app_id}\n",
+        "app/android/brand.properties": f"# {NOTE}\nappName={short}\nappId={app_id}\n",
     }
 
 
@@ -88,8 +89,9 @@ def main():
     args = parser.parse_args()
     brand, ids = load("brand.yaml"), load("ids.yaml")
     if args.name:
-        brand["name"] = args.name
-        brand["package"] = args.name.lower()
+        brand["name"] = f"{args.name} Messenger"
+        brand["short_name"] = args.name
+        brand["package"] = f"{args.name.lower()}-messenger"
     validate(brand, ids)
     if args.release and ids["status"] != "final":
         sys.exit("ids.yaml is provisional: choose the neutral domain before a release")
