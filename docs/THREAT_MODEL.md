@@ -12,6 +12,7 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 | Vault key | Only wrapped, in the key slots |
 | Who talks to whom, and when | Vault; also known to the homeserver, bridges and mail servers |
 | People, rules, topics | Vault; synced only in encrypted form |
+| Copy of the system address book, if the user allows it | Vault of this device; never synced |
 | Trust in updates | Signing keys, kept outside the repository |
 
 ## Who attacks, and what they can do
@@ -33,23 +34,24 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 
 | # | Threat | Attacker | Measure | Proof | Stage |
 |---|---|---|---|---|---|
-| T1 | Reading files of a locked or closed app | A1, A3 | SQLCipher for everything, key only in slots, `cipher_version` checked before any write | Marker-text test over all files, also after crash and kill; cipher check in each packaged app | 0, 1a |
-| T2 | Guessing the passphrase from a copied vault | A1 | Argon2id with a fixed minimum cost; on Apple and Android the slot lies only in the system's key store, so a copy lacks it; random recovery key; wrong passphrases are delayed, also after a restart | Known test vectors; cost measured in stage 0; the options sent to the key store are tested | 0, 1a |
+| T1 | Reading files of a locked or closed app | A1, A3 | SQLCipher for everything, key only in slots, `cipher_version` checked before any write | Marker-text test over all files, also after killing a process, among others while it is sending; cipher check in each packaged app | 0, 1a |
+| T2 | Guessing the passphrase from a copied vault | A1 | Argon2id with a fixed minimum cost; on Android and in signed Apple builds the slot lies only in the system's key store, so a copy lacks it; on Linux, Windows and in an unsigned Mac build it is a file and Argon2id is the protection; random recovery key; wrong passphrases are delayed, also after a restart | Known test vectors; cost measured in stage 0; the options sent to the key store are tested | 0, 1a |
 | T3 | Open computer | A2 | Automatic lock that closes the database and drops keys, even if a transaction hangs; a clock set back locks at once; desktop process restarts | Lock test looks for keys and text in files; timing and clock tests | 1a |
-| T4 | Leaks beside the vault: temporary files, logs, clipboard, previews | A3 | Decrypt in memory, logger takes event codes only, sensitive clipboard flag, covered app switcher | Marker-text test after opening media; logger has no text parameter | 1a |
-| T5 | Sending to a device the user never approved | A6 | Keys only to cross-signed devices, stop on changed identity | Tests with unsigned device, changed identity and contact without keys | 1a |
-| T6 | A chat that is silently unencrypted | A6 | Rooms created in one place with encryption in the initial state | Lint against the SDK's own create functions; integration test | 1a |
+| T4 | Leaks beside the vault: temporary files, logs, clipboard, previews | A3 | Decrypt in memory, logger takes event codes only, sensitive clipboard flag, covered app switcher | Marker-text test after opening media; logger has no text parameter; test that the Matrix SDK's own logger prints nothing | 1a |
+| T5 | Sending to a device the user never approved | A6 | Keys only to cross-signed devices, stop on changed identity. The first identity seen is trusted and kept in our own table, because the SDK forgets it. Listed keys count only under their own name and for their own use | Tests against Synapse with unsigned device, changed identity and contact without keys; tests with a server that lists false identities and devices of others | 1a |
+| T6 | A chat that is silently unencrypted | A6 | Rooms created in one place with encryption in the initial state. A chat that was ever encrypted stays so in our own table, whatever the server says | `tool/check_rules.py` finds the SDK's create functions outside `app_matrix`; tests with every one of them, and with a server that leaves the encryption out or removes it by a leave and a join | 1a |
 | T7 | Forged bridged messages | A6, A7 | A message counts as bridged only when a cross-signed device of the confirmed bot encrypted it; label "secured up to the bridge" | Forged ghost message test | 2 |
 | T8 | Hostile mail content: scripts, forms, trackers, hidden text | A8 | Allow-list into our own blocks, no browser engine, no remote content unasked | Corpus of hostile mails; fuzzing | 0, 3a |
 | T9 | EFAIL and unsafe OpenPGP input | A8, A5 | No external content in decrypted mail; refuse missing integrity protection, SHA-1 and MD5 signatures | EFAIL tests; both directions with GnuPG | 0, 3b |
 | T10 | False sender | A8 | Show who really sent it; DKIM through a library; signature valid only for the From address | Invented mails with mismatching senders | 3a, 3b |
-| T11 | Reading or changing traffic | A5 | TLS only, no plain-text fallback, system certificates | Test servers without TLS and with a wrong certificate are refused | 1a, 3a |
+| T11 | Reading or changing traffic | A5 | TLS only, also after redirects, no plain-text fallback, system certificates | Test servers without TLS and with a wrong certificate are refused | 1a, 3a |
 | T12 | Denial of service by huge or endless input | A8, A6 | Size limits, parsing off the interface isolate, `re2` for user rules | Tests with oversized input and slow patterns | 1a, 3a, 4 |
-| T13 | Workplace computer collects long-term secrets | A4 | Never requests or stores backup, recovery or cross-signing keys; other Melrakki devices send them only to listed full devices | Manipulated client asks for secrets; database searched | 0, 1b |
+| T13 | Workplace computer collects long-term secrets | A4 | Never requests or stores backup, recovery or cross-signing keys; other Melrakki devices send them only to listed full devices | A signed device that is not listed asks for secrets and old room keys; database searched | 0, 1b |
 | T14 | Notices reveal content on a locked phone | A2 | "New message" only; the opt-in uses a separate small store and says that it weakens the lock | Test gateway sees neither sender nor subject | 3b, 5 |
 | T15 | Poisoned dependency or build | A10 | Exact versions, 14 days waiting time, actions pinned to commits, vulnerability scan, no release secrets in pull requests | CI checks; SBOM and provenance per release | 0, 6 |
 | T16 | Malicious update | A10, A5 | Signed packages, separate keys, manual approval of releases | A wrongly signed package is refused | 5, 6 |
 | T17 | Prompt injection into classifiers or the later companion | A8 | Message text is data only; results are suggestions, sending needs a click | Hostile sample mails | 4 |
+| T18 | The address book leaves the device, or helps a forger to look known | A6, A7, A8 | Off by default, read only, never uploaded or synced; a number is looked up at a service only one by one after a tap; an entry never replaces the check of the sender | Search for contact data in all requests, logs and synced data; forged mail from a known address | 2, 4 |
 
 ## What we do not protect against
 

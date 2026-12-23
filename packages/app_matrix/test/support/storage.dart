@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
+import 'dart:io';
+
+import 'package:app_core/app_core.dart';
+import 'package:app_matrix/app_matrix.dart';
+import 'package:app_vault/testing.dart';
+import 'package:http/http.dart' as http;
+import 'package:sqflite_common/sqlite_api.dart';
+import 'package:vodozemac/vodozemac.dart' as vod;
+
+/// Loads the encryption library, as the app does before it opens an account. [root] is the folder
+/// of this package.
+Future<void> loadLibrary({String root = '.'}) async {
+  if (!vod.isInitialized()) {
+    await vod.init(libraryPath: '$root/build/native/');
+  }
+}
+
+/// The encrypted files of one account.
+final class Storage {
+  Storage(this.directory, this.key);
+
+  static Future<Storage> temporary() async =>
+      Storage(Directory.systemTemp.createTempSync('matrix-'), await testKey());
+
+  final Directory directory;
+  final SecureKey key;
+
+  Future<Database> open(String name) =>
+      EncryptedDatabase.open('${directory.path}/$name.db', key);
+
+  Future<MatrixAccount> openAccount({
+    http.Client? httpClient,
+    DateTime Function() now = DateTime.now,
+  }) => MatrixAccount.open(
+    openDatabase: open,
+    httpClient: httpClient,
+    allowLoopbackHttp: true,
+    now: now,
+  );
+
+  /// What would be left if the program was killed now.
+  Storage snapshot() {
+    final copy = Directory.systemTemp.createTempSync('matrix-');
+    for (final file in directory.listSync().whereType<File>()) {
+      file.copySync('${copy.path}/${file.uri.pathSegments.last}');
+    }
+    return Storage(copy, key);
+  }
+
+  /// Runs [work] on a file while no account is open.
+  Future<T> inspect<T>(
+    String name,
+    Future<T> Function(Database db) work,
+  ) async {
+    final db = await open(name);
+    try {
+      return await work(db);
+    } finally {
+      await db.close();
+    }
+  }
+
+  /// All values of all tables.
+  Future<String> dump() async {
+    final text = StringBuffer();
+    for (final name in ['matrix', 'matrix_trust']) {
+      await inspect(name, (db) async {
+        final tables = await db.query('sqlite_master', where: "type = 'table'");
+        for (final table in tables) {
+          final rows = await db.query(table['name']! as String);
+          for (final row in rows) {
+            text.writeln('${table['name']} ${row.values.join(' ')}');
+          }
+        }
+      });
+    }
+    return '$text';
+  }
+
+  void delete() => directory.deleteSync(recursive: true);
+}
+
+/// Waits until [stream] or the [current] value matches.
+Future<T> until<T>(
+  Stream<T> stream,
+  T Function() current,
+  bool Function(T value) matches, {
+  Duration timeout = const Duration(seconds: 30),
+}) async {
+  // Listens first, so that no change in between is missed.
+  final next = stream.firstWhere(matches).timeout(timeout);
+  if (matches(current())) {
+    next.ignore();
+    return current();
+  }
+  return next;
+}
+
+extension AccountWaiting on ChatAccount {
+  Future<void> reaches(AccountState wanted) =>
+      until<AccountState>(states, () => state, (s) => s == wanted);
+}
+
+extension TimelineWaiting on ChatTimeline {
+  Future<TimelineState> shows(bool Function(TimelineState state) matches) =>
+      until(states, () => state, matches);
+
+  /// The message with [text], once its delivery is [delivery].
+  Future<Message> message(String text, [Delivery? delivery]) async {
+    bool fits(Message m) =>
+        m.delivery == delivery &&
+        m.content is TextContent &&
+        (m.content as TextContent).text == text;
+    return (await shows((s) => s.messages.any(fits))).messages.firstWhere(fits);
+  }
+}

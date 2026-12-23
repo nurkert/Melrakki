@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
 
 import 'file_key_store.dart';
+import 'vault_child.dart' show remains;
 
 /// Says that it stored an entry and did not.
 class ForgetfulKeyStore extends FileKeyStore {
@@ -233,6 +234,13 @@ void main() {
     });
   });
 
+  test('a Mac build without the entitlement does not use the Keychain', () {
+    // Programs of the system carry entitlements, the test runner does not.
+    expect(mayUseKeychain(), isFalse);
+  });
+
+  // `null` asks the system. No system that runs this test has a key store:
+  // the test runner on the Mac lacks the entitlement for the Keychain.
   test('only a system with a key store gets a device slot', () async {
     for (final hasKeyStore in [true, false, null]) {
       final vault = await platformVault(
@@ -240,12 +248,9 @@ void main() {
         const BiometricPromptText(title: 'T', subtitle: 'S', cancel: 'C'),
         hasKeyStore: hasKeyStore,
       );
-      expect(
-        vault.deviceKeys,
-        hasKeyStore ?? Platform.isMacOS ? isNotNull : isNull,
-      );
+      expect(vault.deviceKeys, hasKeyStore ?? false ? isNotNull : isNull);
       expect(await vault.isCreated(), isFalse);
-      expect(directory.listSync(), isEmpty);
+      expect(remains(directory), isEmpty);
     }
   });
 

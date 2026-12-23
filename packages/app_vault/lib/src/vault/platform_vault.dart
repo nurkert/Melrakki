@@ -4,16 +4,16 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:sodium/sodium_sumo.dart';
 
+import '../keys/keychain_access.dart';
 import '../keys/plugin_key_store.dart';
 import '../keys/slot_store.dart';
 import '../keys/system_key_store.dart';
-import 'recovery_only.dart';
 import 'vault.dart';
 
 /// The vault in [directory] with the slots this system offers: on Apple and
 /// Android a device slot, and the passphrase slot in the system's key store.
-/// On Linux and Windows the passphrase slot is a file and there is no device
-/// slot.
+/// On Linux, on Windows and in a Mac build without access to the Keychain the
+/// passphrase slot is a file and there is no device slot.
 Future<Vault> platformVault(
   Directory directory,
   BiometricPromptText prompt, {
@@ -21,8 +21,8 @@ Future<Vault> platformVault(
 }) async {
   final sodium = await SodiumSumoInit.init();
   final files = FileSlotStore(directory);
-  hasKeyStore ??= Platform.isIOS || Platform.isMacOS || Platform.isAndroid;
-  if (!hasKeyStore || recoveryOnlyVaults) {
+  hasKeyStore ??= Platform.isAndroid || mayUseKeychain();
+  if (!hasKeyStore) {
     return Vault(sodium: sodium, directory: directory, slots: files);
   }
   final system = PluginKeyStore(prompt);

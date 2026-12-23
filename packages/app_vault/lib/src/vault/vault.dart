@@ -11,7 +11,7 @@ import '../keys/new_recovery_key.dart';
 import '../keys/slot.dart';
 import '../keys/slot_store.dart';
 import 'backup_exclusion.dart';
-import 'recovery_only.dart';
+import 'vault_claim.dart';
 import 'vault_session.dart';
 
 /// Too many wrong passphrases. Another try is possible after [wait].
@@ -31,7 +31,8 @@ final class TooManyAttempts implements Exception {
 /// the last step of both, so an interruption leaves no half-finished vault.
 ///
 /// Use one object per directory: it keeps creating, erasing and cleaning up
-/// from running into each other.
+/// from running into each other. Other processes are kept out from the first
+/// use on: every way in throws [VaultInUse] while another one has the vault.
 final class Vault {
   Vault({
     required this._sodium,
@@ -41,6 +42,7 @@ final class Vault {
     this.cost = PassphraseCost.standard,
     DateTime Function()? now,
   }) : _allSlots = slots,
+       _claim = VaultClaim(File('${directory.path}.lock')),
        _limiter = AttemptLimiter(directory, now: now);
 
   final Directory directory;
@@ -52,6 +54,7 @@ final class Vault {
   final PassphraseCost cost;
   final SodiumSumo _sodium;
   final SlotStore _allSlots;
+  final VaultClaim _claim;
   final AttemptLimiter _limiter;
   VaultSession? _session;
   Future<void> _turn = Future.value();
@@ -92,8 +95,7 @@ final class Vault {
     String? passphrase,
     bool deviceSlot = false,
   }) async {
-    // A test build with the flag knows only the recovery slot.
-    if ((passphrase != null || deviceSlot) == recoveryOnlyVaults) {
+    if (passphrase == null && !deviceSlot) {
       throw ArgumentError('needs a passphrase or a device slot');
     }
     if (deviceSlot && deviceKeys == null) {
@@ -208,9 +210,15 @@ final class Vault {
     return _open(key);
   }
 
-  /// Runs [task] when the tasks before it are done.
+  /// Lets another process use the vault. The end of this one does the same.
+  Future<void> release() => _inTurn(() async {
+    await _session?.lock();
+    await _claim.release();
+  });
+
+  /// Runs [task] when the tasks before it are done and the vault is claimed.
   Future<T> _inTurn<T>(Future<T> Function() task) {
-    final result = _turn.then((_) => task());
+    final result = _turn.then((_) => _claim.take()).then((_) => task());
     _turn = result.then((_) {}, onError: (_) {});
     return result;
   }

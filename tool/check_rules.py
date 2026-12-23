@@ -74,10 +74,17 @@ def check_css(path, text):
 
 
 def check_dart(path, text):
-    """Cryptography only in the vault; design values only in app_ui. Prototypes are never shipped."""
+    """Cryptography only in the vault, the Matrix SDK only in app_matrix, design values only in app_ui.
+
+    Prototypes are never shipped."""
     if "/app_vault/" not in f"/{path}" and not path.startswith("prototypes/"):
         for m in re.finditer(r"package:(pointycastle|encrypt|cryptography\w*|sodium\w*|libsodium\w*)/", text):
             fail(path, line_of(text, m.start()), f"{m[1]} outside app_vault; see Security in AGENTS.md")
+    if not path.startswith(("packages/app_matrix/", "prototypes/")):
+        # Every room is created in MatrixClient.createRoom, which sets the encryption.
+        for m in re.finditer(
+                r"package:matrix/|\b(?:createRoom|createGroupChat|createSpace|startDirectChat|upgradeRoom)\(", text):
+            fail(path, line_of(text, m.start()), f"{m[0].rstrip('(')} outside app_matrix; use ChatAccount")
     if "/app_ui/" in f"/{path}" or path.startswith("prototypes/"):
         return
     for pattern, what in (

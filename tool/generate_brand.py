@@ -76,6 +76,7 @@ def outputs(brand, ids):
         "app/windows/runner/brand.h":
             f"// {NOTE}\n#ifndef RUNNER_BRAND_H_\n#define RUNNER_BRAND_H_\n\n"
             f'#define APP_DISPLAY_NAME "{name}"\n#define APP_DISPLAY_NAME_W L"{name}"\n'
+            f'#define APPLICATION_ID_W L"{app_id}"\n'
             f'#define APP_PUBLISHER "{brand["publisher"]}"\n\n#endif  // RUNNER_BRAND_H_\n',
         "app/android/brand.properties": f"# {NOTE}\nappName={short}\nappId={app_id}\n",
     }

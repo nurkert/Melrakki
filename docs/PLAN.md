@@ -10,6 +10,8 @@ A Matrix client in which every message lands with a person or a thing, whether i
 - **Mail:** senders such as shops or utilities. Mails that belong together become one object, such as an order.
 - **Topics:** collections across senders, such as travel.
 
+**Matrix and email come first.** Melrakki is a full Matrix client and a full email client, each complete without the other and without a single bridge. A native Matrix chat is the normal case. Bridges are a layer around it that is connected and removed while the app runs, and that feels as native as the service allows.
+
 Target platforms, first priority: **iOS (with iPadOS), macOS, Linux desktop**. Then Windows and Android. All five build in CI from the start so nothing blocks them; polish and releases follow the priority.
 
 ## 2. Architecture
@@ -31,6 +33,14 @@ A Dart workspace of small packages. Dependencies only point inward to `app_core`
 Libraries: `matrix` (Famedly) with `vodozemac`, `sqlite3` with SQLCipher, `flutter_secure_storage`, `riverpod`, `re2`, and `enough_mail` (MPL-2.0) behind our own interface, at least 3.0.0 because older versions have serious security bugs. If it fails the stage 3a check (QRESYNC, IDLE, OAuth, large mailboxes, malformed mails), a Rust IMAP and MIME library takes its place.
 
 **UI library:** none off the shelf. forui, shadcn_ui and Material give Melrakki the look of other apps. We build about 25 components of our own on Flutter's primitives for focus, keyboard and screen readers.
+
+### Matrix first, bridges around it
+
+- `app_matrix` knows no bridge and no service. `app_bridges` adds to a Matrix room what it knows about it: service, person, capabilities. Without that, a room is simply a Matrix chat.
+- A bridge can be connected, lose its connection or disappear at any time. Its chats keep their history and say what is missing; Matrix chats and mail notice nothing.
+- Interface, lanes, search and notices work with capabilities, so a further service needs no change there.
+- No Matrix feature is left out or weakened because a bridge lacks it. It is missing only in that bridge's chats.
+- A test starts the app without bridges and without mail and runs the checks of stages 1a and 1b.
 
 ### The name can change
 
@@ -321,9 +331,30 @@ Pattern detection runs on the device. Regexes run on RE2 in linear time, so a cr
 
 **Person.** A person has a random ID and any number of identities: bridge, login and remote user ID; a Matrix ID; or a mail address. Ghost ID, room ID, phone number and name are attributes, not keys. If a bridge replaces a ghost or room, the identity is updated and the link stays.
 
-Suggestions need the same phone number or address from a confirmed bridge or verified mail. The system address book is not read in version 1. The same name never causes a suggestion; it only sorts the manual merge dialog and is marked as not proven. Manual merging is one action from any chat. Every merge shows the identifiers and can be undone. A new identity never becomes the reply channel on its own.
+Suggestions need the same phone number or address from a confirmed bridge or verified mail, or one entry of the system address book that holds both, see below. The same name never causes a suggestion; it only sorts the manual merge dialog and is marked as not proven. Manual merging is one action from any chat. Every merge shows the identifiers and can be undone. A new identity never becomes the reply channel on its own.
 
 Tests: changed WhatsApp IDs, room replacement, two strangers with one name, undoing a merge.
+
+**System address book.** Optional, off until the user turns it on, and nothing depends on it. A phone number and a mail address have nothing in common by themselves; an entry that holds both is the missing link.
+
+- **Asking:** Melrakki explains the use first and lets the system ask only then, at a moment where it helps, such as the first merge. A refusal is not brought up again. If the system lets the user share only some entries, that is enough.
+- **Merging:** "Merge WhatsApp and email of Lena Brandt?" The user confirms one or several at once, sees the identifiers, and can undo it. Nothing merges by itself. If a number or address stands in several entries, as with a family's landline or an office mailbox, there is no suggestion.
+- **Names and pictures:** the entry's name replaces a bare number, and its picture is shown if the user wants. The name a person gave in a service stays visible in the chat info. A name from the address book never confirms who somebody is.
+- **New chat:** the search finds entries and shows the services already known for them. Whether a number is reachable on another service is asked only for that one number after a tap, because the service learns it.
+- **What is read:** names, numbers, mail addresses and pictures, no notes, birthdays or postal addresses. Numbers are compared in international form through an established library.
+- **Where it stays:** in the vault on this device. It is never changed, never uploaded, never handed to a bridge, a model or the agent, and never synced; only merges the user confirmed sync. Turning it off deletes the copy; confirmed merges stay. The workplace profile does not offer it.
+- **Mail:** an entry never replaces the check of the sender. Unverified mail stays marked, also if its address is in the address book.
+
+| System | Source |
+|---|---|
+| iPhone, iPad, Mac | The system's contacts |
+| Android | The system's contacts |
+| Linux | No common interface. GNOME's contacts where present, otherwise an imported vCard file |
+| Windows | Checked at the start of stage 7, otherwise an imported vCard file |
+
+The way for each system, above all inside the Mac and Flatpak sandboxes, is tried out at the start of stage 2. Import of a vCard file works everywhere as the fallback.
+
+Tests: access refused, limited and withdrawn; one number in two entries; numbers with and without country code; a forged mail from a known address; no contact data in requests, logs or synced data.
 
 **Local models.** No core feature depends on one. Models are optional downloads; size and licence are shown first, and only files whose hash is pinned in the signed app are loaded. A system service is used only if it can be forced to stay on the device. A user's own model server needs HTTPS and the same consent per account as a cloud provider. Inference stops and releases its memory when the app locks.
 
@@ -337,6 +368,14 @@ Tests: changed WhatsApp IDs, room replacement, two strangers with one name, undo
 - **Calls** come after 1.0 (see section 10). Until then the app shows no call buttons.
 
 If a bridge cannot do something, Melrakki does not show it there.
+
+**Native Matrix chats** need no bridge and are complete by themselves:
+
+- **New chat** starts on Matrix. A person is found by name on the user's homeserver, by full Matrix ID, by link or by QR code. Connected services stand beside it as a choice and are never picked silently.
+- **Reply channel:** a reply goes through the service of the message it answers. Without one, it goes where the person last wrote, because that is where they read. Where nobody has written yet, Matrix is chosen if the person has it. The channel is always visible and changes only by the user's hand.
+- **Invitations** appear as requests with the inviter's full Matrix ID, to accept, decline, or decline and ignore. No picture or link from a stranger loads before that.
+- **Groups and rooms:** create, invite, remove, leave, name, picture, roles and who may join; join by address or invitation, also on other servers; ask to join where a room allows it.
+- **Matrix links** (`matrix.to` and `matrix:`) open inside Melrakki, with a preview and a question before joining.
 
 **Scheduled messages** use Matrix delayed events, so the server sends them even when all devices are off. In encrypted chats Melrakki encrypts first and schedules the encrypted event. It supports the specified endpoints and the older unstable ones, and reads the server's limits. Without server support the control does not appear. Every device can list and cancel them; editing means cancel and schedule again. The dialog says that devices or people who join later may not be able to read the message. If the server cancels one, Melrakki shows the failure.
 
@@ -353,12 +392,25 @@ The leitmotif is a branch graph. It answers two questions: which things run in p
 **A lane is one thing:** a service, a mail topic, a thread or an order. It has a name, a symbol, a color and a fixed column.
 
 - **Origin is truthful.** Only a thread forks, at the message it answers, and merges back when finished. Services, mail topics and orders start on their own with a symbol and end with a check.
-- **Open lanes end in reply tabs** above the composer. The selected lane is thicker. Choosing the selected tab again fades all other lanes; nothing changes place.
+- **Open lanes end in reply tabs** above the composer. The selected lane is thicker. Choosing the selected tab again shows only this lane, see "Showing single lanes".
 - **State sits at the live end:** unread count in the tab. A "your turn" mark comes later and only when it is certain.
 - **Gaps over six hours** break the lanes with a dashed section and a caption. Distance never represents time.
 - **When a lane's start has scrolled away,** its symbol stays at the top edge. Color is never the only cue.
 - **No reply tabs** where a chat has only one lane, and no graph at all where every lane has one message.
 - **Limits:** three columns on a phone, four on a desktop. Further lanes share one neutral "+N" column. A finished lane frees its column.
+
+### Showing single lanes
+
+The merged view is the default. It must be easy to see one conversation as the other person sees it.
+
+- **Look:** resting the pointer on a tab or a line, or holding a tab on a phone, fades the other lanes. Nothing moves, and letting go ends it.
+- **Only this lane:** choosing the selected tab again, or a shortcut, takes the messages of all other lanes out. The rest closes up and reads like the chat in that service. The message in the middle of the screen stays where it is. A bar names the lane and offers "Show all"; Escape does the same.
+- **Hiding one lane:** the menu of a tab and shortcuts hide or show each lane by itself, so any combination is possible.
+- **Where we were:** with a single lane shown, a mark says how far the other person has read, if the service reports it. Without a report there is no mark, never a guess.
+- **Nothing gets lost:** hidden lanes keep their tab, muted, with their unread count. A message counts as read only once it was shown. A quote or search hit from a hidden lane shows that lane again. The bar says how many lanes are hidden.
+- **It is a view, not a setting:** leaving the chat shows all lanes again. Replies go to the shown lane.
+
+Tests: every combination of up to four lanes keeps order and graph rules; no receipt is sent for a hidden message; the anchor message does not move.
 
 ### Deriving lanes
 
@@ -572,7 +624,7 @@ Changed biometrics invalidate only slot 1; passphrase or recovery key opens the 
 
 The Matrix recovery key is a different key. It restores messages and synced data on a new device and never opens the vault. Both are on one sheet, clearly labelled. If every way in is lost, the vault is deleted and set up again; mail passwords and PGP keys without another copy are gone, and setup says so.
 
-Vault files and keys are excluded from system backups and never go to iCloud. On macOS every signed build, including the DMG, uses the data protection keychain with a provisioning profile. Unsigned CI builds cannot use it: a test-only build flag, which release builds reject, lets setup create the recovery slot alone, and the macOS end-to-end test unlocks with the recovery key. The other two slots are tested in a signed build on the maintainer's Mac.
+Vault files and keys are excluded from system backups and never go to iCloud. On macOS a build signed with a provisioning profile uses the data protection keychain. An unsigned build has no access to it and works like Linux: the passphrase is mandatory, its slot is a file, and there is no Touch ID. The app decides this by the entitlement in its own signature, never by a Keychain that fails. A vault from an unsigned build opens in a signed one, and its passphrase slot moves to the Keychain with the next change of the passphrase. Only one copy of the app can use a vault at a time; a second start shows the running window.
 
 SQLCipher comes from `package:sqlite3` 3.x with `source: sqlcipher`. Before any write the app checks `PRAGMA cipher_version` and refuses to start if it is empty, because Dart can silently load the system's unencrypted SQLite. CI checks this in the packaged app on all five platforms.
 
@@ -698,7 +750,7 @@ Test before the beta: an update from the previous build on macOS, including reje
 
 **Until the beta** the maintainer and an invited team use internal TestFlight once the Apple account exists. Before that, Apple builds go only to the maintainer's own devices, installed directly (see section 10).
 
-**After stage 3b at the latest** a first build goes through external TestFlight review, so a refusal shows up long before 1.0. It needs a demo server with invented data and a simulated bridge, plus review notes.
+**Once the Apple account exists, ideally after stage 3b,** a first build goes through external TestFlight review, so a refusal shows up long before 1.0. It needs a demo server with invented data and a simulated bridge, plus review notes.
 
 **Before the public beta:** encryption answers in App Store Connect, the French encryption declaration or leaving France out at first, a privacy policy and a published contact address.
 
@@ -737,12 +789,12 @@ Every release publishes the complete matching source under the same tag. The app
 | Stage | Contains | Done when |
 |---|---|---|
 | **0 Foundation** | Workspace, CI, `brand.yaml` and `ids.yaml` with their checks, neutral domain, threat model, tokens, both languages, action layer, reference server. Prototypes: SQLCipher under the Matrix SDK, key slots, SDK without backup secrets, sync speed, OpenID token with all four bridges, PGP, mail rendering, glass, lanes. Checks: homeserver as a normal process on Apple runners, hosting of the Linux repositories, thread support in the Matrix SDK and the bridges | Pass criteria, including times for first sync and resume, are written down before each prototype starts. Every prototype and check has a written result: go, the fallback named in this plan, or, where none is named, a plan change the maintainer approves before stage 1a |
-| **1a Matrix core** | Sign-in, verification, key backup, vault, lock, encrypted chats, media, voice messages, replies, edits, deletion, reactions, receipts, drafts, read position, pins, local search, shortcuts, palette, ignore and report, muting, local notices while Melrakki runs unlocked | The owner uses it daily for Matrix chats on iPhone, Mac and Linux. The file test finds no plain text |
+| **1a Matrix core** | Sign-in, verification, key backup, vault, lock, encrypted chats, media, voice messages, replies, edits, deletion, reactions, receipts, new chats, invitations, groups and rooms, Matrix links, drafts, read position, pins, local search, shortcuts, palette, ignore and report, muting, local notices while Melrakki runs unlocked | The owner uses it daily for Matrix chats on iPhone, Mac and Linux. The file test finds no plain text |
 | **1b Full chat** | Threads, lanes, polls, stickers, GIFs, location, scheduled messages, link previews, transcription, workplace profile, encrypted sync | Features with a Matrix event are tested between two Melrakki clients and once against Element; local features have their own tests |
-| **2 Bridges** | Four bridges, sign-in through an in-app browser window, on-demand history, server guide, `docs/BRIDGES.md` | Every supported entry passes against the simulated bridge in CI and once by hand. The bot appears only in the chat info |
+| **2 Bridges** | Four bridges, sign-in through an in-app browser window, on-demand history, names from the system address book, server guide, `docs/BRIDGES.md` | Every supported entry passes against the simulated bridge in CI and once by hand. The bot appears only in the chat info |
 | **3a Mail** | Accounts, conversations per sender, sync, reading, writing, search | The acceptance list in section 4 passes. The owner replaces the current mail program for one account for two weeks |
 | **3b PGP and watcher** | OpenPGP, optional new-mail watcher | Mails work with Thunderbird and GnuPG in both directions; all EFAIL tests pass; the watcher's notice arrives at a test gateway without sender or subject. The check on a locked iPhone follows as soon as the Apple account exists, at the latest in stage 5 |
-| **4 Fusion** | People, topics, rules, order cards, classifiers | Fixed, invented sample mails give the expected cards; every merge and rule can be undone |
+| **4 Fusion** | People with suggestions from the system address book, topics, rules, order cards, classifiers | Fixed, invented sample mails give the expected cards; every merge and rule can be undone |
 | **5 Public beta** | Push through the gateway (started as soon as the Apple account exists), website, all Linux packages, beta on iOS, macOS and Linux | Every package installs, updates and is removed cleanly; messages and the watcher's "New mail" reach a locked iPhone as neutral notices |
 | **6 Release 0.1.0** | First public release of everything above. Internal security review, release pipeline, `.deb` files for amd64 and arm64 on GitHub Releases with checksums, SBOM and provenance | The tagged release is built by CI. The `.deb` files downloaded from GitHub install, start, update and are removed cleanly on current Debian stable and the two latest Ubuntu LTS versions. No open high finding. Everything still waiting for the maintainer is listed in the release notes |
 | **Later: 1.0** | External security review, stores | No open high finding |
@@ -757,7 +809,9 @@ Every release publishes the complete matching source under the same tag. The app
 
 Accessibility, both languages, keyboard operation, reduced motion and the default-security tests are part of "done" in every stage. Every stage ends with an installable build.
 
-**Until the Apple Developer Program account exists** (the maintainer joins later), Apple builds run on the maintainer's own devices with free development signing. Such a build stops starting after seven days and is then reinstalled over the old one, which keeps its data. These builds use a separate, neutral development app ID, never the final one, because an ID registered under free signing may not be available to the later account. The move to the final ID is a new installation: sign in again and restore from the Matrix recovery key; local-only data moves with the encrypted export file. Push, TestFlight, the notarized DMG and the final keychain setup stay unproven until then. The account is needed at the latest after stage 3b, when the first build goes to external TestFlight; neutral push is built as soon as it exists. Joining earlier removes this risk earlier.
+**Signing may come at any time or never** (decided on 2026-12-23). Nothing else waits for it: whatever depends on it is postponed, stays listed as open in `docs/STATUS.md`, and is kept possible in the design. Every feature has a way that works unsigned or a clear notice why it is missing. The dates for the Apple account in this plan mean "once it exists".
+
+**Until the Apple Developer Program account exists**, Apple builds run on the maintainer's own devices with free development signing. Such a build stops starting after seven days and is then reinstalled over the old one, which keeps its data. These builds use a separate, neutral development app ID, never the final one, because an ID registered under free signing may not be available to the later account. The move to the final ID is a new installation: sign in again and restore from the Matrix recovery key; local-only data moves with the encrypted export file. Push, TestFlight, the notarized DMG and the final keychain setup stay unproven until then. External TestFlight and neutral push follow as soon as the account exists. An unsigned Mac app can be built from the source; a public download for the Mac waits for signing.
 
 ## 11. Biggest risks
 
@@ -767,13 +821,14 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 4. **Scope:** messenger and mail client are two products. Every stage must be usable on its own.
 5. **Apple may refuse in-app access to unofficial bridges.** Fallback: a build without bridge login, with bridges connected on the server.
 6. **Google may demand a costly assessment** before Gmail sign-in is open to everyone. We ask Google in writing, naming both the device-only client and the self-hosted watcher.
-7. **No Apple account yet.** Push and signing on Apple devices are proven late, see section 10.
+7. **No Apple account yet, perhaps never.** Push and signing on Apple devices are proven late or stay open, see section 10.
 
 ## 12. Decided
 
 - Audience: own use first, later public as open source.
 - Server: own homeserver with full access. Provisioning API over HTTPS.
 - Bridges in the first version: WhatsApp, Signal, Telegram, Instagram/Messenger.
+- Melrakki is first a Matrix client and an email client. New chats start on Matrix; bridges are a layer around it, connected while the app runs, and feel as native as possible (wish of the maintainer, 2026-12-23). Details in sections 2 and 5a.
 - Email directly over IMAP.
 - Push selectable per device, without content by default.
 - License AGPL-3.0 with App Store exception.
@@ -782,6 +837,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - AI: interchangeable interface, starting with a local model, cloud only with consent per mail account.
 - Order after the Matrix core: bridges, mail, fusion.
 - People: Melrakki suggests merging, the user confirms.
+- The system address book can be used to suggest merges and show names, if the user turns it on. It stays on the device (2026-12-23; replaces the earlier decision not to read it in version 1). Details in section 5.
 - Languages: English and German at launch. The repository is in English.
 - Design: draft "Melrakki Fluss" approved on 2026-12-22; rules in `DESIGN.md`.
 - Notifications while locked are neutral: no name, no text, because no key is available. Can be loosened per device.
@@ -812,6 +868,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - Flutter moves to 3.50.2 before stage 1a, because the current SQLCipher and libsodium packages need it (2026-12-23).
 - Hidden text in mail is detected as well as possible, with the source text on every mail. A 1 MB mail is parsed away from the interface; the interface isolate is blocked for at most 16 ms in 99 % of the passes, measured without a timer, and no frame takes longer than 16 ms to build (result of prototype 7, 2026-12-23).
 - OpenPGP is Sequoia-PGP alone. Mails in the format only GnuPG uses show a clear notice (result of prototype 6, 2026-12-23).
+- In a chat, single lanes can be looked at, shown alone or hidden, so that one conversation reads as the other person sees it (wish of the maintainer, 2026-12-23). Details in section 5b.
 - The product, the project and the repository are called **Melrakki Messenger**; package files are called `melrakki-messenger`. Where space is short, such as under the app icon, and in running text it is "Melrakki" (decided on 2026-12-23).
 
 ## 13. Open
@@ -822,5 +879,6 @@ None of these blocks the start of stage 0.
 - The neutral domain for permanent IDs and update addresses: chosen by the maintainer in stage 0, before the first build that stores real data.
 - Trademark registers (DPMA, EUIPO, WIPO) for the name: checked by the maintainer before the public beta.
 - Push for other people's iPhones: before the public beta.
+- Matrix spaces: whether 0.1.0 shows them as a filter in the chat list or leaves them for later. Their rooms appear as normal chats either way. Decided before stage 1b.
 - Google verification: before the public beta.
-- When to join the Apple Developer Program: at the latest after stage 3b.
+- Whether and when to join the Apple Developer Program. No stage waits for it, see section 10.
