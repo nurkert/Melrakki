@@ -10,6 +10,8 @@ A Matrix client in which every message lands with a person or a thing, whether i
 - **Mail:** senders such as shops or utilities. Mails that belong together become one object, such as an order.
 - **Topics:** collections across senders, such as travel.
 
+**Matrix and email come first.** Melrakki is a full Matrix client and a full email client, each complete without the other and without a single bridge. A native Matrix chat is the normal case. Bridges are a layer around it that is connected and removed while the app runs, and that feels as native as the service allows.
+
 Target platforms, first priority: **iOS (with iPadOS), macOS, Linux desktop**. Then Windows and Android. All five build in CI from the start so nothing blocks them; polish and releases follow the priority.
 
 ## 2. Architecture
@@ -31,6 +33,14 @@ A Dart workspace of small packages. Dependencies only point inward to `app_core`
 Libraries: `matrix` (Famedly) with `vodozemac`, `sqlite3` with SQLCipher, `flutter_secure_storage`, `riverpod`, `re2`, and `enough_mail` (MPL-2.0) behind our own interface, at least 3.0.0 because older versions have serious security bugs. If it fails the stage 3a check (QRESYNC, IDLE, OAuth, large mailboxes, malformed mails), a Rust IMAP and MIME library takes its place.
 
 **UI library:** none off the shelf. forui, shadcn_ui and Material give Melrakki the look of other apps. We build about 25 components of our own on Flutter's primitives for focus, keyboard and screen readers.
+
+### Matrix first, bridges around it
+
+- `app_matrix` knows no bridge and no service. `app_bridges` adds to a Matrix room what it knows about it: service, person, capabilities. Without that, a room is simply a Matrix chat.
+- A bridge can be connected, lose its connection or disappear at any time. Its chats keep their history and say what is missing; Matrix chats and mail notice nothing.
+- Interface, lanes, search and notices work with capabilities, so a further service needs no change there.
+- No Matrix feature is left out or weakened because a bridge lacks it. It is missing only in that bridge's chats.
+- A test starts the app without bridges and without mail and runs the checks of stages 1a and 1b.
 
 ### The name can change
 
@@ -358,6 +368,14 @@ Tests: access refused, limited and withdrawn; one number in two entries; numbers
 - **Calls** come after 1.0 (see section 10). Until then the app shows no call buttons.
 
 If a bridge cannot do something, Melrakki does not show it there.
+
+**Native Matrix chats** need no bridge and are complete by themselves:
+
+- **New chat** starts on Matrix. A person is found by name on the user's homeserver, by full Matrix ID, by link or by QR code. Connected services stand beside it as a choice and are never picked silently.
+- **Reply channel:** a reply goes through the service of the message it answers. Without one, it goes where the person last wrote, because that is where they read. Where nobody has written yet, Matrix is chosen if the person has it. The channel is always visible and changes only by the user's hand.
+- **Invitations** appear as requests with the inviter's full Matrix ID, to accept, decline, or decline and ignore. No picture or link from a stranger loads before that.
+- **Groups and rooms:** create, invite, remove, leave, name, picture, roles and who may join; join by address or invitation, also on other servers; ask to join where a room allows it.
+- **Matrix links** (`matrix.to` and `matrix:`) open inside Melrakki, with a preview and a question before joining.
 
 **Scheduled messages** use Matrix delayed events, so the server sends them even when all devices are off. In encrypted chats Melrakki encrypts first and schedules the encrypted event. It supports the specified endpoints and the older unstable ones, and reads the server's limits. Without server support the control does not appear. Every device can list and cancel them; editing means cancel and schedule again. The dialog says that devices or people who join later may not be able to read the message. If the server cancels one, Melrakki shows the failure.
 
@@ -738,7 +756,10 @@ Test before the beta: an update from the previous build on macOS, including reje
 
 ### Website and downloads
 
-An Astro site under `site/`, deployed to GitHub Pages with GitHub Actions. It uses the same tokens as the app.
+An Astro site under `site/`, deployed to GitHub Pages with GitHub Actions. It uses the same tokens as the app: `tokens.json` becomes CSS while it is built. Home, imprint, privacy and the page for wrong addresses are built. Downloads, bridge guides and changelog follow with their content.
+
+- **It goes live with the first beta.** The deploy jobs run only when the maintainer sets the repository variable `SITE_LIVE` to `true` and Pages to "GitHub Actions".
+- **Change these texts first**, in `site/src/text/de.json` and `en.json`; they say that nothing is released yet: `meta.home`, `hero.status`, `server.text`, `security.note`, the group `systems` and `privacy.app`.
 
 - **Content:** home, downloads, security, bridge guides, changelog. English and German.
 - **The download page** detects the system and reads versions, sizes and checksums from the GitHub release at build time. It only lists packages that really exist.
@@ -747,12 +768,13 @@ An Astro site under `site/`, deployed to GitHub Pages with GitHub Actions. It us
 - **Pull requests** build the site and attach it as an artifact without publishing it.
 - **Permissions:** actions are pinned to commit hashes, every job has only the rights it needs, and only the deploy job may write to Pages.
 - **No trackers**, no third-party fonts, no cookies.
-- **Imprint:** the maintainer's address never stands in the repository. The official build sets `IMPRINT_URL` to `https://nurkert.de/impressum` and fetches the page once per build, as the maintainer's other projects do.
-  - HTTPS only, no redirects, a time limit. An established HTML library reduces the page to a few text tags without attributes.
-  - If the address does not answer or the text looks empty, the build stops and the old site stays online.
-  - Forks set their own address or show a note, so nobody publishes a foreign imprint by accident.
+- **Imprint:** a page of its own in the site's design. The maintainer's address never stands in the repository; `tool/check_rules.py` refuses the common German forms of one; that is a net, not a guarantee. The official build sets `IMPRINT_URL` to `https://nurkert.de/impressum` and fetches the page once per build.
+  - HTTPS only, no redirects, 15 seconds, 64 KB. `hast-util-sanitize` reduces the page to a few text tags without attributes; only `https`, `mailto` and `tel` links stay links.
+  - If the address does not answer, the page is not titled as an imprint or it has no postal address, the build stops and the old site stays online. A maintenance notice therefore never replaces the imprint.
+  - Forks set their own address (`IMPRINT_URL`, and `IMPRINT_TITLE` if the page is not called "Impressum", "Imprint" or "Legal notice") or show a note, so nobody publishes a foreign imprint by accident.
   - Pull request builds never fetch it, because their files can be downloaded. The site is deployed through the Pages action, never through a branch, so the address does not end up in a commit.
-  - A daily build keeps the imprint current.
+  - The Pages artifact holds the imprint, and anyone signed in to GitHub can download artifacts of a public repository. It is kept for one day at most and deleted right after the deployment.
+  - A daily build keeps the imprint current. The full check runs too, but its failure does not hold this build back; the check of links and files inside the build still does.
 
 ## 9. License
 
@@ -767,7 +789,7 @@ Every release publishes the complete matching source under the same tag. The app
 | Stage | Contains | Done when |
 |---|---|---|
 | **0 Foundation** | Workspace, CI, `brand.yaml` and `ids.yaml` with their checks, neutral domain, threat model, tokens, both languages, action layer, reference server. Prototypes: SQLCipher under the Matrix SDK, key slots, SDK without backup secrets, sync speed, OpenID token with all four bridges, PGP, mail rendering, glass, lanes. Checks: homeserver as a normal process on Apple runners, hosting of the Linux repositories, thread support in the Matrix SDK and the bridges | Pass criteria, including times for first sync and resume, are written down before each prototype starts. Every prototype and check has a written result: go, the fallback named in this plan, or, where none is named, a plan change the maintainer approves before stage 1a |
-| **1a Matrix core** | Sign-in, verification, key backup, vault, lock, encrypted chats, media, voice messages, replies, edits, deletion, reactions, receipts, drafts, read position, pins, local search, shortcuts, palette, ignore and report, muting, local notices while Melrakki runs unlocked | The owner uses it daily for Matrix chats on iPhone, Mac and Linux. The file test finds no plain text |
+| **1a Matrix core** | Sign-in, verification, key backup, vault, lock, encrypted chats, media, voice messages, replies, edits, deletion, reactions, receipts, new chats, invitations, groups and rooms, Matrix links, drafts, read position, pins, local search, shortcuts, palette, ignore and report, muting, local notices while Melrakki runs unlocked | The owner uses it daily for Matrix chats on iPhone, Mac and Linux. The file test finds no plain text |
 | **1b Full chat** | Threads, lanes, polls, stickers, GIFs, location, scheduled messages, link previews, transcription, workplace profile, encrypted sync | Features with a Matrix event are tested between two Melrakki clients and once against Element; local features have their own tests |
 | **2 Bridges** | Four bridges, sign-in through an in-app browser window, on-demand history, names from the system address book, server guide, `docs/BRIDGES.md` | Every supported entry passes against the simulated bridge in CI and once by hand. The bot appears only in the chat info |
 | **3a Mail** | Accounts, conversations per sender, sync, reading, writing, search | The acceptance list in section 4 passes. The owner replaces the current mail program for one account for two weeks |
@@ -806,6 +828,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - Audience: own use first, later public as open source.
 - Server: own homeserver with full access. Provisioning API over HTTPS.
 - Bridges in the first version: WhatsApp, Signal, Telegram, Instagram/Messenger.
+- Melrakki is first a Matrix client and an email client. New chats start on Matrix; bridges are a layer around it, connected while the app runs, and feel as native as possible (wish of the maintainer, 2026-12-23). Details in sections 2 and 5a.
 - Email directly over IMAP.
 - Push selectable per device, without content by default.
 - License AGPL-3.0 with App Store exception.
@@ -856,5 +879,6 @@ None of these blocks the start of stage 0.
 - The neutral domain for permanent IDs and update addresses: chosen by the maintainer in stage 0, before the first build that stores real data.
 - Trademark registers (DPMA, EUIPO, WIPO) for the name: checked by the maintainer before the public beta.
 - Push for other people's iPhones: before the public beta.
+- Matrix spaces: whether 0.1.0 shows them as a filter in the chat list or leaves them for later. Their rooms appear as normal chats either way. Decided before stage 1b.
 - Google verification: before the public beta.
 - Whether and when to join the Apple Developer Program. No stage waits for it, see section 10.

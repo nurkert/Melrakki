@@ -1,0 +1,7 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Lane } from '../lib/lanes';
+interface Props { of: Lane[]; ends?: boolean }
+const { of, ends = false } = Astro.props;
+---
+{of.map(({ lane, style }) => <i class:list={[ends ? 'nl halt' : 'nl', { [`n${lane}`]: lane > 1 }]} style={style} />)}

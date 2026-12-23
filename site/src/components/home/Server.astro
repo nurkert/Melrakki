@@ -1,0 +1,23 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Text } from '../../lib/site';
+import { home } from '../../lib/lanes';
+import Lanes from '../Lanes.astro';
+import House from '../House.astro';
+interface Props { t: Text }
+const { t } = Astro.props;
+---
+<section id="server"><noscript><Lanes of={home.server()} /></noscript>
+  <div class="land" aria-hidden="true">
+    <svg data-near=".12" viewBox="0 0 1440 500" preserveAspectRatio="none" style="bottom:-50px;height:calc(300px*var(--u) + 90px)"><path fill="var(--hill-near)" d="M0 420C240 400 480 330 760 220C960 142 1120 96 1270 110C1350 118 1400 140 1440 160V500H0Z"/></svg>
+    <svg viewBox="0 0 1440 200" preserveAspectRatio="none" style="bottom:-1px;height:calc(120px*var(--u))"><path fill="var(--slope)" d="M0 150C260 170 520 160 800 124C1000 98 1180 84 1440 92V200H0Z"/></svg>
+  </div>
+  <div class="wrap">
+    <div class="text">
+      <h2>{t.server.title}</h2>
+      <p>{t.server.text}</p>
+      <p>{t.server.bridges}</p>
+    </div>
+    <House id="house"><rect slot="path" class="trail" y="-8" height="14.500" fill="var(--lane-1)"/></House>
+  </div>
+</section>

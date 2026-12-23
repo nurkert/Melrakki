@@ -1,0 +1,7 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The small logo, taken from brand/ while building. The window cuts its empty margin off.
+import file from '../../../brand/logo-16.svg?raw';
+const drawing = file.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
+---
+<svg viewBox="22 34 980 970" aria-hidden="true" set:html={drawing} />

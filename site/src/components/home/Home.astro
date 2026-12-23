@@ -1,0 +1,36 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Layout from '../../layouts/Page.astro';
+import { textOf, type Lang } from '../../lib/site';
+import noscript from '../../styles/noscript.css?raw';
+import '../../styles/home.css';
+import Chat from './Chat.astro';
+import Ending from './Ending.astro';
+import Hero from './Hero.astro';
+import Order from './Order.astro';
+import Security from './Security.astro';
+import Server from './Server.astro';
+import Signs from './Signs.astro';
+import Source from './Source.astro';
+import Systems from './Systems.astro';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = textOf(lang);
+---
+<Layout lang={lang} page="home" description={t.meta.home} skip="#chat">
+  <noscript slot="head" set:html={`<style>${noscript.replace(/\/\*[\s\S]*?\*\/\s*/g, '')}</style>`} />
+  <Signs />
+  <svg id="lanes" aria-hidden="true"></svg>
+  <main id="top">
+    <Hero t={t} />
+    <Chat t={t} />
+    <Order t={t} />
+    <Server t={t} />
+    <Security t={t} />
+    <Systems t={t} />
+    <Source t={t} />
+  </main>
+  <Ending slot="end" t={t} />
+  <script>import '../../scripts/home.js';</script>
+</Layout>

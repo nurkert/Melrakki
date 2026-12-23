@@ -1,0 +1,23 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { brand, href, type Lang, type Page, type Text } from '../lib/site';
+import Mark from './Mark.astro';
+interface Props { t: Text; lang: Lang; page: Page | null }
+const { t, lang, page } = Astro.props;
+const at = (place: string) => (page === 'home' ? `#${place}` : href('home', lang, place));
+const languages = [['de', 'Deutsch'], ['en', 'English']] as const;
+---
+<header class="bar">
+  <a class="home glass" href={page === 'home' ? '#top' : href('home', lang)}><Mark />{brand.short_name}</a>
+  <nav class="tools glass" aria-label={t.chrome.nav}>
+    <a href={at('security')}>{t.chrome.security}</a>
+    <a href={at('download')}>{t.chrome.downloads}</a>
+    <a href={at('source')}>{t.chrome.source}</a>
+    <div class="lang" role="group" aria-label={t.chrome.languages}>
+      {languages.map(([code, name]) => (
+        <a href={href(page ?? 'home', code)} lang={code} hreflang={code} aria-label={`${code.toUpperCase()}, ${name}`} data-lang aria-current={page && code === lang ? 'true' : undefined}>{code.toUpperCase()}</a>
+      ))}
+    </div>
+    <button class="ib day" id="day" type="button" aria-label={t.chrome.day}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.500A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.500z"/></svg></button>
+  </nav>
+</header>

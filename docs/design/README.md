@@ -11,4 +11,6 @@ The app has no title bar; `DESIGN.md` describes the frame. Its sizes are `winban
 
 ## Website
 
-`site/index.html` is the draft of the website, liked by the maintainer on 2026-12-23. Open it directly; it needs no build. It becomes the Astro site described in section 8 of the plan. All drawings are its own, not the title banner. Before it goes live: test Safari and Firefox, turn its extra colours into tokens, and check the privacy text.
+`site/index.html` is the draft of the website, liked by the maintainer on 2026-12-23. Open it directly; it needs no build. All drawings are its own, not the title banner. The site built from it is in `site/` and is the version to change from now on; the draft stays as the reference for its look.
+
+The site's own colours and text sizes are in the group `site` of `tokens.json`.

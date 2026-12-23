@@ -1,0 +1,141 @@
+{
+  "chrome": {
+    "security": "Security",
+    "source": "Source",
+    "day": "Day or night",
+    "language": "English",
+    "skip": "Skip to content",
+    "nav": "Page",
+    "languages": "Language",
+    "downloads": "Downloads",
+    "footer": "Footer",
+    "imprint": "Imprint",
+    "privacy": "Privacy",
+    "invented": "All names, messages and prices in the examples are made up."
+  },
+  "meta": {
+    "home": "{short} brings chats and email together in one app. Open source, in development.",
+    "imprint": "Who is behind the website of {name}.",
+    "privacy": "What happens when you visit the website of {name}, and what does not."
+  },
+  "hero": {
+    "lede": ["Was that on WhatsApp?", "Or in an email?", "Never mind.", "Here, it’s just the two of you."],
+    "status": "{short} is in development and has not been released. This page shows what is planned for version 0.1.0."
+  },
+  "chat": {
+    "title": "One person, one conversation",
+    "text": "Lena writes on WhatsApp and sends the contract by email. In {short} both sit together. The line at the edge shows where a message came from and which way your reply will go.",
+    "try": "Open the mail or write a reply. Double-tap a message to add a heart.",
+    "services": "WhatsApp and email",
+    "example": "Example conversation",
+    "first": "Have you seen the lease yet?",
+    "second": "Not yet, can you send it?",
+    "mailKind": "Encrypted mail",
+    "mailTitle": "Draft lease",
+    "mailText": "Here is the landlord’s draft. Please look at section 4.",
+    "mailMore": "It covers the running costs. The flat rate looks high to me. If you are happy with the rest, we sign on Friday.",
+    "mailSigned": "Encrypted and signed with OpenPGP",
+    "mailFile": "Lease.pdf",
+    "third": "I’ll be there at seven",
+    "route": "Where to reply",
+    "lease": "Lease",
+    "message": "Message",
+    "send": "Send",
+    "draft1": "Message on WhatsApp",
+    "draft2": "Mail about the lease",
+    "sentHead": "Mail to Lena",
+    "sentTitle": "Re: Draft lease"
+  },
+  "order": {
+    "title": "Three mails, one order",
+    "text": "Confirmed, shipped, delivered: {short} notices mails that belong together and suggests a card. You decide. The mails are kept.",
+    "shop": "Harbour Store",
+    "monday": "Mon",
+    "confirmed": "Thank you for your order",
+    "shipped": "Your parcel is on its way",
+    "arrived": "Your parcel has arrived",
+    "hint": "These mails belong to one order.",
+    "combine": "Combine",
+    "state": "Delivered",
+    "when": "Today at 11:26, front door",
+    "item": "Enamel mugs, set of 2",
+    "price": "€24.00",
+    "split": "Show 3 mails"
+  },
+  "server": {
+    "title": "Your chats come together on your own server",
+    "text": "{short} builds on Matrix, an open standard for messaging. For WhatsApp, Signal, Telegram, Instagram and Messenger you need your own Matrix server with bridges, small programs that connect these services. A guide is planned.",
+    "bridges": "Bridges are unofficial, so a service may block your account. {short} warns you about this but cannot prevent it. Email comes straight from your mailbox to the app."
+  },
+  "security": {
+    "title": "What {short} protects and what it can’t",
+    "note": "This is the plan for version 0.1.0.",
+    "list": "Example chat list",
+    "lock": "Lock",
+    "mira": "I’m bringing the raclette",
+    "parcel": "Delivered: enamel mugs",
+    "jonas": "Perfect, thank you",
+    "utilities": "City Utilities",
+    "invoice": "Invoice for December, €64.20",
+    "lockedTitle": "{short} is locked",
+    "lockedText": "Your messages are stored encrypted on this device.",
+    "unlock": "Unlock",
+    "protected": "Protected",
+    "protected1": "New chats are encrypted from the first message.",
+    "protected2": "Messages, mails and keys are stored on the device in encrypted form only. You unlock them with your face, finger, password or recovery key.",
+    "protected3": "Mails run no scripts. {short} loads remote images only when you ask for them. OpenPGP is built in.",
+    "protected4": "For encryption {short} uses only established public libraries. It collects no usage data.",
+    "limits": "Limits",
+    "limits1": "A bridge decrypts messages on your server to pass them on. Such chats are secured up to the bridge, not from end to end.",
+    "limits2": "Someone who controls your device while {short} is open can read along. No app can prevent that.",
+    "limits3": "{short} spots hidden text in mails often, but not always.",
+    "limits4": "{short} has not been independently reviewed yet. That is planned before version 1.0."
+  },
+  "systems": {
+    "title": "There is nothing to download yet",
+    "text": "Version 0.1.0 will come first as a package for Debian and Ubuntu. The other systems follow.",
+    "linux": "in development, comes first",
+    "mac": "in development",
+    "iosName": "iPhone and iPad",
+    "ios": "in development",
+    "laterName": "Windows and Android",
+    "later": "in development, a little later"
+  },
+  "source": {
+    "title": "The source is open",
+    "text": "{short} is licensed under the AGPL‑3.0. You may read, change and share the source. Anyone who distributes a changed version or offers it as a service must publish its source too.",
+    "button": "Source on GitHub"
+  },
+  "ending": {
+    "title": "{short} means arctic fox",
+    "text": "The word is Icelandic. In Finland they tell of a fox that sweeps its tail across the snow and so throws the northern lights into the sky."
+  },
+  "imprint": {
+    "title": "Imprint",
+    "lede": "Who is behind this site and how to reach them. The text itself is in German.",
+    "noneLede": "Nobody lives here yet.",
+    "noneTitle": "This copy",
+    "none": "This copy of the site was built without an imprint. It is a preview, or it belongs to someone who has not set one yet.",
+    "forkTitle": "Are you publishing it yourself?",
+    "fork": "Then set the variable IMPRINT_URL to the address of your own imprint when you build the site. Its text will appear here. The imprint of the original project does not apply to your copy."
+  },
+  "privacy": {
+    "title": "Privacy",
+    "lede": "This website does not want to know anything about you.",
+    "hereTitle": "On this site",
+    "here": "This website sets no cookies, contains no trackers and loads nothing from other servers, not even fonts. If you switch to day or night, only the open tab keeps that until you close it. Nothing else is stored in your browser. Whatever you type into the examples stays in your browser and is gone as soon as you close the page.",
+    "hostTitle": "When you open it",
+    "host": "The site is published on GitHub Pages. Like any web server, GitHub sees your IP address when you open a page, and stores it for security purposes, even if you have no account there. GitHub explains more in its privacy statement.",
+    "hostLink": "GitHub’s privacy statement",
+    "whoTitle": "Questions",
+    "who": "The imprint says who is responsible for this website and how to reach them.",
+    "whoLink": "Go to the imprint",
+    "appTitle": "Only the website",
+    "app": "This text covers this website, not the app. {short} has not been released yet and will get a text of its own."
+  },
+  "missing": {
+    "title": "The trail ends here",
+    "text": "There is no page at this address.",
+    "button": "Go to the home page"
+  }
+}

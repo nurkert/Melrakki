@@ -1,0 +1,15 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+interface Props { id?: string; asleep?: boolean }
+const { id, asleep = false } = Astro.props;
+---
+<svg class:list={['fox', { asleep }]} id={id} viewBox="150 100 520 860" aria-hidden="true">
+  <ellipse cx="445" cy="944" rx="250" ry="13" fill="var(--snow-shade)"/>
+  <use href="#body"/>
+  <slot />
+  <g transform="translate(384 304) rotate(-3) scale(.61)">
+    <g class="ear a"><use href="#ear-a"/></g><g class="ear b"><use href="#ear-b"/></g><use href="#head"/>
+    <g class="look"><g class="lid"><use href="#eyes"/></g></g>
+    <g class="shut"><use href="#closed"/></g>
+  </g>
+</svg>
