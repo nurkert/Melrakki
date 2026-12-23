@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../theme/app_theme.dart';
+import '../tokens.g.dart';
+
+/// The state a pressable passes to its builder.
+typedef PressableState = ({bool hovered, bool pressed, bool focused});
+
+/// Behaviour that every control shares: immediate feedback on press, hover,
+/// a visible keyboard focus, activation with Enter and Space, semantics.
+class AppPressable extends StatefulWidget {
+  const AppPressable({
+    super.key,
+    required this.onPressed,
+    this.label,
+    this.selected,
+    this.radius = AppRadii.full,
+    this.focusNode,
+    this.autofocus = false,
+    this.minSize = 0,
+    required this.builder,
+  });
+
+  /// Null disables the control.
+  final VoidCallback? onPressed;
+
+  /// Read aloud. Needed when the content is not text.
+  final String? label;
+
+  /// For choices. Null means that this is a plain button.
+  final bool? selected;
+
+  /// One of [AppRadii], for the focus ring.
+  final double radius;
+  final FocusNode? focusNode;
+  final bool autofocus;
+
+  /// The smallest area that reacts. Touch controls use [AppControlSizes.touch].
+  final double minSize;
+  final Widget Function(BuildContext context, PressableState state) builder;
+
+  @override
+  State<AppPressable> createState() => _AppPressableState();
+}
+
+class _AppPressableState extends State<AppPressable> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  bool get _enabled => widget.onPressed != null;
+
+  void _press(bool down) {
+    if (_pressed != down) setState(() => _pressed = down);
+  }
+
+  @override
+  void didUpdateWidget(AppPressable old) {
+    super.didUpdateWidget(old);
+    if (!_enabled) _pressed = _hovered = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppTheme.of(context);
+    final pressed = _pressed && _enabled;
+    Widget content = widget.builder(context, (
+      hovered: _hovered && _enabled,
+      pressed: pressed,
+      focused: _focused,
+    ));
+    content = AnimatedScale(
+      scale: pressed && !theme.reduceMotion ? 0.965 : 1,
+      duration: theme.duration(
+        pressed ? AppDurations.press : AppDurations.base,
+      ),
+      curve: Curves.easeOutCubic,
+      child: content,
+    );
+    // Without motion, dimming still confirms the press.
+    final opacity = !_enabled
+        ? 0.4
+        : pressed && theme.reduceMotion
+        ? 0.7
+        : 1.0;
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: _enabled,
+      selected: widget.selected,
+      label: widget.label,
+      excludeSemantics: widget.label != null,
+      onTap: widget.onPressed,
+      child: FocusableActionDetector(
+        enabled: _enabled,
+        focusNode: widget.focusNode,
+        autofocus: widget.autofocus,
+        mouseCursor: _enabled ? SystemMouseCursors.click : MouseCursor.defer,
+        onShowHoverHighlight: (v) => setState(() => _hovered = v),
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) => widget.onPressed?.call(),
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTapDown: _enabled ? (_) => _press(true) : null,
+          onTapUp: _enabled ? (_) => _press(false) : null,
+          onTapCancel: _enabled ? () => _press(false) : null,
+          onTap: widget.onPressed,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minWidth: widget.minSize,
+              minHeight: widget.minSize,
+            ),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Opacity(
+                opacity: opacity,
+                child: CustomPaint(
+                  foregroundPainter: _focused
+                      ? _FocusRing(
+                          theme.colors.accent,
+                          theme.radius(widget.radius),
+                        )
+                      : null,
+                  child: content,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Drawn outside the control, so it never changes the layout.
+class _FocusRing extends CustomPainter {
+  const _FocusRing(this.color, this.radius);
+
+  final Color color;
+  final BorderRadius radius;
+
+  static const _width = 2.5;
+  static const _gap = 2.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shape = radius
+        .toRRect(Offset.zero & size)
+        .scaleRadii()
+        .inflate(_gap + _width / 2);
+    canvas.drawRRect(
+      shape,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = _width,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FocusRing old) =>
+      color != old.color || radius != old.radius;
+}
+
+/// Heights of controls.
+abstract final class AppControlSizes {
+  static const double compact = 32;
+  static const double regular = 42;
+
+  /// Apple and Google recommend at least this for fingers.
+  static const double touch = 44;
+}

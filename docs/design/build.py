@@ -15,6 +15,6 @@ for k,(t,m,d) in N.items():
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 {TOK}{r('app.css')}</style></head><body>
-{r('body.html')}<script>addEventListener('load',()=>{{const l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..750&display=swap';document.head.append(l)}})</script><script>const TOKENS={json.dumps({'durations':T['durations'],'springs':T['springs']})};
+{r('body.html')}<script>addEventListener('load',()=>{{const l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..750&display=swap';document.head.append(l)}})</script><script>const ICONS={r('icons.json')};const TOKENS={json.dumps({'durations':T['durations'],'springs':T['springs']})};
 {r('graph.js').replace('MODE',"'"+mode+"'")}</script><script>
 {a}</script></body></html>''')

@@ -59,7 +59,7 @@ sh tool/check_draft.sh         # clicks through the draft in Chrome; about a min
 
 Run the first two before every commit, and the third after any change in `docs/design/`. All of them run on every pull request, and CI builds every platform.
 
-Generated files are never edited by hand: `tool/generate_tokens.py` writes the design tokens, `tool/generate_brand.py` the name and permanent IDs. Add new rules to the script where a script can check them.
+Generated files are never edited by hand: `tool/generate_tokens.py` writes the design tokens, `tool/generate_icons.py` the icons, `tool/generate_brand.py` the name and permanent IDs. Add new rules to the script where a script can check them.
 
 ## Git
 
