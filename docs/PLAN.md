@@ -713,6 +713,12 @@ An Astro site under `site/`, deployed to GitHub Pages with GitHub Actions. It us
 - **Pull requests** build the site and attach it as an artifact without publishing it.
 - **Permissions:** actions are pinned to commit hashes, every job has only the rights it needs, and only the deploy job may write to Pages.
 - **No trackers**, no third-party fonts, no cookies.
+- **Imprint:** the maintainer's address never stands in the repository. The official build sets `IMPRINT_URL` to `https://nurkert.de/impressum` and fetches the page once per build, as the maintainer's other projects do.
+  - HTTPS only, no redirects, a time limit. An established HTML library reduces the page to a few text tags without attributes.
+  - If the address does not answer or the text looks empty, the build stops and the old site stays online.
+  - Forks set their own address or show a note, so nobody publishes a foreign imprint by accident.
+  - Pull request builds never fetch it, because their files can be downloaded. The site is deployed through the Pages action, never through a branch, so the address does not end up in a commit.
+  - A daily build keeps the imprint current.
 
 ## 9. License
 
