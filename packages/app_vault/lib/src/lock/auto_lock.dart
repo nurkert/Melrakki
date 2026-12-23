@@ -79,6 +79,10 @@ final class AutoLock {
   /// to the background until [foreground] has checked the time.
   bool get mayShow => _mayShow;
 
+  /// False from the moment the app is hidden. While the app comes back this is
+  /// true before [mayShow].
+  bool get isForeground => _foreground;
+
   /// The person used the app.
   void used() {
     if (!_mayShow) return;

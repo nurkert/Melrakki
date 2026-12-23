@@ -48,7 +48,8 @@ final class SystemLockEvents {
   /// a stream each, ending the old one would silence the next.
   static final Stream<void> _macos = channel.receiveBroadcastStream();
 
-  @visibleForTesting
+  /// The locking and sleeping of the computer. Also for the time in which no
+  /// vault is open yet: a signal while a passphrase is checked counts too.
   static Stream<void> signalsOf(String system) => switch (system) {
     'macos' => _macos,
     'linux' => linuxLockSignals(),

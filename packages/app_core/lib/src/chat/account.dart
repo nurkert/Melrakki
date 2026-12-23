@@ -82,6 +82,10 @@ abstract interface class ChatAccount {
   /// Null while signed out.
   AccountIdentity? get identity;
 
+  /// The public key of the own identity, which others compare. Null without
+  /// one, or while it is not known.
+  String? get identityKey;
+
   /// Newest activity first.
   List<Chat> get chats;
   Stream<List<Chat>> get chatUpdates;
@@ -112,6 +116,15 @@ abstract interface class ChatAccount {
   Future<String> createChat(List<String> userIds, {String? name});
 
   Future<ChatTimeline> openTimeline(String chatId);
+
+  /// Marks a chat as read up to [messageId], or all of it. The own devices
+  /// learn it, and so does the server. The others in the chat are told only
+  /// with [tellOthers].
+  Future<void> markRead(
+    String chatId, {
+    String? messageId,
+    required bool tellOthers,
+  });
 
   /// Accepts the new [identity] of a person, as named by [RecipientIssue].
   Future<void> confirmIdentity(String userId, String identity);

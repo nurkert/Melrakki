@@ -3,7 +3,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:app_vault/app_vault.dart';
-import 'package:app_vault/src/lock/time_since_boot.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 

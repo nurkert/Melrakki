@@ -41,7 +41,7 @@ final class KeyCombo {
   /// Whether a person may assign this. Anything else would collide with typing.
   bool get isAssignable =>
       modifiers.any((m) => m != KeyModifier.shift) ||
-      RegExp(r'^F([1-9]|1\d|2[0-4])$').hasMatch(key);
+      RegExp(r'^(F([1-9]|1\d|2[0-4])|PageUp|PageDown)$').hasMatch(key);
 
   /// The stored form. Modifiers always appear in the same order.
   @override

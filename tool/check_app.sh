@@ -10,7 +10,7 @@ python3 tool/generate_icons.py --check
 python3 tool/generate_headers.py --check
 python3 tool/check_l10n.py
 (cd app && flutter gen-l10n)
-dart format --output none --set-exit-if-changed app/lib app/test packages
+dart format --output none --set-exit-if-changed app/lib app/test app/integration_test packages
 flutter analyze --no-pub app packages
 sh tool/fetch_vodozemac.sh
 

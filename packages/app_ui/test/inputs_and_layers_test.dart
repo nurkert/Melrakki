@@ -1,0 +1,693 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'package:app_core/app_core.dart';
+import 'package:app_ui/app_ui.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// With a navigator, which menus, tooltips and dialogs need.
+Widget app(
+  Widget child, {
+  AppearanceSettings settings = const AppearanceSettings(),
+}) => WidgetsApp(
+  color: AppColors.light.accent,
+  localizationsDelegates: const [DefaultWidgetsLocalizations.delegate],
+  builder: (_, child) => AppTheme(settings: settings, child: child!),
+  pageRouteBuilder: <T>(route, builder) => PageRouteBuilder<T>(
+    settings: route,
+    pageBuilder: (context, _, _) => builder(context),
+  ),
+  home: Center(child: child),
+);
+
+void main() {
+  late TextEditingController text;
+  setUp(() => text = TextEditingController());
+  tearDown(() => text.dispose());
+
+  BoxDecoration frameOf(WidgetTester tester) =>
+      tester
+              .widget<AnimatedContainer>(
+                find.descendant(
+                  of: find.byType(AppFieldFrame),
+                  matching: find.byType(AnimatedContainer),
+                ),
+              )
+              .foregroundDecoration!
+          as BoxDecoration;
+
+  group('AppTextField', () {
+    testWidgets('hides a secret until asked and never learns from it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        app(
+          AppTextField(
+            label: 'Passphrase',
+            controller: text,
+            revealLabel: 'Show',
+            concealLabel: 'Hide',
+          ),
+        ),
+      );
+      EditableText field() => tester.widget(find.byType(EditableText));
+      expect(field().obscureText, isTrue);
+      expect(field().autocorrect, isFalse);
+      expect(field().enableSuggestions, isFalse);
+      expect(field().enableIMEPersonalizedLearning, isFalse);
+      await tester.tap(find.bySemanticsLabel('Show'));
+      await tester.pump();
+      expect(field().obscureText, isFalse);
+      await tester.tap(find.bySemanticsLabel('Hide'));
+      await tester.pump();
+      expect(field().obscureText, isTrue);
+    });
+
+    testWidgets('shows focus and errors by more than colour', (tester) async {
+      final semantics = tester.ensureSemantics();
+      Widget field({String? error}) => app(
+        AppTextField(
+          label: 'Server',
+          controller: text,
+          hint: 'Such as example.org',
+          error: error,
+        ),
+      );
+      await tester.pumpWidget(field());
+      expect(find.text('Such as example.org'), findsOneWidget);
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      expect(frameOf(tester).border!.top.color, AppColors.light.accent);
+      await tester.pumpWidget(field(error: 'Not found'));
+      expect(find.text('Such as example.org'), findsNothing);
+      expect(find.byType(AppIcon), findsOneWidget);
+      expect(
+        tester.getSemantics(find.text('Not found')),
+        isSemantics(label: 'Not found', isLiveRegion: true),
+      );
+      expect(find.bySemanticsLabel('Server'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('takes no text while disabled', (tester) async {
+      await tester.pumpWidget(
+        app(AppTextField(label: 'Name', controller: text, enabled: false)),
+      );
+      await tester.tap(find.byType(EditableText), warnIfMissed: false);
+      await tester.pump();
+      expect(tester.testTextInput.hasAnyClients, isFalse);
+    });
+  });
+
+  testWidgets('only the field with the keyboard has a ring', (tester) async {
+    final other = TextEditingController();
+    addTearDown(other.dispose);
+    await tester.pumpWidget(
+      app(
+        Column(
+          children: [
+            AppTextField(
+              label: 'First',
+              controller: text,
+              onSubmitted: (_) =>
+                  FocusManager.instance.primaryFocus!.nextFocus(),
+            ),
+            AppTextField(label: 'Second', controller: other),
+          ],
+        ),
+      ),
+    );
+    List<bool> rings() => [
+      for (final box in tester.widgetList<AnimatedContainer>(
+        find.descendant(
+          of: find.byType(AppFieldFrame),
+          matching: find.byType(AnimatedContainer),
+        ),
+      ))
+        (box.foregroundDecoration! as BoxDecoration).border!.top.color ==
+            AppColors.light.accent,
+    ];
+    await tester.tap(find.byType(EditableText).first);
+    await tester.pumpAndSettle();
+    expect(rings(), [true, false]);
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    expect(rings(), [false, true]);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(rings(), [true, false]);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(rings(), [false, true]);
+  });
+
+  // macOS drops the label of a text field, so a named group holds it.
+  testWidgets(
+    'a field has a name for VoiceOver',
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        app(
+          AppSearchField(
+            controller: text,
+            label: 'Search',
+            clearLabel: 'Clear',
+            onChanged: (_) {},
+          ),
+        ),
+      );
+      final field = tester.getSemantics(find.byType(EditableText));
+      expect(field.getSemanticsData().flagsCollection.isTextField, isTrue);
+      var group = field.parent;
+      while (group != null && group.label != 'Search') {
+        group = group.parent;
+      }
+      expect(group, isNotNull);
+      semantics.dispose();
+    },
+  );
+
+  testWidgets('AppSplit keeps its place when the window changes', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    Future<void> width(double width) async {
+      tester.view.physicalSize = Size(width, 600);
+      await tester.pumpAndSettle();
+    }
+
+    await width(1000);
+    await tester.pumpWidget(
+      app(
+        AppSplit(
+          list: ListView(children: [for (var i = 0; i < 99; i++) Text('l$i')]),
+          detail: ListView(
+            key: const ValueKey('a'),
+            children: [for (var i = 0; i < 99; i++) Text('d$i')],
+          ),
+          empty: const SizedBox(),
+        ),
+      ),
+    );
+    List<double> places() => [
+      for (final list in tester.stateList<ScrollableState>(
+        find.byType(Scrollable),
+      ))
+        list.position.pixels,
+    ];
+    await tester.drag(find.byType(ListView).first, const Offset(0, -150));
+    await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final before = places();
+    expect(before, everyElement(greaterThan(0)));
+    await width(600);
+    expect(places(), before);
+    await width(1000);
+    expect(places(), before);
+  });
+
+  testWidgets('AppLateSpinner only shows if it takes long', (tester) async {
+    await tester.pumpWidget(app(const AppLateSpinner()));
+    expect(tester.hasRunningAnimations, isFalse);
+    expect(find.byType(AppSpinner), findsNothing);
+    await tester.pump(AppDurations.late);
+    expect(find.byType(AppSpinner), findsOneWidget);
+  });
+
+  group('AppBubble', () {
+    testWidgets('opens links and its menu', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final log = <String>[];
+      await tester.pumpWidget(
+        app(
+          AppBubble(
+            text: 'see a.example or b.example',
+            isMine: false,
+            links: [
+              AppBubbleLink(4, 13, () => log.add('a')),
+              AppBubbleLink(17, 26, () => log.add('b')),
+            ],
+            onMenu: (_) => log.add('menu'),
+            menuHint: 'show more',
+            semanticLabel: 'Ben: see',
+          ),
+        ),
+      );
+      await tester.tapOnText(find.textRange.ofSubstring('b.example'));
+      await tester.tapOnText(find.textRange.ofSubstring('a.example'));
+      expect(log, ['b', 'a']);
+      log.clear();
+      final place = tester.getCenter(find.byType(AppBubble));
+      await tester.tapAt(place, buttons: kSecondaryButton);
+      await tester.longPressAt(place);
+      expect(log, ['menu', 'menu']);
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Ben: see')),
+        isSemantics(
+          label: 'Ben: see',
+          isFocusable: true,
+          hasTapAction: true,
+          onTapHint: 'show more',
+        ),
+      );
+      semantics.dispose();
+    });
+  });
+
+  testWidgets('AppSearchField clears itself', (tester) async {
+    final searches = <String>[];
+    await tester.pumpWidget(
+      app(
+        AppSearchField(
+          controller: text,
+          label: 'Search',
+          clearLabel: 'Clear',
+          trailing: const AppKeyCaps(['K']),
+          onChanged: searches.add,
+        ),
+      ),
+    );
+    expect(find.byType(AppKeyCaps), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), 'ben');
+    await tester.pump();
+    expect(find.byType(AppKeyCaps), findsNothing);
+    await tester.tap(find.bySemanticsLabel('Clear'));
+    await tester.pump();
+    expect(searches, ['ben', '']);
+  });
+
+  testWidgets('AppSwitchRow says whether it is on', (tester) async {
+    final semantics = tester.ensureSemantics();
+    var value = false;
+    await tester.pumpWidget(
+      app(
+        StatefulBuilder(
+          builder: (context, setState) => AppSwitchRow(
+            label: 'Fingerprint',
+            hint: 'More words',
+            value: value,
+            onChanged: (v) => setState(() => value = v),
+          ),
+        ),
+      ),
+    );
+    SemanticsFinder on(bool toggled) => find.semantics.byPredicate(
+      (node) =>
+          node.getSemanticsData().label.contains('Fingerprint') &&
+          node.getSemanticsData().flagsCollection.isToggled.toBoolOrNull() ==
+              toggled,
+    );
+    expect(on(false), findsOne);
+    await tester.tap(find.byType(AppSwitchRow));
+    await tester.pumpAndSettle();
+    expect(on(true), findsOne);
+    // With the keyboard.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(on(false), findsOne);
+    semantics.dispose();
+  });
+
+  group('AppComposer', () {
+    Future<List<String>> pump(
+      WidgetTester tester, {
+      bool canSend = true,
+    }) async {
+      final sent = <String>[];
+      await tester.pumpWidget(
+        app(
+          AppComposer(
+            controller: text,
+            label: 'Message',
+            sendLabel: 'Send',
+            onSend: canSend ? () => sent.add(text.text) : null,
+          ),
+        ),
+      );
+      await tester.tap(find.byType(EditableText));
+      await tester.pump();
+      return sent;
+    }
+
+    testWidgets('sends with Enter, but never nothing', (tester) async {
+      final sent = await pump(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      tester.testTextInput.enterText('hi');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('Send'));
+      expect(sent, ['hi', 'hi']);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(sent, hasLength(2), reason: 'Shift starts a new line');
+    });
+
+    testWidgets('leaves Enter to a word that is being composed', (
+      tester,
+    ) async {
+      final sent = await pump(tester);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'にほ',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 0, end: 2),
+        ),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(sent, isEmpty);
+    });
+
+    testWidgets('can be written in while sending is stopped', (tester) async {
+      final sent = await pump(tester, canSend: false);
+      tester.testTextInput.enterText('hi');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.tap(find.bySemanticsLabel('Send'), warnIfMissed: false);
+      expect(sent, isEmpty);
+      expect(text.text, 'hi');
+    });
+
+    testWidgets('grows with the text up to a limit', (tester) async {
+      await pump(tester);
+      final low = tester.getSize(find.byType(AppComposer)).height;
+      tester.testTextInput.enterText('a\nb\nc');
+      await tester.pump();
+      final higher = tester.getSize(find.byType(AppComposer)).height;
+      expect(higher, greaterThan(low));
+      tester.testTextInput.enterText('a\n' * 40);
+      await tester.pump();
+      expect(tester.getSize(find.byType(AppComposer)).height, lessThan(200));
+    });
+  });
+
+  testWidgets(
+    'the text menu copies and pastes',
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    (tester) async {
+      final copied = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') copied.add(call.arguments);
+          if (call.method == 'Clipboard.hasStrings') return {'value': true};
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      text.text = 'words';
+      await tester.pumpWidget(
+        app(
+          SizedBox(
+            width: 300,
+            child: AppTextInput(controller: text, label: 'Field'),
+          ),
+        ),
+      );
+      await tester.tapAt(
+        tester.getTopLeft(find.byType(EditableText)) + const Offset(8, 8),
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AppTextMenu), findsOneWidget);
+      await tester.tap(find.text('Copy'));
+      await tester.pumpAndSettle();
+      expect(copied, [
+        {'text': 'words'},
+      ]);
+      expect(find.byType(AppTextMenu), findsNothing);
+    },
+  );
+
+  testWidgets('AppTooltip teaches name and shortcut', (tester) async {
+    await tester.pumpWidget(
+      app(
+        AppIconButton(
+          icon: AppIcon(AppIcons.lock),
+          label: 'Lock',
+          shortcut: const ['Alt', 'L'],
+          onPressed: () {},
+        ),
+      ),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.byType(AppIconButton)));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Lock'), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Lock'), findsOneWidget);
+    expect(find.text('L'), findsOneWidget);
+    await mouse.moveTo(Offset.zero);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(find.text('Lock'), findsNothing);
+  });
+
+  group('AppDialog', () {
+    Future<void> open(
+      WidgetTester tester, {
+      AppearanceSettings settings = const AppearanceSettings(),
+    }) async {
+      await tester.pumpWidget(
+        app(
+          Builder(
+            builder: (context) => AppButton(
+              label: 'Open',
+              onPressed: () => showAppDialog<void>(
+                context,
+                closeLabel: 'Close',
+                builder: (context) => AppDialog(
+                  title: 'A question',
+                  closeLabel: 'Close',
+                  actions: [AppButton(label: 'Fine', onPressed: () {})],
+                  child: const Text('Words'),
+                ),
+              ),
+            ),
+          ),
+          settings: settings,
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Words'), findsOneWidget);
+    }
+
+    testWidgets('closes by Esc, button and a click beside it', (tester) async {
+      await open(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Words'), findsNothing);
+      await open(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AppDialog),
+          matching: find.byType(AppIconButton),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Words'), findsNothing);
+      await open(tester);
+      await tester.tapAt(const Offset(4, 4));
+      await tester.pumpAndSettle();
+      expect(find.text('Words'), findsNothing);
+    });
+
+    testWidgets('does without motion and glass if asked', (tester) async {
+      await open(
+        tester,
+        settings: const AppearanceSettings(
+          reduceMotion: true,
+          reduceTransparency: true,
+        ),
+      );
+      expect(find.byType(BackdropFilter), findsNothing);
+    });
+  });
+
+  testWidgets('AppGlass turns solid without transparency', (tester) async {
+    Widget glass({required bool reduced}) => app(
+      const AppGlass(child: SizedBox(width: 90, height: 40)),
+      settings: AppearanceSettings(reduceTransparency: reduced),
+    );
+    await tester.pumpWidget(glass(reduced: false));
+    expect(find.byType(BackdropFilter), findsOneWidget);
+    await tester.pumpWidget(glass(reduced: true));
+    expect(find.byType(BackdropFilter), findsNothing);
+  });
+
+  testWidgets('AppSpinner stands still with reduced motion', (tester) async {
+    await tester.pumpWidget(
+      app(
+        const AppSpinner(),
+        settings: const AppearanceSettings(reduceMotion: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+
+  testWidgets('AppKeySheet reads every group letter by letter', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      app(const AppKeySheet(text: 'AB1C-XYZ9', label: 'Recovery key')),
+    );
+    expect(find.bySemanticsLabel('1: A B 1 C'), findsOneWidget);
+    expect(find.bySemanticsLabel('2: X Y Z 9'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('AppActions run only while they are there and possible', (
+    tester,
+  ) async {
+    final registry = ActionRegistry();
+    var locks = 0;
+    Widget scope({required bool shows, bool possible = true}) => app(
+      ActionScope(
+        registry: registry,
+        keymap: Keymap.defaults,
+        child: shows
+            ? AppActions(
+                handlers: {AppAction.lock: possible ? () => locks++ : null},
+                child: const SizedBox(),
+              )
+            : const SizedBox(),
+      ),
+    );
+    await tester.pumpWidget(scope(shows: true));
+    expect(registry.run(AppAction.lock), isTrue);
+    await tester.pumpWidget(scope(shows: true, possible: false));
+    expect(registry.run(AppAction.lock), isFalse);
+    await tester.pumpWidget(scope(shows: false));
+    expect(registry.canRun(AppAction.lock), isFalse);
+    expect(locks, 1);
+  });
+
+  group('every state fits', () {
+    final components = <String, WidgetBuilder>{
+      for (final kind in AppButtonKind.values)
+        for (final (state, enabled, busy) in [
+          ('normal', true, false),
+          ('disabled', false, false),
+          ('busy', true, true),
+        ])
+          'button ${kind.name} $state': (_) => AppButton(
+            label: 'Eine ziemlich lange Beschriftung für einen Knopf',
+            kind: kind,
+            busy: busy,
+            onPressed: enabled ? () {} : null,
+          ),
+      'link': (_) => AppTextLink(label: 'Erneut senden', onPressed: () {}),
+      'field': (_) => AppTextField(
+        label: 'Wiederherstellungsschlüssel',
+        controller: TextEditingController(),
+        error: 'Das ist nicht der richtige Schlüssel. Vergleiche jede Gruppe.',
+        revealLabel: 'Zeigen',
+        concealLabel: 'Verbergen',
+      ),
+      'switch': (_) => AppSwitchRow(
+        label: 'Mit Fingerabdruck oder Gesicht öffnen',
+        hint: 'Das Passwort funktioniert weiterhin.',
+        value: true,
+        onChanged: (_) {},
+      ),
+      'composer': (_) => AppComposer(
+        controller: TextEditingController(),
+        label: 'Nachricht',
+        sendLabel: 'Senden',
+        onSend: () {},
+      ),
+      'notice': (_) => AppNotice(
+        icon: AppIcon(AppIcons.warning),
+        tone: AppNoticeTone.warning,
+        title: 'Ein längerer Titel über mehrere Zeilen hinweg',
+        text: 'Und ein erklärender Text dazu, der ebenfalls umbricht.',
+        actions: [
+          AppButton(label: 'Prüfen', onPressed: () {}),
+          AppButton(label: 'Noch etwas anderes', onPressed: () {}),
+        ],
+      ),
+      'title': (_) => const AppTitlePill(
+        avatar: AppAvatar(id: 'a', name: 'Ein Name'),
+        title: 'Ein Name, der viel länger ist als der Platz dafür',
+        subtitle: 'Nicht verschlüsselt und auch das ist recht lang',
+        warns: true,
+      ),
+      'bubbles': (_) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const AppDayLabel('Heute'),
+          for (final mine in [true, false])
+            for (final quiet in [true, false])
+              AppBubble(
+                text: 'EinSehrLangesWortOhneLeerzeichenDasNichtPasst' * 2,
+                isMine: mine,
+                isQuiet: quiet,
+                isPending: mine,
+                sender: 'Jemand mit einem langen Namen in der Gruppe',
+                semanticLabel: 'Text',
+                footer: AppMessageNote(
+                  text: 'Nicht gesendet und mit weiteren Worten dahinter',
+                  icon: AppIcons.warning,
+                  warns: true,
+                  actions: [AppTextLink(label: 'Erneut', onPressed: () {})],
+                ),
+              ),
+        ],
+      ),
+      'key': (_) => AppKeySheet(
+        text: List.filled(13, 'WMWM').join('-'),
+        label: 'Schlüssel',
+      ),
+      'fact': (_) => const AppFact(label: 'Name', value: 'Wert'),
+    };
+
+    for (final MapEntry(:key, :value) in components.entries) {
+      testWidgets(key, (tester) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(320, 900);
+        addTearDown(tester.view.reset);
+        for (final brightness in Brightness.values) {
+          for (final reduced in [true, false]) {
+            await tester.pumpWidget(
+              app(
+                SingleChildScrollView(child: Builder(builder: value)),
+                settings: AppearanceSettings(
+                  brightness: brightness,
+                  textScale: 1.3,
+                  reduceMotion: reduced,
+                  reduceTransparency: reduced,
+                ),
+              ),
+            );
+            await tester.pump(const Duration(milliseconds: 300));
+            // The ring of the keyboard focus, then a press.
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pump();
+            final press = await tester.startGesture(
+              tester.getCenter(find.byType(SingleChildScrollView)),
+            );
+            await tester.pump(const Duration(milliseconds: 200));
+            await press.up();
+            await tester.pump(const Duration(milliseconds: 600));
+          }
+        }
+      });
+    }
+  });
+}

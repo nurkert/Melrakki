@@ -1,0 +1,43 @@
+# Known weaknesses in the Rust packages of flutter_vodozemac 0.10.0 that do not
+# reach us, each looked at. An entry ends by itself, so that it is looked at
+# again. Used by the job "dependencies" in .github/workflows/app.yml.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0620"
+effectiveUntil = 2027-03-31T00:00:00Z
+reason = "curve25519-dalek: only with the AVX-512 code, which a build has to ask for by a target feature or option. Ours does not. Fixed in 5.1.0; update as soon as the plugin has it."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0649"
+effectiveUntil = 2027-03-31T00:00:00Z
+reason = "serde_json: only with the feature raw_value, which is off in this library."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0650"
+effectiveUntil = 2027-03-31T00:00:00Z
+reason = "serde_json: only with the feature raw_value, which is off in this library."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0659"
+effectiveUntil = 2027-03-31T00:00:00Z
+reason = "serde_json: only for maps with true and false as keys. vodozemac reads its own stored state with it and has none."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+effectiveUntil = 2027-03-31T00:00:00Z
+reason = "chrono, unmaintained: only in the code generator, not in the library."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0388"
+effectiveUntil = 2027-03-31T00:00:00Z
+reason = "derivative, unmaintained: only in the code generator, not in the library."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+effectiveUntil = 2027-03-31T00:00:00Z
+reason = "paste, unmaintained: only in the code generator, not in the library."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0449"
+effectiveUntil = 2027-03-31T00:00:00Z
+reason = "unsafe-libyaml, unmaintained: only in the code generator, not in the library."

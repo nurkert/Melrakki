@@ -1,0 +1,360 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
+import 'dart:io';
+
+import 'package:app_core/app_core.dart';
+import 'package:app_vault/app_vault.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../chats/session_providers.dart';
+import 'appearance.dart';
+import 'environment.dart';
+import 'local_store.dart';
+import 'quiet.dart';
+
+/// Which part of the app can be on the screen now.
+sealed class AppPhase {
+  const AppPhase();
+}
+
+final class Starting extends AppPhase {
+  const Starting();
+}
+
+/// Another running copy has the vault.
+final class InUseElsewhere extends AppPhase {
+  const InUseElsewhere();
+}
+
+/// The vault or the encryption could not be loaded. Nothing was changed.
+final class StartFailed extends AppPhase {
+  const StartFailed();
+}
+
+/// There is no vault yet.
+final class FirstStart extends AppPhase {
+  const FirstStart();
+}
+
+final class Locked extends AppPhase {
+  const Locked(this.ways);
+
+  final Set<Slot> ways;
+}
+
+/// The vault is open, but the app is in the background or comes back from
+/// there. Nothing may be shown.
+final class Covered extends AppPhase {
+  const Covered();
+}
+
+/// The vault is open, but the messages in it could not be opened.
+final class AccountNotOpened extends AppPhase {
+  const AccountNotOpened(this.failure);
+
+  final AccountFailure failure;
+}
+
+/// Everything decrypted hangs on [content]. It ends with this phase.
+final class Unlocked extends AppPhase {
+  const Unlocked(this.content);
+
+  final ProviderContainer content;
+}
+
+final appControllerProvider = NotifierProvider<AppController, AppPhase>(
+  AppController.new,
+);
+
+/// Starts the app, opens and locks the vault, and makes sure that nothing
+/// decrypted outlives the lock.
+final class AppController extends Notifier<AppPhase> {
+  Vault? _vault;
+  VaultSession? _session;
+  AutoLock? _autoLock;
+  SystemLockEvents? _events;
+  _Content? _content;
+  Set<Slot> _ways = const {};
+
+  /// Counts openings, so that one that was overtaken by a lock is dropped.
+  int _opening = 0;
+
+  /// Whether the computer locks or sleeps, for the whole life of the app. While
+  /// a passphrase is checked there is no session yet that could listen.
+  StreamSubscription<void>? _computerLocks;
+  final _lockSignals = StreamController<void>.broadcast(sync: true);
+  int _signals = 0;
+
+  /// The lock that is still running.
+  Future<void> _locking = Future.value();
+
+  @override
+  AppPhase build() {
+    ref.onDispose(() {
+      unawaited(_computerLocks?.cancel());
+      unawaited(_lockSignals.close());
+    });
+    return const Starting();
+  }
+
+  Vault get vault => _vault!;
+
+  /// Completes when the last lock has closed every file.
+  @visibleForTesting
+  Future<void> get closed => _locking;
+
+  /// Whether the system can release a key by biometrics here.
+  bool get offersDeviceUnlock => _vault?.deviceKeys != null;
+
+  Future<void> start(BiometricPromptText prompt) async {
+    final environment = ref.read(environmentProvider);
+    state = const Starting();
+    _computerLocks ??=
+        (environment.computerLocks ??
+                SystemLockEvents.signalsOf(Platform.operatingSystem))
+            .listen((_) {
+              _signals++;
+              _lockSignals.add(null);
+              // Without the signal the time limit still holds.
+            }, onError: (_) {});
+    await ref.read(appearanceProvider.notifier).restore();
+    try {
+      // First, so that a broken build is noticed before there is a vault.
+      await environment.loadLibraries();
+      final vault = _vault ??= await environment.openVault(prompt);
+      if (await vault.isCreated()) {
+        _ways = await vault.waysIn();
+        state = Locked(_ways);
+      } else {
+        state = const FirstStart();
+      }
+    } on VaultInUse {
+      state = const InUseElsewhere();
+    } catch (_) {
+      reportEvent(AppEvent.startFailed);
+      state = const StartFailed();
+    }
+  }
+
+  /// Creates the vault and goes on into the app. Before this nothing of the
+  /// set-up is stored anywhere.
+  Future<void> create({
+    required ConfirmedRecoveryKey recoveryKey,
+    required String passphrase,
+    required bool deviceSlot,
+  }) async {
+    await _open(() async {
+      final session = await vault.create(
+        recoveryKey: recoveryKey,
+        passphrase: passphrase,
+        deviceSlot: deviceSlot,
+      );
+      _ways = {if (deviceSlot) Slot.device, Slot.passphrase, Slot.recovery};
+      return session;
+    });
+  }
+
+  /// Opens the vault with one of its ways, such as [Vault.unlockWithDevice].
+  Future<void> unlock(Future<VaultSession> Function(Vault vault) open) async {
+    // The files of the last session may still be closing.
+    await _locking;
+    await _open(() => open(vault));
+  }
+
+  /// Destroys the keys and every file of the vault.
+  Future<void> erase() async {
+    await _locking;
+    await vault.erase();
+    await ref.read(appearanceProvider.notifier).reset();
+    state = const FirstStart();
+  }
+
+  /// Checking a passphrase takes seconds. Somebody may lock the computer or
+  /// close its lid meanwhile, and must not find everything open afterwards.
+  Future<void> _open(Future<VaultSession> Function() open) async {
+    final environment = ref.read(environmentProvider);
+    final signals = _signals;
+    final since = environment.uptime();
+    // Stands still while the computer sleeps, unlike the time since its start.
+    final awake = Stopwatch()..start();
+    final session = await open();
+    final passed = environment.uptime() - since;
+    if (signals != _signals ||
+        passed - awake.elapsed > const Duration(seconds: 2) ||
+        passed >= environment.policy.limit) {
+      state = Locked(_ways);
+      return _locking = session.lock().then((_) {}, onError: (_) {});
+    }
+    _session = session;
+    session.addUnfinishedWork(_finishWork);
+    final autoLock = _autoLock = AutoLock(
+      _Target(this, session),
+      policy: environment.policy,
+      systemIdle: systemIdleTime(),
+    );
+    _events = SystemLockEvents(
+      autoLock,
+      computerLocks: _lockSignals.stream,
+      suspendsInBackground: environment.suspendsInBackground,
+    );
+    final hidden = switch (WidgetsBinding.instance.lifecycleState) {
+      AppLifecycleState.hidden || AppLifecycleState.paused => true,
+      _ => false,
+    };
+    if (hidden && (environment.suspendsInBackground ?? _isPhone)) {
+      // Left while the vault was opening, so the event is already over.
+      state = const Covered();
+      return autoLock.background();
+    }
+    await _openContent();
+  }
+
+  static final _isPhone = Platform.isAndroid || Platform.isIOS;
+
+  /// Tries again after [AccountNotOpened].
+  Future<void> openAgain() async {
+    // A press that arrives together with the lock.
+    if (!(_session?.isOpen ?? false)) return;
+    state = const Covered();
+    await _openContent();
+  }
+
+  Future<void> _openContent() async {
+    final session = _session;
+    final autoLock = _autoLock;
+    if (session == null || autoLock == null || !session.isOpen) return;
+    final opening = ++_opening;
+    // The step that covers an app which is hidden again waits for this one.
+    bool isOvertaken() =>
+        opening != _opening || !session.isOpen || !autoLock.isForeground;
+    final LocalStore store;
+    final ChatAccount account;
+    try {
+      store = await LocalStore.open(
+        await session.openDatabase(VaultSession.mainDatabase),
+      );
+      account = await ref
+          .read(environmentProvider)
+          .openAccount(session.openDatabase);
+    } catch (error) {
+      if (isOvertaken()) return;
+      reportEvent(AppEvent.accountNotOpened);
+      state = AccountNotOpened(
+        error is AccountException ? error.failure : AccountFailure.startFailed,
+      );
+      return;
+    }
+    // Locked or sent to the background meanwhile.
+    if (isOvertaken()) return account.close();
+    final content = _content = _Content(
+      account,
+      store,
+      openLink: ref.read(environmentProvider).openLink,
+    );
+    state = Unlocked(content.container);
+  }
+
+  /// The vault calls this before it closes its files. Together with everything
+  /// else it has two seconds; what is unsent goes out after the next opening.
+  Future<void> _finishWork() async {
+    final content = _content;
+    _content = null;
+    await content?.close();
+  }
+
+  /// The person used the app.
+  void used() => _autoLock?.used();
+
+  /// At once: on request, or before the program ends. Completes when every
+  /// file is closed, also if another lock has begun before.
+  Future<void> lock() async {
+    // An opening that is still running locks as soon as it is done.
+    _signals++;
+    await _autoLock?.lock();
+    await _locking;
+  }
+
+  /// Called before the vault begins to lock, so that the screen is empty even
+  /// if closing takes long.
+  void _onLock(Future<void> done) {
+    _locking = done;
+    _autoLock = null;
+    unawaited(_events?.dispose());
+    _events = null;
+    _session = null;
+    _hide(Locked(_ways));
+  }
+
+  void _hide(AppPhase next) {
+    _opening++;
+    state = next;
+    // After the state, so that no widget looks at a container that has ended.
+    _content?.container.dispose();
+  }
+}
+
+/// Tells the interface before the vault itself locks, sleeps or wakes.
+final class _Target implements LockTarget {
+  _Target(this._controller, this._session);
+
+  final AppController _controller;
+  final VaultSession _session;
+
+  @override
+  Future<void> lock() {
+    final done = Completer<void>();
+    _controller._onLock(done.future);
+    return _session.lock().whenComplete(done.complete);
+  }
+
+  @override
+  Future<void> suspend() {
+    _controller._hide(const Covered());
+    return _session.suspend();
+  }
+
+  @override
+  Future<void> resume() async {
+    await _session.resume();
+    await _controller._openContent();
+  }
+}
+
+/// What exists only while the vault is open and in the foreground.
+final class _Content {
+  _Content(
+    this._account,
+    this._store, {
+    required Future<bool> Function(Uri) openLink,
+  }) : container = ProviderContainer(
+         overrides: [
+           accountProvider.overrideWithValue(_account),
+           localStoreProvider.overrideWithValue(_store),
+           openLinkProvider.overrideWithValue(openLink),
+         ],
+       ) {
+    _store.belongTo(_account.identity?.userId);
+    // Before anything in the container hears of it.
+    _states = _account.states.listen(
+      (_) => _store.belongTo(_account.identity?.userId),
+    );
+  }
+
+  final ChatAccount _account;
+  final LocalStore _store;
+  late final StreamSubscription<void> _states;
+
+  /// Without a parent: nothing in it can be kept by the rest of the app.
+  final ProviderContainer container;
+
+  Future<void> close() async {
+    container.dispose();
+    // What is typed is safe before anything can take long.
+    await _store.flush();
+    // A message that is being stored ends here, and then its draft can go.
+    await _account.close();
+    await _states.cancel();
+    await _store.close();
+  }
+}

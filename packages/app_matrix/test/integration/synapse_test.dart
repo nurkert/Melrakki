@@ -126,6 +126,16 @@ void main() {
     final chat = alice.chats.single;
     expect((chat.isDirect, chat.isEncrypted), (true, true));
 
+    // Reading ends the count, also at the server, and Bob hears nothing of it.
+    await eventually(
+      'the unread message',
+      () async => alice.chats.single.unread == 1 ? true : null,
+    );
+    await alice.markRead(chat.id, tellOthers: false);
+    expect(alice.chats.single.unread, 0);
+    final receipts = bob.sdkClient!.rooms.single.receiptState;
+    expect(receipts.global.otherUsers, isNot(contains(idOf(alice))));
+
     await alice.close();
     accounts.remove(alice);
     final again = await storage.openAccount();
@@ -178,6 +188,12 @@ void main() {
     final (atAlice, atBob) = await newChat(alice, bob);
     await atAlice.send('before');
     await atBob.message('before');
+    // What Bob can read out is what is known of him here.
+    expect(bob.identityKey, isNotNull);
+    expect(
+      alice.sdkClient!.userDeviceKeys[idOf(bob)]!.masterKey!.publicKey,
+      bob.identityKey,
+    );
 
     final intruder = await otherOf(name);
     await intruder.initCryptoIdentity();

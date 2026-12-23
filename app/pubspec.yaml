@@ -21,11 +21,30 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  # Named in section 2 of the plan. 3.5.0 would bring the Material widgets along.
+  flutter_riverpod: 3.4.3
   intl: any
+  path: 1.9.1
+  # Only the interface of the database, for drafts.
+  sqflite_common: 2.5.17
+  # Where the system keeps the data of an app.
+  path_provider: 2.1.6
+  # Opens a link in the browser of the system, after the person has seen where
+  # it leads. From the Flutter team, BSD-3-Clause.
+  url_launcher: 6.3.2
 
 dev_dependencies:
+  fake_async: 1.3.3
   flutter_test:
     sdk: flutter
+  http: 1.6.0
+  integration_test:
+    sdk: flutter
+  # The same database as in the app, for tests of the drafts.
+  sqflite_common_ffi: 2.4.7
 
 flutter:
   generate: true
+  assets:
+    # Until the scenes of the fox arrive. Written by tool/generate_app_icon.sh.
+    - linux/icons/app-256.png

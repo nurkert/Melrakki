@@ -24,17 +24,38 @@ jobs:
         uses: ./.github/actions/flutter
       - run: sh tool/with_homeserver.sh sh tool/check_app.sh
 
-  dependencies:
+  real-app:
+    # The whole app on a virtual screen: set-up, sign-in, messages, lock, restart.
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
       - *checkout
-      - name: Look for known vulnerabilities
+      - &linux-packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev
+      - *flutter
+      - &rust
+        name: Set up Rust
+        run: sh tool/use_rust.sh
+      - run: sudo apt-get install -qq --no-install-recommends xvfb xauth dbus-x11
+      - run: sh tool/with_homeserver.sh dbus-run-session -- xvfb-run -a sh tool/test_real_app.sh
+
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *flutter
+      - &scanner
+        name: Get the vulnerability scanner
         run: |
           curl -sSfLo osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
           echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  osv-scanner" | sha256sum --check --strict
           chmod +x osv-scanner
-          ./osv-scanner scan source --lockfile pubspec.lock
+      - run: ./osv-scanner scan source --lockfile pubspec.lock
+      # The Matrix encryption library is compiled from its own list of packages.
+      - run: ./osv-scanner scan source --config tool/osv_rust.toml --lockfile ~/.pub-cache/hosted/pub.dev/flutter_vodozemac-*/rust/Cargo.lock
       - run: python3 tool/check_package_age.py
       - run: python3 tool/vendor.py
 
@@ -46,11 +67,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - *checkout
-      - &linux-packages
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -qq --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev
+      - *linux-packages
       - *flutter
+      - *rust
       - run: cd app && flutter build linux --release
       - name: Build the package twice, as this version and as a newer one
         run: |
@@ -79,6 +98,7 @@ jobs:
       - *checkout
       - *linux-packages
       - *flutter
+      - *rust
       # In a folder with a neutral name: Flutter puts the path of the generated
       # plugin list into the program.
       - run: |
@@ -104,11 +124,13 @@ jobs:
     steps:
       - *checkout
       - *flutter
+      - *rust
       - run: cd app && flutter build windows --release
 
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Compiles the encryption library for four processors.
+    timeout-minutes: 40
     steps:
       - *checkout
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
@@ -124,4 +146,10 @@ jobs:
           key: gradle-${{ hashFiles('app/android/**/*.kts', 'app/android/gradle/wrapper/gradle-wrapper.properties', '.github/actions/flutter/action.yml') }}
           restore-keys: gradle-
       - *flutter
+      - *rust
       - run: cd app && flutter build apk --debug
+      - *scanner
+      # Its build tool resolves some of its own packages during the build.
+      - run: |
+          resolved=$(find app/build/flutter_vodozemac -path '*build_tool/pubspec.lock')
+          ./osv-scanner scan source --lockfile "$resolved"

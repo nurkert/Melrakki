@@ -234,6 +234,16 @@ void main() {
     });
   });
 
+  test('says which ways in are set up, also after a restart', () async {
+    expect(await open().waysIn(), isEmpty);
+    await (await createIn(open())).lock();
+    expect(await open().waysIn(), {
+      Slot.device,
+      Slot.passphrase,
+      Slot.recovery,
+    });
+  });
+
   test('looking for a vault while one is created disturbs nothing', () async {
     final vault = open();
     final creating = createIn(vault);
@@ -286,6 +296,19 @@ void main() {
         notOpened(Slot.passphrase, SlotFailure.rejected),
       );
       await (await open().unlockWithPassphrase(oldPassphrase)).lock();
+    });
+
+    test('says how long to wait before a passphrase is typed', () async {
+      final vault = open();
+      await (await createIn(vault)).lock();
+      expect(await vault.passphraseWait(), Duration.zero);
+      for (var i = 0; i < 5; i++) {
+        await expectLater(
+          vault.unlockWithPassphrase('wrong'),
+          throwsA(isA<SlotNotOpened>()),
+        );
+      }
+      expect(await open().passphraseWait(), greaterThan(Duration.zero));
     });
 
     test('the other ways in are never delayed and end the delay', () async {

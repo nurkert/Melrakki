@@ -16,18 +16,58 @@ extension ActionLabels on AppLocalizations {
     AppAction.previousLane => actionPreviousLane,
     AppAction.highlightLane => actionHighlightLane,
     AppAction.finishLane => actionFinishLane,
+    AppAction.scrollUp => actionScrollUp,
+    AppAction.scrollDown => actionScrollDown,
+    AppAction.toNewest => toNewest,
     AppAction.previousMessage => actionPreviousMessage,
     AppAction.nextMessage => actionNextMessage,
+    AppAction.copyMessage => actionCopyMessage,
     AppAction.react => actionReact,
     AppAction.reply => actionReply,
     AppAction.editLastMessage => actionEditLastMessage,
+    AppAction.retryFailed => actionRetryFailed,
+    AppAction.takeBackFailed => actionTakeBackFailed,
     AppAction.playVoiceMessage => actionPlayVoiceMessage,
     AppAction.openLastMail => actionOpenLastMail,
+    AppAction.openAccount => actionOpenAccount,
     AppAction.openAppearance => actionOpenAppearance,
     AppAction.toggleBrightness => actionToggleBrightness,
     AppAction.lock => actionLock,
     AppAction.openShortcuts => actionOpenShortcuts,
   };
+
+  /// The keys of [combo] as they stand on a keyboard of this system.
+  List<String> keys(KeyCombo? combo, {required bool onApple}) => [
+    if (combo != null) ...[
+      // Apple's order in menus.
+      for (final modifier
+          in onApple
+              ? const [
+                  KeyModifier.control,
+                  KeyModifier.alt,
+                  KeyModifier.shift,
+                  KeyModifier.primary,
+                ]
+              : KeyModifier.values)
+        if (combo.modifiers.contains(modifier))
+          switch (modifier) {
+            KeyModifier.primary => onApple ? '⌘' : keyControl,
+            KeyModifier.control => onApple ? '⌃' : keyControl,
+            KeyModifier.alt => onApple ? '⌥' : keyAlt,
+            KeyModifier.shift => onApple ? '⇧' : keyShift,
+          },
+      switch (combo.key) {
+        'ArrowUp' => '↑',
+        'ArrowDown' => '↓',
+        'ArrowLeft' => '←',
+        'ArrowRight' => '→',
+        'PageUp' => onApple ? '⇞' : keyPageUp,
+        'PageDown' => onApple ? '⇟' : keyPageDown,
+        'End' => onApple ? '↘' : keyEnd,
+        final key => key,
+      },
+    ],
+  ];
 
   String actionGroup(ActionGroup group) => switch (group) {
     ActionGroup.navigation => actionGroupNavigation,

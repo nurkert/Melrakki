@@ -220,6 +220,18 @@ final class MatrixAccount implements ChatAccount {
   AccountIdentity? get identity => _identity;
 
   @override
+  String? get identityKey {
+    final client = _client;
+    final user = client?.userID;
+    // One that is not confirmed is nothing to compare with.
+    return client == null ||
+            user == null ||
+            client.changedIdentityOf(user) != null
+        ? null
+        : client.userDeviceKeys[user]?.masterKey?.publicKey;
+  }
+
+  @override
   Stream<List<Chat>> get chatUpdates => _chatUpdates.stream;
 
   static final _hostName = RegExp(r'^[\w.:-]+$');
@@ -516,6 +528,27 @@ final class MatrixAccount implements ChatAccount {
       throw const AccountException(AccountFailure.wrongState);
     }
     return timeline;
+  });
+
+  @override
+  Future<void> markRead(
+    String chatId, {
+    String? messageId,
+    required bool tellOthers,
+  }) => quietly(() async {
+    final room = _signedIn.getRoomById(RoomId(chatId));
+    if (room == null) throw const AccountException(AccountFailure.refused);
+    final newest = room.lastEvent?.eventId;
+    final id = messageId ?? newest;
+    // An own message that the server does not have yet is no place to mark.
+    if (id == null || !id.startsWith(r'$')) return;
+    await room.setReadMarker(EventId(id), mRead: id, public: tellOthers);
+    if (id != newest) return;
+    // The server says the same with its next answer. No function of the SDK
+    // sets it earlier.
+    // ignore: invalid_use_of_internal_member
+    room.notificationCount = 0;
+    _publishChats();
   });
 
   @override
