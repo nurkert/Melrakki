@@ -353,12 +353,25 @@ The leitmotif is a branch graph. It answers two questions: which things run in p
 **A lane is one thing:** a service, a mail topic, a thread or an order. It has a name, a symbol, a color and a fixed column.
 
 - **Origin is truthful.** Only a thread forks, at the message it answers, and merges back when finished. Services, mail topics and orders start on their own with a symbol and end with a check.
-- **Open lanes end in reply tabs** above the composer. The selected lane is thicker. Choosing the selected tab again fades all other lanes; nothing changes place.
+- **Open lanes end in reply tabs** above the composer. The selected lane is thicker. Choosing the selected tab again shows only this lane, see "Showing single lanes".
 - **State sits at the live end:** unread count in the tab. A "your turn" mark comes later and only when it is certain.
 - **Gaps over six hours** break the lanes with a dashed section and a caption. Distance never represents time.
 - **When a lane's start has scrolled away,** its symbol stays at the top edge. Color is never the only cue.
 - **No reply tabs** where a chat has only one lane, and no graph at all where every lane has one message.
 - **Limits:** three columns on a phone, four on a desktop. Further lanes share one neutral "+N" column. A finished lane frees its column.
+
+### Showing single lanes
+
+The merged view is the default. It must be easy to see one conversation as the other person sees it.
+
+- **Look:** resting the pointer on a tab or a line, or holding a tab on a phone, fades the other lanes. Nothing moves, and letting go ends it.
+- **Only this lane:** choosing the selected tab again, or a shortcut, takes the messages of all other lanes out. The rest closes up and reads like the chat in that service. The message in the middle of the screen stays where it is. A bar names the lane and offers "Show all"; Escape does the same.
+- **Hiding one lane:** the menu of a tab and shortcuts hide or show each lane by itself, so any combination is possible.
+- **Where we were:** with a single lane shown, a mark says how far the other person has read, if the service reports it. Without a report there is no mark, never a guess.
+- **Nothing gets lost:** hidden lanes keep their tab, muted, with their unread count. A message counts as read only once it was shown. A quote or search hit from a hidden lane shows that lane again. The bar says how many lanes are hidden.
+- **It is a view, not a setting:** leaving the chat shows all lanes again. Replies go to the shown lane.
+
+Tests: every combination of up to four lanes keeps order and graph rules; no receipt is sent for a hidden message; the anchor message does not move.
 
 ### Deriving lanes
 
@@ -810,6 +823,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - Flutter moves to 3.50.2 before stage 1a, because the current SQLCipher and libsodium packages need it (2026-12-23).
 - Hidden text in mail is detected as well as possible, with the source text on every mail. A 1 MB mail is parsed away from the interface; the interface isolate is blocked for at most 16 ms in 99 % of the passes, measured without a timer, and no frame takes longer than 16 ms to build (result of prototype 7, 2026-12-23).
 - OpenPGP is Sequoia-PGP alone. Mails in the format only GnuPG uses show a clear notice (result of prototype 6, 2026-12-23).
+- In a chat, single lanes can be looked at, shown alone or hidden, so that one conversation reads as the other person sees it (wish of the maintainer, 2026-12-23). Details in section 5b.
 - The product, the project and the repository are called **Melrakki Messenger**; package files are called `melrakki-messenger`. Where space is short, such as under the app icon, and in running text it is "Melrakki" (decided on 2026-12-23).
 
 ## 13. Open

@@ -61,7 +61,8 @@ Chat bubbles carry a trace of the lane color (8 % light, 10 % dark). Mail cards 
 | First opening of a chat | Lanes grow top down, nodes appear as the line passes (`grow`); text is readable at once | Final state |
 | Sending | A drop runs from the tab up its lane; the node appears on arrival; the lane swings briefly within that row | Final state |
 | Thread finished | Lane curves back into the main lane, its tab disappears | Final state |
-| Isolating a lane | Other lanes fade to 20 %, nothing moves | Same |
+| Looking at a lane (pointer rests, tab held) | Other lanes fade to 20 %, nothing moves | Same |
+| Showing only one lane, hiding a lane | Its messages fade, then the rows close up around the message in the middle; back the same way | Cross-fade |
 | Switching the reply tab | Line widths swap | Final state |
 
 ## Keyboard
