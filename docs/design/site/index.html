@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Melrakki Messenger</title>
+<meta name="claude:search" content="Draft of the website for Melrakki Messenger, a planned open-source Matrix messenger that brings bridged chats and email together. One long illustrated page in German and English: four coloured lanes grow out of an arctic fox's tail and lead through a conversation, an order, security with its limits, and the planned systems. The interface examples can be used. Day and night are two views of the same snowy landscape.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Melrakki bringt Chats und E-Mails in eine App. Quelloffen, in Entwicklung.">
+<style>
+/* Colours, radii, durations and small type sizes are the values of docs/design/tokens.json.
+   Registered as colours, so day and night change in one step for the whole picture. */
+@property --sky{syntax:"<color>";inherits:true;initial-value:#e4ecf7}
+@property --hill-far{syntax:"<color>";inherits:true;initial-value:#9ab4db}
+@property --hill-near{syntax:"<color>";inherits:true;initial-value:#adc4e4}
+@property --snow{syntax:"<color>";inherits:true;initial-value:#f6f9fd}
+@property --snow-shade{syntax:"<color>";inherits:true;initial-value:#dbe5f2}
+@property --ground{syntax:"<color>";inherits:true;initial-value:#f6f9fd}
+@property --slope{syntax:"<color>";inherits:true;initial-value:#dbe5f2}
+@property --moon{syntax:"<color>";inherits:true;initial-value:#fff}
+@property --sun{syntax:"<color>";inherits:true;initial-value:#ffe6bd}
+@property --lane-1{syntax:"<color>";inherits:true;initial-value:#0b8a55}
+@property --lane-2{syntax:"<color>";inherits:true;initial-value:#0c7c8a}
+@property --lane-3{syntax:"<color>";inherits:true;initial-value:#2f62e8}
+@property --lane-4{syntax:"<color>";inherits:true;initial-value:#7a4bd1}
+@property --ink{syntax:"<color>";inherits:true;initial-value:#1d1d1f}
+@property --mut{syntax:"<color>";inherits:true;initial-value:#65656b}
+@property --them{syntax:"<color>";inherits:true;initial-value:#ececee}
+@property --card{syntax:"<color>";inherits:true;initial-value:#f5f5f7}
+@property --sel{syntax:"<color>";inherits:true;initial-value:#fff}
+@property --paper{syntax:"<color>";inherits:true;initial-value:#e7eef7}
+@property --base{syntax:"<color>";inherits:true;initial-value:#fff}
+@property --glass{syntax:"<color>";inherits:true;initial-value:rgba(255,255,255,.5)}
+
+:root{
+  color-scheme:light dark;
+  --f:-apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;
+  --t-caption:12px;--t-small:13px;--t-body:15px;--t-title:17px;--t-heading:20px;--t-large:24px;
+  --r-xs:6px;--r-m:14px;--r-l:18px;--r-xl:22px;--r-xxl:28px;--r-full:999px;
+  --press:.08s;--fast:.16s;--base-t:.3s;--slow:.45s;
+  /* the script replaces both with the springs of the app */
+  --soft:.57s cubic-bezier(.2,.8,.2,1);--pop:.6s cubic-bezier(.3,1.35,.5,1);
+
+  --sky:light-dark(#e4ecf7,#0b1020);--moon:light-dark(#fff,#dfe7f3);--sun:light-dark(#ffe6bd,#e6b490);
+  --hill-far:light-dark(#9ab4db,#27314f);--hill-near:light-dark(#adc4e4,#5b6884);
+  --snow:light-dark(#f6f9fd,#c3cddc);--snow-shade:light-dark(#dbe5f2,#a9b6ca);
+  --lane-1:light-dark(#0b8a55,#3ddc97);--lane-2:light-dark(#0c7c8a,#22c3e6);
+  --lane-3:light-dark(#2f62e8,#5b8cff);--lane-4:light-dark(#7a4bd1,#b07cff);
+  --fur-white:#fff;--fur-light:#e6edf6;--fur-soft:#d5dfec;--fur-dim:#c6d2e2;--fur-shade:#b4c3d6;--fur-deep:#a9b9ce;--scene-ink:#111827;
+  /* the page itself: snow by day, night sky by night */
+  --ground:light-dark(#f6f9fd,#0b1020);--slope:light-dark(#dbe5f2,#27314f);
+
+  --acc:light-dark(#17181c,#f3f3f6);--ink:light-dark(#1d1d1f,#f5f5f7);--mut:light-dark(#65656b,#a1a1a8);
+  --base:light-dark(#fff,#0c0c0d);--fill:light-dark(rgba(118,118,128,.13),rgba(118,118,128,.28));
+  --hov:light-dark(rgba(118,118,128,.1),rgba(118,118,128,.18));--tint:light-dark(rgba(120,120,128,.13),rgba(120,120,128,.25));
+  --them:light-dark(#ececee,#262629);--card:light-dark(#f5f5f7,#1b1b1d);--sel:light-dark(#fff,#2f2f33);
+  --glass:light-dark(rgba(255,255,255,.5),rgba(40,40,44,.5));--dlg:light-dark(#fff,#1c1c1e);--on:#fff;--onlight:#111;
+  /* cards on the page: snow with some slope by day, the raised surface over the night sky by night */
+  --paper:light-dark(#e7eef7,#25262e);
+  --wa:#0b8450;--l1:light-dark(#7a4bd1,#8f66e0);--l2:#0c7c8a;--si:light-dark(#2f62e6,#4470f2);--ma:light-dark(#d1431f,#e2553a);
+  --l1t:light-dark(#7a4bd1,#b07cff);--okt:light-dark(color-mix(in srgb,#0b8450 84%,#000),#6fd79a);
+  --flo:0 0 0 .5px light-dark(rgba(0,0,0,.09),rgba(0,0,0,.6)),0 6px 24px light-dark(rgba(0,0,0,.11),rgba(0,0,0,.5));
+
+  /* lanes: distance, width, page margin, room beside four lanes and beside one */
+  --p:12px;--w:8px;--m:16px;
+  --four:calc(3*var(--p) + var(--w) + 16px);--one:calc(var(--w) + 18px);
+  --fox:clamp(176px,25svh,230px);--u:.58333;--rise:150px;
+  /* how high the foxes sit, and how far apart lanes merge beside the server text */
+  --fb:64px;--fb2:42px;--ms:150px;--sp:130px;
+  /* the text changes sides at the moment the sky is halfway */
+  transition:--sky .7s ease-in-out,--hill-far .7s ease-in-out,--hill-near .7s ease-in-out,--snow .7s ease-in-out,--snow-shade .7s ease-in-out,--ground .7s ease-in-out,--slope .7s ease-in-out,--moon .7s ease-in-out,--sun .7s ease-in-out,--lane-1 .7s ease-in-out,--lane-2 .7s ease-in-out,--lane-3 .7s ease-in-out,--lane-4 .7s ease-in-out,--ink .05s .32s,--mut .05s .32s,--them .7s ease-in-out,--card .7s ease-in-out,--sel .7s ease-in-out,--paper .7s ease-in-out,--base .7s ease-in-out,--glass .7s ease-in-out;
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+@media(min-width:700px){:root{--p:18px;--w:13px;--m:36px;--four:calc(3*var(--p) + var(--w) + 28px);--one:calc(var(--w) + 34px);--fox:clamp(220px,34svh,300px);--u:.94444;--rise:230px;--fb:calc(7svh + 24px);--fb2:52px;--ms:120px;--sp:170px}}
+@media(min-width:1100px){:root{--p:25px;--w:18px;--m:72px;--four:calc(3*var(--p) + var(--w) + 40px);--one:calc(var(--w) + 46px);--fox:clamp(240px,40svh,390px);--u:1.33333}}
+
+@media(min-width:700px) and (max-height:819px){:root{--fox:230px}.hero{min-height:740px!important}h1{font-size:clamp(68px,9.2vw,94px)!important}}
+@media(min-width:1100px) and (max-height:819px){:root{--fox:250px}}
+
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:88px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 var(--t-title)/1.5 var(--f);-webkit-font-smoothing:antialiased;overflow-x:clip;position:relative}
+h1,h2,h3,p,ul,ol,dl,dd{margin:0;padding:0}
+ul,ol{list-style:none}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer;text-align:left;transition:scale var(--soft),background-color var(--fast)}
+button:active,.btn:active{scale:.965;transition-duration:var(--press)}
+a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1px}
+time{font-variant-numeric:tabular-nums}
+svg{display:block}
+:focus-visible{outline:2.5px solid var(--acc);outline-offset:3px;border-radius:var(--r-xs)}
+::selection{background:var(--acc);color:var(--base)}
+[hidden]{display:none!important}
+:root:has(#lang-de:checked) [lang=en],:root:has(#lang-en:checked) [lang=de]:not(html){display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skip{position:fixed;left:16px;top:-80px;z-index:20;padding:12px 20px;border-radius:var(--r-full);background:var(--ink);color:var(--base)}
+.skip:focus{top:16px}
+
+/* Header: glass, because it floats */
+.bar{position:fixed;inset:0 0 auto;z-index:10;display:flex;justify-content:space-between;gap:8px;padding:14px max(calc(var(--m) - 8px),calc(50% - 656px));pointer-events:none}
+.glass{pointer-events:auto;background:var(--glass);backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);box-shadow:var(--flo);border-radius:var(--r-full);display:flex;align-items:center;height:48px}
+.home{padding:0 19px 0 13px;gap:9px;font-weight:650;letter-spacing:-.015em;text-decoration:none}
+.home svg{width:28px;height:28px}
+.tools{padding:0 4px}
+.tools a{padding:0 13px;height:40px;display:none;align-items:center;font-size:var(--t-body);font-weight:550;text-decoration:none;border-radius:var(--r-full)}
+.tools a:hover,.ib:hover{background:var(--hov)}
+@media(min-width:900px){.tools a{display:flex}}
+.lang{display:flex;border:0;margin:0;padding:0}
+.lang label{position:relative;display:grid;place-items:center;width:44px;height:40px;border-radius:var(--r-full);font-size:var(--t-small);font-weight:600;color:var(--mut);cursor:pointer}
+.lang input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.lang label:has(:checked){background:var(--sel);color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.1)}
+.lang label:has(:focus-visible){outline:2.5px solid var(--acc);outline-offset:1px}
+.ib{width:44px;height:40px;border-radius:var(--r-full);display:grid;place-items:center;flex:none}
+.day{display:none}
+.js .day{display:grid}
+
+/* Landscape */
+main,.end{position:relative}
+section{position:relative}
+.at{position:absolute;top:0}
+.wrap{position:relative;z-index:3;width:min(100% - 2*var(--m),1296px);margin-inline:auto}
+.land{position:absolute;inset:0;overflow:hidden;overflow:clip;z-index:0;pointer-events:none}
+.land>svg{position:absolute;width:max(100%,900px);left:calc(50% - max(100%,900px)/2)}
+#server .land>svg{left:auto;right:0}
+@media(max-width:899px){.hero .land>svg:not(.orbs){left:calc(38% - 621px)}.dusk .land>svg:not(.orbs){left:calc(36% - 522px)}}
+@media(min-width:700px) and (max-width:899px){:is(.hero,.dusk) .land>svg:not(.orbs){left:auto;right:0}}
+.fox{position:absolute;height:var(--fox);z-index:3;pointer-events:none;overflow:visible}
+#lanes{position:absolute;left:0;top:0;width:100%;z-index:2;pointer-events:none;overflow:hidden;fill:none}
+#lanes .l{stroke-width:var(--w);stroke-linecap:round}
+.c1{stroke:var(--lane-1)}.c2{stroke:var(--lane-2)}.c3{stroke:var(--lane-3)}.c4{stroke:var(--lane-4)}
+.tie{stroke-width:1.5;opacity:.4;transition:opacity var(--base-t)}
+.stop{fill:#fff;transition:transform var(--pop);transform-box:fill-box;transform-origin:center}
+.off{transform:scale(0)}
+.tie.off{opacity:0;transform:none}
+.car{will-change:transform}
+.car circle{fill:#fff}
+.car use{color:var(--n)}
+
+/* First screen */
+.hero .land{bottom:-1px}
+.hero{min-height:max(100svh,690px);background:var(--sky);padding-top:88px}
+h1{font-size:clamp(52px,15.4vw,76px);line-height:.98;font-weight:750;letter-spacing:-.04em;margin-left:-.04em}
+.run{height:calc(3*var(--p) + var(--w) + 40px)}
+.lede{padding:0 calc(3*var(--p) + var(--w) + 12px) 0 var(--four)}
+.lede p:first-child{font-size:21px;line-height:1.36;letter-spacing:-.012em;font-weight:500;text-wrap:pretty}
+.lede p+p{text-wrap:pretty;margin-top:14px;font-size:var(--t-body);color:var(--mut)}
+.hero .fox{left:38%;translate:-50% 0;bottom:var(--fb)}
+.hero .wrap{padding-bottom:calc(var(--fox) + 100px)}
+.land>.orbs{left:60%;width:64px;height:64px;overflow:visible;bottom:calc(var(--fox) - 6px)}
+.dusk .land>.orbs{left:54%;width:88px;height:88px}
+@media(min-width:700px){.land>.orbs{left:52%;width:100px;height:100px}.dusk .land>.orbs{left:31%;width:170px;height:170px;bottom:calc(var(--fox)*.72)}}
+@media(min-width:1100px){.hero .land>.orbs{left:48.5%}}
+@media(min-width:700px) and (max-width:899px){.land>.orbs{left:38%}.dusk .land>.orbs{left:15%}}
+#moon{transform:translateY(300px)}
+:root[data-theme=dark] #moon{transform:translateY(-66px)}:root[data-theme=dark] #sun{transform:translateY(300px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) #moon{transform:translateY(-66px)}:root:not([data-theme=light]) #sun{transform:translateY(300px)}}
+.disc{transition:transform .9s cubic-bezier(.3,0,.1,1)}
+@media(min-width:700px){
+  h1{font-size:clamp(68px,9.2vw,134px);white-space:nowrap}
+  .hero{padding-top:clamp(88px,12svh,132px)}
+  .run{height:calc(3*var(--p) + var(--w) + 64px)}
+  .hero .wrap{padding-bottom:60px}
+  .lede{padding-right:0;max-width:calc(var(--four) + 24em)}
+  .lede p:first-child{font-size:clamp(22px,2vw,28px)}
+  .lede p+p{font-size:var(--t-title)}
+  .hero .fox{left:69%}
+}
+
+/* Text */
+h2{font-size:clamp(34px,9vw,44px);line-height:1.04;font-weight:720;letter-spacing:-.035em;text-wrap:balance}
+.text p{margin-top:18px;max-width:34em;text-wrap:pretty}
+.text .try{color:var(--mut);font-size:var(--t-body)}
+@media(min-width:700px){h2{font-size:clamp(44px,4.6vw,66px)}.text p{font-size:19px;margin-top:22px}}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;border-radius:var(--r-full);background:var(--ink);color:var(--base);font-weight:600;font-size:var(--t-body);text-decoration:none;transition:scale var(--soft)}
+.btn:focus-visible,.glass :focus-visible,.pill:focus-visible{border-radius:var(--r-full)}
+
+/* 1 Conversation */
+/* one pixel over the picture above, so no seam shows at fractional heights */
+#chat{margin-top:-2px;background:var(--ground);padding:74px 0 0}
+#chat .wrap{padding-left:var(--four);display:grid;gap:44px}
+@media(min-width:1000px){#chat{padding-top:120px}#chat .wrap{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(48px,7vw,112px)}#chat h2{font-size:clamp(38px,3.65vw,54px)}#chat .text{order:2;align-self:start;position:sticky;top:26vh}}
+/* the head of the conversation, as it floats in the app */
+.who{width:max-content;max-width:100%;height:54px;gap:10px;padding:0 20px 0 6px;margin-bottom:26px;line-height:1.2}
+.who .av{width:42px;height:42px;font-size:var(--t-body)}
+.who b{display:block;font-weight:650;letter-spacing:-.015em}.who small{display:block;font-size:var(--t-small);color:var(--mut);margin-top:1px}
+.msgs{display:flex;flex-direction:column;font-size:var(--t-body)}
+.ln{display:flex;flex-direction:column;align-items:flex-start;padding-top:2px;position:relative}
+.ln.gap{padding-top:18px}
+[data-lane='1']{--n:var(--wa)}[data-lane='2']{--n:var(--l2)}
+.ln.me{align-items:flex-end}
+.b{max-width:min(82%,460px);line-height:1.36;overflow-wrap:anywhere;padding:9px 16px 10px;border-radius:var(--r-xl);background:color-mix(in srgb,var(--n) 8%,var(--them));user-select:none;cursor:default;position:relative;text-align:left}
+.ln:not(.me) .b{border-bottom-left-radius:var(--r-xs)}
+.me .b{background:var(--n);color:var(--on);border-bottom-right-radius:var(--r-xs)}
+.rx{margin:-6px 10px 0;height:28px;min-width:38px;padding:0 9px;border-radius:var(--r-full);background:var(--sel);box-shadow:0 0 0 2px var(--ground);font-size:var(--t-body);z-index:1;display:grid;place-items:center;position:relative}
+.mail{display:block;width:min(100%,480px);padding:17px 20px 19px;border-radius:var(--r-xl);background:var(--paper)}
+.mt{display:flex;align-items:center;gap:6px;color:var(--mut);font-size:var(--t-small)}
+.mt time{margin-left:auto}
+.mail strong{display:block;font-size:var(--t-title);font-weight:650;letter-spacing:-.015em;margin:9px 0 5px;line-height:1.2}
+.ms{color:var(--mut);line-height:1.45;display:block}
+.more{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--soft);visibility:hidden}
+.more>span{overflow:hidden;display:block}
+[aria-expanded=true]+.more,[aria-expanded=true] .more{grid-template-rows:1fr;visibility:visible}
+.more i{display:block;font-style:normal;padding-top:12px;line-height:1.5}
+.more .ok{display:flex;gap:9px;align-items:center;color:var(--okt);font-weight:600}
+.att{display:flex;gap:11px;align-items:center;margin-top:15px;padding:11px 14px;border-radius:var(--r-m);background:var(--sel)}
+.att b{font-weight:600;display:block;line-height:1.3}.att small{font-size:var(--t-caption);color:var(--mut)}
+.new{align-self:flex-start;font-size:var(--t-small);color:var(--mut);padding:0 0 3px 16px;font-weight:600}
+.foot{margin-top:30px}
+.tabs{display:flex;gap:6px;margin-bottom:8px}
+.pill{display:flex;align-items:center;gap:7px;height:44px;padding:0 15px 0 8px;border-radius:var(--r-full);font-size:var(--t-small);font-weight:600;background:color-mix(in srgb,var(--n) 12%,var(--ground));transition:background-color var(--fast),scale var(--soft)}
+.pill i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--n);color:#fff}
+.pill[aria-pressed=true]{background:var(--n);color:#fff}
+.pill[aria-pressed=true] i{background:#fff;color:var(--n)}
+.cw{height:56px;padding:0 6px 0 20px;gap:6px}
+.cw input{flex:1;height:44px;border:0;background:none;outline:0;font-size:16px}
+.cw input::placeholder{color:var(--mut);opacity:1}
+.cw:has(input:focus-visible){outline:2.5px solid var(--acc);outline-offset:2px}
+.send{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--n);color:#fff;flex:none}
+
+/* 2 Order */
+:root{--swing:calc(3*var(--p) + var(--w) + 110px)}
+.swing{height:var(--swing)}
+#order .wrap{padding-right:var(--four);display:grid;gap:36px}
+@media(min-width:1000px){:root{--swing:calc(3*var(--p) + var(--w) + 220px)}#order .wrap{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(48px,7vw,112px);align-items:center}}
+.pile{display:grid;font-size:var(--t-body);align-items:center}
+.pile>*{grid-area:1/1}
+.three{display:grid;gap:10px}
+.three .mail{width:100%;padding:13px 18px 14px}
+.three .mail strong{margin:4px 0 0;font-size:var(--t-body)}
+.sum{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:8px 0 0 18px;font-size:var(--t-body)}
+.card{display:grid;grid-template-columns:minmax(0,.55fr) minmax(0,1fr);border-radius:var(--r-xl);padding:10px;background:var(--paper)}
+.art{background:var(--slope);border-radius:var(--r-m);display:grid;place-items:end center;min-height:190px;overflow:hidden}
+.art svg{width:100%;height:100%}
+.oi{padding:14px 14px 8px 22px}
+.oi .st{font-size:var(--t-large);font-weight:700;letter-spacing:-.022em;line-height:1.1}
+.oi p{color:var(--mut)}
+.oi .st,.oi h3{color:var(--ink)}
+.oi h3{font-size:var(--t-body);font-weight:650;margin-top:18px}
+.steps{display:flex;margin:20px 4px 12px}
+.steps li{flex:1;height:10px;position:relative}
+.steps li:last-child{flex:0 0 10px}
+.steps li::before{content:"";position:absolute;left:0;top:0;width:10px;height:10px;border-radius:50%;background:var(--l1)}
+.steps li:not(:last-child)::after{content:"";position:absolute;left:14px;right:4px;top:4px;height:2px;background:var(--l1)}
+.link{min-height:44px;color:var(--l1t);font-weight:600}
+@media(max-width:699px){.card{grid-template-columns:minmax(0,1fr)}.art{min-height:0;height:150px}.oi{padding:16px 10px 4px}}
+.stage>.three{display:none}
+.js .open>.three{display:grid}
+.js .open>.card{visibility:hidden}
+
+/* 3 Server */
+#server{overflow-x:clip}
+#server .wrap{padding:var(--sp) var(--four) calc(230px*var(--u) + 110px) 0}
+#server .text{max-width:600px}
+.house{position:absolute;right:calc(var(--w)/2 - 36px*var(--u));bottom:calc(52px*var(--u));width:calc(216px*var(--u));z-index:3}
+@media(min-width:1000px){#server .wrap{padding-bottom:210px}}
+
+.trail{x:calc(var(--w)/var(--u)/-2);width:calc(var(--w)/var(--u))}
+.js .trail:not(.on){visibility:hidden}
+
+/* 4 Security */
+#security{margin-top:-2px;background:var(--slope);padding-bottom:110px}
+:root{--swing1:calc(var(--w) + 60px)}
+.swing1{height:var(--swing1)}
+#security .wrap{padding-left:var(--one)}
+#security h2{max-width:14em}
+.note{margin-top:18px;color:var(--mut)}
+.two{display:grid;gap:44px;margin-top:44px}
+.two h3{font-size:var(--t-heading);font-weight:650;letter-spacing:-.015em}
+.two li{margin-top:16px;max-width:33em;text-wrap:pretty}
+.lockbox{position:relative;border-radius:var(--r-l);overflow:hidden;aspect-ratio:3/3.5;max-height:520px;width:100%;background:var(--card);isolation:isolate;transform:translateZ(0)}
+@media(max-width:380px){#lockbox{aspect-ratio:3/4.1}#locked div{padding-top:26px}#locked b{font-size:var(--t-large)}}
+@media(min-width:700px){:root{--swing1:calc(var(--w) + 120px)}.two{grid-template-columns:1fr 1fr;gap:40px 56px;margin-top:60px}.lockbox{grid-column:1/-1;aspect-ratio:16/10}}
+@media(min-width:1100px){.two{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr);gap:56px}.lockbox{grid-column:auto;aspect-ratio:auto;height:500px;max-height:none}#security{padding-bottom:160px}}
+.side{padding:12px 8px;font-size:var(--t-body);height:100%}
+.sh{display:flex;align-items:center;justify-content:space-between;padding:0 2px 8px 12px;font-size:var(--t-heading);font-weight:700;letter-spacing:-.025em}
+.row{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:var(--r-l)}
+.sh+.row{background:var(--sel)}
+.av{width:44px;height:44px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:600;background:color-mix(in srgb,var(--c) 24%,var(--base));color:light-dark(color-mix(in srgb,var(--c) 58%,#000),color-mix(in srgb,var(--c) 45%,#fff))}
+.av.sq{border-radius:28%}
+.tx{flex:1;display:grid}
+.tx b{font-weight:600}.tx>span{color:var(--mut);font-size:var(--t-small);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.locked{position:absolute;inset:0;transition:opacity var(--base-t),visibility 0s;background:var(--sky)}
+.locked>svg{position:absolute;inset:0;width:100%;height:100%}
+.locked div{position:absolute;inset:0;padding:34px 24px;display:flex;flex-direction:column;align-items:center;text-align:center;color:var(--ink)}
+.locked b{font-size:28px;font-weight:700;letter-spacing:-.022em;line-height:1.1}
+.locked p{margin:8px 0 18px;max-width:20em;font-size:var(--t-body);line-height:1.42}
+.free .locked{opacity:0;visibility:hidden;transition:opacity var(--base-t),visibility 0s var(--base-t)}
+
+/* 5 Systems: every lane carries one row */
+#download{padding:96px 0 0}
+#download .wrap{padding-left:var(--one)}
+.sys{margin-top:36px}
+.sys li{padding:30px var(--four) calc(var(--w)/2 + 16px) 0}
+.sys h3{font-size:clamp(24px,3.4vw,46px);font-weight:650;letter-spacing:-.03em;line-height:1.1}
+.sys p{color:var(--mut);font-size:var(--t-body)}
+@media(min-width:700px){#download{padding-top:150px}.sys li{padding-top:44px;display:flex;align-items:baseline;justify-content:space-between;gap:24px}.sys p{font-size:var(--t-title)}}
+.join{height:calc(6*var(--p) + 90px)}
+
+/* 6 Source */
+#source{padding:20px 0 150px}
+#source .wrap{padding-right:var(--four)}
+#source .text{max-width:760px}
+#source .btn{margin-top:28px}
+
+/* 7 End */
+.end{background:var(--sky)}
+.edge{position:absolute;left:0;bottom:calc(100% - 1px);width:100%;height:clamp(50px,8vw,120px);z-index:0}
+.dusk{height:max(94svh,640px)}
+.dusk .wrap{padding:60px var(--four) 0 0}
+.dusk .text{max-width:620px}
+.dusk .fox{left:36%;translate:-50% 0;bottom:var(--fb2)}
+@media(min-width:700px){.dusk .wrap{padding-top:90px}.dusk .fox{left:58%}}
+footer{margin-top:-2px;position:relative;z-index:3;background:var(--snow);color:var(--onlight);font-size:var(--t-body);padding:18px 0 40px;box-shadow:0 3px var(--snow)}
+footer .wrap{display:grid;gap:8px}
+footer b{font-weight:650;font-size:var(--t-title);letter-spacing:-.015em}
+footer nav{display:flex;flex-wrap:wrap;gap:0 24px}
+footer nav a{display:flex;align-items:center;min-height:44px}
+footer :focus-visible{outline-color:var(--onlight)}
+#privacy p{max-width:44em;margin:4px 0 12px}
+.js #privacy:not(.show){display:none}
+@media(min-width:900px){.low{display:none!important}footer .wrap{grid-template-columns:1fr auto;align-items:baseline}footer .fine{grid-column:1/-1}}
+
+/* Fox: parts turn around their own joints */
+.ear{transition:transform .22s cubic-bezier(.3,0,.2,1)}
+.ear.a{transform-origin:-160px -110px}.ear.b{transform-origin:160px -110px}
+.twitch{transform:rotate(-7deg)}.ear.b.twitch{transform:rotate(7deg)}
+.lid{transition:transform .09s ease-in-out;transform-box:fill-box;transform-origin:center}
+.blink .lid{transform:scaleY(.06)}
+.shut{opacity:0}
+.asleep .lid{opacity:0}.asleep .shut{opacity:1}
+
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,:root,::before,::after{transition:none!important}
+  button:active,.btn:active{scale:none;opacity:.7}
+  .car{display:none}
+}
+@media(prefers-reduced-transparency:reduce){.glass{background:var(--dlg);backdrop-filter:none;-webkit-backdrop-filter:none}}
+</style>
+<noscript><style>
+/* Without script the lanes are plain boxes with round corners. Same colours, same order. */
+noscript{display:contents}
+.nl{position:absolute;border:0 solid;z-index:2;pointer-events:none}
+:root{--rr:calc(var(--w)/2 + 1.8*var(--p));--tb:calc(var(--fb) + .2174*var(--fox));--tl:36%;--tb2:calc(var(--fb2) + .2174*var(--fox));--tl2:38%;--under-fox:calc(var(--fox) + 100px);--under:calc(6*var(--p) + 90px + var(--rr))}
+section,.swing,.swing1{--wl:max(var(--m),calc(50% - 648px))}
+.run,.sys li,.join{position:relative}
+.hero{display:flex}.hero .wrap{display:grid;grid-template-rows:auto auto 1fr}.nx{grid-area:3/1;position:relative;margin-bottom:calc(-1*var(--under-fox))}.lede{grid-area:3/1}
+.foot,.try,.link{display:none!important}.more{grid-template-rows:1fr!important;visibility:visible!important}
+@media(min-width:700px){:root{--tl:70%;--tl2:60%;--under-fox:60px}}
+</style></noscript>
+</head>
+<body>
+<a class="skip" href="#chat"><span lang="de">Zum Inhalt</span><span lang="en">Skip to content</span></a>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <path id="skull" d="M0 -222C100 -222 182 -196 230 -128C270 -70 310 2 312 66C314 130 232 176 166 232C116 274 60 316 0 316C-60 316 -116 274 -166 232C-232 176 -314 130 -312 66C-310 2 -270 -70 -230 -128C-182 -196 -100 -222 0 -222Z"/>
+  <path id="torso" d="M300 420C268 480 248 540 252 610C256 690 268 760 268 892V944H556C616 944 650 892 650 818C650 692 584 640 548 566C526 520 522 474 504 420Z"/>
+  <clipPath id="torso-c"><use href="#torso"/></clipPath>
+  <!-- Fox, the shapes of brand/logo.svg -->
+  <g id="body">
+    <use href="#torso" fill="var(--fur-shade)"/>
+    <path fill="var(--fur-light)" d="M300 420C268 480 248 540 252 610C256 690 268 760 268 892C252 896 240 906 240 922C240 936 250 944 264 944H408C422 944 432 936 432 923C432 910 424 900 412 896C410 830 406 770 424 712C442 656 474 620 478 556C482 510 480 470 466 420Z"/>
+    <path fill="var(--fur-shade)" d="M339 712C344 712 346 724 347 740L350 944H329L331 740C332 724 334 712 339 712Z"/>
+    <path fill="var(--fur-soft)" d="M536 662C606 662 650 736 650 818C650 892 616 944 556 944H470C454 944 444 936 444 922C444 906 456 896 472 896C452 860 440 828 440 790C440 718 476 662 536 662Z"/>
+    <path fill="var(--fur-white)" d="M294 430C276 500 278 556 300 602C318 640 338 672 362 672C392 672 436 616 452 560C464 520 466 476 460 430Z"/>
+    <g clip-path="url(#torso-c)"><use href="#skull" fill="var(--fur-shade)" transform="translate(394 328) rotate(-3) scale(.61)"/></g>
+  </g>
+  <g id="ear-a"><path fill="var(--fur-soft)" d="M-66 -170C-92 -232 -146 -278 -208 -298C-244 -309 -266 -290 -271 -250C-278 -190 -282 -114 -256 -36Z"/><path fill="var(--fur-shade)" d="M-128 -152C-146 -194 -174 -222 -202 -233C-219 -239 -230 -230 -232 -212C-236 -174 -238 -132 -230 -92Z"/></g>
+  <g id="ear-b"><path fill="var(--fur-dim)" d="M66 -170C92 -232 146 -278 208 -298C244 -309 266 -290 271 -250C278 -190 282 -114 256 -36Z"/><path fill="var(--fur-deep)" d="M128 -152C146 -194 174 -222 202 -233C219 -239 230 -230 232 -212C236 -174 238 -132 230 -92Z"/></g>
+  <g id="head">
+    <use href="#skull" fill="var(--fur-shade)"/>
+    <path fill="var(--fur-light)" d="M0 -222C84 -222 162 -190 208 -126C246 -72 280 -4 280 54C280 108 208 152 146 206C100 246 50 292 -6 292C-60 292 -112 268 -164 224C-230 168 -314 130 -312 66C-310 2 -270 -70 -230 -128C-182 -196 -100 -222 0 -222Z"/>
+    <path fill="var(--fur-white)" d="M-6 280C46 280 94 238 140 198C200 146 264 104 264 54C264 26 256 0 246 -22C186 -20 152 44 102 108C64 156 42 180 0 180C-42 180 -64 156 -102 108C-152 44 -200 -20 -272 -22C-284 6 -292 38 -292 64C-292 116 -216 158 -154 210C-104 252 -56 280 -6 280Z"/>
+    <path fill="var(--scene-ink)" d="M0 188C24 188 41 195 41 210C41 228 18 243 0 243C-18 243 -41 228 -41 210C-41 195 -24 188 0 188Z"/>
+  </g>
+  <g id="eyes" fill="var(--scene-ink)"><ellipse cx="-122" cy="34" rx="21" ry="28" transform="rotate(-20 -122 34)"/><ellipse cx="122" cy="34" rx="21" ry="28" transform="rotate(20 122 34)"/></g>
+  <path id="closed" fill="none" stroke="var(--scene-ink)" stroke-width="16" stroke-linecap="round" d="M-153 30A34 34 0 0 0 -93 42M153 30A34 34 0 0 1 93 42"/>
+  <!-- Signs, from docs/design/icons.json -->
+  <symbol id="i-chat" viewBox="0 0 24 24"><path fill="currentColor" d="M12 4.5a7.5 7.5 0 0 0-6.4 11.4L4.6 19.4l3.6-1A7.5 7.5 0 1 0 12 4.5z"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M6.5 6.500h11A2.5 2.5 0 0 1 20 9v6.500a2.5 2.5 0 0 1-2.5 2.500h-11A2.5 2.5 0 0 1 4 15.500V9a2.5 2.5 0 0 1 2.5-2.500zM5.4 7.200L4.2 8.8 12 14.700l7.8-5.9-1.2-1.600L12 12.200z"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3.500l8 4.200v8.600l-8 4.2-8-4.200V7.700zM4 7.700l8 4.3 8-4.300M12 12v8.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.650" stroke-linecap="round"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2.5"/><path d="M8.5 10.500V8a3.5 3.5 0 0 1 7 0v2.5"/></g></symbol>
+</defs></svg>
+
+<header class="bar">
+  <a class="home glass" href="#top"><svg viewBox="-314 -304 628 622" aria-hidden="true"><!-- brand/logo-16.svg --><path fill="#9fb1c8" d="M-66 -170C-92 -232 -146 -278 -208 -298C-244 -309 -266 -290 -271 -250C-278 -190 -282 -114 -256 -36Z"/><path fill="#8297b3" d="M66 -170C92 -232 146 -278 208 -298C244 -309 266 -290 271 -250C278 -190 282 -114 256 -36Z"/><path fill="#8297b3" d="M0 -222C100 -222 182 -196 230 -128C270 -70 310 2 312 66C314 130 232 176 166 232C116 274 60 316 0 316C-60 316 -116 274 -166 232C-232 176 -314 130 -312 66C-310 2 -270 -70 -230 -128C-182 -196 -100 -222 0 -222Z"/><path fill="#d3deeb" d="M0 -222C84 -222 162 -190 208 -126C246 -72 280 -4 280 54C280 108 208 152 146 206C100 246 50 292 -6 292C-60 292 -112 268 -164 224C-230 168 -314 130 -312 66C-310 2 -270 -70 -230 -128C-182 -196 -100 -222 0 -222Z"/><path fill="#fff" d="M-6 280C46 280 94 238 140 198C200 146 264 104 264 54C264 26 256 0 246 -22C186 -20 152 44 102 108C64 156 42 180 0 180C-42 180 -64 156 -102 108C-152 44 -200 -20 -272 -22C-284 6 -292 38 -292 64C-292 116 -216 158 -154 210C-104 252 -56 280 -6 280Z"/><g fill="#111827"><ellipse cx="-122" cy="34" rx="42" ry="52" transform="rotate(-20 -122 34)"/><ellipse cx="122" cy="34" rx="42" ry="52" transform="rotate(20 122 34)"/><path transform="translate(0 -150) scale(1.7)" d="M0 188C24 188 41 195 41 210C41 228 18 243 0 243C-18 243 -41 228 -41 210C-41 195 -24 188 0 188Z"/></g></svg>Melrakki</a>
+  <nav class="tools glass" aria-label="Seite">
+    <a href="#security"><span lang="de">Sicherheit</span><span lang="en">Security</span></a>
+    <a href="#download">Downloads</a>
+    <a href="#source"><span lang="de">Quelltext</span><span lang="en">Source</span></a>
+    <fieldset class="lang"><legend class="sr">Sprache, Language</legend>
+      <label>DE<input type="radio" name="lang" id="lang-de" checked aria-label="Deutsch"></label>
+      <label>EN<input type="radio" name="lang" id="lang-en" aria-label="English"></label>
+    </fieldset>
+    <button class="ib day" id="day" aria-label="Tag oder Nacht" data-en="Day or night"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.500A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.500z"/></svg></button>
+  </nav>
+</header>
+
+<svg id="lanes" aria-hidden="true"></svg>
+
+<main id="top"><span id="en"></span>
+<section class="hero">
+  <div class="land" aria-hidden="true">
+    <svg class="orbs" id="orbs" viewBox="0 0 100 100"><circle class="disc" id="sun" cx="50" cy="50" r="50" fill="var(--sun)"/><circle class="disc" id="moon" cx="50" cy="50" r="38" fill="var(--moon)"/></svg>
+    <svg data-depth=".3" viewBox="0 0 1440 600" preserveAspectRatio="none" style="bottom:-120px;height:calc(var(--fox)*1.16 + var(--rise))"><path fill="var(--hill-far)" d="M0 420C200 420 380 370 560 240C720 124 850 20 1010 20C1160 20 1290 90 1440 170V600H0Z"/></svg>
+    <svg data-depth=".16" viewBox="0 0 1440 400" preserveAspectRatio="none" style="bottom:-60px;height:calc(32svh + 60px)"><path fill="var(--hill-near)" d="M0 150C190 90 400 90 640 130C900 174 1130 150 1440 60V400H0Z"/></svg>
+    <svg viewBox="0 0 1440 200" preserveAspectRatio="none" style="bottom:-1px;height:calc((var(--fb) + .08*var(--fox))/.62)"><path fill="var(--snow)" d="M0 60C220 20 460 30 700 58C880 78 1040 82 1180 70C1290 60 1370 44 1440 30V200H0Z"/></svg>
+    <svg class="front" viewBox="0 0 1440 100" preserveAspectRatio="none" style="bottom:-1px;height:calc(3svh + 26px)"><path fill="var(--ground)" d="M0 70C240 84 460 78 760 60C1010 44 1240 20 1440 34V101H0Z"/></svg>
+  </div>
+  <div class="wrap">
+    <h1>Melrakki Messenger</h1>
+    <div class="run" id="run1"><noscript><i class="nl" style="border-color:var(--lane-1);left:calc(3*var(--p));right:calc(3*var(--p));top:calc(50% + 1.5*var(--p) - var(--w)/2);bottom:0;border-left-width:var(--w);border-top-width:var(--w);border-right-width:var(--w);border-top-left-radius:calc(var(--rr) + 0*var(--p));border-top-right-radius:calc(var(--rr) + 0*var(--p));"></i><i class="nl" style="border-color:var(--lane-2);left:calc(2*var(--p));right:calc(2*var(--p));top:calc(50% + 0.5*var(--p) - var(--w)/2);bottom:0;border-left-width:var(--w);border-top-width:var(--w);border-right-width:var(--w);border-top-left-radius:calc(var(--rr) + 1*var(--p));border-top-right-radius:calc(var(--rr) + 1*var(--p));"></i><i class="nl" style="border-color:var(--lane-3);left:calc(1*var(--p));right:calc(1*var(--p));top:calc(50% + -0.5*var(--p) - var(--w)/2);bottom:0;border-left-width:var(--w);border-top-width:var(--w);border-right-width:var(--w);border-top-left-radius:calc(var(--rr) + 2*var(--p));border-top-right-radius:calc(var(--rr) + 2*var(--p));"></i><i class="nl" style="border-color:var(--lane-4);left:calc(0*var(--p));right:calc(0*var(--p));top:calc(50% + -1.5*var(--p) - var(--w)/2);bottom:0;border-left-width:var(--w);border-top-width:var(--w);border-right-width:var(--w);border-top-left-radius:calc(var(--rr) + 3*var(--p));border-top-right-radius:calc(var(--rr) + 3*var(--p));"></i></noscript></div>
+    <noscript><div class=nx><i class="nl" style="border-color:var(--lane-1);left:calc(3*var(--p));top:0;bottom:0;border-left-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-1);left:var(--tl);right:calc(3*var(--p));top:0;bottom:calc(var(--tb) + 1.5*var(--p) - var(--w)/2);border-right-width:var(--w);border-bottom-width:var(--w);border-bottom-right-radius:calc(var(--rr) + 0*var(--p));"></i><i class="nl" style="border-color:var(--lane-2);left:calc(2*var(--p));top:0;bottom:0;border-left-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-2);left:var(--tl);right:calc(2*var(--p));top:0;bottom:calc(var(--tb) + 0.5*var(--p) - var(--w)/2);border-right-width:var(--w);border-bottom-width:var(--w);border-bottom-right-radius:calc(var(--rr) + 1*var(--p));"></i><i class="nl" style="border-color:var(--lane-3);left:calc(1*var(--p));top:0;bottom:0;border-left-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-3);left:var(--tl);right:calc(1*var(--p));top:0;bottom:calc(var(--tb) + -0.5*var(--p) - var(--w)/2);border-right-width:var(--w);border-bottom-width:var(--w);border-bottom-right-radius:calc(var(--rr) + 2*var(--p));"></i><i class="nl" style="border-color:var(--lane-4);left:calc(0*var(--p));top:0;bottom:0;border-left-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-4);left:var(--tl);right:calc(0*var(--p));top:0;bottom:calc(var(--tb) + -1.5*var(--p) - var(--w)/2);border-right-width:var(--w);border-bottom-width:var(--w);border-bottom-right-radius:calc(var(--rr) + 3*var(--p));"></i></div></noscript>
+    <div class="lede">
+      <p><span lang="de">Deine Chats und E&#8209;Mails in einer App. Was ein Mensch dir schreibt, steht in einer Unterhaltung.</span><span lang="en">Your chats and email in one app. Whatever a person writes to you is in one conversation.</span></p>
+      <p><span lang="de">Melrakki ist in Entwicklung und noch nicht erschienen. Diese Seite zeigt, was für Version&nbsp;0.1.0 geplant ist.</span><span lang="en">Melrakki is in development and has not been released. This page shows what is planned for version&nbsp;0.1.0.</span></p>
+    </div>
+  </div>
+  <svg class="fox" id="fox1" viewBox="150 100 520 860" aria-hidden="true">
+    <ellipse cx="445" cy="944" rx="250" ry="13" fill="var(--snow-shade)"/>
+    <use href="#body"/>
+    <g transform="translate(384 304) rotate(-3) scale(.61)"><g class="ear a"><use href="#ear-a"/></g><g class="ear b"><use href="#ear-b"/></g><use href="#head"/><g class="look"><g class="lid"><use href="#eyes"/></g></g></g>
+  </svg>
+</section>
+
+<section id="chat"><span class="at" id="en-chat"></span><noscript><i class="nl" style="border-color:var(--lane-1);left:calc(var(--wl) + 3*var(--p));top:0;bottom:0;border-left-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-2);left:calc(var(--wl) + 2*var(--p));top:0;bottom:0;border-left-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-3);left:calc(var(--wl) + 1*var(--p));top:0;bottom:0;border-left-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-4);left:calc(var(--wl) + 0*var(--p));top:0;bottom:0;border-left-width:var(--w);"></i></noscript><div class="wrap">
+  <div class="text">
+    <h2><span lang="de">Ein Mensch, eine Unterhaltung</span><span lang="en">One person, one conversation</span></h2>
+    <p><span lang="de">Lena schreibt über WhatsApp und schickt den Vertrag per E&#8209;Mail. In Melrakki steht beides beieinander. Die Linie am Rand zeigt, woher eine Nachricht kam und welchen Weg deine Antwort nimmt.</span><span lang="en">Lena writes on WhatsApp and sends the contract by email. In Melrakki both sit together. The line at the edge shows where a message came from and which way your reply will go.</span></p>
+    <p class="try"><span lang="de">Öffne die Mail oder schreib eine Antwort. Tippe doppelt auf eine Nachricht, um ein Herz zu setzen.</span><span lang="en">Open the mail or write a reply. Double-tap a message to add a heart.</span></p>
+  </div>
+  <div class="talk">
+    <div class="who glass"><span class="av" style="--c:#e8674f" aria-hidden="true">LB</span><span><b>Lena Brandt</b><small><span lang="de">WhatsApp und E&#8209;Mail</span><span lang="en">WhatsApp and email</span></small></span></div>
+    <div class="msgs" id="msgs" role="log" aria-live="off" aria-label="Beispiel einer Unterhaltung" data-en="Example conversation">
+      <div class="ln" data-lane="1" data-sign="chat"><div class="b"><span lang="de">Hast du den Mietvertrag schon gesehen?</span><span lang="en">Have you seen the lease yet?</span></div></div>
+      <div class="ln gap me" data-lane="1"><div class="b"><span lang="de">Noch nicht, schickst du ihn mir?</span><span lang="en">Not yet, can you send it?</span></div></div>
+      <div class="ln gap" data-lane="2" data-sign="mail"><button class="mail" id="lease" aria-expanded="false">
+        <span class="mt"><svg width="14" height="14" aria-hidden="true"><use href="#i-mail"/></svg><span lang="de">Verschlüsselte Mail</span><span lang="en">Encrypted mail</span><time>17:48</time></span>
+        <strong><span lang="de">Entwurf Mietvertrag</span><span lang="en">Draft lease</span></strong>
+        <span class="ms"><span lang="de">Hier der Entwurf vom Vermieter. Schau dir bitte Paragraf 4 an.</span><span lang="en">Here is the landlord’s draft. Please look at section 4.</span></span>
+        <span class="more"><span><i><span lang="de">Da geht es um die Nebenkosten. Die Pauschale kommt mir hoch vor. Wenn für dich alles passt, unterschreiben wir am Freitag.</span><span lang="en">It covers the running costs. The flat rate looks high to me. If you are happy with the rest, we sign on Friday.</span></i><i class="ok"><svg width="18" height="18" aria-hidden="true"><use href="#i-lock"/></svg><span lang="de">Mit OpenPGP verschlüsselt und signiert</span><span lang="en">Encrypted and signed with OpenPGP</span></i></span></span>
+        <span class="att"><svg width="26" height="32" viewBox="0 0 26 32" aria-hidden="true"><path fill="var(--fur-light)" d="M4 0H17L26 9V28A4 4 0 0 1 22 32H4A4 4 0 0 1 0 28V4A4 4 0 0 1 4 0Z"/><path fill="var(--fur-dim)" d="M17 0L26 9H20A3 3 0 0 1 17 6Z"/><path stroke="var(--fur-deep)" stroke-width="2" stroke-linecap="round" d="M6 15H20M6 20H20M6 25H14"/></svg><span><b><span lang="de">Mietvertrag.pdf</span><span lang="en">Lease.pdf</span></b><small>212 KB</small></span></span>
+      </button></div>
+      <div class="ln gap" data-lane="1" data-sign="chat"><div class="b"><span lang="de">Bin um sieben da</span><span lang="en">I’ll be there at seven</span></div></div>
+    </div>
+    <form class="foot" id="write" autocomplete="off">
+      <div class="tabs" role="group" aria-label="Weg der Antwort" data-en="Where to reply">
+        <button type="button" class="pill" style="--n:var(--wa)" aria-pressed="true" data-way="1"><i><svg width="13" height="13" aria-hidden="true"><use href="#i-chat"/></svg></i>WhatsApp</button>
+        <button type="button" class="pill" style="--n:var(--l2)" aria-pressed="false" data-way="2"><i><svg width="13" height="13" aria-hidden="true"><use href="#i-mail"/></svg></i><span lang="de">Mietvertrag</span><span lang="en">Lease</span></button>
+      </div>
+      <div class="cw glass" id="cw" style="--n:var(--wa)"><input id="draft" maxlength="200" aria-label="Nachricht" data-en="Message" placeholder="Nachricht über WhatsApp"><button class="send" aria-label="Senden" data-en="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5.500M6.5 11L12 5.500l5.5 5.5"/></svg></button></div>
+    </form>
+  </div>
+</div></section>
+
+<section id="order"><div class="swing" id="run2" style="position:relative"><noscript><i class="nl" style="border-color:var(--lane-1);left:calc(var(--wl) + 3*var(--p));right:50%;top:0;bottom:calc(50% + 1.5*var(--p) - var(--w)/2);border-left-width:var(--w);border-bottom-width:var(--w);border-bottom-left-radius:calc(var(--rr) + 0*var(--p));"></i><i class="nl" style="border-color:var(--lane-1);left:50%;right:calc(var(--wl) + 0*var(--p));top:calc(50% + -1.5*var(--p) - var(--w)/2);bottom:0;border-top-width:var(--w);border-right-width:var(--w);border-top-right-radius:calc(var(--rr) + 3*var(--p));"></i><i class="nl" style="border-color:var(--lane-2);left:calc(var(--wl) + 2*var(--p));right:50%;top:0;bottom:calc(50% + 0.5*var(--p) - var(--w)/2);border-left-width:var(--w);border-bottom-width:var(--w);border-bottom-left-radius:calc(var(--rr) + 1*var(--p));"></i><i class="nl" style="border-color:var(--lane-2);left:50%;right:calc(var(--wl) + 1*var(--p));top:calc(50% + -0.5*var(--p) - var(--w)/2);bottom:0;border-top-width:var(--w);border-right-width:var(--w);border-top-right-radius:calc(var(--rr) + 2*var(--p));"></i><i class="nl" style="border-color:var(--lane-3);left:calc(var(--wl) + 1*var(--p));right:50%;top:0;bottom:calc(50% + -0.5*var(--p) - var(--w)/2);border-left-width:var(--w);border-bottom-width:var(--w);border-bottom-left-radius:calc(var(--rr) + 2*var(--p));"></i><i class="nl" style="border-color:var(--lane-3);left:50%;right:calc(var(--wl) + 2*var(--p));top:calc(50% + 0.5*var(--p) - var(--w)/2);bottom:0;border-top-width:var(--w);border-right-width:var(--w);border-top-right-radius:calc(var(--rr) + 1*var(--p));"></i><i class="nl" style="border-color:var(--lane-4);left:calc(var(--wl) + 0*var(--p));right:50%;top:0;bottom:calc(50% + -1.5*var(--p) - var(--w)/2);border-left-width:var(--w);border-bottom-width:var(--w);border-bottom-left-radius:calc(var(--rr) + 3*var(--p));"></i><i class="nl" style="border-color:var(--lane-4);left:50%;right:calc(var(--wl) + 3*var(--p));top:calc(50% + 1.5*var(--p) - var(--w)/2);bottom:0;border-top-width:var(--w);border-right-width:var(--w);border-top-right-radius:calc(var(--rr) + 0*var(--p));"></i></noscript></div><noscript><i class="nl" style="border-color:var(--lane-1);right:calc(var(--wl) + 0*var(--p));top:var(--swing);bottom:0;border-right-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-2);right:calc(var(--wl) + 1*var(--p));top:var(--swing);bottom:0;border-right-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-3);right:calc(var(--wl) + 2*var(--p));top:var(--swing);bottom:0;border-right-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-4);right:calc(var(--wl) + 3*var(--p));top:var(--swing);bottom:0;border-right-width:var(--w);"></i></noscript><div class="wrap">
+  <div class="text">
+    <h2><span lang="de">Drei Mails, eine Bestellung</span><span lang="en">Three mails, one order</span></h2>
+    <p><span lang="de">Bestätigung, Versand, Zustellung: Melrakki erkennt Mails, die zusammengehören, und schlägt eine Karte vor. Du entscheidest. Die Mails bleiben erhalten.</span><span lang="en">Confirmed, shipped, delivered: Melrakki notices mails that belong together and suggests a card. You decide. The mails are kept.</span></p>
+  </div>
+  <div class="pile stage" id="pile">
+    <div class="three">
+      <div class="mail" data-lane="4" data-sign="mail"><span class="mt"><span lang="de">Laden am Hafen</span><span lang="en">Harbour Store</span><time><span lang="de">Mo</span><span lang="en">Mon</span> 09:14</time></span><strong><span lang="de">Danke für deine Bestellung</span><span lang="en">Thank you for your order</span></strong></div>
+      <div class="mail" data-lane="4" data-sign="mail"><span class="mt"><span lang="de">Laden am Hafen</span><span lang="en">Harbour Store</span><time><span lang="de">Mo</span><span lang="en">Mon</span> 18:40</time></span><strong><span lang="de">Dein Paket ist unterwegs</span><span lang="en">Your parcel is on its way</span></strong></div>
+      <div class="mail" data-lane="4" data-sign="mail"><span class="mt"><span lang="de">Laden am Hafen</span><span lang="en">Harbour Store</span><time>11:26</time></span><strong><span lang="de">Dein Paket ist da</span><span lang="en">Your parcel has arrived</span></strong></div>
+      <div class="sum"><span lang="de">Diese Mails gehören zu einer Bestellung.</span><span lang="en">These mails belong to one order.</span><button class="btn" id="join"><span lang="de">Zusammenfassen</span><span lang="en">Combine</span></button></div>
+    </div>
+    <article class="card" id="card" data-lane="4" data-sign="box">
+      <div class="art" aria-hidden="true"><svg viewBox="0 0 200 180" preserveAspectRatio="xMidYMax slice"><path fill="var(--snow)" d="M0 148C60 138 130 138 200 150V180H0Z"/><g id="cup"><path fill="none" stroke="var(--fur-shade)" stroke-width="9" d="M96 98H104A15 15 0 0 1 104 128H94"/><path fill="var(--fur-white)" d="M36 82H98V140A14 14 0 0 1 84 154H50A14 14 0 0 1 36 140Z"/><path fill="var(--fur-soft)" d="M72 82H98V140A14 14 0 0 1 84 154H66A14 14 0 0 0 72 140Z"/><rect x="33" y="77" width="68" height="9" rx="4.5" fill="var(--si)"/></g><use href="#cup" x="66" y="8"/></svg></div>
+      <div class="oi"><p class="st"><span lang="de">Zugestellt</span><span lang="en">Delivered</span></p><p><span lang="de">Heute um 11:26, Haustür</span><span lang="en">Today at 11:26, front door</span></p><h3><span lang="de">Emaillebecher, 2 Stück</span><span lang="en">Enamel mugs, set of 2</span></h3><p><span lang="de">24,00 €</span><span lang="en">€24.00</span></p><ol class="steps" aria-hidden="true"><li></li><li></li><li></li><li></li></ol><button class="link" id="split"><span lang="de">3 Mails ansehen</span><span lang="en">Show 3 mails</span></button></div>
+    </article>
+  </div>
+</div></section>
+
+<section id="server"><noscript><i class="nl" style="border-color:var(--lane-4);right:calc(var(--wl) + 2*var(--p));width:calc(var(--p) + var(--w));top:0;height:calc(0*var(--ms) + var(--sp) + 12px + var(--p) + var(--w)/2);border-left-width:var(--w);border-bottom-width:var(--w);border-bottom-left-radius:calc(var(--p) + var(--w)/2);"></i><i class="nl" style="border-color:var(--lane-3);right:calc(var(--wl) + 1*var(--p));width:calc(var(--p) + var(--w));top:0;height:calc(1*var(--ms) + var(--sp) + 12px + var(--p) + var(--w)/2);border-left-width:var(--w);border-bottom-width:var(--w);border-bottom-left-radius:calc(var(--p) + var(--w)/2);"></i><i class="nl" style="border-color:var(--lane-2);right:calc(var(--wl) + 0*var(--p));width:calc(var(--p) + var(--w));top:0;height:calc(2*var(--ms) + var(--sp) + 12px + var(--p) + var(--w)/2);border-left-width:var(--w);border-bottom-width:var(--w);border-bottom-left-radius:calc(var(--p) + var(--w)/2);"></i><i class="nl" style="border-color:var(--lane-1);right:calc(var(--wl) + 0*var(--p));top:0;bottom:0;border-right-width:var(--w);"></i></noscript>
+  <div class="land" aria-hidden="true">
+    <svg data-near=".12" viewBox="0 0 1440 500" preserveAspectRatio="none" style="bottom:-50px;height:calc(300px*var(--u) + 90px)"><path fill="var(--hill-near)" d="M0 420C240 400 480 330 760 220C960 142 1120 96 1270 110C1350 118 1400 140 1440 160V500H0Z"/></svg>
+    <svg viewBox="0 0 1440 200" preserveAspectRatio="none" style="bottom:-1px;height:calc(120px*var(--u))"><path fill="var(--slope)" d="M0 150C260 170 520 160 800 124C1000 98 1180 84 1440 92V200H0Z"/></svg>
+  </div>
+  <div class="wrap">
+    <div class="text">
+      <h2><span lang="de">Deine Chats laufen auf deinem Server zusammen</span><span lang="en">Your chats come together on your own server</span></h2>
+      <p><span lang="de">Melrakki baut auf Matrix auf, einem offenen Standard für Nachrichten. Für WhatsApp, Signal, Telegram, Instagram und Messenger brauchst du einen eigenen Matrix-Server mit Brücken. Das sind kleine Programme, die diese Dienste anbinden. Eine Anleitung dazu ist geplant.</span><span lang="en">Melrakki builds on Matrix, an open standard for messaging. For WhatsApp, Signal, Telegram, Instagram and Messenger you need your own Matrix server with bridges, small programs that connect these services. A guide is planned.</span></p>
+      <p><span lang="de">Brücken sind inoffiziell. Ein Dienst kann dein Konto deshalb sperren. Melrakki warnt dich davor, verhindern kann es das nicht. E&#8209;Mails holt die App direkt aus deinem Postfach.</span><span lang="en">Bridges are unofficial, so a service may block your account. Melrakki warns you about this but cannot prevent it. Email comes straight from your mailbox to the app.</span></p>
+    </div>
+    <svg class="house" id="house" viewBox="-180 -150 216 156" aria-hidden="true">
+      <rect x="-15" y="-146" width="30" height="60" rx="3" fill="var(--fur-deep)"/><rect x="-15" y="-146" width="13" height="60" rx="3" fill="var(--fur-soft)"/><rect x="-19" y="-150" width="38" height="10" rx="5" fill="var(--fur-white)"/>
+      <path fill="var(--fur-shade)" d="M-84 -66H24V4H-84Z"/>
+      <path fill="var(--fur-light)" d="M-162 4V-62L-122 -110L-80 -62V4Z"/>
+      <path fill="var(--fur-white)" stroke="var(--fur-white)" stroke-width="10" stroke-linejoin="round" d="M-122 -112H-14L28 -60H-80Z"/>
+      <path fill="none" stroke="var(--fur-soft)" stroke-width="10" stroke-linecap="round" d="M-171 -56L-124 -112"/>
+      <rect x="-136" y="-50" width="30" height="54" rx="4" fill="var(--scene-ink)"/>
+      <rect x="-62" y="-40" width="26" height="24" rx="3" fill="var(--sun)"/><rect x="-24" y="-40" width="26" height="24" rx="3" fill="var(--sun)"/>
+      <!-- the snow in front of the walls, and the lane that leaves the house over it -->
+      <path fill="var(--slope)" d="M-164 -6C-120 -7.500 -40 -8 26 -6.500V6H-164Z"/><rect class="trail" y="-8" height="14.500" fill="var(--lane-1)"/>
+    </svg>
+  </div>
+</section>
+
+<section id="security"><span class="at" id="en-security"></span><div class="swing1" id="run3" style="position:relative"><noscript><i class="nl" style="border-color:var(--lane-1);left:50%;right:calc(var(--wl) + 0*var(--p));top:0;bottom:calc(50% + 0*var(--p) - var(--w)/2);border-right-width:var(--w);border-bottom-width:var(--w);border-bottom-right-radius:calc(var(--rr) + 0*var(--p));"></i><i class="nl" style="border-color:var(--lane-1);left:calc(var(--wl) + 0*var(--p));right:50%;top:calc(50% + 0*var(--p) - var(--w)/2);bottom:0;border-left-width:var(--w);border-top-width:var(--w);border-top-left-radius:calc(var(--rr) + 0*var(--p));"></i></noscript></div><noscript><i class="nl" style="border-color:var(--lane-1);left:calc(var(--wl) + 0*var(--p));top:calc(100% - 100% + var(--swing1));bottom:0;border-left-width:var(--w);"></i></noscript><div class="wrap">
+  <h2><span lang="de">Was Melrakki schützt und was nicht</span><span lang="en">What Melrakki protects and what it can’t</span></h2>
+  <p class="note"><span lang="de">So ist es für Version&nbsp;0.1.0 geplant.</span><span lang="en">This is the plan for version&nbsp;0.1.0.</span></p>
+  <div class="two">
+    <div class="lockbox" id="lockbox">
+      <div class="side" id="side" aria-label="Beispiel der Chatliste" data-en="Example chat list" role="group">
+        <div class="sh">Melrakki<button class="ib" id="lock" aria-label="Sperren" data-en="Lock"><svg width="20" height="20" aria-hidden="true"><use href="#i-lock"/></svg></button></div>
+        <div class="row"><span class="av" style="--c:#e8674f" aria-hidden="true">LB</span><span class="tx"><b>Lena Brandt</b><span lang="de">Bin um sieben da</span><span lang="en">I’ll be there at seven</span></span></div>
+        <div class="row"><span class="av" style="--c:#5f9a4f" aria-hidden="true">MY</span><span class="tx"><b>Mira Yılmaz</b><span lang="de">Ich bringe das Raclette mit</span><span lang="en">I’m bringing the raclette</span></span></div>
+        <div class="row"><span class="av sq" style="--c:#e08a1e" aria-hidden="true"><svg width="22" height="22"><use href="#i-box"/></svg></span><span class="tx"><b><span lang="de">Laden am Hafen</span><span lang="en">Harbour Store</span></b><span lang="de">Zugestellt: Emaillebecher</span><span lang="en">Delivered: enamel mugs</span></span></div>
+        <div class="row"><span class="av" style="--c:#2f87b0" aria-hidden="true">JW</span><span class="tx"><b>Jonas Weber</b><span lang="de">Perfekt, danke dir</span><span lang="en">Perfect, thank you</span></span></div>
+        <div class="row"><span class="av sq" style="--c:#777d8a" aria-hidden="true"><svg width="22" height="22"><use href="#i-mail"/></svg></span><span class="tx"><b><span lang="de">Stadtwerke</span><span lang="en">City Utilities</span></b><span lang="de">Rechnung Dezember, 64,20 €</span><span lang="en">Invoice for December, €64.20</span></span></div>
+      </div>
+      <div class="locked" id="locked">
+        <!-- brand/scenes/locked.svg, cut below its moon -->
+        <svg viewBox="150 292 900 608" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+          <path fill="var(--hill-far)" d="M0 590C150 520 330 480 520 520C760 570 960 640 1200 560V900H0Z"/><path fill="var(--hill-near)" d="M0 690C190 610 420 560 640 590C860 620 1000 700 1200 690V900H0Z"/><path fill="var(--snow)" d="M0 762C220 730 420 736 620 752C840 770 1020 776 1200 756V900H0Z"/><ellipse cx="602" cy="794" rx="172" ry="7" fill="var(--snow-shade)"/>
+          <g transform="translate(364.5 597) scale(.92)">
+            <clipPath id="z-body"><path id="z-b" d="M316 213H236A210 210 0 0 1 160 199C150 176 130 150 130 130C132 62 184 14 276 14C372 14 436 44 436 93A120 120 0 0 1 316 213Z"/></clipPath>
+            <g clip-path="url(#z-body)"><use href="#z-b" fill="var(--fur-shade)"/><path fill="var(--fur-light)" d="M100 220V0H460V70C400 26 236 30 214 220Z"/><use href="#skull" fill="var(--fur-shade)" transform="translate(178 114) rotate(-7) scale(.29)"/></g>
+            <path fill="var(--fur-soft)" d="M121 213A14 14 0 0 1 121 185H240V213Z"/>
+            <g transform="translate(166 102) rotate(-7) scale(.29)"><use href="#ear-a"/><use href="#ear-b"/><use href="#head"/><use href="#closed"/></g>
+            <clipPath id="z-tail"><path id="z-t" d="M436 93A120 120 0 0 1 316 213H236C196 213 158 203 132 184C124 177 129 169 139 171C172 178 202 172 230 152C254 134 276 124 312 124H380Z"/></clipPath>
+            <clipPath id="z-cast"><path d="M460 30H396C336 40 278 76 278 108C278 132 306 140 330 140H404C424 140 436 126 436 105L460 90Z"/></clipPath>
+            <g clip-path="url(#z-tail)"><use href="#z-t" fill="var(--fur-shade)"/>
+              <g fill="none" stroke-width="19"><g id="z-l"><path class="c1" id="z-1" d="M357.5 90V93A41.5 41.5 0 0 1 316 134.500H236A131.5 131.5 0 0 1 149.3 101.9"/><path class="c2" d="M380.5 90V93A64.5 64.5 0 0 1 316 157.500H236A154.5 154.5 0 0 1 134.1 119.2"/><path class="c3" d="M403.5 90V93A87.5 87.5 0 0 1 316 180.500H236A177.5 177.5 0 0 1 119 136.4"/><path class="c4" d="M426.5 90V93A110.5 110.5 0 0 1 316 203.500H236A200.5 200.5 0 0 1 103.8 153.7"/></g>
+              <g clip-path="url(#z-cast)" stroke="var(--scene-ink)" stroke-opacity=".26"><path d="M357.5 90V93A41.5 41.5 0 0 1 316 134.500H236A131.5 131.5 0 0 1 149.3 101.900M380.5 90V93A64.5 64.5 0 0 1 316 157.500H236M403.5 90V93A87.5 87.5 0 0 1 316 180.500H236M426.5 90V93A110.5 110.5 0 0 1 316 203.500H236"/></g></g></g>
+            <path fill="var(--fur-soft)" clip-path="url(#z-body)" d="M460 30H396C336 40 292 76 292 104C292 120 306 127 330 127H404C424 127 436 114 436 93L460 90Z"/>
+          </g>
+        </svg>
+        <div><b><span lang="de">Melrakki ist gesperrt</span><span lang="en">Melrakki is locked</span></b><p><span lang="de">Deine Nachrichten liegen verschlüsselt auf diesem Gerät.</span><span lang="en">Your messages are stored encrypted on this device.</span></p><button class="btn day" id="open"><span lang="de">Entsperren</span><span lang="en">Unlock</span></button></div>
+      </div>
+    </div>
+    <div><h3><span lang="de">Geschützt</span><span lang="en">Protected</span></h3><ul>
+      <li><span lang="de">Neue Chats sind ab der ersten Nachricht verschlüsselt.</span><span lang="en">New chats are encrypted from the first message.</span></li>
+      <li><span lang="de">Nachrichten, Mails und Schlüssel speichert Melrakki auf dem Gerät nur verschlüsselt. Du entsperrst sie mit Gesicht, Finger, Passwort oder Wiederherstellungsschlüssel.</span><span lang="en">Messages, mails and keys are stored on the device in encrypted form only. You unlock them with your face, finger, password or recovery key.</span></li>
+      <li><span lang="de">Mails führen keine Skripte aus. Fremde Bilder lädt Melrakki erst, wenn du es willst. OpenPGP ist eingebaut.</span><span lang="en">Mails run no scripts. Melrakki loads remote images only when you ask for them. OpenPGP is built in.</span></li>
+      <li><span lang="de">Für die Verschlüsselung nutzt Melrakki nur bewährte, öffentliche Bibliotheken. Nutzungsdaten sammelt es nicht.</span><span lang="en">For encryption Melrakki uses only established public libraries. It collects no usage data.</span></li>
+    </ul></div>
+    <div><h3><span lang="de">Grenzen</span><span lang="en">Limits</span></h3><ul>
+      <li><span lang="de">Eine Brücke entschlüsselt Nachrichten auf deinem Server, um sie weiterzugeben. Solche Chats sind bis zur Brücke gesichert, nicht durchgehend.</span><span lang="en">A bridge decrypts messages on your server to pass them on. Such chats are secured up to the bridge, not from end to end.</span></li>
+      <li><span lang="de">Wer dein Gerät kontrolliert, während Melrakki offen ist, kann mitlesen. Das kann keine App verhindern.</span><span lang="en">Someone who controls your device while Melrakki is open can read along. No app can prevent that.</span></li>
+      <li><span lang="de">Versteckten Text in Mails erkennt Melrakki oft, aber nicht immer.</span><span lang="en">Melrakki spots hidden text in mails often, but not always.</span></li>
+      <li><span lang="de">Unabhängig geprüft ist Melrakki noch nicht. Das ist vor Version&nbsp;1.0 geplant.</span><span lang="en">Melrakki has not been independently reviewed yet. That is planned before version&nbsp;1.0.</span></li>
+    </ul></div>
+  </div>
+</div></section>
+
+<section id="download"><span class="at" id="en-download"></span><noscript><i class="nl" style="z-index:3;border-color:var(--lane-1);left:calc(var(--wl) + 0*var(--p));top:0;height:calc(100% - var(--under));border-left-width:var(--w);"></i></noscript><svg class="edge" viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path fill="var(--ground)" d="M0 34C260 66 520 78 800 56C1060 36 1260 16 1440 40V101H0Z"/></svg><div class="wrap">
+  <div class="text">
+    <h2><span lang="de">Noch gibt es nichts herunterzuladen</span><span lang="en">There is nothing to download yet</span></h2>
+    <p><span lang="de">Version&nbsp;0.1.0 erscheint zuerst als Paket für Debian und Ubuntu. Danach folgen die anderen Systeme.</span><span lang="en">Version&nbsp;0.1.0 will come first as a package for Debian and Ubuntu. The other systems follow.</span></p>
+  </div>
+  <ul class="sys" id="sys">
+    <li><noscript><i class="nl" style="border-color:var(--lane-2);left:calc(0px - var(--one));right:calc(0*var(--p) + 59px);bottom:calc(0px - var(--w)/2);height:calc(var(--rr) + var(--w));border-left-width:var(--w);border-bottom-width:var(--w);border-bottom-left-radius:calc(var(--rr) + 0*var(--p));"></i><i class="nl" style="border-color:var(--lane-2);right:calc(0*var(--p));width:60px;top:calc(100% - var(--w)/2);height:calc(var(--rr) + var(--w));border-top-width:var(--w);border-right-width:var(--w);border-top-right-radius:calc(var(--rr) + 0*var(--p));"></i></noscript><h3>Linux</h3><p><span lang="de">in Entwicklung, kommt zuerst</span><span lang="en">in development, comes first</span></p></li>
+    <li><noscript><i class="nl" style="border-color:var(--lane-2);right:calc(0*var(--p));top:var(--rr);bottom:0;border-right-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-3);left:calc(0px - var(--one));right:calc(1*var(--p) + 59px);bottom:calc(0px - var(--w)/2);height:calc(var(--rr) + var(--w));border-left-width:var(--w);border-bottom-width:var(--w);border-bottom-left-radius:calc(var(--rr) + 0*var(--p));"></i><i class="nl" style="border-color:var(--lane-3);right:calc(1*var(--p));width:60px;top:calc(100% - var(--w)/2);height:calc(var(--rr) + var(--w));border-top-width:var(--w);border-right-width:var(--w);border-top-right-radius:calc(var(--rr) + 0*var(--p));"></i></noscript><h3>macOS</h3><p><span lang="de">in Entwicklung</span><span lang="en">in development</span></p></li>
+    <li><noscript><i class="nl" style="border-color:var(--lane-2);right:calc(0*var(--p));top:0;bottom:0;border-right-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-3);right:calc(1*var(--p));top:var(--rr);bottom:0;border-right-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-4);left:calc(0px - var(--one));right:calc(2*var(--p) + 59px);bottom:calc(0px - var(--w)/2);height:calc(var(--rr) + var(--w));border-left-width:var(--w);border-bottom-width:var(--w);border-bottom-left-radius:calc(var(--rr) + 0*var(--p));"></i><i class="nl" style="border-color:var(--lane-4);right:calc(2*var(--p));width:60px;top:calc(100% - var(--w)/2);height:calc(var(--rr) + var(--w));border-top-width:var(--w);border-right-width:var(--w);border-top-right-radius:calc(var(--rr) + 0*var(--p));"></i></noscript><h3><span lang="de">iPhone und iPad</span><span lang="en">iPhone and iPad</span></h3><p><span lang="de">in Entwicklung</span><span lang="en">in development</span></p></li>
+    <li><noscript><i class="nl" style="border-color:var(--lane-2);right:calc(0*var(--p));top:0;bottom:0;border-right-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-3);right:calc(1*var(--p));top:0;bottom:0;border-right-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-4);right:calc(2*var(--p));top:var(--rr);bottom:0;border-right-width:var(--w);"></i><i class="nl" style="border-color:var(--lane-1);left:calc(0px - var(--one));right:calc(3*var(--p) + 59px);bottom:calc(0px - var(--w)/2);height:calc(var(--rr) + var(--w));border-left-width:var(--w);border-bottom-width:var(--w);border-bottom-left-radius:calc(var(--rr) + 0*var(--p));"></i><i class="nl" style="border-color:var(--lane-1);right:calc(3*var(--p));width:60px;top:calc(100% - var(--w)/2);height:calc(var(--rr) + var(--w));border-top-width:var(--w);border-right-width:var(--w);border-top-right-radius:calc(var(--rr) + 0*var(--p));"></i></noscript><h3><span lang="de">Windows und Android</span><span lang="en">Windows and Android</span></h3><p><span lang="de">in Entwicklung, etwas später</span><span lang="en">in development, a little later</span></p></li>
+  </ul>
+  <div class="join"><noscript><i class="nl" style="border-color:var(--lane-2);right:calc(0*var(--p));top:0;width:calc(var(--p) + var(--w));height:calc(0*(var(--p)*1.7 + 14px) + var(--p) + 40px);border-right-width:var(--w);border-bottom-width:var(--w);border-bottom-right-radius:calc(var(--p) + var(--w)/2);"></i><i class="nl" style="border-color:var(--lane-3);right:calc(1*var(--p));top:0;width:calc(var(--p) + var(--w));height:calc(1*(var(--p)*1.7 + 14px) + var(--p) + 40px);border-right-width:var(--w);border-bottom-width:var(--w);border-bottom-right-radius:calc(var(--p) + var(--w)/2);"></i><i class="nl" style="border-color:var(--lane-4);right:calc(2*var(--p));top:0;width:calc(var(--p) + var(--w));height:calc(2*(var(--p)*1.7 + 14px) + var(--p) + 40px);border-right-width:var(--w);border-bottom-width:var(--w);border-bottom-right-radius:calc(var(--p) + var(--w)/2);"></i><i class="nl" style="border-color:var(--lane-1);right:calc(3*var(--p));top:var(--rr);bottom:-40px;border-right-width:var(--w);"></i></noscript></div>
+</div></section>
+
+<section id="source"><span class="at" id="en-source"></span><noscript><i class="nl" style="border-color:var(--lane-1);right:calc(var(--wl) + 3*var(--p));top:0;bottom:0;border-right-width:var(--w);"></i></noscript><div class="wrap"><div class="text">
+  <h2><span lang="de">Der Quelltext ist offen</span><span lang="en">The source is open</span></h2>
+  <p><span lang="de">Melrakki steht unter der AGPL&#8209;3.0. Du darfst den Quelltext lesen, ändern und weitergeben. Wer eine geänderte Fassung verbreitet oder als Dienst anbietet, muss auch ihren Quelltext offenlegen.</span><span lang="en">Melrakki is licensed under the AGPL&#8209;3.0. You may read, change and share the source. Anyone who distributes a changed version or offers it as a service must publish its source too.</span></p>
+  <a class="btn" href="https://github.com/nurkert/Melrakki-Messenger"><span lang="de">Quelltext auf GitHub</span><span lang="en">Source on GitHub</span></a>
+</div></div></section>
+</main>
+
+<div class="end">
+  <svg class="edge" viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path fill="var(--sky)" d="M0 74C260 20 520 10 800 40C1060 68 1260 66 1440 30V101H0Z"/></svg>
+  <section class="dusk"><noscript><i class="nl" style="border-color:var(--lane-4);right:calc(var(--wl) + 0*var(--p));width:calc(var(--p) + var(--w));top:calc(2*(var(--p)*1.7 + 14px) + 20px - var(--w)/2);bottom:35%;border-top-width:var(--w);border-right-width:var(--w);border-top-right-radius:calc(var(--p) + var(--w)/2);"></i><i class="nl" style="border-color:var(--lane-4);left:var(--tl2);right:calc(var(--wl) + 0*var(--p));top:40%;bottom:calc(var(--tb2) + -1.5*var(--p) - var(--w)/2);border-right-width:var(--w);border-bottom-width:var(--w);border-bottom-right-radius:calc(var(--rr) + 3*var(--p));"></i><i class="nl" style="border-color:var(--lane-3);right:calc(var(--wl) + 1*var(--p));width:calc(var(--p) + var(--w));top:calc(1*(var(--p)*1.7 + 14px) + 20px - var(--w)/2);bottom:35%;border-top-width:var(--w);border-right-width:var(--w);border-top-right-radius:calc(var(--p) + var(--w)/2);"></i><i class="nl" style="border-color:var(--lane-3);left:var(--tl2);right:calc(var(--wl) + 1*var(--p));top:40%;bottom:calc(var(--tb2) + -0.5*var(--p) - var(--w)/2);border-right-width:var(--w);border-bottom-width:var(--w);border-bottom-right-radius:calc(var(--rr) + 2*var(--p));"></i><i class="nl" style="border-color:var(--lane-2);right:calc(var(--wl) + 2*var(--p));width:calc(var(--p) + var(--w));top:calc(0*(var(--p)*1.7 + 14px) + 20px - var(--w)/2);bottom:35%;border-top-width:var(--w);border-right-width:var(--w);border-top-right-radius:calc(var(--p) + var(--w)/2);"></i><i class="nl" style="border-color:var(--lane-2);left:var(--tl2);right:calc(var(--wl) + 2*var(--p));top:40%;bottom:calc(var(--tb2) + 0.5*var(--p) - var(--w)/2);border-right-width:var(--w);border-bottom-width:var(--w);border-bottom-right-radius:calc(var(--rr) + 1*var(--p));"></i><i class="nl" style="border-color:var(--lane-1);left:var(--tl2);right:calc(var(--wl) + 3*var(--p));top:0;bottom:calc(var(--tb2) + 1.5*var(--p) - var(--w)/2);border-right-width:var(--w);border-bottom-width:var(--w);border-bottom-right-radius:calc(var(--rr) + 0*var(--p));"></i></noscript>
+    <div class="land" aria-hidden="true">
+      <svg class="orbs" data-end=".3" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="var(--sun)"/></svg>
+      <svg data-end=".22" viewBox="0 0 1440 600" preserveAspectRatio="none" style="bottom:-70px;height:calc(var(--fox)*1.16 + 150px)"><path fill="var(--hill-far)" d="M0 330C130 330 270 300 420 210C560 126 680 30 840 30C1010 30 1190 170 1440 190V600H0Z"/></svg>
+      <svg data-end=".11" viewBox="0 0 1440 400" preserveAspectRatio="none" style="bottom:-40px;height:calc(25% + 40px)"><path fill="var(--hill-near)" d="M0 90C240 140 470 150 720 110C980 70 1210 60 1440 130V400H0Z"/></svg>
+      <svg viewBox="0 0 1440 120" preserveAspectRatio="none" style="bottom:-1px;height:calc((var(--fb2) + .08*var(--fox))/.67)"><path fill="var(--snow)" d="M0 46C230 16 460 14 720 32C980 50 1210 52 1440 30V121H0Z"/></svg>
+    </div>
+    <div class="wrap"><div class="text">
+      <h2><span lang="de">Melrakki heißt Polarfuchs</span><span lang="en">Melrakki means arctic fox</span></h2>
+      <p><span lang="de">Das Wort ist isländisch. In Finnland erzählt man von einem Fuchs, der mit dem Schweif über den Schnee fegt und so das Nordlicht an den Himmel wirft.</span><span lang="en">The word is Icelandic. In Finland they tell of a fox that sweeps its tail across the snow and so throws the northern lights into the sky.</span></p>
+    </div></div>
+    <svg class="fox asleep" id="fox2" viewBox="150 100 520 860" aria-hidden="true">
+      <ellipse cx="445" cy="944" rx="250" ry="13" fill="var(--snow-shade)"/>
+      <use href="#body"/>
+      <g transform="translate(384 304) rotate(-3) scale(.61)"><g class="ear a"><use href="#ear-a"/></g><g class="ear b"><use href="#ear-b"/></g><use href="#head"/><g class="look"><g class="lid"><use href="#eyes"/></g></g><g class="shut"><use href="#closed"/></g></g>
+    </svg>
+  </section>
+  <footer><div class="wrap">
+    <b>Melrakki Messenger</b>
+    <nav aria-label="Fußzeile" data-en="Footer"><a class="low" href="#security"><span lang="de">Sicherheit</span><span lang="en">Security</span></a><a class="low" href="#download">Downloads</a><a class="low" href="#source"><span lang="de">Quelltext</span><span lang="en">Source</span></a><a href="https://nurkert.de/impressum"><span lang="de">Impressum</span><span lang="en">Imprint</span></a><a href="#privacy" id="priv" aria-controls="privacy"><span lang="de">Datenschutz</span><span lang="en">Privacy</span></a><a href="https://github.com/nurkert/Melrakki-Messenger">GitHub</a></nav>
+    <div id="privacy" class="fine"><span id="en-privacy"></span>
+      <p><span lang="de">Diese Seite setzt keine Cookies, enthält keine Tracker und lädt nichts von anderen Servern nach, auch keine Schriften. Sie speichert nichts in deinem Browser.</span><span lang="en">This page sets no cookies, contains no trackers and loads nothing from other servers, not even fonts. It stores nothing in your browser.</span></p>
+      <p><span lang="de">Veröffentlicht wird sie über GitHub Pages. Wie jeder Webserver sieht GitHub beim Aufruf deine IP&#8209;Adresse und speichert sie aus Sicherheitsgründen.</span><span lang="en">It will be published on GitHub Pages. Like any web server, GitHub sees your IP address when you open the page, and stores it for security purposes.</span></p>
+    </div>
+    <p class="fine"><span lang="de">Alle Namen, Nachrichten und Preise in den Beispielen sind erfunden.</span><span lang="en">All names, messages and prices in the examples are made up.</span></p>
+  </div></footer>
+</div>
+<script>
+// SPDX-License-Identifier: AGPL-3.0-or-later
+{
+const $=q=>document.querySelector(q),all=q=>[...document.querySelectorAll(q)],root=document.documentElement;
+const calm=matchMedia('(prefers-reduced-motion:reduce)'),night=matchMedia('(prefers-color-scheme:dark)');
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+root.classList.add('js');$('#pile').classList.add('open');
+
+/* The two springs of the app, written as easing curves. */
+const spring=(z,resp)=>{const w=2*Math.PI/resp,T=z<1?resp*2.1:resp*1.5,p=[];for(let i=0;i<=40;i++){const t=T*i/40,d=w*Math.sqrt(1-z*z);p.push((i===40?1:z<1?1-Math.exp(-z*w*t)*(Math.cos(d*t)+z*w/d*Math.sin(d*t)):1-(1+w*t)*Math.exp(-w*t)).toFixed(4))}return{duration:T*1000,easing:`linear(${p})`}};
+const SOFT=spring(1,.38),POP=spring(.78,.36);
+root.style.setProperty('--soft',`${SOFT.duration}ms ${SOFT.easing}`);root.style.setProperty('--pop',`${POP.duration}ms ${POP.easing}`);
+const play=(el,frames,o)=>calm.matches?null:el.animate(frames,{fill:'backwards',...SOFT,...o});
+
+/* Geometry. A route is a list of corners; lanes run straight between them and turn with quarter circles. */
+const place=el=>{let x=0,y=0,e=el;while(e){x+=e.offsetLeft;y+=e.offsetTop;e=e.offsetParent}return{l:x,t:y,r:x+el.offsetWidth,b:y+el.offsetHeight,h:el.offsetHeight}};
+function route(c,start,corners,end,lead){
+  let [x,y]=start,s=0;const parts=[],list=[...corners,[...end,0]];
+  list.forEach(([vx,vy,r],i)=>{
+    const dx=Math.sign(vx-x),dy=Math.abs(vx-x)>.5?0:Math.sign(vy-y),ux=dy?0:dx,ax=vx-ux*r,ay=vy-dy*r,len=Math.abs(ax-x)+Math.abs(ay-y);
+    if(len>.01){parts.push({s,len,x,y,x1:ax,y1:ay,down:dy>0});s+=len}
+    x=ax;y=ay;
+    if(r){const n=list[i+1],hx=dy?Math.sign(n[0]-vx):0,hy=dy?0:Math.sign(n[1]-vy),ex=vx+hx*r,ey=vy+hy*r;
+      parts.push({s,len:Math.PI*r/2,x,y,x1:ex,y1:ey,r,sweep:ux*hy-dy*hx>0?1:0,vert:!!dy});s+=Math.PI*r/2;x=ex;y=ey}
+  });
+  const L={c,parts,len:s,cur:-1,d:`M${start[0]} ${start[1]}`+parts.map(p=>p.r?`A${p.r} ${p.r} 0 0 ${p.sweep} ${p.x1} ${p.y1}`:`L${p.x1} ${p.y1}`).join('')};
+  /* When is a point reached? Going down, a lane keeps pace with the page. Across, it borrows a little way before and after. */
+  const K=[],long=parts.map((p,i)=>p.down&&!p.r&&p.len>40?i:-1).filter(i=>i>=0);
+  const across=(a,b)=>{let n=0;for(let i=a;i<b;i++)n+=parts[i].len;return n};
+  if(!long.length)K.push([0,start[1]],[s,Math.max(end[1],start[1]+1)]);
+  long.forEach((i,j)=>{const p=parts[i],prev=j?long[j-1]+1:0,next=long[j+1]??parts.length,
+      give=(n,h)=>clamp(n*.34-h,0,Math.min(300,p.len*.4)),
+      before=j?give(across(prev,i)*.5,0):i&&!lead?give(across(prev,i),0):0,after=i<parts.length-1&&(j<long.length-1||across(i+1,next)>200)?give(across(i+1,next)*.5,0):0;
+    if(!j&&i&&!lead)K.push([0,start[1]]);
+    K.push([p.s,p.y+before],[p.s+p.len,p.y1-after]);p.q=[p.y+before,p.y1-after];
+    if(j===long.length-1&&i<parts.length-1)K.push([s,Math.max(end[1],p.y1-after+1)])});
+  L.K=K;return L}
+const headAt=(L,q)=>{const K=L.K;if(q<=K[0][1])return q<K[0][1]?-1:K[0][0];for(let i=1;i<K.length;i++)if(q<=K[i][1]){const a=K[i-1],b=K[i];return a[0]+(b[0]-a[0])*(q-a[1])/((b[1]-a[1])||1)}return L.len};
+const pointAt=(L,s)=>{s=clamp(s,0,L.len);const p=L.parts.find(p=>s<=p.s+p.len)||L.parts.at(-1),t=(s-p.s)/p.len;if(!p.r)return[p.x+(p.x1-p.x)*t,p.y+(p.y1-p.y)*t];
+  const a=t*Math.PI/2,k=Math.sin(a),m=1-Math.cos(a);return p.vert?[p.x+(p.x1-p.x)*m,p.y+(p.y1-p.y)*k]:[p.x+(p.x1-p.x)*k,p.y+(p.y1-p.y)*m]};
+
+let lanes=[],stops=[],G={},H=0;
+const svg=$('#lanes');
+function build(){
+  const cs=getComputedStyle(root),p=parseFloat(cs.getPropertyValue('--p')),w=parseFloat(cs.getPropertyValue('--w')),W=place($('.hero .wrap')),l=Math.round(W.l),r=Math.round(W.r);
+  const vw=root.clientWidth,wide=vw>=1100,phone=vw<700,r0=wide?64:phone?26:44,rs=wide?46:phone?20:32;
+  const mid=q=>{const b=place($(q));return Math.round((b.t+b.b)/2)},top=q=>place($(q)).t;
+  const fox=q=>{const b=$(q).getBoundingClientRect(),k=b.height/860;return{k,x:b.left+scrollX-150*k,y:b.top+scrollY-100*k}},A=fox('#fox1'),B=fox('#fox2');
+  const tail=(f,i)=>Math.round(f.y+773*f.k)+(i-1.5)*p,left=i=>l+w/2+(3-i)*p,right=i=>r-w/2-i*p,one=l+w/2,two=right(3);
+  const leg=i=>(phone?r-w/2-3*p:Math.round(A.x+650*A.k)+r0)+i*p,y1=mid('#run1'),y2=mid('#run2'),y3=mid('#run3'),rows=all('#sys li').map(e=>place(e).b),end=place($('.end')).t;
+  const lead=i=>[[leg(i),tail(A,i),r0+i*p],[leg(i),y1-(i-1.5)*p,r0+i*p],[left(i),y1-(i-1.5)*p,rs+i*p],[left(i),y2+(i-1.5)*p,rs+i*p],[right(i),y2+(i-1.5)*p,rs+(3-i)*p]],from=(f,i)=>[f.x+553*f.k,tail(f,i)];
+  const step=Math.round(p*1.7+14),hb=$('#house').getBoundingClientRect(),m=Math.round(top('#server .text'))+12,ms=Math.min(parseFloat(cs.getPropertyValue('--ms')),Math.floor((hb.top+scrollY-m-p*3)/2)),base=rows[3]+rs+20,fork=end+(phone?10:30);
+  const first=i=>{const y=m+(3-i)*ms;return[from(A,i),[...lead(i),[right(i),y+p,p]],[right(i-1),y+p]]};
+  const row=j=>[[one,rows[j]-rs],[[one,rows[j],rs],[two+(3-j)*p,rows[j],rs],[two+(3-j)*p,base+j*step+p,p]],[two+(2-j)*p,base+j*step+p]];
+  const last=i=>[[two+(i-1)*p,fork+(i-1)*step],[[two+i*p,fork+(i-1)*step,p],[two+i*p,tail(B,i),r0+i*p]],from(B,i)];
+  const old=lanes;
+  lanes=[route(1,from(A,0),[...lead(0),[right(0),y3,rs],[one,y3,rs],[one,rows[3],rs],[two,rows[3],rs],[two,tail(B,0),r0]],from(B,0),true),
+    route(2,...first(1),true),route(3,...first(2),true),route(4,...first(3),true),route(2,...row(0)),route(3,...row(1)),route(4,...row(2)),route(2,...last(1)),route(3,...last(2)),route(4,...last(3))];
+  lanes.slice(0,4).forEach(L=>L.start=L.K[0][0]);
+  /* Nothing joins a lane before that lane is there. */
+  const at=(L,y,x)=>{const q=L.parts.find(q=>q.down&&!q.r&&Math.abs(q.x-x)<1&&q.y<=y+1&&q.y1>=y-1);return q?q.s+y-q.y:L.len};
+  const joins=(i,k)=>{const L=lanes[i],e=L.parts.at(-1);L.to=[lanes[k],at(lanes[k],e.y1,e.x1),L.len-Math.PI*p/2]},leaves=(i,k)=>{const f=lanes[i].parts[0];lanes[i].of=[lanes[k],at(lanes[k],f.y,f.x)]};
+  joins(1,0);joins(2,1);joins(3,2);joins(6,0);joins(5,6);joins(4,5);for(const i of[4,5,6,7])leaves(i,0);leaves(8,7);leaves(9,8);
+  const exit=Math.round(hb.bottom+scrollY);lanes[0].exit=at(lanes[0],exit,right(0));
+  const height=Math.round(place($('.end')).b);
+  G={vw,vh:innerHeight,tops:all('section').map(e=>place(e).t),height,max:height-innerHeight,server:place($('#server')).b,eye:[A.x+384*A.k,A.y+320*A.k],hero:place($('.hero')).b,A,B};
+
+  /* Messages hang on their lane, like in the app: a stop on the lane and a thin line to the message. */
+  const merged=!$('#pile').classList.contains('open'),dot=Math.max(2.5,w*.27),car=Math.min(13,p-w/2);
+  stops=all('[data-lane]').filter(e=>!e.closest('#pile')||(e.id==='card')===merged).map(el=>{
+    const L=lanes[el.dataset.lane-1],inner=el.querySelector(':scope>.b,:scope>.mail')||el,b=place(inner),y=Math.round(b.t+Math.min(b.h/2,26)),part=L.parts.find(q=>q.down&&q.q&&q.y<=y&&q.y1>=y);
+    if(!part)return null;const x=part.x;inner.style.transformOrigin=(b.l>x?'0':'100%')+' 50%';return{el,inner,L,x,y,s:part.s+y-part.y,q:part.q[0]+(part.q[1]-part.q[0])*(y-part.y)/part.len,to:b.l>x?b.l:b.r,sign:el.dataset.sign}}).filter(Boolean);
+  const cast=(f,n)=>`<clipPath id="cast${n}"><use href="#torso" transform="translate(${f.x+17*f.k} ${f.y+2*f.k}) scale(${f.k})"/></clipPath><path class="cast" clip-path="url(#cast${n})" stroke="var(--scene-ink)" stroke-opacity=".26" stroke-width="${w}" d="${[0,1,2,3].map(i=>`M${f.x+560*f.k} ${tail(f,i)}h${130*f.k}`).join('')}"/>`;
+  svg.setAttribute('height',height);
+  svg.innerHTML=stops.map(q=>`<path class="tie c${q.L.c} off" d="M${q.x} ${q.y}H${q.to}"/>`).join('')
+    +[...lanes.keys()].reverse().map(i=>`<path class="l c${lanes[i].c}" d="${lanes[i].d}" stroke-dasharray="${lanes[i].len} ${lanes[i].len+99}"/>`).join('')
+    +cast(A,1)+cast(B,2)
+    +stops.map(q=>`<circle class="stop off" cx="${q.x}" cy="${q.y}" r="${dot}"/>`).join('')
+    +stops.map(q=>q.sign?`<g class="car" style="--n:var(--lane-${q.L.c})" opacity="0"><circle r="${car}"/><use href="#i-${q.sign}" x="${-car*.72}" y="${-car*.72}" width="${car*1.44}" height="${car*1.44}"/></g>`:'').join('');
+  const P=[...svg.querySelectorAll('.l')].reverse();lanes.forEach((L,i)=>{L.el=P[i];L.cur=-9});
+  const T=svg.querySelectorAll('.tie'),C=svg.querySelectorAll('.stop'),R=[...svg.querySelectorAll('.car')];
+  stops.forEach((q,i)=>{q.tie=T[i];q.dot=C[i];if(q.sign)q.car=R.shift()});
+  G.cast=svg.querySelectorAll('.cast');
+  update(performance.now())}
+
+/* One loop for everything that follows the page. It sleeps as soon as nothing moves. */
+const hills=all('[data-depth]').map(el=>({el,k:+el.dataset.depth})),near=all('[data-near]').map(el=>({el,k:+el.dataset.near})),ends=all('[data-end]').map(el=>({el,k:+el.dataset.end})),orbs=$('#orbs'),look=$('#fox1 .look'),sleeper=$('#fox2'),trail=$('.trail');
+const OPEN=1700;let t0=calm.matches||scrollY>innerHeight*.6?-1e9:0,asked=0,eye=[0,0],aim=[0,0];
+const inOut=t=>t<.5?4*t*t*t:1-(2-2*t)**3/2,out=t=>1-(1-t)**4;
+const move=(el,y)=>{y=Math.round(y*10)/10;if(el._y!==y){el._y=y;el.style.transform=y?`translate3d(0,${y}px,0)`:''}};
+function update(now){
+  if(!t0)t0=now;
+  const y=scrollY,t=clamp((now-t0)/OPEN,0,1),opening=t<1,still=calm.matches,rest=G.max-y,line=y+G.vh*(.78+.22*clamp(1-rest/(G.vh*.6),0,1)+.26*clamp(1-y/(G.vh*.6),0,1));H=still?1e9:line;
+  [0,1,2,3,6,5,4,7,8,9].forEach(i=>{const L=lanes[i];let s=still?L.len:Math.max(headAt(L,H),L.start??-1);if(opening&&i<4)s*=inOut(clamp((now-t0-i*40)/(OPEN-120),0,1));
+    if(!still&&L.of)s=Math.min(s,(L.of[0].cur-L.of[1])*3);if(!still&&L.to&&!opening)s=Math.min(s,Math.max(L.start??0,L.to[2]+(L.to[0].cur-L.to[1])*.7));s=Math.round(s*2)/2;if(s===L.cur)return;L.el.style.visibility=s>0?'visible':'hidden';L.el.style.strokeDashoffset=L.len-s;L.cur=s});
+  for(const q of stops){const on=q.L.cur>=q.s;if(q.on!==on||q.held!==q.el.held){if(on&&q.on===false&&!opening&&!q.el.held)play(q.inner,[{transform:'scale(.965)'},{transform:'none'}],POP);q.on=on;q.held=q.el.held;const off=!on||!!q.held;q.dot.classList.toggle('off',off);q.tie.classList.toggle('off',off)}
+    if(q.car){const d=q.q-H,show=d>0&&d<230&&!opening&&!still?clamp((230-d)/40,0,1)*clamp(y/80,0,1):0;if(show){const[a,b]=pointAt(q.L,Math.min(q.s-d*1.9,q.L.cur)),k=clamp(.4+d/40,.4,1);q.car.style.transform=`translate(${a.toFixed(1)}px,${b.toFixed(1)}px) scale(${k.toFixed(2)})`}
+      if(q.shown!==show){q.shown=show;q.car.setAttribute('opacity',show)}}}
+  if(y<G.hero||!G.set){const e=still?1:out(clamp((now-t0)/1300,0,1)),d=still?0:Math.min(y,G.hero);hills.forEach((h,i)=>move(h.el,d*h.k+(1-e)*(90-i*40)));move(orbs,d*.42)}
+  if(!still){near.forEach(h=>move(h.el,clamp((y+G.vh-G.server)*h.k,-50,0)));ends.forEach(h=>move(h.el,clamp((y-G.max)*h.k,-320*h.k,0)))}
+  G.set=1;
+  const home=lanes[0].cur>=lanes[0].len-1&&lanes[9].cur>=lanes[9].len-1;if(G.home!==home){G.home=home;sleeper.classList.toggle('asleep',home);G.cast[1].style.opacity=home?1:0}
+  const out1=lanes[0].cur>=lanes[0].exit;if(G.out!==out1){G.out=out1;trail.classList.toggle('on',out1)}
+  G.cast[0].style.opacity=lanes[3].cur>140*G.A.k?1:0;
+  let gaze=false;for(const i of[0,1]){const d=aim[i]-eye[i];if(Math.abs(d)>.05){eye[i]+=d*.14;gaze=true}}
+  if(gaze)look.style.transform=`translate(${eye[0].toFixed(2)}px,${eye[1].toFixed(2)}px)`;
+  if(opening||gaze)wake()}
+const wake=()=>{if(!asked)asked=requestAnimationFrame(t=>{asked=0;update(t)})};
+addEventListener('scroll',wake,{passive:true});
+new ResizeObserver(()=>{if(G.vw!==root.clientWidth||G.vh!==innerHeight||G.height!==Math.round(place($('.end')).b)||G.talk!==$('#msgs').offsetHeight){G.talk=$('#msgs').offsetHeight;const k=G.talk;build();G.talk=k}}).observe(document.body);
+new ResizeObserver(()=>{if(G.talk!==$('#msgs').offsetHeight){const k=$('#msgs').offsetHeight;build();G.talk=k}}).observe($('#msgs'));
+addEventListener('resize',()=>{build()});
+calm.addEventListener('change',()=>{build()});
+build();
+
+/* The fox: rarely a blink or an ear, eyes towards the pointer. */
+addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||calm.matches||scrollY>G.hero)return;const dx=e.clientX-G.eye[0],dy=e.clientY+scrollY-G.eye[1],n=Math.hypot(dx,dy)||1,f=Math.min(1,n/260);aim=[dx/n*f*11,dy/n*f*8];wake()},{passive:true});
+document.addEventListener('pointerleave',()=>{aim=[0,0];wake()});
+const flick=(el,c,ms)=>{el.classList.add(c);setTimeout(()=>el.classList.remove(c),ms)};
+const life=()=>setTimeout(()=>{if(!document.hidden&&!calm.matches&&scrollY<G.hero-120){const f=$('#fox1');if(Math.random()<.72)flick(f,'blink',120);else flick(f.querySelector(Math.random()<.5?'.ear.a':'.ear.b'),'twitch',190)}life()},3800+Math.random()*5200);
+life();
+
+/* Day and night, German and English */
+$('#day').onclick=()=>{const t=root.dataset.theme,dark=t?t==='dark':night.matches;root.dataset.theme=dark?'light':'dark'};
+const english=()=>$('#lang-en').checked,say=(de,en)=>english()?en:de;
+/* The address holds language and section: #security in German, #en-security in English. */
+const where=()=>{const h=location.hash.slice(1),en=/^en(-|$)/.test(h);return{en,id:(en?h.slice(3):h)||'top'}},link=id=>english()?id==='top'?'#en':'#en-'+id:'#'+id;
+let way=1;const hint=()=>{$('#draft').placeholder=way===1?say('Nachricht über WhatsApp','Message on WhatsApp'):say('Mail zu Mietvertrag','Mail about the lease')};
+function speak(){root.lang=say('de','en');all('[data-en]').forEach(e=>{e.dataset.de??=e.getAttribute('aria-label');e.setAttribute('aria-label',say(e.dataset.de,e.dataset.en))});all('a[href^="#"]').forEach(a=>{a.dataset.to??=a.hash.slice(1);a.setAttribute('href',link(a.dataset.to))});hint()}
+all('[name=lang]').forEach(e=>e.onchange=()=>{const y=scrollY,old=G.tops,i=old.findLastIndex(t=>t<=y+140);speak();build();if(y>40&&i>=0)scrollTo({top:y+G.tops[i]-old[i],behavior:'instant'});try{history.replaceState(null,'',link(where().id))}catch{}});
+if(where().en)$('#lang-en').checked=true;speak();build();
+const privacy=$('#privacy'),priv=$('#priv'),show=on=>{privacy.classList.toggle('show',on);priv.setAttribute('aria-expanded',on)};
+priv.onclick=e=>{const on=!privacy.classList.contains('show');show(on);if(!on)e.preventDefault()};
+addEventListener('hashchange',()=>{const h=where();if(h.id==='privacy')show(true);if(location.hash&&h.en!==english()){$(h.en?'#lang-en':'#lang-de').checked=true;speak();build();document.getElementById(location.hash.slice(1))?.scrollIntoView({behavior:'instant'})}});
+show(where().id==='privacy');
+
+/* The conversation */
+$('#lease').onclick=e=>{const b=e.currentTarget;b.setAttribute('aria-expanded',b.getAttribute('aria-expanded')!=='true')};
+const heart=b=>{const l=b.parentNode,r=l.querySelector('.rx');b.setAttribute('aria-pressed',!r);if(r)r.remove();else{const s=document.createElement('span');s.className='rx';s.textContent='❤️';l.append(s);play(s,[{transform:'scale(.3)'},{transform:'none'}],POP)}};
+const alive=b=>{b.tabIndex=0;b.setAttribute('role','button');b.setAttribute('aria-pressed','false');b.ondblclick=()=>heart(b);b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();heart(b)}}};
+all('.msgs .b').forEach(alive);
+all('.pill').forEach(b=>b.onclick=()=>{way=+b.dataset.way;all('.pill').forEach(x=>x.setAttribute('aria-pressed',x===b));$('#cw').style.setProperty('--n',way===1?'var(--wa)':'var(--l2)');hint();$('#draft').focus({preventScroll:true})});
+const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e},both=(tag,cls,de,en)=>{const e=make(tag,cls);for(const[k,v]of[['de',de],['en',en]]){const s=make('span','',v);s.lang=k;e.append(s)}return e};
+$('#write').onsubmit=e=>{e.preventDefault();const text=$('#draft').value.trim();if(!text)return;$('#draft').value='';
+  const l=make('div','ln gap me');l.dataset.lane=way;let b;
+  if(way===1){b=make('div','b',text);alive(b)}else{b=make('div','mail');const h=both('span','mt','Mail an Lena','Mail to Lena');b.append(h,both('strong','','Re: Entwurf Mietvertrag','Re: Draft lease'),make('span','ms',text))}
+  l.append(b);l.held=!calm.matches;const sent=all('.msgs .sent');if(sent.length>2)sent[0].remove();l.classList.add('sent');$('#msgs').append(l);
+  const from=$('#cw').getBoundingClientRect();build();G.talk=$('#msgs').offsetHeight;
+  const q=stops.find(q=>q.el===l);if(!q)return;
+  if(q.q>H-20)scrollBy({top:q.q-H+90,behavior:calm.matches?'auto':'smooth'});
+  if(calm.matches)return;
+  const to=b.getBoundingClientRect();play(b,[{transform:`translate(${from.left-to.left}px,${from.top-to.top}px)`},{transform:'none'}],POP);
+  const d=document.createElementNS('http://www.w3.org/2000/svg','circle');d.setAttribute('r',q.dot.getAttribute('r'));d.setAttribute('fill','#fff');svg.append(d);
+  const a=d.animate([{transform:`translate(${q.x}px,${place($('#cw')).t+28}px)`},{transform:`translate(${q.x}px,${q.y}px)`}],{duration:300,easing:'cubic-bezier(.33,1,.68,1)',fill:'both'});
+  a.onfinish=a.oncancel=()=>{d.remove();l.held=false;wake()}};
+
+/* The order: mails fly into their card, and back */
+const pile=$('#pile'),card=$('#card');
+const ghost=(el,r)=>{const g=el.cloneNode(true);g.removeAttribute('data-lane');g.inert=true;g.setAttribute('aria-hidden','true');Object.assign(g.style,{position:'fixed',margin:0,left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px',zIndex:5,pointerEvents:'none'});document.body.append(g);return g};
+function fold(join){const mails=all('.three .mail'),rects=mails.map(m=>m.getBoundingClientRect()),art=card.querySelector('.art').getBoundingClientRect();
+  const to=r=>`translate(${art.left+art.width/2-r.left-r.width/2}px,${art.top+art.height/2-r.top-r.height/2}px) scale(.22)`;
+  pile.classList.toggle('open',!join);build();
+  if(!calm.matches){
+    if(join){mails.forEach((m,i)=>{const g=ghost(m,rects[i]);g.animate([{transform:'none',opacity:1},{opacity:1,offset:.45},{transform:to(rects[i]),opacity:0}],{...SOFT,fill:'both',delay:i*45}).onfinish=()=>g.remove()});
+      play(card,[{transform:'scale(.94)',opacity:0},{transform:'none',opacity:1}],{...POP,delay:110});
+      card.querySelectorAll('.steps li').forEach((s,i)=>play(s,[{opacity:0,transform:'scaleX(0)',transformOrigin:'left'},{opacity:1,transform:'none',transformOrigin:'left'}],{delay:330+i*60,duration:300}))}
+    else mails.forEach((m,i)=>play(m,[{transform:to(rects[i]),opacity:0},{transform:'none',opacity:1}],{delay:i*30}))}
+  $(join?'#split':'#join').focus({preventScroll:true})}
+$('#join').onclick=()=>fold(true);$('#split').onclick=()=>fold(false);
+
+/* The lock */
+const lockbox=$('#lockbox'),side=$('#side'),locked=$('#locked');side.inert=true;
+$('#open').onclick=()=>{lockbox.classList.add('free');locked.inert=true;side.inert=false;play(side,[{transform:'scale(.985)'},{transform:'none'}]);$('#lock').focus({preventScroll:true})};
+$('#lock').onclick=()=>{lockbox.classList.remove('free');locked.inert=false;side.inert=true;$('#open').focus({preventScroll:true})};
+}
+</script>
+</body>
+</html>
