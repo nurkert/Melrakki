@@ -36,6 +36,7 @@ jobs:
           chmod +x osv-scanner
           ./osv-scanner scan source --lockfile pubspec.lock
       - run: python3 tool/check_package_age.py
+      - run: python3 tool/vendor.py
 
   linux:
     strategy:

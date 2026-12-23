@@ -1,0 +1,70 @@
+SPDX-License-Identifier: AGPL-3.0-or-later
+Changes to a file of package:matrix 20.0.0, (c) 2019-Present Famedly GmbH.
+
+Box.get, Box.getAll and Box.getAllKeys no longer replace newer cached values
+with what an older query returned. Reported for get and getAll as
+https://github.com/famedly/matrix-dart-sdk/issues/2641
+
+Not covered: a read that overlaps with Box.clear or clearQuickAccessCache can
+still bring an old value back into the cache.
+
+--- a/lib/src/database/sqflite_box.dart
++++ b/lib/src/database/sqflite_box.dart
+@@ -154,10 +154,21 @@
+     final executor = txn ?? boxCollection._db;
+ 
+     final result = await executor.query(name, columns: ['k']);
+-    final keys = result.map((row) => row['k'] as String).toList();
++    final keys = result.map((row) => row['k'] as String).toSet();
+ 
+-    _quickAccessCachedKeys = keys.toSet();
+-    return keys;
++    // Keys may have been written or deleted while the query ran, or in a
++    // transaction that is not committed yet. The cache knows all of them; a
++    // null value means that the key does not exist.
++    for (final entry in _quickAccessCache.entries) {
++      if (entry.value == null) {
++        keys.remove(entry.key);
++      } else {
++        keys.add(entry.key);
++      }
++    }
++
++    _quickAccessCachedKeys = keys;
++    return keys.toList();
+   }
+ 
+   Future<Map<String, V>> getAllValues([Transaction? txn]) async {
+@@ -184,8 +195,8 @@
+     );
+ 
+     final value = result.isEmpty ? null : _fromString(result.single['v']);
+-    _quickAccessCache[key] = value;
+-    return value;
++    // A value written while the query ran is newer than the one just read.
++    return _quickAccessCache.putIfAbsent(key, () => value);
+   }
+ 
+   Future<List<V?>> getAll(List<String> keys, [Transaction? txn]) async {
+@@ -220,10 +231,18 @@
+     // We want to make sure that they values are returnd in the exact same
+     // order than the given keys. That's why we do this instead of just return
+     // `resultMap.values`.
+-    list.addAll(keys.map((key) => resultMap[key]));
++    // Values in the cache are at least as new as the ones just read.
++    for (final entry in resultMap.entries) {
++      _quickAccessCache.putIfAbsent(entry.key, () => entry.value);
++    }
++    list.addAll(
++      keys.map(
++        (key) => _quickAccessCache.containsKey(key)
++            ? _quickAccessCache[key]
++            : resultMap[key],
++      ),
++    );
+ 
+-    _quickAccessCache.addAll(resultMap);
+-
+     return list;
+   }
+ 
