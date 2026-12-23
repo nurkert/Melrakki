@@ -321,9 +321,30 @@ Pattern detection runs on the device. Regexes run on RE2 in linear time, so a cr
 
 **Person.** A person has a random ID and any number of identities: bridge, login and remote user ID; a Matrix ID; or a mail address. Ghost ID, room ID, phone number and name are attributes, not keys. If a bridge replaces a ghost or room, the identity is updated and the link stays.
 
-Suggestions need the same phone number or address from a confirmed bridge or verified mail. The system address book is not read in version 1. The same name never causes a suggestion; it only sorts the manual merge dialog and is marked as not proven. Manual merging is one action from any chat. Every merge shows the identifiers and can be undone. A new identity never becomes the reply channel on its own.
+Suggestions need the same phone number or address from a confirmed bridge or verified mail, or one entry of the system address book that holds both, see below. The same name never causes a suggestion; it only sorts the manual merge dialog and is marked as not proven. Manual merging is one action from any chat. Every merge shows the identifiers and can be undone. A new identity never becomes the reply channel on its own.
 
 Tests: changed WhatsApp IDs, room replacement, two strangers with one name, undoing a merge.
+
+**System address book.** Optional, off until the user turns it on, and nothing depends on it. A phone number and a mail address have nothing in common by themselves; an entry that holds both is the missing link.
+
+- **Asking:** Melrakki explains the use first and lets the system ask only then, at a moment where it helps, such as the first merge. A refusal is not brought up again. If the system lets the user share only some entries, that is enough.
+- **Merging:** "Merge WhatsApp and email of Lena Brandt?" The user confirms one or several at once, sees the identifiers, and can undo it. Nothing merges by itself. If a number or address stands in several entries, as with a family's landline or an office mailbox, there is no suggestion.
+- **Names and pictures:** the entry's name replaces a bare number, and its picture is shown if the user wants. The name a person gave in a service stays visible in the chat info. A name from the address book never confirms who somebody is.
+- **New chat:** the search finds entries and shows the services already known for them. Whether a number is reachable on another service is asked only for that one number after a tap, because the service learns it.
+- **What is read:** names, numbers, mail addresses and pictures, no notes, birthdays or postal addresses. Numbers are compared in international form through an established library.
+- **Where it stays:** in the vault on this device. It is never changed, never uploaded, never handed to a bridge, a model or the agent, and never synced; only merges the user confirmed sync. Turning it off deletes the copy; confirmed merges stay. The workplace profile does not offer it.
+- **Mail:** an entry never replaces the check of the sender. Unverified mail stays marked, also if its address is in the address book.
+
+| System | Source |
+|---|---|
+| iPhone, iPad, Mac | The system's contacts |
+| Android | The system's contacts |
+| Linux | No common interface. GNOME's contacts where present, otherwise an imported vCard file |
+| Windows | Checked at the start of stage 7, otherwise an imported vCard file |
+
+The way for each system, above all inside the Mac and Flatpak sandboxes, is tried out at the start of stage 2. Import of a vCard file works everywhere as the fallback.
+
+Tests: access refused, limited and withdrawn; one number in two entries; numbers with and without country code; a forged mail from a known address; no contact data in requests, logs or synced data.
 
 **Local models.** No core feature depends on one. Models are optional downloads; size and licence are shown first, and only files whose hash is pinned in the signed app are loaded. A system service is used only if it can be forced to stay on the device. A user's own model server needs HTTPS and the same consent per account as a cloud provider. Inference stops and releases its memory when the app locks.
 
@@ -748,10 +769,10 @@ Every release publishes the complete matching source under the same tag. The app
 | **0 Foundation** | Workspace, CI, `brand.yaml` and `ids.yaml` with their checks, neutral domain, threat model, tokens, both languages, action layer, reference server. Prototypes: SQLCipher under the Matrix SDK, key slots, SDK without backup secrets, sync speed, OpenID token with all four bridges, PGP, mail rendering, glass, lanes. Checks: homeserver as a normal process on Apple runners, hosting of the Linux repositories, thread support in the Matrix SDK and the bridges | Pass criteria, including times for first sync and resume, are written down before each prototype starts. Every prototype and check has a written result: go, the fallback named in this plan, or, where none is named, a plan change the maintainer approves before stage 1a |
 | **1a Matrix core** | Sign-in, verification, key backup, vault, lock, encrypted chats, media, voice messages, replies, edits, deletion, reactions, receipts, drafts, read position, pins, local search, shortcuts, palette, ignore and report, muting, local notices while Melrakki runs unlocked | The owner uses it daily for Matrix chats on iPhone, Mac and Linux. The file test finds no plain text |
 | **1b Full chat** | Threads, lanes, polls, stickers, GIFs, location, scheduled messages, link previews, transcription, workplace profile, encrypted sync | Features with a Matrix event are tested between two Melrakki clients and once against Element; local features have their own tests |
-| **2 Bridges** | Four bridges, sign-in through an in-app browser window, on-demand history, server guide, `docs/BRIDGES.md` | Every supported entry passes against the simulated bridge in CI and once by hand. The bot appears only in the chat info |
+| **2 Bridges** | Four bridges, sign-in through an in-app browser window, on-demand history, names from the system address book, server guide, `docs/BRIDGES.md` | Every supported entry passes against the simulated bridge in CI and once by hand. The bot appears only in the chat info |
 | **3a Mail** | Accounts, conversations per sender, sync, reading, writing, search | The acceptance list in section 4 passes. The owner replaces the current mail program for one account for two weeks |
 | **3b PGP and watcher** | OpenPGP, optional new-mail watcher | Mails work with Thunderbird and GnuPG in both directions; all EFAIL tests pass; the watcher's notice arrives at a test gateway without sender or subject. The check on a locked iPhone follows as soon as the Apple account exists, at the latest in stage 5 |
-| **4 Fusion** | People, topics, rules, order cards, classifiers | Fixed, invented sample mails give the expected cards; every merge and rule can be undone |
+| **4 Fusion** | People with suggestions from the system address book, topics, rules, order cards, classifiers | Fixed, invented sample mails give the expected cards; every merge and rule can be undone |
 | **5 Public beta** | Push through the gateway (started as soon as the Apple account exists), website, all Linux packages, beta on iOS, macOS and Linux | Every package installs, updates and is removed cleanly; messages and the watcher's "New mail" reach a locked iPhone as neutral notices |
 | **6 Release 0.1.0** | First public release of everything above. Internal security review, release pipeline, `.deb` files for amd64 and arm64 on GitHub Releases with checksums, SBOM and provenance | The tagged release is built by CI. The `.deb` files downloaded from GitHub install, start, update and are removed cleanly on current Debian stable and the two latest Ubuntu LTS versions. No open high finding. Everything still waiting for the maintainer is listed in the release notes |
 | **Later: 1.0** | External security review, stores | No open high finding |
@@ -793,6 +814,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - AI: interchangeable interface, starting with a local model, cloud only with consent per mail account.
 - Order after the Matrix core: bridges, mail, fusion.
 - People: Melrakki suggests merging, the user confirms.
+- The system address book can be used to suggest merges and show names, if the user turns it on. It stays on the device (2026-12-23; replaces the earlier decision not to read it in version 1). Details in section 5.
 - Languages: English and German at launch. The repository is in English.
 - Design: draft "Melrakki Fluss" approved on 2026-12-22; rules in `DESIGN.md`.
 - Notifications while locked are neutral: no name, no text, because no key is available. Can be loosened per device.
