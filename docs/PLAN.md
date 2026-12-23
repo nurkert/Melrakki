@@ -30,7 +30,7 @@ A Dart workspace of small packages. Dependencies only point inward to `app_core`
 
 Libraries: `matrix` (Famedly) with `vodozemac`, `sqlite3` with SQLCipher, `flutter_secure_storage`, `riverpod`, `re2`, and `enough_mail` (MPL-2.0) behind our own interface, at least 3.0.0 because older versions have serious security bugs. If it fails the stage 3a check (QRESYNC, IDLE, OAuth, large mailboxes, malformed mails), a Rust IMAP and MIME library takes its place.
 
-**UI library:** none off the shelf. forui, shadcn_ui and Material give Melrakki the look of other apps. We build about 25 components of our own on Flutter's primitives for focus, keyboard and screen readers. forui would also need Flutter 3.50; 3.44.8 is installed.
+**UI library:** none off the shelf. forui, shadcn_ui and Material give Melrakki the look of other apps. We build about 25 components of our own on Flutter's primitives for focus, keyboard and screen readers.
 
 ### The name can change
 
@@ -242,6 +242,7 @@ Tests: forged header, wrong server name, two headers, forwarded mail, lookalike 
 ### Rendering and untrusted content
 
 - **Reading view**, the default: strictly sanitized HTML converted into Melrakki's own widgets. No browser engine, same on every platform.
+- **Hidden text** is detected as well as possible, not with certainty; that would take a browser engine. What is not understood is flagged. The source text can be reached from every mail, not only from flagged ones, and the note is never described as proof that a mail without it is clean. Independent attackers test the rules again before release.
 - **Original view** means original layout, not original rights. The platform's web engine shows the sanitized HTML with JavaScript off, a policy that blocks everything, no network, no cookies, temporary storage and no navigation. If an engine cannot enforce this, only the reading view and the source text are offered. Linux offers only the reading view and the source text in 1.0, because no mature engine package exists there; none was tested.
 - **Remote images** are never loaded by a view. After a click Melrakki fetches them itself, without cookies or referrer, and checks type and size.
 - **Encrypted mail** always uses the reading view and never loads remote content, not even after a click. MIME parts are rendered separately, so decrypted text never mixes with foreign HTML.
@@ -253,7 +254,11 @@ The prototype uses synthetic newsletters and hostile mails from the repository p
 
 ### OpenPGP
 
-Melrakki writes no key-validity logic. The chosen library must handle expiry, revocation, key flags, rejection of SHA-1 and MD5 signatures, and refusal of messages without integrity protection. The stage 0 prototype first settles whether Sequoia-PGP (LGPL) can ship in the App Store. If so, it is compared with rPGP plus rpgpie, which its authors call experimental. If not, rPGP plus rpgpie is used and the external review covers it explicitly. The binding is a small, fuzzed Rust crate with high-level calls only.
+Melrakki writes no key-validity logic. The library must handle expiry, revocation, key flags, rejection of SHA-1 and MD5 signatures, and refusal of messages without integrity protection. It is Sequoia-PGP with OpenSSL, used under version 2 of the LGPL. rPGP with rpgpie accepted SHA-1 and MD5 signatures that claimed to be old enough, so it is not used. Before the first store upload the Sequoia project is asked in writing whether it agrees with our reading of its licence.
+
+**Known gap:** GnuPG 2.5 asks for its own message format (packet 20) in keys it makes with default settings. Sequoia cannot read such mails. Melrakki says so plainly and never shows them as damaged; on desktop the installed GnuPG can open them later. Keys made by Melrakki do not ask for this format. Two libraries are not combined, because secret session keys would have to pass between them.
+
+The binding is a small, fuzzed Rust crate with high-level calls only.
 
 New keys are Ed25519/X25519 in v4 format; RSA keys can be imported. A signature is valid only if the key's address matches the From address.
 
@@ -497,7 +502,7 @@ Everything that encrypts, signs, checks signatures, derives keys or creates rand
 | Encrypted database and attachments | SQLCipher |
 | Passphrase to key (Argon2id), wrapping the vault key, random keys, encrypted export file | libsodium, through the Dart package `sodium`. Its binding has a single maintainer, so the version is pinned and known test vectors run in CI |
 | Releasing the device key | The system: Keychain and Secure Enclave, Android Keystore, Windows Hello |
-| OpenPGP | rPGP or Sequoia-PGP, settled in stage 0 |
+| OpenPGP | Sequoia-PGP with OpenSSL |
 | DKIM signatures | An established library, chosen before stage 3a |
 | TLS | Dart's built-in library with the system's trusted certificates |
 | Signing updates and packages | The platform tools, Sparkle (EdDSA) and GnuPG for apt |
@@ -795,6 +800,8 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - Devices are trusted with secrets through a list of full devices, not refused through a mark, because the mark could arrive too late (result of prototype 3).
 - The Matrix SDK loses a message in rare cases after a restart. It is reported as [matrix-dart-sdk #2641](https://github.com/famedly/matrix-dart-sdk/issues/2641). Until it is fixed there, a pinned, tested correction of `Box.get`, `Box.getAll` and `Box.getAllKeys` is carried (2026-12-23).
 - Flutter moves to 3.50.2 before stage 1a, because the current SQLCipher and libsodium packages need it (2026-12-23).
+- Hidden text in mail is detected as well as possible, with the source text on every mail. A 1 MB mail is parsed away from the interface; the interface isolate is blocked for at most 16 ms in 99 % of the passes, measured without a timer, and no frame takes longer than 16 ms to build (result of prototype 7, 2026-12-23).
+- OpenPGP is Sequoia-PGP alone. Mails in the format only GnuPG uses show a clear notice (result of prototype 6, 2026-12-23).
 
 ## 13. Open
 
