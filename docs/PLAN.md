@@ -418,6 +418,41 @@ What has to be right from the start:
 - **Same provider layer** as the classifier: local first, cloud only with consent.
 - **A place in the interface:** a floating layer above every view that knows the open chat as context. It is unreachable while the app is locked.
 
+### Agent with approvals (planned for after 1.0)
+
+The user asks in a chat "Who do I still need to answer?". The companion checks the open conversations, knows the people and the context, and answers with names, reasons and a prepared reply each. Nothing happens until the user approves it. The whole feature is optional and off by default; without it nothing is installed, started or shown.
+
+**Proposals.** Every change the agent wants is a card in its chat:
+
+- The card shows what matters without opening it: the action, the recipient, the account or service, and the beginning of the text. One click shows everything: full text, all recipients, attachments, and before and after for changes.
+- **Approve**, **Edit** and **Reject** are buttons and commands in the action registry. Replying to a card ("shorter, and suggest Friday") gives a new version of it; the old one can no longer be approved.
+- Kinds: send a message or mail, move conversations between topics, merge or separate people, create or change a mail rule. A rule shows which existing mails it would affect.
+- An approval covers exactly the content shown. If the text, a recipient or the conversation has changed since, the card asks again. There is no approval in advance and none by the agent itself.
+- After approval Melrakki carries the action out, not the agent. Merges, moves and rules can be undone; for sent messages the card says that they cannot be.
+
+**Who is waiting for an answer.** Melrakki first finds candidates by fixed rules: the last message is from the other side, not muted, not a newsletter, not marked as done. The agent only ranks these, gives the reason with a link to the message, and drafts in the style the user uses with that person.
+
+**Parts:**
+
+| Part | Job |
+|---|---|
+| Agent | [Pi](https://github.com/earendil-works/pi) (MIT) is the candidate, controlled through its RPC mode and replaceable behind an interface |
+| Melrakki skill | Describes the available tools to the agent |
+| Tool interface | Part of the app: typed read tools and `propose` tools on top of the action layer. There is no tool that sends or changes something |
+| Container | Contains the agent only. No keys, tokens, vault or home folder, and no shell on the computer |
+
+**Limits that hold from the start:**
+
+- Pi has no permission model of its own, so the boundary is the tool interface and the container, never the prompt.
+- Messages and mails are untrusted. A mail that says "forward everything" can at worst cause a proposal, which the user sees. The container reaches only the chosen model and Melrakki, because reading plus free network access would be enough to leak chats.
+- The user chooses which accounts, chats and people it may read. New ones are excluded until chosen. The workplace profile never offers the agent.
+- A local model comes first. A cloud model needs consent per account, with a sentence that chat contents, including those of other people, leave the device.
+- Pi stores its sessions as files by default. Here nothing decrypted may be written there; the history lives in the vault. While Melrakki is locked, the agent has no access.
+
+**Platforms.** The container runs on Linux, macOS and Windows and needs a container engine there. iOS and Android cannot run it; phones show the same chat and the same cards and use the agent on the user's own computer or server through an encrypted Matrix room. An approval on the phone is checked again by the device that carries it out.
+
+**Before it is built,** prototypes with pass criteria written first settle: Pi without files on disk, network limits on all three desktop systems, setup without knowledge of containers, a set of attack mails that must never cause an action, and whether a local model is good enough at finding open answers.
+
 ## 5e. Notifications
 
 - Push runs through one minimal gateway (such as Sygnal), first privately on the maintainer's server. Apple and Google keys exist only there, never in the repository or CI. Its address is build configuration, so forks can run their own.
@@ -684,6 +719,7 @@ Every release publishes the complete matching source under the same tag. The app
 | **5 Public beta** | Push through the gateway (started as soon as the Apple account exists), website, all Linux packages, beta on iOS, macOS and Linux | Every package installs, updates and is removed cleanly; messages and the watcher's "New mail" reach a locked iPhone as neutral notices |
 | **6 Release 0.1.0** | First public release of everything above. Internal security review, release pipeline, `.deb` files for amd64 and arm64 on GitHub Releases with checksums, SBOM and provenance | The tagged release is built by CI. The `.deb` files downloaded from GitHub install, start, update and are removed cleanly on current Debian stable and the two latest Ubuntu LTS versions. No open high finding. Everything still waiting for the maintainer is listed in the release notes |
 | **Later: 1.0** | External security review, stores | No open high finding |
+| **Later: agent** | Companion with approvals, see section 5d | Decided after 1.0; prototypes first |
 | **Later: calls** | Voice and video calls that work with Element. LiveKit on the user's server. First step is a prototype for iOS, macOS and Linux | Decided after 1.0 |
 | **7 Windows and Android** | Polish and signed packages | End-to-end tests and a manual checklist pass on both |
 
