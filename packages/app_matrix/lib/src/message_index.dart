@@ -90,6 +90,10 @@ enum _Kind { message, edit, reaction, other }
 _Kind _kindOf(Event event) {
   if (event.type == EventTypes.Reaction) return _Kind.reaction;
   if (event.unsigned?[deletedEdit] == true) return _Kind.other;
+  // The first step of a comparison comes as a message.
+  if (event.messageType == EventTypes.KeyVerificationRequest) {
+    return _Kind.other;
+  }
   if (!shownTypes.contains(event.type) || event.stateKey != null) {
     return _Kind.other;
   }
@@ -235,24 +239,27 @@ final class MessageIndex {
     _hasNewReceipts = true;
   }
 
-  /// Looks again at messages of which nothing showed who wrote them.
+  /// Looks again at messages of which nothing showed who wrote them. Their key
+  /// can still come from the device of the sender.
   void refreshProtection() {
+    const open = {Protection.unconfirmed, Protection.restored};
     final seen = <(Object?, String), Protection>{};
     for (final MapEntry(key: id, value: entry) in _entries.entries) {
       final source = entry.event.originalSource;
-      if (entry.protection != Protection.unconfirmed || source == null) {
+      if (!open.contains(entry.protection) || source == null) {
         continue;
       }
       final key = (source.content['session_id'], entry.event.senderId);
       if ((seen[key] ??= _client.protectionOf(entry.event)) !=
-          Protection.unconfirmed) {
+          entry.protection) {
         _touch(id, entry);
       }
     }
     for (final MapEntry(key: id, value: fetched) in _fetched.entries) {
-      if (_fetchedProtection[id] == Protection.unconfirmed &&
+      final before = _fetchedProtection[id];
+      if (open.contains(before) &&
           fetched != null &&
-          _client.protectionOf(fetched.event) != Protection.unconfirmed) {
+          _client.protectionOf(fetched.event) != before) {
         _dirty.addAll(_answers[id] ?? const {});
       }
     }

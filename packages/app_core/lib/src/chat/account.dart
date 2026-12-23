@@ -3,6 +3,7 @@ import 'chat.dart';
 import 'chat_settings.dart';
 import 'directory.dart';
 import 'draft.dart';
+import 'own_identity.dart';
 import 'timeline.dart';
 
 enum SignInMethod { password, browser }
@@ -63,6 +64,18 @@ enum AccountFailure {
 
   /// Not possible in the current [AccountState].
   wrongState,
+
+  /// Not the recovery key or passphrase of this account.
+  wrongRecoveryKey,
+
+  /// The key is right, but the server names an identity it does not belong to.
+  identityMismatch,
+
+  /// The account has an identity by now, perhaps from another device.
+  identityExists,
+
+  /// The user did not approve it.
+  cancelled,
   refused,
   unexpected,
 }
@@ -112,8 +125,10 @@ abstract interface class ChatAccount {
   AccountIdentity? get identity;
 
   /// The public key of the own identity, which others compare. Null without
-  /// one, or while it is not known.
+  /// one, or while this device is not confirmed.
   String? get identityKey;
+
+  OwnIdentity get ownIdentity;
 
   /// Newest activity first.
   List<Chat> get chats;
@@ -192,7 +207,8 @@ abstract interface class ChatAccount {
   /// called for every letter.
   Future<void> saveDraft(String chatId, Draft? draft);
 
-  /// Accepts the new [identity] of a person, as named by [RecipientIssue].
+  /// Accepts the new [identity] of a person, as named by [RecipientIssue]. The
+  /// own one needs a proof, see [ownIdentity].
   Future<void> confirmIdentity(String userId, String identity);
 
   /// Closes the databases. Unsent messages are sent after the next start. A

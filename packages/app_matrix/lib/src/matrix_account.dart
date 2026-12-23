@@ -19,6 +19,7 @@ import 'matrix_store.dart';
 import 'matrix_timeline.dart';
 import 'message_index.dart';
 import 'notices.dart';
+import 'own_identity.dart';
 import 'quiet.dart';
 import 'secure_http.dart';
 import 'trust_store.dart';
@@ -60,6 +61,8 @@ final class MatrixAccount implements ChatAccount {
     _publishChats,
   );
   final _noticeRules = NoticeRules();
+
+  late final _own = MatrixIdentity(_trust, accepts: _http.accepts);
 
   MatrixClient? _client;
   ActionQueue? _queue;
@@ -206,6 +209,7 @@ final class MatrixAccount implements ChatAccount {
       )
       ..add(client.onCancelSendEvent.stream.listen((_) => _publishChats()))
       ..add(client.onSyncStatus.stream.listen(_onSyncStatus));
+    _own.attach(client);
     _setState(AccountState.connecting);
     _publishChats();
     _look([...client.rooms]);
@@ -335,16 +339,10 @@ final class MatrixAccount implements ChatAccount {
   AccountIdentity? get identity => _identity;
 
   @override
-  String? get identityKey {
-    final client = _client;
-    final user = client?.userID;
-    // One that is not confirmed is nothing to compare with.
-    return client == null ||
-            user == null ||
-            client.changedIdentityOf(user) != null
-        ? null
-        : client.userDeviceKeys[user]?.masterKey?.publicKey;
-  }
+  String? get identityKey => _own.publicKey;
+
+  @override
+  OwnIdentity get ownIdentity => _own;
 
   @override
   Stream<List<Chat>> get chatUpdates => _chatUpdates.stream;
@@ -567,6 +565,7 @@ final class MatrixAccount implements ChatAccount {
       unawaited(subscription.cancel());
     }
     _subscriptions.clear();
+    await _own.detach();
     final client = _client;
     _client = null;
     _overviews = null;
@@ -739,6 +738,10 @@ final class MatrixAccount implements ChatAccount {
   Future<void> confirmIdentity(String userId, String identity) =>
       quietly(() async {
         final client = _signedIn;
+        // The own one needs a proof, which a click is not.
+        if (userId == client.userID) {
+          throw const AccountException(AccountFailure.wrongState);
+        }
         // It may have changed again since the user looked at it.
         if (client.changedIdentityOf(userId) != identity) {
           throw const AccountException(AccountFailure.identityChanged);
@@ -770,6 +773,7 @@ final class MatrixAccount implements ChatAccount {
     await _work.finish().onError((_, _) {});
     await _messages.close();
     await _trustDatabase.close();
+    await _own.close();
     await _workDatabase.close();
     unawaited(_states.close());
     unawaited(_chatUpdates.close());

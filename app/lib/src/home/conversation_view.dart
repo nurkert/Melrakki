@@ -12,6 +12,8 @@ import '../chats/drafts.dart';
 import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
 import '../chats/timeline_rows.dart';
+import '../identity/identity_providers.dart';
+import '../identity/person_dialog.dart';
 import '../shared/action_button.dart';
 import '../shared/chat_texts.dart';
 import '../shared/failure_text.dart';
@@ -176,6 +178,10 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
     final safe = media.padding.copyWith(top: space.top);
     // On its own line the title needs no company from the server's side.
     final isUnencrypted = chat != null && !chat.isEncrypted;
+    final person = ref
+        .read(accountProvider)
+        .ownIdentity
+        .personIn(widget.chatId);
     final hasFailed = view.failed.isNotEmpty;
     final focused = view.messages
         .where((m) => m.id == _focused)
@@ -252,6 +258,11 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
                           ? null
                           : texts.members(chat),
                       warns: isUnencrypted,
+                      onPressed: person == null
+                          ? null
+                          : () =>
+                                _openPerson(view, person, texts.chatName(chat)),
+                      pressHint: texts.personOpen,
                     ),
                   ),
                 ],
@@ -388,6 +399,29 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
     );
   }
 
+  void _openIdentity(String userId) => unawaited(
+    showAppDialog<void>(
+      context,
+      closeLabel: AppLocalizations.of(context).close,
+      builder: (_) => IdentityDialog(chatId: widget.chatId, userId: userId),
+    ),
+  );
+
+  /// A new identity has to be accepted before it can be compared.
+  void _openPerson(TimelineView view, PersonIdentity person, String name) {
+    if (view.changedIdentities.any((i) => i.userId == person.userId)) {
+      return _openIdentity(person.userId);
+    }
+    unawaited(
+      showAppDialog<void>(
+        context,
+        closeLabel: AppLocalizations.of(context).close,
+        builder: (_) =>
+            PersonDialog(chatId: widget.chatId, name: foreignName(name)),
+      ),
+    );
+  }
+
   Widget _failure(
     AppLocalizations texts,
     AccountFailure failure,
@@ -430,16 +464,9 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
               actions: [
                 AppButton(
                   label: texts.identityReview,
-                  onPressed: () => unawaited(
-                    showAppDialog<void>(
-                      context,
-                      closeLabel: texts.close,
-                      builder: (_) => IdentityDialog(
-                        chatId: widget.chatId,
-                        userId: changed.userId,
-                      ),
-                    ),
-                  ),
+                  onPressed: changed.userId == own
+                      ? ref.read(identityPageProvider.notifier).open
+                      : () => _openIdentity(changed.userId),
                 ),
               ],
             ),
@@ -508,6 +535,10 @@ class _MessageView extends StatelessWidget {
             Protection.unconfirmed when !isMine => texts.messageUnconfirmed,
             _ => null,
           };
+    // The server could have put it there, so nobody vouches for the sender.
+    final origin = isText && message.protection == Protection.restored
+        ? texts.messageRestored
+        : null;
     final state = failed
         ? texts.sendFailed
         : pending
@@ -555,10 +586,11 @@ class _MessageView extends StatelessWidget {
               ),
               ?state,
               ?doubt,
+              ?origin,
             ].join('. '),
             footer: row.isLast
                 ? AppMessageNote(
-                    text: [state ?? time, ?doubt].join(' · '),
+                    text: [state ?? time, ?doubt, ?origin].join(' · '),
                     icon: failed || doubt != null
                         ? AppIcons.warning
                         : pending

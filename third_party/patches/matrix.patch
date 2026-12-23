@@ -1,5 +1,5 @@
 SPDX-License-Identifier: AGPL-3.0-or-later
-Changes to a file of package:matrix 20.0.0, (c) 2019-Present Famedly GmbH.
+Changes to files of package:matrix 20.0.0, (c) 2019-Present Famedly GmbH.
 
 Box.get, Box.getAll and Box.getAllKeys no longer replace newer cached values
 with what an older query returned. Reported for get and getAll as
@@ -8,6 +8,66 @@ https://github.com/famedly/matrix-dart-sdk/issues/2641
 Not covered: a read that overlaps with Box.clear or clearQuickAccessCache can
 still bring an old value back into the cache.
 
+KeyManager.setInboundGroupSession refuses a session whose real ID is not the
+claimed one, and one that contradicts a known session under the same ID. Whoever
+runs the server can write to a key backup: a false entry with an early index
+replaced a known session, or kept out the real one that came later. A key straight
+from a device is signed and wins over any other. Not reported yet.
+
+--- a/lib/encryption/key_manager.dart
++++ b/lib/encryption/key_manager.dart
+@@ -4,6 +4,7 @@
+ 
+ import 'dart:async';
+ import 'dart:convert';
++import 'dart:math' show max;
+ 
+ import 'package:collection/collection.dart';
+ import 'package:meta/meta.dart';
+@@ -81,6 +82,11 @@
+     _keyRequestMissedAtEtag.clear();
+   }
+ 
++  /// Whether the session key has the signed format (version 2) that a device
++  /// sends, and not that of an export.
++  static bool _isSigned(Map<String, dynamic> content) =>
++      content.tryGet<String>('session_key')?.startsWith('Ag') ?? false;
++
+   Future<void> setInboundGroupSession(
+     RoomId roomId,
+     String sessionId,
+@@ -118,6 +124,12 @@
+     } catch (e, s) {
+       Logs().e('[Vodozemac] Could not create new InboundGroupSession', e, s);
+       return Future.value();
++    }
++    // The ID is the public key of whoever writes with the session. A backup or
++    // another device may claim any ID for a session of its own.
++    if (inboundGroupSession.sessionId != sessionId) {
++      Logs().w('[KeyManager] The session has another ID than claimed');
++      return;
+     }
+     final newSession = SessionKey(
+       content: content,
+@@ -132,7 +144,17 @@
+     );
+     final oldFirstIndex = oldSession?.inboundGroupSession?.firstKnownIndex ?? 0;
+     final newFirstIndex = newSession.inboundGroupSession!.firstKnownIndex;
+-    if (oldSession == null ||
++    // Only a key straight from a device is signed. A backup can hold anything
++    // under the right ID, so where both have the same message they must agree.
++    final commonIndex = max(oldFirstIndex, newFirstIndex);
++    final contradictsOld =
++        oldSession != null &&
++        oldSession.inboundGroupSession?.exportAt(commonIndex) !=
++            inboundGroupSession.exportAt(commonIndex);
++    if (contradictsOld) {
++      if (forwarded || _isSigned(oldSession.content)) return;
++      // The old one was false: use new session
++    } else if (oldSession == null ||
+         newFirstIndex < oldFirstIndex ||
+         (oldFirstIndex == newFirstIndex &&
+             newSession.forwardingCurve25519KeyChain.length <
 --- a/lib/src/database/sqflite_box.dart
 +++ b/lib/src/database/sqflite_box.dart
 @@ -154,10 +154,21 @@

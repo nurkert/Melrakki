@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
 import '../chats/session_providers.dart';
+import '../identity/identity_note.dart';
 import '../shared/action_button.dart';
 import '../shared/chat_texts.dart';
 import 'account_dialog.dart';
@@ -155,6 +156,7 @@ class _ChatListState extends ConsumerState<ChatList> {
                 child: search,
               ),
             const _ConnectionNote(),
+            const IdentityNote(),
             Expanded(
               child: Stack(
                 fit: StackFit.expand,

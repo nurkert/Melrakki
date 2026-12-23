@@ -31,7 +31,7 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 
 - **Surface:** `Glass` (frosted, solid; refracting follows; solid where text has to be read on it), `ScrollEdge`, `Split` (list beside or before what is open)
 - **Controls:** `Button` (primary, secondary, danger, quiet, icon), `TextLink`, `Segmented`, `SwitchRow`, `Spinner` (`LateSpinner` where it is usually fast), `Tooltip` with the shortcut; later `Slider`, `Toast` with undo
-- **People:** `Avatar`, `ServiceBadge`, `ConversationTile`, `TitlePill`; later `PinnedTile`
+- **People:** `Avatar`, `ServiceBadge`, `ConversationTile`, `TitlePill` (opens the identity of the other person), `ComparedPictures`; later `PinnedTile`
 - **Timeline:** `TimelineView`, `Bubble`, `MessageNote`, `DayLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Album`, `Poll`, `Quote`, `LaneGutter`, `LaneHead`
 - **Reactions:** `ReactionChip`, `ReactionPicker`, `MessageMenu`
 - **Input:** `TextField`, `SearchField`, `Composer`, `TextMenu`; later `ChannelButton`, `ReplyBar`
@@ -43,6 +43,7 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 
 - Time and state stand once below a block of messages from one person. A block ends after five minutes, at midnight, and where something has to be explained.
 - Protection is mentioned only when something is wrong, in `warning` with a symbol and words.
+- Messages from the key backup say so without a warning: it does not prove who wrote them.
 - Somebody who reads older messages keeps their place when others arrive. At the bottom the view follows. A solid pill centered above the composer leads back and says how many are new.
 - A chat counts as read when its newest message is on the screen and the app is in front. The badge in the list goes at once. Others are not told.
 - Two people with the same name are shown with their Matrix IDs.
@@ -53,6 +54,15 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - The scroll edge is 28 px high, at the top and at the bottom. It covers no more, or it would smear dark bubbles.
 
 The draft shows call buttons in the header. Version 1.0 leaves them out; they return with calls.
+
+## Identity
+
+- What the user has to do for it stands on a page of its own before the chats, one question at a time. "Later" is always there, with what does not work until then. Afterwards one notice above the chats leads back.
+- A page never takes the screen from somebody who writes because the identity changed. That is a notice in `warning`.
+- Whoever wrote a recovery key down is told what it is worth when the set-up did not end: keep it, enter it, or cross it out. This stays until it was read.
+- The two recovery keys are never called just "recovery key" on the same page: one is for this device, the other for the Matrix account.
+- Creating a new identity over an old one is the least visible way and lists its consequences. The keyboard is on "Cancel".
+- A comparison shows every picture with its name. Requests from others are never accepted by Enter.
 
 ## Lanes
 

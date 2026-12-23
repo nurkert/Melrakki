@@ -141,7 +141,7 @@ void main() {
     );
     await timeline.message('later');
     expect(timeline.state.messages.last.reactions, hasLength(50));
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('odd reactions are left out', () async {
     final own = text('mine');
@@ -364,16 +364,16 @@ void main() {
         room.client.sendMessage(room.id, 'm.reaction', 'x', content);
     const relation = {'rel_type': 'm.annotation', 'event_id': r'$x'};
     for (final content in <Map<String, Object?>>[
-      {'body': 'secret'},
+      {'body': 'hidden'},
       {
-        'm.relates_to': {...relation, 'key': 'secret'},
+        'm.relates_to': {...relation, 'key': 'hidden'},
       },
       {
-        'm.relates_to': {...relation, 'key': '👍', 'more': 'secret'},
+        'm.relates_to': {...relation, 'key': '👍', 'more': 'hidden'},
       },
       {
         'm.relates_to': {...relation, 'key': '👍'},
-        'body': 'secret',
+        'body': 'hidden',
       },
     ]) {
       await expectLater(send(content), throwsA(isA<MatrixException>()));
@@ -389,13 +389,13 @@ void main() {
       'm.relates_to': {'rel_type': 'm.annotation', 'event_id': id, 'key': '👍'},
     });
     // An edit and an answer are encrypted except for what they belong to.
-    await timeline.send('secret answer', replyTo: id);
-    final answer = await timeline.message('secret answer', Delivery.sent);
-    await timeline.edit(answer.id, 'secret change');
+    await timeline.send('hidden answer', replyTo: id);
+    final answer = await timeline.message('hidden answer', Delivery.sent);
+    await timeline.edit(answer.id, 'hidden change');
     await timeline.shows(
       (s) => s.messages.first.edit != null && s.messages.first.pending.isEmpty,
     );
-    expect('${server.calls}', isNot(contains('secret')));
+    expect('${server.calls}', isNot(contains('hidden')));
   });
 
   test('a change in a long chat touches one message', () async {

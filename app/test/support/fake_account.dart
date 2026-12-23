@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:app_core/app_core.dart';
 
 import 'fake_directory.dart';
+import 'fake_identity.dart';
 import 'fake_settings.dart';
 import 'fake_timeline.dart';
 
@@ -64,6 +65,9 @@ final class FakeAccount with FakeCalls implements ChatAccount {
 
   /// Who is signed in.
   String userId = anna;
+
+  @override
+  final FakeIdentity ownIdentity = FakeIdentity();
 
   @override
   String? identityKey = 'ownkey12ownkey34';
@@ -347,6 +351,7 @@ final class FakeAccount with FakeCalls implements ChatAccount {
   Future<void> close() async {
     await closing;
     isClosed = true;
+    await ownIdentity.close();
     await _states.close();
     await _updates.close();
     await _ignoredUpdates.close();
