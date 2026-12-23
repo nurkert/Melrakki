@@ -91,5 +91,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Maven Central refuses runners that download everything every time.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('app/android/**/*.kts', 'app/android/gradle/wrapper/gradle-wrapper.properties', '.github/actions/flutter/action.yml') }}
+          restore-keys: gradle-
       - *flutter
       - run: cd app && flutter build apk --debug
