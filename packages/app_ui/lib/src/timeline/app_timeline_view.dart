@@ -9,6 +9,7 @@ import '../controls/app_pressable.dart';
 import '../icons/app_icon.dart';
 import '../icons/icons.g.dart';
 import '../layers/app_glass.dart';
+import '../layers/app_measured.dart';
 import '../theme/app_theme.dart';
 import '../tokens.g.dart';
 import '../touch/app_keyboard_space.dart';
@@ -24,6 +25,8 @@ class AppTimelineView extends StatefulWidget {
     required this.itemBuilder,
     required this.toNewestLabel,
     this.controller,
+    this.startAt,
+    this.notice,
     this.header,
     this.onNearTop,
     this.onAtNewest,
@@ -43,6 +46,13 @@ class AppTimelineView extends StatefulWidget {
   final String Function(int arrived) toNewestLabel;
   final AppTimelineController? controller;
 
+  /// The item to begin with, near the top, such as the first unread one. It
+  /// begins at the newest without one, or if everything below fits.
+  final String? startAt;
+
+  /// Floats above what is at the bottom, such as an [AppToast].
+  final Widget? notice;
+
   /// Above the oldest item, such as a sign that more is loading.
   final Widget? header;
 
@@ -55,8 +65,8 @@ class AppTimelineView extends StatefulWidget {
   /// The item that the keyboard is at, or null.
   final ValueChanged<String?>? onFocus;
 
-  /// Enter on an item, with the middle of it on the screen.
-  final void Function(String id, Offset position)? onActivate;
+  /// Enter on an item. The context is the one of the item.
+  final void Function(String id, BuildContext item)? onActivate;
 
   /// Esc on an item, or a step beyond the newest one.
   final VoidCallback? onLeave;
@@ -90,6 +100,14 @@ class AppTimelineController {
   /// one it begins at the lowest item in view.
   void focusOlder() => _view?._moveFocus(1);
   void focusNewer() => _view?._moveFocus(-1);
+
+  /// Brings an item into view and lets it glow for a moment. It can be any
+  /// distance away. With [takesFocus] the keyboard goes there too.
+  void show(String id, {bool takesFocus = false}) =>
+      _view?._show(id, takesFocus: takesFocus);
+
+  /// The item, as long as it is on the screen or close to it.
+  BuildContext? contextOf(String id) => _view?._items[id]?.context;
 }
 
 class _AppTimelineViewState extends State<AppTimelineView> {
@@ -115,6 +133,11 @@ class _AppTimelineViewState extends State<AppTimelineView> {
   List<String>? _seenIds;
   int _arrived = 0;
 
+  /// How far the messages step up for the notice, so that it does not lie on
+  /// the newest one. Only who looks at that sees them move.
+  double _noticeHeight = 0;
+  bool _makesRoom = false;
+
   /// The items that are built now.
   final _items = <String, _ItemState>{};
   String? _focused;
@@ -122,12 +145,82 @@ class _AppTimelineViewState extends State<AppTimelineView> {
   /// Where a running animation goes, so that fast presses add up.
   double? _target;
 
+  /// The item that was shown last, and how often one was.
+  String? _glowing;
+  int _shows = 0;
+
+  /// False for the one frame that is needed to measure the first place.
+  bool _isPlaced = true;
+  bool _isPlacing = false;
+
   @override
   void initState() {
     super.initState();
-    _above = widget.ids.toSet();
+    final start = widget.startAt == null
+        ? -1
+        : widget.ids.indexOf(widget.startAt!);
+    if (start > 0) {
+      _newer = start;
+      _seen = widget.ids.skip(start + 1).toSet();
+      _isPlaced = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() => _isPlaced = true);
+        _placeFixed(0);
+      });
+    }
+    _above = widget.ids.skip(_newer).toSet();
     widget.controller?._view = this;
     _checkLater();
+  }
+
+  /// Moves the item at the fixed point up from the lower edge. [share] is the
+  /// part of the free room that stays above it.
+  void _placeFixed(double share) {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    final free =
+        position.viewportDimension - widget.topPadding - widget.bottomPadding;
+    final height = _placeOf(widget.ids[_newer])?.height ?? 0;
+    final to = -math.max(0, (free - height) * (1 - share));
+    position.jumpTo(math.max(position.minScrollExtent, to.toDouble()));
+  }
+
+  void _show(String id, {required bool takesFocus}) {
+    final index = widget.ids.indexOf(id);
+    if (index < 0 || !_scroll.hasClients) return;
+    setState(() {
+      _glowing = id;
+      _shows++;
+    });
+    final place = _placeOf(id);
+    if (place != null) {
+      if (takesFocus) _items[id]!._node.requestFocus();
+      final height = context.size!.height;
+      final (top, bottom) = (widget.topPadding, height - widget.bottomPadding);
+      if (place.top >= top && place.bottom <= bottom) return;
+      final middle = (top + bottom) / 2;
+      // Of a tall one its beginning.
+      final at = math.min(place.center.dy, place.top + (bottom - top) / 2);
+      return _scrollBy(middle - at);
+    }
+    // The heights in between are only estimates, so it becomes the fixed
+    // point.
+    setState(() {
+      _newer = index;
+      _above = widget.ids.skip(index).toSet();
+      _center = GlobalKey();
+    });
+    _isPlacing = true;
+    _scroll.position.jumpTo(0);
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _isPlacing = false;
+        if (!mounted || _newer >= widget.ids.length) return;
+        _placeFixed(0.5);
+        if (takesFocus) _items[id]?._node.requestFocus();
+      })
+      ..scheduleFrame();
   }
 
   @override
@@ -136,6 +229,11 @@ class _AppTimelineViewState extends State<AppTimelineView> {
     if (old.controller != widget.controller) {
       if (old.controller?._view == this) old.controller?._view = null;
       widget.controller?._view = this;
+    }
+    if (old.notice == null && widget.notice != null) {
+      _makesRoom = _isAtNewest ?? true;
+    } else if (widget.notice == null) {
+      _noticeHeight = 0;
     }
     if (identical(old.ids, widget.ids)) return;
     final ids = widget.ids;
@@ -319,82 +417,112 @@ class _AppTimelineViewState extends State<AppTimelineView> {
       key: ValueKey(id),
       id: id,
       view: this,
+      glow: id == _glowing ? _shows : null,
       child: Builder(builder: (context) => widget.itemBuilder(context, index)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = AppTheme.of(context);
+    final duration = AppTheme.of(context).duration(AppDurations.base);
     return LayoutBuilder(
-      builder: (context, box) {
-        final height = math.max(1, box.maxHeight);
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            NotificationListener<ScrollMetricsNotification>(
-              onNotification: (n) => _onMetrics(n.metrics),
-              child: NotificationListener<ScrollUpdateNotification>(
-                onNotification: (n) => _onMetrics(n.metrics),
-                child: Semantics(
-                  explicitChildNodes: true,
-                  child: AppKeyboardHandle(
-                    child: CustomScrollView(
-                      controller: _scroll,
-                      reverse: true,
-                      center: _center,
-                      // The fixed point lies above the floating field.
-                      anchor: (widget.bottomPadding / height).clamp(0, 1),
-                      physics: const _FollowNewest(),
-                      slivers: [
-                        SliverToBoxAdapter(
-                          child: SizedBox(height: widget.bottomPadding),
+      builder: (context, box) => TweenAnimationBuilder(
+        tween: Tween<double>(end: _makesRoom ? _noticeHeight : 0),
+        duration: duration,
+        curve: Curves.easeOutCubic,
+        builder: (context, room, _) =>
+            _build(context, math.max(1, box.maxHeight), room),
+      ),
+    );
+  }
+
+  Widget _build(BuildContext context, double height, double room) {
+    final theme = AppTheme.of(context);
+    final bottom = widget.bottomPadding + room;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        NotificationListener<ScrollMetricsNotification>(
+          onNotification: (n) => _onMetrics(n.metrics),
+          child: NotificationListener<ScrollUpdateNotification>(
+            onNotification: (n) => _onMetrics(n.metrics),
+            child: Semantics(
+              explicitChildNodes: true,
+              child: Opacity(
+                opacity: _isPlaced ? 1 : 0,
+                child: AppKeyboardHandle(
+                  child: CustomScrollView(
+                    controller: _scroll,
+                    reverse: true,
+                    center: _center,
+                    // The fixed point lies above the floating field.
+                    anchor: (bottom / height).clamp(0, 1),
+                    physics: _FollowNewest(isPlacing: () => _isPlacing),
+                    slivers: [
+                      SliverToBoxAdapter(child: SizedBox(height: bottom)),
+                      // Laid out away from the fixed point, so the order is
+                      // the other way round.
+                      SliverList.builder(
+                        itemCount: _newer,
+                        itemBuilder: (context, i) =>
+                            _item(context, _newer - 1 - i),
+                      ),
+                      SliverList.builder(
+                        key: _center,
+                        itemCount: widget.ids.length - _newer,
+                        itemBuilder: (context, i) => _item(context, _newer + i),
+                      ),
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.only(top: widget.topPadding),
+                          child: widget.header,
                         ),
-                        // Laid out away from the fixed point, so the order is
-                        // the other way round.
-                        SliverList.builder(
-                          itemCount: _newer,
-                          itemBuilder: (context, i) =>
-                              _item(context, _newer - 1 - i),
-                        ),
-                        SliverList.builder(
-                          key: _center,
-                          itemCount: widget.ids.length - _newer,
-                          itemBuilder: (context, i) =>
-                              _item(context, _newer + i),
-                        ),
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: EdgeInsets.only(top: widget.topPadding),
-                            child: widget.header,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-            Positioned(
-              left: 20,
-              right: 20,
-              bottom: widget.bottomPadding - 4,
-              child: Center(
-                child: AnimatedSwitcher(
-                  duration: theme.duration(AppDurations.base),
-                  child: _isAway
-                      ? _ToNewest(
-                          label: widget.toNewestLabel(_arrived),
-                          showsLabel: _arrived > 0,
-                          onPressed: _toNewest,
-                        )
-                      : const SizedBox(),
-                ),
+          ),
+        ),
+        Positioned(
+          left: 20,
+          right: 20,
+          bottom: widget.bottomPadding - 4,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedSwitcher(
+                duration: theme.duration(AppDurations.base),
+                child: _isAway
+                    ? _ToNewest(
+                        label: widget.toNewestLabel(_arrived),
+                        showsLabel: _arrived > 0,
+                        onPressed: _toNewest,
+                      )
+                    : const SizedBox(),
               ),
-            ),
-          ],
-        );
-      },
+              AnimatedSwitcher(
+                duration: theme.duration(AppDurations.base),
+                child: widget.notice == null
+                    ? const SizedBox()
+                    : Padding(
+                        padding: EdgeInsets.only(top: _isAway ? 8 : 0),
+                        child: AppMeasured(
+                          // The one before may still be fading out.
+                          key: ValueKey(widget.notice!.key),
+                          onHeight: (height) {
+                            if (widget.notice == null) return;
+                            setState(() => _noticeHeight = height + 8);
+                          },
+                          child: widget.notice!,
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -464,11 +592,15 @@ class _Item extends StatefulWidget {
     super.key,
     required this.id,
     required this.view,
+    required this.glow,
     required this.child,
   });
 
   final String id;
   final _AppTimelineViewState view;
+
+  /// Another number lets it glow again.
+  final int? glow;
   final Widget child;
 
   @override
@@ -518,11 +650,7 @@ class _ItemState extends State<_Item> {
     }
     if (event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.contextMenu) {
-      final box = context.findRenderObject()! as RenderBox;
-      view.widget.onActivate?.call(
-        widget.id,
-        box.localToGlobal(box.size.center(Offset.zero)),
-      );
+      view.widget.onActivate?.call(widget.id, context);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -535,8 +663,39 @@ class _ItemState extends State<_Item> {
     includeSemantics: false,
     onFocusChange: _onFocus,
     onKeyEvent: _onKey,
-    child: _ItemFocus(hasFocus: _hasFocus, child: widget.child),
+    child: _ItemFocus(
+      hasFocus: _hasFocus,
+      child: widget.glow == null
+          ? widget.child
+          : _Glow(key: ValueKey(widget.glow), child: widget.child),
+    ),
   );
+}
+
+/// Shows which item was looked for.
+class _Glow extends StatelessWidget {
+  const _Glow({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppTheme.of(context);
+    final color = theme.colors.fill;
+    return TweenAnimationBuilder(
+      tween: Tween<double>(begin: 1, end: 0),
+      // Also with reduced motion: it only fades.
+      duration: AppDurations.glow,
+      curve: const Interval(0.4, 1, curve: Curves.easeOut),
+      builder: (context, value, child) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: color.a * value),
+        ),
+        child: child,
+      ),
+      child: child,
+    );
+  }
 }
 
 class _ItemFocus extends InheritedWidget {
@@ -551,11 +710,14 @@ class _ItemFocus extends InheritedWidget {
 /// Stays at the newest message if it was there before the content changed, and
 /// below the finger while the space changes.
 class _FollowNewest extends ScrollPhysics {
-  const _FollowNewest({super.parent});
+  const _FollowNewest({required this.isPlacing, super.parent});
+
+  /// While the view goes to another message on purpose.
+  final ValueGetter<bool> isPlacing;
 
   @override
   _FollowNewest applyTo(ScrollPhysics? ancestor) =>
-      _FollowNewest(parent: buildParent(ancestor));
+      _FollowNewest(isPlacing: isPlacing, parent: buildParent(ancestor));
 
   @override
   double adjustPositionForNewDimensions({
@@ -564,6 +726,7 @@ class _FollowNewest extends ScrollPhysics {
     required bool isScrolling,
     required double velocity,
   }) {
+    if (isPlacing()) return newPosition.pixels;
     if (!isScrolling &&
         newPosition.minScrollExtent < oldPosition.minScrollExtent &&
         oldPosition.pixels - oldPosition.minScrollExtent < 1) {

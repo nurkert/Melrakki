@@ -23,6 +23,9 @@ class AppComposer extends StatelessWidget {
     required this.onSend,
     this.focusNode,
     this.onChanged,
+    this.onArrowUp,
+    this.onEscape,
+    this.isChanging = false,
   });
 
   final TextEditingController controller;
@@ -34,10 +37,36 @@ class AppComposer extends StatelessWidget {
   /// Never called without text. Null while nothing can be sent; writing goes on.
   final VoidCallback? onSend;
 
+  /// Arrow up while the field is empty.
+  final VoidCallback? onArrowUp;
+
+  /// Null leaves the key to whatever is around the field.
+  final VoidCallback? onEscape;
+
+  /// A sent message is changed instead of writing a new one.
+  final bool isChanging;
+
   bool _canSend(TextEditingValue value) =>
       onSend != null && value.text.trim().isNotEmpty;
 
+  bool get _isComposing =>
+      controller.value.isComposingRangeValid &&
+      !controller.value.composing.isCollapsed;
+
+  /// Fixed keys, because they mean something only here.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    final special = key == LogicalKeyboardKey.escape
+        ? onEscape
+        : key == LogicalKeyboardKey.arrowUp && controller.text.isEmpty
+        ? onArrowUp
+        : null;
+    if (special != null && !_isComposing) {
+      if (event is KeyDownEvent) special();
+      return event is KeyUpEvent
+          ? KeyEventResult.ignored
+          : KeyEventResult.handled;
+    }
     final isEnter =
         event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.numpadEnter;
@@ -45,8 +74,7 @@ class AppComposer extends StatelessWidget {
         event is KeyUpEvent ||
         HardwareKeyboard.instance.isShiftPressed ||
         // The key accepts a suggestion while a word is being composed.
-        (controller.value.isComposingRangeValid &&
-            !controller.value.composing.isCollapsed)) {
+        _isComposing) {
       return KeyEventResult.ignored;
     }
     if (event is KeyDownEvent && _canSend(controller.value)) onSend!();
@@ -104,7 +132,7 @@ class AppComposer extends StatelessWidget {
                   shape: BoxShape.circle,
                 ),
                 child: AppIcon(
-                  AppIcons.send,
+                  isChanging ? AppIcons.check : AppIcons.send,
                   size: AppTextSizes.heading,
                   color: colors.onAccent,
                 ),

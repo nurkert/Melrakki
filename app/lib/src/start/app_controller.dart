@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
 import 'package:app_vault/app_vault.dart';
@@ -12,6 +13,8 @@ import 'appearance.dart';
 import 'environment.dart';
 import 'local_store.dart';
 import 'quiet.dart';
+import 'system_links.dart';
+import 'waiting_picture.dart';
 
 /// Which part of the app can be on the screen now.
 sealed class AppPhase {
@@ -83,6 +86,8 @@ final class AppController extends Notifier<AppPhase> {
   /// Whether the computer locks or sleeps, for the whole life of the app. While
   /// a passphrase is checked there is no session yet that could listen.
   StreamSubscription<void>? _computerLocks;
+  SystemLinks? _links;
+  final _picture = WaitingPicture();
   final _lockSignals = StreamController<void>.broadcast(sync: true);
   int _signals = 0;
 
@@ -94,6 +99,7 @@ final class AppController extends Notifier<AppPhase> {
     ref.onDispose(() {
       unawaited(_computerLocks?.cancel());
       unawaited(_lockSignals.close());
+      _picture.dispose();
     });
     return const Starting();
   }
@@ -187,6 +193,7 @@ final class AppController extends Notifier<AppPhase> {
       return _locking = session.lock().then((_) {}, onError: (_) {});
     }
     _session = session;
+    _picture.unlock();
     session.addUnfinishedWork(_finishWork);
     final autoLock = _autoLock = AutoLock(
       _Target(this, session),
@@ -251,6 +258,9 @@ final class AppController extends Notifier<AppPhase> {
       account,
       store,
       openLink: ref.read(environmentProvider).openLink,
+      pickPicture: ref.read(environmentProvider).pickPicture,
+      links: _links ??= ref.read(environmentProvider).links ?? SystemLinks(),
+      picture: _picture,
     );
     state = Unlocked(content.container);
   }
@@ -283,6 +293,7 @@ final class AppController extends Notifier<AppPhase> {
     unawaited(_events?.dispose());
     _events = null;
     _session = null;
+    _picture.lock();
     _hide(Locked(_ways));
   }
 
@@ -327,11 +338,17 @@ final class _Content {
     this._account,
     this._store, {
     required Future<bool> Function(Uri) openLink,
+    required Future<Uint8List?> Function() pickPicture,
+    required SystemLinks links,
+    required WaitingPicture picture,
   }) : container = ProviderContainer(
          overrides: [
            accountProvider.overrideWithValue(_account),
            localStoreProvider.overrideWithValue(_store),
            openLinkProvider.overrideWithValue(openLink),
+           pickPictureProvider.overrideWithValue(pickPicture),
+           systemLinksProvider.overrideWithValue(links),
+           waitingPictureProvider.overrideWithValue(picture),
          ],
        ) {
     _store.belongTo(_account.identity?.userId);

@@ -14,14 +14,17 @@ final class KeymapChange {
 
 /// Which combination runs which action. Immutable; two actions never share one.
 final class Keymap {
-  const Keymap._(this._overrides);
+  const Keymap._(this._overrides, {required this.isApple});
 
   /// The default binding of every action.
-  static const defaults = Keymap._({});
+  static const defaults = Keymap._({}, isApple: false);
+
+  /// The same on the systems of Apple, see [AppAction.defaultCombo].
+  static const appleDefaults = Keymap._({}, isApple: true);
 
   /// Restores stored changes. Entries that are unknown, not assignable or
   /// already taken are skipped, so a damaged file never blocks the keyboard.
-  factory Keymap.fromJson(Map<String, Object?> json) {
+  factory Keymap.fromJson(Map<String, Object?> json, {bool isApple = false}) {
     final overrides = <AppAction, KeyCombo?>{};
     for (final MapEntry(:key, :value) in json.entries) {
       final action = AppAction.values.asNameMap()[key];
@@ -41,7 +44,7 @@ final class Keymap {
       for (final action in AppAction.values) {
         final combo = overrides.containsKey(action)
             ? overrides[action]
-            : action.defaultCombo;
+            : action.defaultCombo(isApple: isApple);
         if (combo == null) continue;
         final other = seen[combo];
         if (other != null) {
@@ -50,12 +53,17 @@ final class Keymap {
         }
         seen[combo] = action;
       }
-      if (clash == null) return Keymap._(Map.unmodifiable(overrides));
+      if (clash == null) {
+        return Keymap._(Map.unmodifiable(overrides), isApple: isApple);
+      }
       overrides.remove(clash);
     }
   }
 
   final Map<AppAction, KeyCombo?> _overrides;
+
+  /// Whose defaults hold where nothing was changed.
+  final bool isApple;
 
   /// Only the differences from the defaults; null means no shortcut.
   Map<String, String?> toJson() => {
@@ -63,8 +71,9 @@ final class Keymap {
       key.name: value?.toString(),
   };
 
-  KeyCombo? comboFor(AppAction action) =>
-      _overrides.containsKey(action) ? _overrides[action] : action.defaultCombo;
+  KeyCombo? comboFor(AppAction action) => _overrides.containsKey(action)
+      ? _overrides[action]
+      : action.defaultCombo(isApple: isApple);
 
   AppAction? actionFor(KeyCombo combo) {
     for (final action in AppAction.values) {
@@ -88,10 +97,11 @@ final class Keymap {
 
   Keymap clear(AppAction action) => _normalized({..._overrides, action: null});
 
-  static Keymap _normalized(Map<AppAction, KeyCombo?> overrides) => Keymap._(
+  Keymap _normalized(Map<AppAction, KeyCombo?> overrides) => Keymap._(
     Map.unmodifiable({
       for (final MapEntry(:key, :value) in overrides.entries)
-        if (value != key.defaultCombo) key: value,
+        if (value != key.defaultCombo(isApple: isApple)) key: value,
     }),
+    isApple: isApple,
   );
 }

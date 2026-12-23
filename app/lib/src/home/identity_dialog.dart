@@ -60,7 +60,7 @@ class _IdentityDialogState extends ConsumerState<IdentityDialog> {
     }
     final issue = _shown;
     final isOwn = widget.userId == ref.read(accountProvider).identity?.userId;
-    final name = cleanName(issue?.name ?? '');
+    final name = cleanPersonName(issue?.name ?? '', widget.userId);
     final user = name.isEmpty ? foreignId(widget.userId) : foreignName(name);
     return AppDialog(
       title: isOwn ? texts.identityOwnTitle : texts.identityTitle(user),

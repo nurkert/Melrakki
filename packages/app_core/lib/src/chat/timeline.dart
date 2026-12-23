@@ -219,7 +219,8 @@ abstract interface class ChatTimeline {
   List<MessageVersion> versionsOf(String messageId);
 
   /// Deletes a message and its earlier versions for everybody. Others may keep
-  /// copies. One that is not sent yet is taken back like with [cancel].
+  /// copies. One that is not sent yet is taken back like with [cancel]. The
+  /// message need not be loaded, as long as it is stored on this device.
   ///
   /// The [reason] is not encrypted.
   Future<void> delete(String messageId, {String? reason});

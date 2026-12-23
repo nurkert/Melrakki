@@ -69,5 +69,49 @@ final class TestPerson {
       if (event.messageType == MessageTypes.Text) event.body,
   ];
 
+  /// The text that [text] answers, null without one.
+  String? answeredBy(String text) {
+    final answer = _find(text);
+    final id = answer?.content
+        .tryGetMap<String, Object?>('m.relates_to')
+        ?.tryGetMap<String, Object?>('m.in_reply_to')
+        ?.tryGet<String>('event_id');
+    return _timeline!.events.where((e) => e.eventId == id).firstOrNull?.body;
+  }
+
+  /// What a message says now, by its first words.
+  String? nowSaid(String text) => _find(text)?.getDisplayEvent(_timeline!).body;
+
+  /// The symbols of the reactions to a message.
+  Set<String> reactionsTo(String text) => {
+    for (final event
+        in _find(text)
+                ?.aggregatedEvents(_timeline!, RelationshipTypes.reaction) ??
+            const <Event>{})
+      ?event.content
+          .tryGetMap<String, Object?>('m.relates_to')
+          ?.tryGet<String>('key'),
+  };
+
+  Event? _find(String text) =>
+      _timeline!.events.where((e) => e.body == text).firstOrNull;
+
+  /// Starts an encrypted group with the other person of the chat.
+  Future<void> inviteToGroup(String name) => _client.createGroupChat(
+    groupName: name,
+    enableEncryption: true,
+    invite: [_timeline!.room.directChatMatrixID ?? _others.first],
+  );
+
+  List<String> get _others => [
+    for (final user in _timeline!.room.getParticipants())
+      if (user.id != _client.userID) user.id,
+  ];
+
+  /// Whether somebody else has joined the group.
+  bool isJoined(String name) => _client.rooms.any(
+    (room) => room.name == name && (room.summary.mJoinedMemberCount ?? 0) == 2,
+  );
+
   Future<void> close() => _client.dispose();
 }

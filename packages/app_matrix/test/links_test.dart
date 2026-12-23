@@ -55,6 +55,13 @@ void main() {
       test(text.trim(), () => expect(readMatrixLink(text), link));
     }
 
+    test('the same after Uri has rewritten a link in a text', () {
+      for (final MapEntry(key: text, value: link) in links.entries) {
+        if (!text.contains(':/') && !text.startsWith('matrix:')) continue;
+        expect(readMatrixLink('${Uri.parse(text)}'), link, reason: text);
+      }
+    });
+
     test('only a few servers, each once', () {
       final servers = [for (var i = 0; i < 50; i++) 'via=s$i.test'];
       final link = readMatrixLink(

@@ -715,6 +715,84 @@ void main() {
               ),
         ],
       ),
+      'message with everything': (_) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const AppNewLabel('Neue Nachrichten seit dem letzten Mal'),
+          for (final mine in [true, false])
+            AppBubble(
+              text: 'Kurz',
+              isMine: mine,
+              quote: AppQuote(
+                sender: 'Jemand mit einem sehr langen Namen in der Gruppe',
+                text: 'EinSehrLangesWortOhneLeerzeichenDasNichtPasst' * 3,
+                onAccent: mine,
+                onPressed: () {},
+              ),
+              mark: 'bearbeitet, noch nicht gesendet',
+              onMark: () {},
+              onMenu: (_) {},
+              onReply: () {},
+              semanticLabel: 'Text',
+              reactions: AppReactions(
+                onDetails: () {},
+                more: 4,
+                moreLabel: '4 weitere',
+                reactions: [
+                  for (final (i, symbol) in ['👍', '❤️', 'xyz' * 20].indexed)
+                    AppReaction(
+                      symbol: symbol,
+                      count: 1 + i * 80,
+                      isMine: i == 1,
+                      isPending: i == 0,
+                      label: symbol,
+                      onPressed: () {},
+                    ),
+                ],
+              ),
+              footer: AppReaders(
+                people: [
+                  for (var i = 0; i < 9; i++) (id: '$i', name: 'Person $i'),
+                ],
+                label: 'Gelesen',
+                names: 'Gelesen',
+                onPressed: () {},
+              ),
+            ),
+        ],
+      ),
+      'reply bar': (_) => AppReplyBar(
+        icon: AppIcons.reply,
+        title: 'Antwort an jemanden mit einem sehr langen Namen',
+        text: 'Und ein Text, der ebenfalls viel länger ist als der Platz',
+        closeLabel: 'Schließen',
+        onClose: () {},
+      ),
+      'toast': (_) => AppToast(
+        text: 'Für alle gelöscht. Andere können eine Kopie behalten haben.',
+        isBusy: true,
+        actionLabel: 'Rückgängig',
+        onAction: () {},
+      ),
+      'count': (_) => AppCountButton(
+        icon: AppIcons.pin,
+        count: 120,
+        label: 'Angeheftet',
+        onPressed: () {},
+      ),
+      'person': (_) => Column(
+        children: [
+          const AppSectionLabel('Reaktionen'),
+          AppPersonRow(
+            avatar: const AppAvatar(id: 'a', name: 'Ein Name', size: 32),
+            title: 'Jemand mit einem sehr langen Namen in der Gruppe',
+            text: 'EinSehrLangesWortOhneLeerzeichenDasNichtPasst' * 3,
+            note: 'Gestern, 12:10',
+            onPressed: () {},
+            actions: [AppTextLink(label: 'Lösen', onPressed: () {})],
+          ),
+        ],
+      ),
       'key': (_) => AppKeySheet(
         text: List.filled(13, 'WMWM').join('-'),
         label: 'Schlüssel',

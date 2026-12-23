@@ -13,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../tokens.g.dart';
 import '../touch/app_haptics.dart';
 import '../touch/app_swipe.dart';
+import 'app_glass.dart';
 import 'app_page_stack.dart';
 
 /// Opens [builder] above everything else. Esc, the close button and a click
@@ -464,6 +465,8 @@ class _AppDialogState extends State<AppDialog>
     );
   }
 
+  static const _edge = 22.0;
+
   Widget _buildPage(
     AppThemeData theme,
     AppDialogPage page, {
@@ -532,9 +535,26 @@ class _AppDialogState extends State<AppDialog>
             onNotification: (n) => _onScroll(page.key, n.metrics, n.depth),
             child: NotificationListener<ScrollUpdateNotification>(
               onNotification: (n) => _onScroll(page.key, n.metrics, n.depth),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(22, 14, 22, 22),
-                child: page.child,
+              child: Stack(
+                // Narrow content must not make the scrolled area narrow.
+                fit: StackFit.passthrough,
+                children: [
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(22, 14, 22, _edge),
+                    child: page.child,
+                  ),
+                  // Shows that it goes on. At the end it lies on empty room.
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: AppScrollEdge(
+                      atTop: false,
+                      fade: _edge,
+                      ground: theme.colors.dialog,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

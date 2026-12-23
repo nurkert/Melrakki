@@ -105,6 +105,7 @@ class AppScrollEdge extends StatelessWidget {
     this.covered = 0,
     this.atTop = true,
     this.fade = 28,
+    this.ground,
   });
 
   /// Nothing shows in this part, such as below the clock of a phone.
@@ -114,9 +115,12 @@ class AppScrollEdge extends StatelessWidget {
   final double fade;
   final bool atTop;
 
+  /// What it fades into. Null is the window.
+  final Color? ground;
+
   @override
   Widget build(BuildContext context) {
-    final color = AppTheme.of(context).colors.window;
+    final color = ground ?? AppTheme.of(context).colors.window;
     return IgnorePointer(
       child: SizedBox(
         height: covered + fade,

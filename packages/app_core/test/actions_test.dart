@@ -42,9 +42,51 @@ void main() {
 
   group('Defaults', () {
     test('every one is assignable and none is used twice', () {
-      final combos = AppAction.values.map((a) => a.defaultCombo).toList();
-      expect(combos.every((c) => c.isAssignable), isTrue);
-      expect(combos.toSet(), hasLength(combos.length));
+      for (final isApple in [false, true]) {
+        final combos = [
+          for (final action in AppAction.values)
+            action.defaultCombo(isApple: isApple),
+        ];
+        expect(combos.every((c) => c.isAssignable), isTrue);
+        expect(combos.toSet(), hasLength(combos.length));
+      }
+    });
+
+    test('on a Mac none takes a character or a jump over a word', () {
+      for (final action in AppAction.values) {
+        final combo = Keymap.appleDefaults.comboFor(action)!;
+        final isTyped =
+            combo.key.length == 1 ||
+            combo.key == 'ArrowLeft' ||
+            combo.key == 'ArrowRight';
+        expect(
+          isTyped &&
+              combo.modifiers.contains(KeyModifier.alt) &&
+              !combo.modifiers.contains(KeyModifier.primary),
+          isFalse,
+          reason: action.name,
+        );
+        // They hide windows, close all of them, or show and hide the Dock.
+        expect(
+          [
+            for (final key in ['D', 'H', 'M', 'W', 'Q']) 'primary+alt+$key',
+          ],
+          isNot(contains('$combo')),
+          reason: action.name,
+        );
+      }
+    });
+
+    test('what is stored holds against the defaults of the system', () {
+      final json = Keymap.appleDefaults
+          .assign(AppAction.reply, combo('alt+A'))
+          .keymap
+          .toJson();
+      expect(json, {'reply': 'alt+A'});
+      final again = Keymap.fromJson(json, isApple: true);
+      expect(again.comboFor(AppAction.reply), combo('alt+A'));
+      expect(again.comboFor(AppAction.react), combo('primary+alt+R'));
+      expect(Keymap.fromJson(json).comboFor(AppAction.react), combo('alt+R'));
     });
   });
 

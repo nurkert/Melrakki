@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
+import 'chat_names.dart';
 import 'failure_text.dart';
 
 /// Chats, messages and times in words.
@@ -13,9 +14,9 @@ extension ChatTexts on AppLocalizations {
   /// The name alone on its line. Several are kept apart by marks, see
   /// [foreignName].
   String chatName(Chat? chat) {
-    final name = cleanName(chat?.name ?? '');
+    final name = chat?.shownName ?? '';
     if (name.isNotEmpty) return name;
-    final people = _people(chat);
+    final people = chat?.shownPeople ?? const [];
     return switch (people) {
       [] => chatNameless,
       [final one] => one,
@@ -23,20 +24,26 @@ extension ChatTexts on AppLocalizations {
     };
   }
 
+  /// A chat that is gone, by the name it had.
+  String endedName(ChatEnding ending) {
+    return groupTitle(ending.name);
+  }
+
+  /// The name that somebody gave a group which the user is not in.
+  String groupTitle(String? name) {
+    final clean = cleanPersonName(name ?? '', null);
+    return clean.isEmpty ? chatNameless : clean;
+  }
+
   /// The members below the name of a group, or null if none is known.
   String? members(Chat chat) {
-    final people = _people(chat);
+    final people = chat.shownPeople;
     return people.isEmpty ? null : people.map(foreignName).join(', ');
   }
 
-  static List<String> _people(Chat? chat) => [
-    for (final person in chat?.people ?? const <String>[])
-      if (cleanName(person) case final name when name.isNotEmpty) name,
-  ];
-
   /// Somebody by name and ID. The name is only what they call themselves.
   String person(String? name, String userId) {
-    final clean = cleanName(name ?? '');
+    final clean = cleanPersonName(name ?? '', userId);
     return clean.isEmpty || clean == userId
         ? foreignId(userId)
         : '${foreignName(clean)} (${foreignId(userId)})';
@@ -44,7 +51,7 @@ extension ChatTexts on AppLocalizations {
 
   /// Who wrote a message. The ID stands there where the name does not say it.
   String sender(Message message) {
-    final name = cleanName(message.senderName);
+    final name = cleanPersonName(message.senderName, message.senderId);
     return name.isEmpty || message.isNameShared
         ? person(name, message.senderId)
         : foreignName(name);
@@ -62,6 +69,125 @@ extension ChatTexts on AppLocalizations {
     UndecryptableContent() => contentLocked,
     UnsupportedContent() => contentUnsupported(Brand.shortName),
   };
+
+  /// Somebody by name alone, inside a sentence. With the ID if the name is one
+  /// of the [shared] ones, which are given as [comparableName] returns them.
+  String personName(Person person, {Set<String> shared = const {}}) {
+    final name = person.shownName;
+    return name.isEmpty || shared.contains(comparableName(name))
+        ? this.person(name, person.id)
+        : foreignName(name);
+  }
+
+  String personNames(
+    Iterable<Person> people, {
+    Set<String> shared = const {},
+  }) => people.map((p) => personName(p, shared: shared)).join(', ');
+
+  /// The name of somebody whose ID stands beside or below it.
+  String personTitle(Person person) =>
+      person.shownName.isEmpty ? contactTitle : person.shownName;
+
+  /// The text in the conversation. A deleted message says who deleted it, if
+  /// that was not its sender, and why.
+  String words(Message message, {required String? ownId}) {
+    if (message.content case RedactedContent(
+      :final byId,
+      :final byName,
+      :final reason,
+    )) {
+      final deleted = byId == null || byId == message.senderId
+          ? contentDeleted
+          : byId == ownId
+          ? deletedByYou
+          : deletedBy(personName(Person(byId, byName ?? '')));
+      final why = _oneLine(reason ?? '');
+      return why.isEmpty ? deleted : deletedReason(deleted, why);
+    }
+    return content(message.content);
+  }
+
+  /// What somebody else wrote, inside a sentence.
+  static String _oneLine(String text) {
+    final line = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return line.isEmpty ? '' : '\u2068$line\u2069';
+  }
+
+  String said(String reason) => _oneLine(reason);
+
+  /// A quoted message.
+  String quoted(MessageReference reference, {required String? ownId}) =>
+      switch (reference.state) {
+        ReferenceState.notLoaded => quoteLoading,
+        ReferenceState.missing => quoteMissing,
+        ReferenceState.found => words(
+          reference.message!,
+          ownId: ownId,
+        ).replaceAll(RegExp(r'\s+'), ' '),
+      };
+
+  /// A foreign symbol cannot turn the words around it either.
+  String _symbol(String symbol) => foreignName(symbol);
+
+  String reaction(
+    Reaction reaction, {
+    required String? ownId,
+    Set<String> shared = const {},
+  }) {
+    final symbol = _symbol(reaction.symbol);
+    final others = personNames(
+      reaction.people.where((p) => p.id != ownId),
+      shared: shared,
+    );
+    return !reaction.isMine
+        ? reactionTheirs(others, symbol)
+        : others.isEmpty
+        ? reactionOnlyMine(symbol)
+        : reactionMine(others, symbol);
+  }
+
+  /// Who chose the same symbol, for a glance.
+  String reactors(
+    Reaction reaction, {
+    required String? ownId,
+    Set<String> shared = const {},
+  }) => [
+    if (reaction.isMine) you,
+    ...reaction.people
+        .where((p) => p.id != ownId)
+        .take(12)
+        .map((p) => personName(p, shared: shared)),
+    if (reaction.count > 13) '+${reaction.count - 13}',
+  ].join(', ');
+
+  String failedChange(PendingChange change) => switch (change.kind) {
+    ChangeKind.edit => changeFailedEdit,
+    ChangeKind.reaction => changeFailedReaction(_symbol(change.text ?? '')),
+    ChangeKind.takeBackReaction => changeFailedTakeBack(
+      _symbol(change.text ?? ''),
+    ),
+    ChangeKind.delete => changeFailedDelete,
+    ChangeKind.pin => changeFailedPin,
+    ChangeKind.unpin => changeFailedUnpin,
+  };
+
+  /// Who is writing, or null.
+  String? typing(
+    List<Person> people, {
+    required bool isDirect,
+    Set<String> shared = const {},
+  }) => switch (people) {
+    [] => null,
+    [_] when isDirect => typingDirect,
+    [final one] => typingOne(personName(one, shared: shared)),
+    [final one, final two] => typingTwo(
+      personName(one, shared: shared),
+      personName(two, shared: shared),
+    ),
+    _ => typingMany,
+  };
+
+  String author(Message message) => message.isMine ? you : sender(message);
 
   /// The last message for the list, on one line.
   String preview(Chat chat) {
@@ -90,6 +216,12 @@ extension ChatTexts on AppLocalizations {
         < 7 => DateFormat.EEEE(localeName).format(time.toLocal()),
         _ => listDate(time, now),
       };
+
+  /// The time, with the day if that was not today.
+  String moment(BuildContext context, DateTime time, DateTime now) =>
+      _daysAgo(time, now) <= 0
+      ? clock(context, time)
+      : '${day(time, now)}, ${clock(context, time)}';
 
   /// The day within a year, before that only the month.
   @visibleForTesting
@@ -144,7 +276,8 @@ class ChatAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AppAvatar(
-    id: chat?.id ?? id,
+    // The colour somebody has everywhere else too.
+    id: chat?.contactId ?? chat?.id ?? id,
     // Without the marks around each name, which are no initials.
     name: AppLocalizations.of(context)
         .chatName(chat)

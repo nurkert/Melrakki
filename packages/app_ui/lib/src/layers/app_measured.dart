@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'package:flutter/widgets.dart';
+
+/// Reports the height of [child] when it changes.
+class AppMeasured extends StatefulWidget {
+  const AppMeasured({super.key, required this.onHeight, required this.child});
+
+  final ValueChanged<double> onHeight;
+  final Widget child;
+
+  @override
+  State<AppMeasured> createState() => _AppMeasuredState();
+}
+
+class _AppMeasuredState extends State<AppMeasured> {
+  double _height = 0;
+
+  void _measure() {
+    if (!mounted) return;
+    final height = context.size?.height ?? 0;
+    if (height == _height) return;
+    _height = height;
+    widget.onHeight(height);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<SizeChangedLayoutNotification>(
+        onNotification: (_) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+          return true;
+        },
+        child: SizeChangedLayoutNotifier(child: widget.child),
+      );
+}

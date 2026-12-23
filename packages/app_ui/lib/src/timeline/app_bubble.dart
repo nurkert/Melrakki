@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 
 import '../controls/app_pressable.dart';
@@ -9,6 +12,7 @@ import '../input/app_text_input.dart' show isTouchPlatform;
 import '../theme/app_theme.dart';
 import '../tokens.g.dart';
 import '../touch/app_haptics.dart';
+import '../touch/app_swipe_to_reply.dart';
 
 /// A part of a text that can be pressed.
 @immutable
@@ -30,11 +34,19 @@ class AppBubble extends StatefulWidget {
     this.isLast = true,
     this.isQuiet = false,
     this.isPending = false,
+    this.quote,
+    this.mark,
+    this.onMark,
+    this.reactions,
     this.footer,
     this.links = const [],
     this.isFocused = false,
+    this.tools = const [],
     this.onMenu,
     this.menuHint,
+    this.onDoublePress,
+    this.onReply,
+    this.spokenActions = const {},
     required this.semanticLabel,
   });
 
@@ -53,6 +65,17 @@ class AppBubble extends StatefulWidget {
 
   /// Not at the server yet.
   final bool isPending;
+
+  /// The message that this one answers, see [AppQuote].
+  final AppQuote? quote;
+
+  /// Said about the text at its end, such as "edited", and what a press on it
+  /// opens.
+  final String? mark;
+  final VoidCallback? onMark;
+
+  /// Lies on the lower edge.
+  final Widget? reactions;
   final Widget? footer;
 
   /// Who, when, what and in which state, read as one sentence.
@@ -64,23 +87,252 @@ class AppBubble extends StatefulWidget {
   /// Whether the keyboard is at this message.
   final bool isFocused;
 
-  /// What can be done with the message, asked for at a place on the screen: by
-  /// the other mouse button, a long press or a screen reader.
-  final ValueChanged<Offset>? onMenu;
+  /// Beside the message while a mouse is at it. The menu has the same.
+  final List<Widget> tools;
+
+  /// What can be done with the message, with the place of the bubble on the
+  /// screen: by the other mouse button, a long press or a screen reader.
+  final ValueChanged<Rect>? onMenu;
 
   /// What a screen reader says about [onMenu].
   final String? menuHint;
 
+  /// Two quick presses of a mouse.
+  final VoidCallback? onDoublePress;
+
+  /// A finger pulls the message towards the middle.
+  final VoidCallback? onReply;
+
+  /// Named actions of a screen reader, for what else is a gesture or a small
+  /// place in the bubble.
+  final Map<String, VoidCallback> spokenActions;
+
   /// Fingers also reach it this far above and below what is drawn, because one
   /// line alone is a little too low for them. Part of its size.
   static double get reach => isTouchPlatform ? 2 : 0;
+
+  static _AppBubbleState? _find(BuildContext context) {
+    _AppBubbleState? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element case StatefulElement(:final _AppBubbleState state)) {
+        found = state;
+      } else {
+        element.visitChildElements(visit);
+      }
+    }
+
+    context.visitChildElements(visit);
+    return found;
+  }
+
+  /// The bubble below [context], or null.
+  static AppBubble? below(BuildContext context) => _find(context)?.widget;
+
+  /// Where it is on the screen.
+  static Rect? placeBelow(BuildContext context) => _find(context)?.place;
 
   @override
   State<AppBubble> createState() => _AppBubbleState();
 }
 
 class _AppBubbleState extends State<AppBubble> {
-  /// One for each link, in the same order.
+  final _look = GlobalKey();
+  bool _hasMouse = false;
+
+  /// When and where the mouse was pressed last.
+  (Duration, Offset)? _press;
+
+  Rect get place {
+    final box = _look.currentContext!.findRenderObject()! as RenderBox;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  /// Not recognised as a gesture, because that would hold back every single
+  /// press on a link.
+  void _onDown(PointerDownEvent event) {
+    if (event.kind != PointerDeviceKind.mouse ||
+        event.buttons != kPrimaryButton) {
+      return;
+    }
+    final last = _press;
+    final isSecond =
+        last != null &&
+        event.timeStamp - last.$1 < kDoubleTapTimeout &&
+        (event.position - last.$2).distance < kDoubleTapTouchSlop;
+    _press = isSecond ? null : (event.timeStamp, event.position);
+    if (isSecond) widget.onDoublePress?.call();
+  }
+
+  void _setMouse(bool value) {
+    if (_hasMouse != value) setState(() => _hasMouse = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppBubble(
+      :isMine,
+      :isPending,
+      :sender,
+      :reactions,
+      :footer,
+      :onMenu,
+      :onDoublePress,
+      :onReply,
+    ) = widget;
+    final theme = AppTheme.of(context);
+    final colors = theme.colors;
+    Widget bubble = Padding(
+      padding: EdgeInsets.symmetric(vertical: AppBubble.reach),
+      child: AppFocusRing(
+        isVisible: widget.isFocused,
+        radius: AppRadii.xl,
+        child: AnimatedOpacity(
+          key: _look,
+          opacity: isPending ? 0.62 : 1,
+          duration: theme.duration(AppDurations.base),
+          child: AppBubbleLook(widget),
+        ),
+      ),
+    );
+    bubble = GestureDetector(
+      excludeFromSemantics: true,
+      onSecondaryTapUp: onMenu == null ? null : (_) => onMenu(place),
+      child: GestureDetector(
+        excludeFromSemantics: true,
+        behavior: HitTestBehavior.opaque,
+        // A mouse has its other button.
+        supportedDevices: const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.stylus,
+        },
+        onLongPressStart: onMenu == null
+            ? null
+            : (_) {
+                AppHaptics.of(context).mark();
+                onMenu(place);
+              },
+        child: bubble,
+      ),
+    );
+    if (onDoublePress != null) {
+      bubble = Listener(onPointerDown: _onDown, child: bubble);
+    }
+    final tools = _hasMouse && widget.tools.isNotEmpty
+        ? ExcludeSemantics(
+            child: ExcludeFocus(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: widget.tools,
+                ),
+              ),
+            ),
+          )
+        : null;
+    final spoken = Semantics(
+      container: true,
+      label: widget.semanticLabel,
+      excludeSemantics: true,
+      focusable: true,
+      focused: widget.isFocused,
+      onTap: onMenu == null ? null : () => onMenu(place),
+      onTapHint: widget.menuHint,
+      customSemanticsActions: {
+        for (final MapEntry(:key, :value) in widget.spokenActions.entries)
+          CustomSemanticsAction(label: key): value,
+      },
+      child: bubble,
+    );
+    Widget content = Column(
+      crossAxisAlignment: isMine
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (sender != null)
+          // Part of the label of the message.
+          ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
+              child: Text(
+                sender,
+                // The second for an ID that tells two people apart.
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.text(
+                  AppTextSizes.small,
+                  weight: FontWeight.w600,
+                  color: colors.textMuted,
+                ),
+              ),
+            ),
+          ),
+        LayoutBuilder(
+          builder: (context, box) {
+            // Room for the tools, so that the text never moves for them.
+            final room = widget.tools.isEmpty
+                ? box.maxWidth
+                : box.maxWidth - 2 * AppControlSizes.compact - 12;
+            final widest = math.max(
+              0,
+              math.min(math.min(box.maxWidth * 0.78, room), 460),
+            );
+            final line = [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: widest.toDouble()),
+                child: spoken,
+              ),
+              ?tools,
+            ];
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              textDirection: isMine == _isLtr(context)
+                  ? TextDirection.rtl
+                  : TextDirection.ltr,
+              children: line,
+            );
+          },
+        ),
+        ?reactions,
+        ?footer,
+      ],
+    );
+    if (onReply != null) {
+      content = AppSwipeToReply(
+        towardsEnd: !isMine,
+        onReply: onReply,
+        child: content,
+      );
+    }
+    if (widget.tools.isEmpty) return content;
+    return MouseRegion(
+      opaque: false,
+      hitTestBehavior: HitTestBehavior.translucent,
+      onEnter: (_) => _setMouse(true),
+      onHover: (_) => _setMouse(true),
+      onExit: (_) => _setMouse(false),
+      child: content,
+    );
+  }
+
+  static bool _isLtr(BuildContext context) =>
+      Directionality.of(context) == TextDirection.ltr;
+}
+
+/// What an [AppBubble] looks like, without anything that can be done with it.
+class AppBubbleLook extends StatefulWidget {
+  const AppBubbleLook(this.bubble, {super.key});
+
+  final AppBubble bubble;
+
+  @override
+  State<AppBubbleLook> createState() => _AppBubbleLookState();
+}
+
+class _AppBubbleLookState extends State<AppBubbleLook> {
+  /// One for each link, in the same order, and the last for the mark.
   final _taps = <TapGestureRecognizer>[];
 
   @override
@@ -90,20 +342,24 @@ class _AppBubbleState extends State<AppBubble> {
   }
 
   @override
-  void didUpdateWidget(AppBubble old) {
+  void didUpdateWidget(AppBubbleLook old) {
     super.didUpdateWidget(old);
     _listen();
   }
 
   void _listen() {
-    while (_taps.length > widget.links.length) {
+    final presses = [
+      for (final link in widget.bubble.links) link.onPressed,
+      ?widget.bubble.onMark,
+    ];
+    while (_taps.length > presses.length) {
       _taps.removeLast().dispose();
     }
-    while (_taps.length < widget.links.length) {
+    while (_taps.length < presses.length) {
       _taps.add(TapGestureRecognizer());
     }
-    for (final (i, link) in widget.links.indexed) {
-      _taps[i].onTap = link.onPressed;
+    for (final (i, press) in presses.indexed) {
+      _taps[i].onTap = press;
     }
   }
 
@@ -115,8 +371,8 @@ class _AppBubbleState extends State<AppBubble> {
     super.dispose();
   }
 
-  TextSpan get _text {
-    final AppBubble(:text, :links) = widget;
+  TextSpan _text(TextStyle small) {
+    final AppBubble(:text, :links, :mark, :onMark) = widget.bubble;
     var end = 0;
     return TextSpan(
       children: [
@@ -130,140 +386,143 @@ class _AppBubbleState extends State<AppBubble> {
           ),
         ],
         TextSpan(text: text.substring(end)),
+        if (mark != null)
+          TextSpan(
+            text: '  $mark',
+            style: small,
+            mouseCursor: onMark == null ? null : SystemMouseCursors.click,
+            recognizer: onMark == null ? null : _taps.last,
+          ),
       ],
     );
   }
 
-  /// A screen reader names no place, so the menu opens on the bubble.
-  void _openMenu() {
-    final box = context.findRenderObject()! as RenderBox;
-    widget.onMenu!(box.localToGlobal(box.size.center(Offset.zero)));
-  }
-
   @override
   Widget build(BuildContext context) {
-    final AppBubble(
-      :isMine,
-      :isLast,
-      :isQuiet,
-      :isPending,
-      :sender,
-      :footer,
-      :semanticLabel,
-      :onMenu,
-    ) = widget;
+    final AppBubble(:isMine, :isLast, :isQuiet, :quote) = widget.bubble;
     final theme = AppTheme.of(context);
     final colors = theme.colors;
     final corner = theme.radius(AppRadii.xl).topLeft;
     final point = isLast ? theme.radius(AppRadii.xs).topLeft : corner;
-    final bubble = AnimatedOpacity(
-      opacity: isPending ? 0.62 : 1,
-      duration: theme.duration(AppDurations.base),
-      child: Container(
-        padding: EdgeInsets.fromLTRB(16, theme.space(9), 16, theme.space(10)),
-        decoration: BoxDecoration(
-          color: isQuiet
-              ? null
-              : isMine
-              ? colors.accent
-              : colors.bubbleTheirs,
-          border: isQuiet ? Border.all(color: colors.separator) : null,
-          borderRadius: BorderRadiusDirectional.only(
-            topStart: corner,
-            topEnd: corner,
-            bottomStart: isMine ? corner : point,
-            bottomEnd: isMine ? point : corner,
-          ),
-        ),
-        child: Text.rich(
-          _text,
-          style: theme.text(
-            AppTextSizes.body,
-            color: isQuiet
-                ? colors.textMuted
-                : isMine
-                ? colors.onAccent
-                : colors.text,
-          ),
+    final color = isQuiet
+        ? colors.textMuted
+        : isMine
+        ? colors.onAccent
+        : colors.text;
+    final small = theme.text(
+      AppTextSizes.caption,
+      // On the dark bubble the muted colour would be hard to read.
+      color: isMine ? color.withValues(alpha: 0.72) : colors.textMuted,
+    );
+    final text = Text.rich(
+      _text(small),
+      style: theme.text(AppTextSizes.body, color: color),
+    );
+    return Container(
+      padding: quote == null
+          ? EdgeInsets.fromLTRB(16, theme.space(9), 16, theme.space(10))
+          : EdgeInsets.fromLTRB(6, 6, 6, theme.space(10)),
+      decoration: BoxDecoration(
+        color: isQuiet
+            ? null
+            : isMine
+            ? colors.accent
+            : colors.bubbleTheirs,
+        border: isQuiet ? Border.all(color: colors.separator) : null,
+        borderRadius: BorderRadiusDirectional.only(
+          topStart: corner,
+          topEnd: corner,
+          bottomStart: isMine ? corner : point,
+          bottomEnd: isMine ? point : corner,
         ),
       ),
+      child: quote == null
+          ? text
+          : IntrinsicWidth(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  quote,
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(10, theme.space(7), 10, 0),
+                    child: text,
+                  ),
+                ],
+              ),
+            ),
     );
-    return Column(
-      crossAxisAlignment: isMine
-          ? CrossAxisAlignment.end
-          : CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Semantics(
-          container: true,
-          label: semanticLabel,
-          excludeSemantics: true,
-          focusable: true,
-          focused: widget.isFocused,
-          onTap: onMenu == null ? null : _openMenu,
-          onTapHint: widget.menuHint,
+  }
+}
+
+/// The message that another one answers, small above its text.
+class AppQuote extends StatelessWidget {
+  const AppQuote({
+    super.key,
+    required this.text,
+    this.sender,
+    this.isQuiet = false,
+    this.onAccent = false,
+    this.onPressed,
+  });
+
+  final String? sender;
+  final String text;
+
+  /// Said about the message instead of its words.
+  final bool isQuiet;
+
+  /// Whether it lies on an own bubble.
+  final bool onAccent;
+
+  /// Leads to the message.
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppTheme.of(context);
+    final colors = theme.colors;
+    final color = onAccent ? colors.onAccent : colors.text;
+    final muted = onAccent ? color.withValues(alpha: 0.78) : colors.textMuted;
+    return MouseRegion(
+      cursor: onPressed == null ? MouseCursor.defer : SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: onPressed,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
+          decoration: BoxDecoration(
+            color: onAccent ? colors.quoteOnAccent : colors.quoteTheirs,
+            borderRadius: theme.radius(AppRadii.l),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               if (sender != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
-                  child: Text(
-                    sender,
-                    // The second for an ID that tells two people apart.
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.text(
-                      AppTextSizes.small,
-                      weight: FontWeight.w600,
-                      color: colors.textMuted,
-                    ),
+                Text(
+                  sender!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.text(
+                    AppTextSizes.small,
+                    weight: FontWeight.w600,
+                    color: color,
                   ),
                 ),
-              LayoutBuilder(
-                builder: (context, box) => ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: (box.maxWidth * 0.78).clamp(0, 460),
-                  ),
-                  child: GestureDetector(
-                    excludeFromSemantics: true,
-                    onSecondaryTapUp: onMenu == null
-                        ? null
-                        : (tap) => onMenu(tap.globalPosition),
-                    child: GestureDetector(
-                      excludeFromSemantics: true,
-                      behavior: HitTestBehavior.opaque,
-                      // A mouse has its other button.
-                      supportedDevices: const {
-                        PointerDeviceKind.touch,
-                        PointerDeviceKind.stylus,
-                      },
-                      onLongPressStart: onMenu == null
-                          ? null
-                          : (press) {
-                              AppHaptics.of(context).mark();
-                              onMenu(press.globalPosition);
-                            },
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          vertical: AppBubble.reach,
-                        ),
-                        child: AppFocusRing(
-                          isVisible: widget.isFocused,
-                          radius: AppRadii.xl,
-                          child: bubble,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+              Text(
+                text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme
+                    .text(AppTextSizes.small, color: muted)
+                    .copyWith(fontStyle: isQuiet ? FontStyle.italic : null),
               ),
             ],
           ),
         ),
-        ?footer,
-      ],
+      ),
     );
   }
 }
@@ -355,6 +614,66 @@ class AppDayLabel extends StatelessWidget {
               weight: FontWeight.w600,
               color: theme.colors.textMuted,
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Where the messages begin that nobody has seen yet.
+class AppNewLabel extends StatelessWidget {
+  const AppNewLabel(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppTheme.of(context);
+    final colors = theme.colors;
+    final line = Expanded(child: Container(height: 1, color: colors.separator));
+    return Padding(
+      padding: EdgeInsets.only(top: theme.space(20), bottom: 6),
+      child: Semantics(
+        header: true,
+        child: LayoutBuilder(
+          builder: (context, box) => Row(
+            children: [
+              line,
+              ConstrainedBox(
+                // Something of the line always shows.
+                constraints: BoxConstraints(
+                  maxWidth: math.max(0, box.maxWidth - 48),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: colors.unreadDot,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Flexible(
+                        child: Text(
+                          text,
+                          style: theme.text(
+                            AppTextSizes.caption,
+                            weight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              line,
+            ],
           ),
         ),
       ),

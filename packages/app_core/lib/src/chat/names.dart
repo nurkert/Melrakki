@@ -53,3 +53,26 @@ String cleanName(String name, {int longest = 100}) {
 /// spaces or capitals. Letters that only look alike are not found.
 String comparableName(String name) =>
     cleanName(name).replaceAll(_blank, '').toLowerCase();
+
+/// The form of a Matrix ID, also with the wide and small copies of its signs.
+final _idLike = RegExp(
+  '[@\\uFF20\\uFE6B]\\S*[:\\uFF1A\\uFE55\\uFE13\\uA789\\u2236\\u02D0]\\S',
+);
+
+/// What may follow an ID without being a part of it.
+const _afterId = r'(?![\p{L}\p{N}.:_=/+-])';
+
+/// Whether [name] looks like the Matrix ID of a person. An honest one is at
+/// most the own ID, [userId]; everybody else shows the address of somebody
+/// they are not.
+bool posesAsId(String name, {String? userId}) {
+  final clean = cleanName(name, longest: 1000);
+  if (userId == null || userId.isEmpty) return _idLike.hasMatch(clean);
+  final own = RegExp(RegExp.escape(userId) + _afterId, unicode: true);
+  return _idLike.hasMatch(clean.replaceAll(own, ''));
+}
+
+/// [name] as it may stand for [userId]: see [cleanName], and empty if it poses
+/// as the ID of somebody else.
+String cleanPersonName(String name, String? userId) =>
+    posesAsId(name, userId: userId) ? '' : cleanName(name);

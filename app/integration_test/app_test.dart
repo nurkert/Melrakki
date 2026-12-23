@@ -8,6 +8,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:app/src/app.dart';
+import 'package:app/src/home/chat_list.dart';
+import 'package:app/src/shared/action_button.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
 import 'package:app_matrix/app_matrix.dart';
@@ -74,7 +76,7 @@ void main() {
     await tester.enterText(find.byType(EditableText).last, password);
     await app.press('Sign in');
     // The window may have any width, so only what is always there is used.
-    await app.waitFor(find.text('New conversations appear here.'));
+    await app.waitFor(find.text('New chats appear here.'));
 
     // Somebody else, with the same code but without a screen.
     final benKey = await testKey();
@@ -97,7 +99,14 @@ void main() {
           .first,
       names.last,
     );
-    await app.press('Begin');
+    // Found by the exact name, although no list shows them.
+    final found = find.descendant(
+      of: find.byType(AppDialog),
+      matching: find.textContaining('@${names.last}:'),
+    );
+    await app.waitFor(found);
+    await tester.tap(found);
+    await tester.pump();
     await app.waitFor(find.byType(AppComposer));
     while (!await ben.join()) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -112,6 +121,41 @@ void main() {
     );
     await ben.send('$marker two');
     await app.waitFor(find.text('$marker two'));
+
+    // An answer, a reaction and a change, as the other side gets them.
+    await app.act(LogicalKeyboardKey.keyA);
+    await app.waitFor(find.byType(AppReplyBar));
+    await app.send('$marker answer');
+    await app.waitForValue(
+      () => ben.answeredBy('$marker answer') == '$marker two' ? true : null,
+    );
+    await app.act(LogicalKeyboardKey.keyR);
+    await app.tap(find.text('👍').hitTestable());
+    await app.waitForValue(
+      () => ben.reactionsTo('$marker two').contains('👍') ? true : null,
+    );
+    await app.act(LogicalKeyboardKey.keyB);
+    await app.waitFor(find.byType(AppReplyBar));
+    await app.send('$marker changed');
+    await app.waitForValue(
+      () => ben.nowSaid('$marker answer') == '$marker changed' ? true : null,
+    );
+    await app.waitFor(find.text('Waiting to be sent'), isGone: true);
+    expect(find.text('Not sent'), findsNothing);
+
+    // An invitation. Where the window is narrow, the list is a step back.
+    await ben.inviteToGroup('$marker group');
+    final accept = find.widgetWithText(AppButton, 'Accept').hitTestable();
+    if (find.byType(ChatList).evaluate().isEmpty) {
+      await app.tap(find.byType(BackCorner));
+    }
+    await app.tap(accept);
+    await app.waitForValue(() => ben.isJoined('$marker group') ? true : null);
+    await app.waitFor(find.byType(AppComposer));
+    expect(find.byType(AppRequest), findsNothing);
+    // Back to the other chat, which is below it.
+    await app.step(LogicalKeyboardKey.arrowDown);
+    await app.waitFor(find.text('$marker one'));
     await tester.enterText(find.byType(EditableText).last, '$marker draft');
 
     // Locked, nothing is on the screen or readable on the disk.
@@ -279,6 +323,29 @@ final class _App {
     if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.sendKeyUpEvent(_primary);
     await tester.pump();
+  }
+
+  /// A key for an action with messages: Option writes characters on a Mac.
+  Future<void> act(LogicalKeyboardKey key) => _hold([
+    LogicalKeyboardKey.altLeft,
+    if (Platform.isMacOS) LogicalKeyboardKey.metaLeft,
+  ], key);
+
+  Future<void> step(LogicalKeyboardKey key) =>
+      _hold([LogicalKeyboardKey.altLeft], key);
+
+  Future<void> _hold(
+    List<LogicalKeyboardKey> held,
+    LogicalKeyboardKey key,
+  ) async {
+    for (final k in held) {
+      await tester.sendKeyDownEvent(k);
+    }
+    await tester.sendKeyEvent(key);
+    for (final k in held.reversed) {
+      await tester.sendKeyUpEvent(k);
+    }
+    await tester.pump(const Duration(milliseconds: 400));
   }
 
   Future<void> press(String label) =>

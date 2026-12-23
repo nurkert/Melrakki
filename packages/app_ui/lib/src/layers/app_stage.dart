@@ -19,12 +19,23 @@ class AppStage extends StatefulWidget {
 
   final Widget child;
 
+  /// Whether a dialog or a menu lies on the screen, whoever opened it. What
+  /// the screen offers by keys must wait then. Rebuilds when that changes.
+  static bool isCovered(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_Cover>()
+          ?.notifier!
+          .value
+          .isNotEmpty ??
+      false;
+
   @override
   State<AppStage> createState() => _AppStageState();
 }
 
 class _AppStageState extends State<AppStage> with WidgetsBindingObserver {
   final _navigator = GlobalKey<NavigatorState>();
+  final _above = _Above();
   bool _canGoBack = false;
 
   @override
@@ -36,6 +47,7 @@ class _AppStageState extends State<AppStage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _above.routes.dispose();
     super.dispose();
   }
 
@@ -69,14 +81,54 @@ class _AppStageState extends State<AppStage> with WidgetsBindingObserver {
       },
       child: NotificationListener<NavigationNotification>(
         onNotification: _onNavigation,
-        child: Navigator(
-          key: _navigator,
-          onDidRemovePage: (_) {},
-          pages: [_StillPage(child: widget.child)],
+        child: _Cover(
+          notifier: _above.routes,
+          child: Navigator(
+            key: _navigator,
+            observers: [_above],
+            onDidRemovePage: (_) {},
+            pages: [_StillPage(child: widget.child)],
+          ),
         ),
       ),
     ),
   );
+}
+
+class _Cover extends InheritedNotifier<ValueNotifier<Set<Route<Object?>>>> {
+  const _Cover({required super.notifier, required super.child});
+}
+
+/// Follows what is opened above the screen and closed again.
+class _Above extends NavigatorObserver {
+  final routes = ValueNotifier<Set<Route<Object?>>>(const {});
+
+  void _change(Route<Object?>? gone, Route<Object?>? added) {
+    if (added == null && !routes.value.contains(gone)) return;
+    routes.value = {
+      for (final route in routes.value)
+        if (route != gone) route,
+      ?added,
+    };
+  }
+
+  @override
+  void didPush(Route<Object?> route, Route<Object?>? previous) {
+    // The first one is the screen itself.
+    if (previous != null) _change(null, route);
+  }
+
+  @override
+  void didPop(Route<Object?> route, Route<Object?>? _) => _change(route, null);
+
+  @override
+  void didRemove(Route<Object?> route, Route<Object?>? _) =>
+      _change(route, null);
+
+  @override
+  void didReplace({Route<Object?>? newRoute, Route<Object?>? oldRoute}) {
+    if (routes.value.contains(oldRoute)) _change(oldRoute, newRoute);
+  }
 }
 
 /// A page that is there at once.

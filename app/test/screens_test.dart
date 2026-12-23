@@ -455,9 +455,7 @@ void main() {
         await app.picture('account-2-${look.name}');
         await app.press(t('Cancel', 'Abbrechen'));
         await app.tap(
-          find
-              .bySemanticsLabel(t('New conversation', 'Neue Unterhaltung'))
-              .first,
+          find.bySemanticsLabel(t('New chat', 'Neue Unterhaltung')).first,
         );
         await app.picture('new-chat-${look.name}');
       });

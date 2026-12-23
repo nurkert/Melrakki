@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:flutter/widgets.dart';
 
+import '../controls/app_pressable.dart';
 import '../icons/app_icon.dart';
 import '../icons/icons.g.dart';
 import '../layers/app_glass.dart';
@@ -15,6 +16,8 @@ class AppTitlePill extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.warns = false,
+    this.onPressed,
+    this.pressHint,
   });
 
   final Widget avatar;
@@ -24,11 +27,19 @@ class AppTitlePill extends StatelessWidget {
   /// Whether [subtitle] is a warning.
   final bool warns;
 
+  /// Opens more about whom it names. Null makes it a plain title.
+  final VoidCallback? onPressed;
+
+  /// Read aloud: what a press does.
+  final String? pressHint;
+
   @override
   Widget build(BuildContext context) {
     final theme = AppTheme.of(context);
     final color = warns ? theme.colors.warning : theme.colors.textMuted;
-    return AppGlass(
+    final pill = AppGlass(
+      // It lies on text, and it has to be read.
+      isSolid: true,
       padding: const EdgeInsetsDirectional.fromSTEB(5, 5, 20, 5),
       child: Semantics(
         container: true,
@@ -79,6 +90,13 @@ class AppTitlePill extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+    if (onPressed == null) return pill;
+    return MergeSemantics(
+      child: Semantics(
+        hint: pressHint,
+        child: AppPressable(onPressed: onPressed, builder: (_, _) => pill),
       ),
     );
   }
