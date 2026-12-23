@@ -79,7 +79,12 @@ jobs:
       - *checkout
       - *linux-packages
       - *flutter
+      # In a folder with a neutral name: Flutter puts the path of the generated
+      # plugin list into the program.
       - run: |
+          git worktree add --detach "$RUNNER_TEMP/renamed"
+          cd "$RUNNER_TEMP/renamed"
+          flutter pub get
           python3 tool/generate_brand.py --name Quillstone
           (cd app && flutter build linux --release)
           sh tool/check_renamed.sh app/build/linux/x64/release/bundle Quillstone
