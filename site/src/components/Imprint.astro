@@ -1,0 +1,29 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { loadImprint } from '../lib/imprint';
+import { textOf, type Lang } from '../lib/site';
+import Leaf from './Leaf.astro';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = textOf(lang);
+const sections = await loadImprint();
+---
+<Leaf lang={lang} page="imprint" title={t.imprint.title} description={t.meta.imprint} noindex scene={sections ? 'house' : 'empty'}>
+  {sections ? <Fragment>
+    <p class="lede">{t.imprint.lede}</p>
+    <div lang="de">
+      {sections.map(({ heading, blocks }) => (
+        <div class="part">
+          {heading && <h2>{heading}</h2>}
+          <div class="prose">
+            {blocks.map(({ html, lines }) => (/^<[uo]l>/.test(html) ? <Fragment set:html={html} /> : <p class:list={{ lines }} set:html={html} />))}
+          </div>
+        </div>
+      ))}
+    </div>
+  </Fragment> : <Fragment>
+    <p class="lede">{t.imprint.noneLede}</p>
+    <div class="part"><h2>{t.imprint.noneTitle}</h2><div class="prose"><p>{t.imprint.none}</p></div></div>
+    <div class="part"><h2>{t.imprint.forkTitle}</h2><div class="prose"><p>{t.imprint.fork}</p></div></div>
+  </Fragment>}
+</Leaf>

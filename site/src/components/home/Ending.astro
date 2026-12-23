@@ -1,0 +1,22 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Text } from '../../lib/site';
+import { home } from '../../lib/lanes';
+import Lanes from '../Lanes.astro';
+import Fox from '../Fox.astro';
+interface Props { t: Text }
+const { t } = Astro.props;
+---
+<section class="dusk" aria-labelledby="fox"><noscript><Lanes of={home.ending()} /></noscript>
+    <div class="land" aria-hidden="true">
+      <svg class="orbs" data-end=".3" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="var(--sun)"/></svg>
+      <svg data-end=".22" viewBox="0 0 1440 600" preserveAspectRatio="none" style="bottom:-70px;height:calc(var(--fox)*1.16 + 150px)"><path fill="var(--hill-far)" d="M0 330C130 330 270 300 420 210C560 126 680 30 840 30C1010 30 1190 170 1440 190V600H0Z"/></svg>
+      <svg data-end=".11" viewBox="0 0 1440 400" preserveAspectRatio="none" style="bottom:-40px;height:calc(25% + 40px)"><path fill="var(--hill-near)" d="M0 90C240 140 470 150 720 110C980 70 1210 60 1440 130V400H0Z"/></svg>
+      <svg viewBox="0 0 1440 120" preserveAspectRatio="none" style="bottom:-1px;height:calc((var(--fb2) + .08*var(--fox))/.67)"><path fill="var(--snow)" d="M0 46C230 16 460 14 720 32C980 50 1210 52 1440 30V121H0Z"/></svg>
+    </div>
+    <div class="wrap"><div class="text">
+      <h2 id="fox">{t.ending.title}</h2>
+      <p>{t.ending.text}</p>
+    </div></div>
+    <Fox id="fox2" asleep />
+  </section>

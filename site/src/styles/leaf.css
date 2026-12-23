@@ -1,0 +1,279 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Imprint, privacy and the page for a wrong address: one title, a little text, one small scene. */
+:root {
+  --lead: calc(3 * var(--p) + var(--w) + 44px);
+  --gap: 15px;
+  /* the ground of the scene: where the lanes run, and where fox and house stand */
+  --path: 34px;
+  --stand: 78px;
+  --walk: 74px;
+  --door: 64%;
+  --hut: 0.86;
+  --view: 380px;
+  --fox3: 210px;
+  --fox-at: 70%;
+  --tb3: calc(var(--stand) + 0.2174 * var(--fox3));
+  --tail: calc(100% - var(--fox-at) + 0.1 * var(--fox3));
+}
+@media (max-width: 379px) {
+  :root {
+    --hut: 0.7;
+    --walk: 64px;
+  }
+}
+@media (min-width: 700px) {
+  :root {
+    --lead: calc(3 * var(--p) + var(--w) + 70px);
+    --gap: 34px;
+    --path: 46px;
+    --stand: 104px;
+    --walk: 98px;
+    --hut: 1.25;
+    --view: 480px;
+    --fox3: 270px;
+    --fox-at: 64%;
+  }
+}
+@media (min-width: 1100px) {
+  :root {
+    --path: 48px;
+    --stand: 124px;
+    --walk: 128px;
+    --hut: 1.62;
+    --view: 540px;
+    --fox3: 310px;
+    --fox-at: 66%;
+  }
+}
+
+.opening {
+  position: relative;
+  padding-top: 96px;
+}
+.opening h1 {
+  margin-left: -0.03em;
+  font-size: var(--t-page);
+  line-height: 1.02;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+}
+.opening .run {
+  height: var(--lead);
+}
+.words {
+  position: relative;
+}
+.words .wrap {
+  padding: 6px 0 72px var(--four);
+}
+.words .lede {
+  max-width: 24em;
+  padding: 0;
+  font-size: var(--t-lede);
+  line-height: 1.36;
+  letter-spacing: -0.012em;
+  font-weight: 500;
+  text-wrap: pretty;
+}
+
+/* Every part of the text is a stop on the inner lane, like a message in the app. */
+.part {
+  position: relative;
+  margin-top: 44px;
+  font-size: var(--t-title);
+  line-height: 1.55;
+}
+.part::before,
+.part::after {
+  content: '';
+  position: absolute;
+  top: 14px;
+}
+.part::before {
+  left: calc(3 * var(--p) + var(--w) / 2 - var(--four) - var(--dot) / 2);
+  width: var(--dot);
+  height: var(--dot);
+  margin-top: calc(var(--dot) / -2);
+  border-radius: 50%;
+  background: var(--on);
+  --dot: max(5px, 0.54 * var(--w));
+}
+.part::after {
+  left: calc(3 * var(--p) + var(--w) - var(--four));
+  width: calc(var(--four) - 3 * var(--p) - var(--w) - 8px);
+  border-top: 1.5px solid var(--lane-1);
+  margin-top: -0.75px;
+  opacity: 0.4;
+}
+.part h2 {
+  font-size: var(--t-heading);
+  line-height: 1.4;
+  font-weight: 650;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+  /* fetched headings may hold very long German words */
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+.part h2 + .prose {
+  margin-top: 8px;
+}
+.prose {
+  max-width: 36em;
+  overflow-wrap: break-word;
+}
+.prose p,
+.prose ul,
+.prose ol {
+  text-wrap: pretty;
+}
+.prose > * + * {
+  margin-top: 14px;
+}
+.prose ul {
+  list-style: disc;
+  padding-left: 1.2em;
+}
+.prose ol {
+  list-style: decimal;
+  padding-left: 1.4em;
+}
+.prose a {
+  font-weight: 550;
+}
+.prose a[href^='tel:'] {
+  white-space: nowrap;
+}
+/* short facts, such as an address or a phone number: larger than running text */
+.prose .lines {
+  font-size: var(--t-lede);
+  line-height: 1.42;
+  letter-spacing: -0.012em;
+  font-weight: 500;
+}
+.go {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.words .btn {
+  margin-top: 26px;
+}
+@media (min-width: 700px) {
+  .opening {
+    padding-top: clamp(104px, 13svh, 140px);
+  }
+  .opening h1 {
+    font-size: var(--t-page-wide);
+  }
+  .words .wrap {
+    padding-top: 14px;
+    padding-bottom: 96px;
+  }
+  .words .lede {
+    font-size: var(--t-lede-wide);
+  }
+  .part {
+    margin-top: 60px;
+    font-size: var(--t-copy);
+  }
+  .prose .lines {
+    font-size: var(--t-large);
+  }
+  .part::before,
+  .part::after {
+    top: 15px;
+  }
+}
+/* wide windows: headings on the left, text on one common edge */
+@media (min-width: 1000px) {
+  .part {
+    display: grid;
+    grid-template-columns: minmax(0, 15em) minmax(0, 1fr);
+    column-gap: 56px;
+    align-items: baseline;
+  }
+  .part h2 + .prose {
+    margin-top: 0;
+  }
+  .part .prose {
+    grid-column: 2;
+  }
+  .part .prose:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* The scene */
+.view {
+  height: var(--view);
+}
+.view .land {
+  bottom: -1px;
+}
+.view .orbs {
+  position: absolute;
+  left: 34%;
+  bottom: 57%;
+  width: 72px;
+  height: 72px;
+  overflow: visible;
+}
+.view .house {
+  position: absolute;
+  z-index: 3;
+  width: calc(216px * var(--hut));
+  left: calc(var(--door) - 59px * var(--hut));
+  bottom: var(--stand);
+}
+/* the path ends in the open door, with a stop like any other lane */
+.view .nl {
+  z-index: 4;
+}
+.nl.halt {
+  width: var(--w);
+  height: var(--w);
+  border-width: calc(0.23 * var(--w));
+  border-radius: 50%;
+  background: var(--on);
+}
+.view .post {
+  position: absolute;
+  z-index: 3;
+  width: calc(46px * var(--hut));
+  left: calc(var(--door) - 126px * var(--hut));
+  bottom: calc(var(--stand) - 10px * var(--hut));
+}
+.view .fox {
+  height: var(--fox3);
+  left: var(--fox-at);
+  translate: -50% 0;
+  scale: -1 1;
+  bottom: calc(var(--stand) - 0.02 * var(--fox3));
+  z-index: 5;
+}
+@media (min-width: 700px) {
+  .view .orbs {
+    left: 40%;
+    bottom: 48%;
+    width: 120px;
+    height: 120px;
+  }
+}
+
+/* On paper: the text without the scene, on one sheet if it fits */
+@media print {
+  .view {
+    display: none;
+  }
+  .opening {
+    padding-top: 24px;
+  }
+  .words .wrap {
+    padding-bottom: 24px;
+  }
+  .part {
+    margin-top: 32px;
+    break-inside: avoid;
+  }
+}

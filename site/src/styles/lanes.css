@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Lanes as plain boxes, see src/lib/lanes.ts. On the home page they stand in when there is no script. */
+@layer shared {
+  .nl {
+    position: absolute;
+    border: 0 solid var(--lane-1);
+    z-index: 2;
+    pointer-events: none;
+  }
+  .nl.n2 {
+    border-color: var(--lane-2);
+  }
+  .nl.n3 {
+    border-color: var(--lane-3);
+  }
+  .nl.n4 {
+    border-color: var(--lane-4);
+  }
+  :root {
+    --rr: calc(var(--w) / 2 + 1.8 * var(--p));
+  }
+  main > *,
+  .end,
+  .swing,
+  .swing1 {
+    --wl: max(var(--m), calc(50% - 648px));
+  }
+}

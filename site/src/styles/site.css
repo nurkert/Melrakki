@@ -1,0 +1,518 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* What every page shares. Colours, type sizes, radii and durations are in virtual:tokens.css. */
+/* In a layer, so the styles of a page win whatever order the files are loaded in. */
+@layer shared {
+  :root {
+    color-scheme: light dark;
+    /* lanes: distance, width, page margin, room beside four lanes and beside one */
+    --p: 12px;
+    --w: 8px;
+    --m: 16px;
+    --four: calc(3 * var(--p) + var(--w) + 16px);
+    --one: calc(var(--w) + 18px);
+    --fox: clamp(176px, 25svh, 230px);
+    --u: 0.58333;
+    --rise: 150px;
+    /* how high the foxes sit, and how far apart lanes merge beside the server text */
+    --fb: 64px;
+    --fb2: 42px;
+    --ms: 150px;
+    --sp: 130px;
+    /* the text changes sides at the moment the sky is halfway */
+    transition: var(--turn);
+  }
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+  @media (min-width: 700px) {
+    :root {
+      --p: 18px;
+      --w: 13px;
+      --m: 36px;
+      --four: calc(3 * var(--p) + var(--w) + 28px);
+      --one: calc(var(--w) + 34px);
+      --fox: clamp(220px, 34svh, 300px);
+      --u: 0.94444;
+      --rise: 230px;
+      --fb: calc(7svh + 24px);
+      --fb2: 52px;
+      --ms: 120px;
+      --sp: 170px;
+    }
+  }
+  @media (min-width: 1100px) {
+    :root {
+      --p: 25px;
+      --w: 18px;
+      --m: 72px;
+      --four: calc(3 * var(--p) + var(--w) + 40px);
+      --one: calc(var(--w) + 46px);
+      --fox: clamp(240px, 40svh, 390px);
+      --u: 1.33333;
+    }
+  }
+
+  @media (min-width: 700px) and (max-height: 819px) {
+    :root {
+      --fox: 230px;
+    }
+  }
+  @media (min-width: 1100px) and (max-height: 819px) {
+    :root {
+      --fox: 250px;
+    }
+  }
+
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 88px;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font: 400 var(--t-title) / 1.5 var(--f);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+    position: relative;
+  }
+  h1,
+  h2,
+  h3,
+  p,
+  ul,
+  ol,
+  dl,
+  dd {
+    margin: 0;
+    padding: 0;
+  }
+  ul,
+  ol {
+    list-style: none;
+  }
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+  button {
+    border: 0;
+    background: none;
+    padding: 0;
+    cursor: pointer;
+    text-align: left;
+    transition:
+      scale var(--soft),
+      background-color var(--fast);
+  }
+  button:active,
+  .btn:active {
+    scale: 0.965;
+    transition-duration: var(--press);
+  }
+  a {
+    color: inherit;
+    text-underline-offset: 0.2em;
+    text-decoration-thickness: 1px;
+  }
+  time {
+    font-variant-numeric: tabular-nums;
+  }
+  svg {
+    display: block;
+  }
+  :focus-visible {
+    outline: 2.5px solid var(--acc);
+    outline-offset: 3px;
+    border-radius: var(--r-xs);
+  }
+  ::selection {
+    background: var(--acc);
+    color: var(--base);
+  }
+  [hidden] {
+    display: none !important;
+  }
+  .defs {
+    position: absolute;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .skip {
+    position: fixed;
+    left: 16px;
+    top: -80px;
+    z-index: 20;
+    padding: 12px 20px;
+    border-radius: var(--r-full);
+    background: var(--ink);
+    color: var(--base);
+  }
+  .skip:focus {
+    top: 16px;
+  }
+
+  /* Header: glass, because it floats */
+  .bar {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 10;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 14px max(calc(var(--m) - 8px), calc(50% - 656px));
+    pointer-events: none;
+  }
+  .glass {
+    pointer-events: auto;
+    background: var(--glass);
+    /* The minifier adds the prefix for older Safari. Written out here, it would drop this line instead. */
+    backdrop-filter: blur(14px) saturate(150%);
+    box-shadow: var(--flo);
+    border-radius: var(--r-full);
+    display: flex;
+    align-items: center;
+    height: 48px;
+  }
+  .home {
+    padding: 0 19px 0 13px;
+    gap: 9px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    text-decoration: none;
+  }
+  .home svg {
+    width: 28px;
+    height: 28px;
+  }
+  .tools {
+    padding: 0 4px;
+  }
+  .tools > a {
+    padding: 0 13px;
+    height: 40px;
+    display: none;
+    align-items: center;
+    font-size: var(--t-body);
+    font-weight: 550;
+    text-decoration: none;
+    border-radius: var(--r-full);
+  }
+  .tools > a:hover,
+  .ib:hover {
+    background: var(--hov);
+  }
+  @media (min-width: 900px) {
+    .tools > a {
+      display: flex;
+    }
+  }
+  .lang {
+    display: flex;
+  }
+  .lang a {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 40px;
+    border-radius: var(--r-full);
+    font-size: var(--t-small);
+    font-weight: 600;
+    color: var(--mut);
+    text-decoration: none;
+  }
+  .lang [aria-current] {
+    background: var(--sel);
+    color: var(--ink);
+    box-shadow: var(--lift);
+  }
+  .ib {
+    width: 44px;
+    height: 40px;
+    border-radius: var(--r-full);
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .day {
+    display: none;
+  }
+  .js .day {
+    display: grid;
+  }
+
+  /* Landscape */
+  main,
+  .end {
+    position: relative;
+  }
+  section {
+    position: relative;
+  }
+  .at {
+    position: absolute;
+    top: 0;
+  }
+  .wrap {
+    position: relative;
+    z-index: 3;
+    width: min(100% - 2 * var(--m), 1296px);
+    margin-inline: auto;
+  }
+  .land {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    overflow: clip;
+    z-index: 0;
+    pointer-events: none;
+  }
+  .land > svg {
+    position: absolute;
+    width: max(100%, 900px);
+    left: calc(50% - max(100%, 900px) / 2);
+  }
+  #moon {
+    transform: translateY(300px);
+  }
+  :root[data-theme='dark'] #moon {
+    transform: translateY(-66px);
+  }
+  :root[data-theme='dark'] #sun {
+    transform: translateY(300px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) #moon {
+      transform: translateY(-66px);
+    }
+    :root:not([data-theme='light']) #sun {
+      transform: translateY(300px);
+    }
+  }
+  .disc {
+    transition: transform var(--orb) cubic-bezier(0.3, 0, 0.1, 1);
+  }
+  .fox {
+    position: absolute;
+    height: var(--fox);
+    z-index: 3;
+    pointer-events: none;
+    overflow: visible;
+  }
+  .c1 {
+    stroke: var(--lane-1);
+  }
+  .c2 {
+    stroke: var(--lane-2);
+  }
+  .c3 {
+    stroke: var(--lane-3);
+  }
+  .c4 {
+    stroke: var(--lane-4);
+  }
+
+  /* Text */
+  h2 {
+    font-size: var(--t-section);
+    line-height: 1.04;
+    font-weight: 720;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  .text p {
+    margin-top: 18px;
+    max-width: 34em;
+    text-wrap: pretty;
+  }
+  .text .try {
+    color: var(--mut);
+    font-size: var(--t-body);
+  }
+  @media (min-width: 700px) {
+    h2 {
+      font-size: var(--t-section-wide);
+    }
+    .text p {
+      font-size: var(--t-copy);
+      margin-top: 22px;
+    }
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 48px;
+    padding: 0 22px;
+    border-radius: var(--r-full);
+    background: var(--ink);
+    color: var(--base);
+    font-weight: 600;
+    font-size: var(--t-body);
+    text-decoration: none;
+    transition: scale var(--soft);
+  }
+  .btn:focus-visible,
+  .glass :focus-visible,
+  .pill:focus-visible {
+    border-radius: var(--r-full);
+  }
+
+  .end {
+    background: var(--sky);
+  }
+  .edge {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% - 1px);
+    width: 100%;
+    height: clamp(50px, 8vw, 120px);
+    z-index: 0;
+  }
+  footer {
+    margin-top: -2px;
+    position: relative;
+    z-index: 3;
+    background: var(--snow);
+    color: var(--onlight);
+    font-size: var(--t-body);
+    padding: 18px 0 40px;
+    box-shadow: 0 3px var(--snow);
+  }
+  footer .wrap {
+    display: grid;
+    gap: 8px;
+  }
+  footer b {
+    font-weight: 650;
+    font-size: var(--t-title);
+    letter-spacing: -0.015em;
+  }
+  footer nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 24px;
+  }
+  footer nav a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  footer :focus-visible {
+    outline-color: var(--onlight);
+  }
+  @media (min-width: 900px) {
+    .low {
+      display: none !important;
+    }
+    footer .wrap {
+      grid-template-columns: 1fr auto;
+      align-items: baseline;
+    }
+    footer .fine {
+      grid-column: 1/-1;
+    }
+  }
+
+  /* Fox: parts turn around their own joints */
+  .ear {
+    transition: transform var(--ear) cubic-bezier(0.3, 0, 0.2, 1);
+  }
+  .ear.a {
+    transform-origin: -160px -110px;
+  }
+  .ear.b {
+    transform-origin: 160px -110px;
+  }
+  .twitch {
+    transform: rotate(-7deg);
+  }
+  .ear.b.twitch {
+    transform: rotate(7deg);
+  }
+  .lid {
+    transition: transform var(--lid) ease-in-out;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .blink .lid {
+    transform: scaleY(0.06);
+  }
+  .shut {
+    opacity: 0;
+  }
+  .asleep .lid {
+    opacity: 0;
+  }
+  .asleep .shut {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    :root,
+    ::before,
+    ::after {
+      transition: none !important;
+    }
+    button:active,
+    .btn:active {
+      scale: none;
+      opacity: 0.7;
+    }
+    .car {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .glass {
+      background: var(--dlg);
+      backdrop-filter: none;
+    }
+  }
+
+  /* On paper: dark text, and nothing that floats or can be clicked */
+  @media print {
+    :root:root {
+      color-scheme: light;
+    }
+    .skip,
+    .tools,
+    .edge {
+      display: none;
+    }
+    .bar {
+      position: static;
+      padding-block: 0;
+    }
+    .glass {
+      padding: 0;
+      background: none;
+      backdrop-filter: none;
+      box-shadow: none;
+    }
+    .btn {
+      padding: 0;
+      background: none;
+      color: var(--ink);
+      text-decoration: underline;
+    }
+  }
+}

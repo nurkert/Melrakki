@@ -1,0 +1,28 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The shapes of brand/logo.svg, once per page. Fox.astro and the lock screen use them.
+---
+<svg width="0" height="0" class="defs" aria-hidden="true"><defs>
+  <path id="skull" d="M0 -222C100 -222 182 -196 230 -128C270 -70 310 2 312 66C314 130 232 176 166 232C116 274 60 316 0 316C-60 316 -116 274 -166 232C-232 176 -314 130 -312 66C-310 2 -270 -70 -230 -128C-182 -196 -100 -222 0 -222Z"/>
+  <path id="torso" d="M300 420C268 480 248 540 252 610C256 690 268 760 268 892V944H556C616 944 650 892 650 818C650 692 584 640 548 566C526 520 522 474 504 420Z"/>
+  <clipPath id="torso-c"><use href="#torso"/></clipPath>
+  <!-- Fox, the shapes of brand/logo.svg -->
+  <g id="body">
+    <use href="#torso" fill="var(--fur-shade)"/>
+    <path fill="var(--fur-light)" d="M300 420C268 480 248 540 252 610C256 690 268 760 268 892C252 896 240 906 240 922C240 936 250 944 264 944H408C422 944 432 936 432 923C432 910 424 900 412 896C410 830 406 770 424 712C442 656 474 620 478 556C482 510 480 470 466 420Z"/>
+    <path fill="var(--fur-shade)" d="M339 712C344 712 346 724 347 740L350 944H329L331 740C332 724 334 712 339 712Z"/>
+    <path fill="var(--fur-soft)" d="M536 662C606 662 650 736 650 818C650 892 616 944 556 944H470C454 944 444 936 444 922C444 906 456 896 472 896C452 860 440 828 440 790C440 718 476 662 536 662Z"/>
+    <path fill="var(--fur-white)" d="M294 430C276 500 278 556 300 602C318 640 338 672 362 672C392 672 436 616 452 560C464 520 466 476 460 430Z"/>
+    <g clip-path="url(#torso-c)"><use href="#skull" fill="var(--fur-shade)" transform="translate(394 328) rotate(-3) scale(.61)"/></g>
+  </g>
+  <g id="ear-a"><path fill="var(--fur-soft)" d="M-66 -170C-92 -232 -146 -278 -208 -298C-244 -309 -266 -290 -271 -250C-278 -190 -282 -114 -256 -36Z"/><path fill="var(--fur-shade)" d="M-128 -152C-146 -194 -174 -222 -202 -233C-219 -239 -230 -230 -232 -212C-236 -174 -238 -132 -230 -92Z"/></g>
+  <g id="ear-b"><path fill="var(--fur-dim)" d="M66 -170C92 -232 146 -278 208 -298C244 -309 266 -290 271 -250C278 -190 282 -114 256 -36Z"/><path fill="var(--fur-deep)" d="M128 -152C146 -194 174 -222 202 -233C219 -239 230 -230 232 -212C236 -174 238 -132 230 -92Z"/></g>
+  <g id="head">
+    <use href="#skull" fill="var(--fur-shade)"/>
+    <path fill="var(--fur-light)" d="M0 -222C84 -222 162 -190 208 -126C246 -72 280 -4 280 54C280 108 208 152 146 206C100 246 50 292 -6 292C-60 292 -112 268 -164 224C-230 168 -314 130 -312 66C-310 2 -270 -70 -230 -128C-182 -196 -100 -222 0 -222Z"/>
+    <path fill="var(--fur-white)" d="M-6 280C46 280 94 238 140 198C200 146 264 104 264 54C264 26 256 0 246 -22C186 -20 152 44 102 108C64 156 42 180 0 180C-42 180 -64 156 -102 108C-152 44 -200 -20 -272 -22C-284 6 -292 38 -292 64C-292 116 -216 158 -154 210C-104 252 -56 280 -6 280Z"/>
+    <path fill="var(--scene-ink)" d="M0 188C24 188 41 195 41 210C41 228 18 243 0 243C-18 243 -41 228 -41 210C-41 195 -24 188 0 188Z"/>
+  </g>
+  <g id="eyes" fill="var(--scene-ink)"><ellipse cx="-122" cy="34" rx="21" ry="28" transform="rotate(-20 -122 34)"/><ellipse cx="122" cy="34" rx="21" ry="28" transform="rotate(20 122 34)"/></g>
+  <path id="closed" fill="none" stroke="var(--scene-ink)" stroke-width="16" stroke-linecap="round" d="M-153 30A34 34 0 0 0 -93 42M153 30A34 34 0 0 1 93 42"/>
+</defs></svg>

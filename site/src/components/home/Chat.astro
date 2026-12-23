@@ -1,0 +1,37 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Text } from '../../lib/site';
+import { home } from '../../lib/lanes';
+import Lanes from '../Lanes.astro';
+interface Props { t: Text }
+const { t } = Astro.props;
+---
+<section id="chat"><noscript><Lanes of={home.chat()} /></noscript><div class="wrap">
+  <div class="text">
+    <h2>{t.chat.title}</h2>
+    <p>{t.chat.text}</p>
+    <p class="try">{t.chat.try}</p>
+  </div>
+  <div class="talk">
+    <div class="who glass"><span class="av" style="--c:var(--avatar-1)" aria-hidden="true">LB</span><span><b>Lena Brandt</b><small>{t.chat.services}</small></span></div>
+    <div class="msgs" id="msgs" role="log" aria-live="off" aria-label={t.chat.example}>
+      <div class="ln" data-lane="1" data-sign="chat"><div class="b">{t.chat.first}</div></div>
+      <div class="ln gap me" data-lane="1"><div class="b">{t.chat.second}</div></div>
+      <div class="ln gap" data-lane="2" data-sign="mail"><button type="button" class="mail" id="lease" aria-expanded="false">
+        <span class="mt"><svg width="14" height="14" aria-hidden="true"><use href="#i-mail"/></svg>{t.chat.mailKind}<time>17:48</time></span>
+        <strong>{t.chat.mailTitle}</strong>
+        <span class="ms">{t.chat.mailText}</span>
+        <span class="more"><span><i>{t.chat.mailMore}</i><i class="ok"><svg width="18" height="18" aria-hidden="true"><use href="#i-lock"/></svg>{t.chat.mailSigned}</i></span></span>
+        <span class="att"><svg width="26" height="32" viewBox="0 0 26 32" aria-hidden="true"><path fill="var(--fur-light)" d="M4 0H17L26 9V28A4 4 0 0 1 22 32H4A4 4 0 0 1 0 28V4A4 4 0 0 1 4 0Z"/><path fill="var(--fur-dim)" d="M17 0L26 9H20A3 3 0 0 1 17 6Z"/><path stroke="var(--fur-deep)" stroke-width="2" stroke-linecap="round" d="M6 15H20M6 20H20M6 25H14"/></svg><span><b>{t.chat.mailFile}</b><small>212 KB</small></span></span>
+      </button></div>
+      <div class="ln gap" data-lane="1" data-sign="chat"><div class="b">{t.chat.third}</div></div>
+    </div>
+    <form class="foot" id="write" autocomplete="off" data-draft1={t.chat.draft1} data-draft2={t.chat.draft2} data-head={t.chat.sentHead} data-title={t.chat.sentTitle}>
+      <div class="tabs" role="group" aria-label={t.chat.route}>
+        <button type="button" class="pill" style="--n:var(--wa-day)" aria-pressed="true" data-way="1"><i><svg width="13" height="13" aria-hidden="true"><use href="#i-chat"/></svg></i>WhatsApp</button>
+        <button type="button" class="pill" style="--n:var(--l2-day)" aria-pressed="false" data-way="2"><i><svg width="13" height="13" aria-hidden="true"><use href="#i-mail"/></svg></i>{t.chat.lease}</button>
+      </div>
+      <div class="cw glass" id="cw" style="--n:var(--wa-day)"><input type="text" id="draft" maxlength="200" aria-label={t.chat.message} placeholder={t.chat.draft1}><button type="submit" class="send" aria-label={t.chat.send}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5.500M6.5 11L12 5.500l5.5 5.5"/></svg></button></div>
+    </form>
+  </div>
+</div></section>

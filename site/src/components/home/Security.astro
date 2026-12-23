@@ -1,0 +1,41 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { brand, type Text } from '../../lib/site';
+import { home } from '../../lib/lanes';
+import Lanes from '../Lanes.astro';
+import Curled from './Curled.astro';
+interface Props { t: Text }
+const { t } = Astro.props;
+---
+<section id="security"><div class="swing1" id="run3"><noscript><Lanes of={home.swingBack()} /></noscript></div><noscript><Lanes of={home.security()} /></noscript><div class="wrap">
+  <h2>{t.security.title}</h2>
+  <p class="note">{t.security.note}</p>
+  <div class="two">
+    <div class="lockbox" id="lockbox">
+      <div class="side" id="side" aria-label={t.security.list} role="group">
+        <div class="sh">{brand.short_name}<button type="button" class="ib" id="lock" aria-label={t.security.lock}><svg width="20" height="20" aria-hidden="true"><use href="#i-lock"/></svg></button></div>
+        <div class="row"><span class="av" style="--c:var(--avatar-1)" aria-hidden="true">LB</span><span class="tx"><b>Lena Brandt</b><span>{t.chat.third}</span></span></div>
+        <div class="row"><span class="av" style="--c:var(--avatar-5)" aria-hidden="true">MY</span><span class="tx"><b>Mira Yılmaz</b><span>{t.security.mira}</span></span></div>
+        <div class="row"><span class="av sq" style="--c:var(--avatar-4)" aria-hidden="true"><svg width="22" height="22"><use href="#i-box"/></svg></span><span class="tx"><b>{t.order.shop}</b><span>{t.security.parcel}</span></span></div>
+        <div class="row"><span class="av" style="--c:var(--avatar-3)" aria-hidden="true">JW</span><span class="tx"><b>Jonas Weber</b><span>{t.security.jonas}</span></span></div>
+        <div class="row"><span class="av sq" style="--c:var(--avatar-8)" aria-hidden="true"><svg width="22" height="22"><use href="#i-mail"/></svg></span><span class="tx"><b>{t.security.utilities}</b><span>{t.security.invoice}</span></span></div>
+      </div>
+      <div class="locked" id="locked">
+        <Curled />
+        <div><b>{t.security.lockedTitle}</b><p>{t.security.lockedText}</p><button type="button" class="btn day" id="open">{t.security.unlock}</button></div>
+      </div>
+    </div>
+    <div><h3>{t.security.protected}</h3><ul>
+      <li>{t.security.protected1}</li>
+      <li>{t.security.protected2}</li>
+      <li>{t.security.protected3}</li>
+      <li>{t.security.protected4}</li>
+    </ul></div>
+    <div><h3>{t.security.limits}</h3><ul>
+      <li>{t.security.limits1}</li>
+      <li>{t.security.limits2}</li>
+      <li>{t.security.limits3}</li>
+      <li>{t.security.limits4}</li>
+    </ul></div>
+  </div>
+</div></section>

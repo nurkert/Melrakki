@@ -1,0 +1,26 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Text } from '../../lib/site';
+import { home } from '../../lib/lanes';
+import Lanes from '../Lanes.astro';
+interface Props { t: Text }
+const { t } = Astro.props;
+---
+<section id="order"><div class="swing" id="run2"><noscript><Lanes of={home.swing()} /></noscript></div><noscript><Lanes of={home.order()} /></noscript><div class="wrap">
+  <div class="text">
+    <h2>{t.order.title}</h2>
+    <p>{t.order.text}</p>
+  </div>
+  <div class="pile stage" id="pile">
+    <div class="three">
+      <div class="mail" data-lane="4" data-sign="mail"><span class="mt">{t.order.shop}<time>{t.order.monday} 09:14</time></span><strong>{t.order.confirmed}</strong></div>
+      <div class="mail" data-lane="4" data-sign="mail"><span class="mt">{t.order.shop}<time>{t.order.monday} 18:40</time></span><strong>{t.order.shipped}</strong></div>
+      <div class="mail" data-lane="4" data-sign="mail"><span class="mt">{t.order.shop}<time>11:26</time></span><strong>{t.order.arrived}</strong></div>
+      <div class="sum">{t.order.hint}<button type="button" class="btn" id="join">{t.order.combine}</button></div>
+    </div>
+    <article class="card" id="card" data-lane="4" data-sign="box">
+      <div class="art" aria-hidden="true"><svg viewBox="0 0 200 180" preserveAspectRatio="xMidYMax slice"><path fill="var(--snow)" d="M0 148C60 138 130 138 200 150V180H0Z"/><g id="cup"><path fill="none" stroke="var(--fur-shade)" stroke-width="9" d="M96 98H104A15 15 0 0 1 104 128H94"/><path fill="var(--fur-white)" d="M36 82H98V140A14 14 0 0 1 84 154H50A14 14 0 0 1 36 140Z"/><path fill="var(--fur-soft)" d="M72 82H98V140A14 14 0 0 1 84 154H66A14 14 0 0 0 72 140Z"/><rect x="33" y="77" width="68" height="9" rx="4.5" fill="var(--si)"/></g><use href="#cup" x="66" y="8"/></svg></div>
+      <div class="oi"><p class="st">{t.order.state}</p><p>{t.order.when}</p><h3>{t.order.item}</h3><p>{t.order.price}</p><ol class="steps" aria-hidden="true"><li></li><li></li><li></li><li></li></ol><button type="button" class="link" id="split">{t.order.split}</button></div>
+    </article>
+  </div>
+</div></section>

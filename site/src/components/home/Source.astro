@@ -1,0 +1,13 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { brand, type Text } from '../../lib/site';
+import { home } from '../../lib/lanes';
+import Lanes from '../Lanes.astro';
+interface Props { t: Text }
+const { t } = Astro.props;
+---
+<section id="source"><noscript><Lanes of={home.source()} /></noscript><div class="wrap"><div class="text">
+  <h2>{t.source.title}</h2>
+  <p>{t.source.text}</p>
+  <a class="btn" href={brand.repository}>{t.source.button}</a>
+</div></div></section>
