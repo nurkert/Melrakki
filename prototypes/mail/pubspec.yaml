@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: mail_prototype
+description: Prototype 7, mail rendering. Standalone, not part of the workspace.
+publish_to: none
+environment:
+  sdk: ^3.12.0
+dependencies:
+  flutter:
+    sdk: flutter
+  enough_mail: 3.0.0
+  html: 0.15.7
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
