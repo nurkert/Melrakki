@@ -17,11 +17,13 @@ for part in first second; do
   if [ "$part" = first ]; then list=Search; else list=; fi
   status=0
   if [ "$device" = macos ]; then
+    rm -f "$names/over"
     # shellcheck disable=SC2086
-    "$names/check" "$PWD/build/macos" Passphrase Message $list >"$names/result" &
+    "$names/check" "$PWD/build/macos" "$names/over" Passphrase Message $list >"$names/result" &
     watcher=$!
   fi
-  flutter test integration_test/app_test.dart -d "$device" --name "$part run" \
+  # On GitHub, Flutter would choose a report without the words checked below.
+  flutter test integration_test/app_test.dart -d "$device" --name "$part run" --reporter expanded \
     --dart-define=HOMESERVER="$HOMESERVER" --dart-define=RUN="$run" >"$log" 2>&1 || status=$?
   if [ "$status" -ne 0 ]; then
     [ "$device" != macos ] || kill "$watcher" 2>/dev/null || true
@@ -38,6 +40,7 @@ for part in first second; do
     exit 1
   fi
   if [ "$device" = macos ]; then
+    touch "$names/over"
     status=0
     wait "$watcher" || status=$?
     cat "$names/result"

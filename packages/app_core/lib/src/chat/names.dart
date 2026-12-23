@@ -15,10 +15,20 @@ final _hidden = RegExp(
   '\\u2060-\\u206F\\uFEFF\\uFFF9-\\uFFFB]',
 );
 
-/// Characters that count as letters but show nothing.
+/// Invisible copies of the ASCII characters. Only a few flags are made of them.
+final _tags = RegExp(
+  r'(\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{4,6}\u{E007F})'
+  r'|[\u{E0000}-\u{E007F}]',
+  unicode: true,
+);
+
+/// Characters that show nothing, some of which count as letters. The first
+/// range has the choice between two forms of a letter, as in Japanese names.
 final _blank = RegExp(
-  '[\\s\\u200C\\u200D\\u034F\\u115F\\u1160\\u17B4\\u17B5\\u2800\\u3164\\uFFA0'
-  '\\uFE00-\\uFE0F]',
+  r'[\u{E0000}-\u{E0FFF}\u{1D173}-\u{1D17A}\s\u00AD\u034F\u061C\u115F\u1160'
+  r'\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800'
+  r'\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB]',
+  unicode: true,
 );
 
 /// A name that somebody else chose, on one line and without characters that
@@ -30,6 +40,7 @@ String cleanName(String name, {int longest = 100}) {
   final line = short
       .replaceAll(_broken, '')
       .replaceAll(_hidden, '')
+      .replaceAllMapped(_tags, (match) => match[1] ?? '')
       .replaceAll(_breaks, ' ')
       .trim();
   if (line.replaceAll(_blank, '').isEmpty) return '';

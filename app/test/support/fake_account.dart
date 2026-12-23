@@ -3,52 +3,43 @@ import 'dart:async';
 
 import 'package:app_core/app_core.dart';
 
-const anna = '@anna:example.org';
-const ben = '@ben:example.org';
-const mira = '@mira:example.org';
+import 'fake_directory.dart';
+import 'fake_settings.dart';
+import 'fake_timeline.dart';
 
-var _ids = 0;
-
-Message message(
-  String text, {
-  String sender = ben,
-  String? name,
-  DateTime? time,
-  Delivery? delivery,
-  Protection protection = Protection.confirmed,
-  MessageContent? content,
-  bool isNameShared = false,
-}) => Message(
-  id: 'm${_ids++}',
-  senderId: sender,
-  senderName: name ?? {anna: 'Anna', ben: 'Ben', mira: 'Mira'}[sender]!,
-  time: time ?? DateTime.now(),
-  isNameShared: isNameShared,
-  content: content ?? TextContent(text),
-  protection: protection,
-  delivery: delivery ?? (sender == anna ? Delivery.sent : null),
-);
+export 'fake_directory.dart';
+export 'fake_settings.dart';
+export 'fake_timeline.dart';
 
 Chat chat(
   String id, {
   String? name,
   List<String> people = const ['Ben'],
   bool isDirect = true,
+  String? contactId,
   bool isEncrypted = true,
   int unread = 0,
+  int mentions = 0,
+  bool isMarkedUnread = false,
+  ChatNotices notices = ChatNotices.all,
   Message? last,
 }) => Chat(
   id: id,
   name: name,
   people: people,
   isDirect: isDirect,
+  contactId: contactId,
   isEncrypted: isEncrypted,
   unread: unread,
+  mentions: mentions,
+  isMarkedUnread: isMarkedUnread,
+  notices: notices,
   lastMessage: last,
 );
 
-/// An account without a server. Everything it answers can be set.
-final class FakeAccount implements ChatAccount {
+/// An account without a server. Everything it answers can be set, and what is
+/// done with it shows as with a real one.
+final class FakeAccount with FakeCalls implements ChatAccount {
   FakeAccount({
     this._state = AccountState.online,
     this._chats = const [],
@@ -63,7 +54,13 @@ final class FakeAccount implements ChatAccount {
   List<Chat> _chats;
   final _states = StreamController<AccountState>.broadcast();
   final _updates = StreamController<List<Chat>>.broadcast();
+  final _ignoredUpdates = StreamController<Set<String>>.broadcast();
   final timelines = <String, FakeTimeline>{};
+  final settings = <String, FakeSettings>{};
+  final _drafts = <String, Draft>{};
+
+  @override
+  late final FakeDirectory directory = FakeDirectory(this);
 
   /// Who is signed in.
   String userId = anna;
@@ -71,21 +68,22 @@ final class FakeAccount implements ChatAccount {
   @override
   String? identityKey = 'ownkey12ownkey34';
 
-  /// What the next call fails with.
-  AccountFailure? failure;
   Set<SignInMethod> methods = {SignInMethod.password};
-  final calls = <String>[];
   bool isClosed = false;
 
   /// Closing waits for this.
   Future<void> closing = Future.value();
 
-  /// Calls wait for this.
-  Future<void> delay = Future.value();
-
   @override
   AccountState get state => _state;
-  set state(AccountState value) => _states.add(_state = value);
+  set state(AccountState value) {
+    if (value == AccountState.signedOut) {
+      _drafts.clear();
+      directory.entries = Entries();
+      ignoredPeople = const {};
+    }
+    _states.add(_state = value);
+  }
 
   @override
   Stream<AccountState> get states => _states.stream;
@@ -102,17 +100,90 @@ final class FakeAccount implements ChatAccount {
   @override
   Stream<List<Chat>> get chatUpdates => _updates.stream;
 
-  Future<void> _call(String name) async {
-    calls.add(name);
-    await delay;
-    final now = failure;
-    failure = null;
-    if (now != null) throw AccountException(now);
+  bool get _isSignedIn =>
+      _state != AccountState.signedOut && _state != AccountState.ended;
+
+  Chat _chat(String id) {
+    if (!_isSignedIn) throw const AccountException(AccountFailure.wrongState);
+    return _chats.firstWhere(
+      (c) => c.id == id,
+      orElse: () =>
+          throw const AccountException.refused(RefusalReason.notFound),
+    );
+  }
+
+  /// Puts a chat on top of the list.
+  void addChat(Chat chat) {
+    timelines[chat.id] ??= FakeTimeline([]);
+    chats = [chat, ..._chats.where((c) => c.id != chat.id)];
+  }
+
+  /// Changes one line of the list.
+  void changeChat(
+    String id, {
+    String? Function()? name,
+    bool? isEncrypted,
+    int? unread,
+    int? mentions,
+    bool? isMarkedUnread,
+    ChatNotices? notices,
+  }) => chats = [
+    for (final c in _chats)
+      if (c.id != id)
+        c
+      else
+        chat(
+          id,
+          name: name == null ? c.name : name(),
+          people: c.people,
+          isDirect: c.isDirect,
+          contactId: c.contactId,
+          isEncrypted: isEncrypted ?? c.isEncrypted,
+          unread: unread ?? c.unread,
+          mentions: mentions ?? c.mentions,
+          isMarkedUnread: isMarkedUnread ?? c.isMarkedUnread,
+          notices: notices ?? c.notices,
+          last: c.lastMessage,
+        ),
+  ];
+
+  /// The chat is gone, as after leaving it or being removed.
+  Future<void> removeChat(String id) async {
+    _drafts.remove(id);
+    chats = [..._chats.where((c) => c.id != id)];
+    await timelines.remove(id)?.end();
+    await settings.remove(id)?.end();
+  }
+
+  /// Somebody puts the user out of a chat.
+  Future<void> endChat(
+    String id, {
+    EndingKind kind = EndingKind.removed,
+    String by = mira,
+    String? reason,
+  }) async {
+    final name = _chat(id).name;
+    await removeChat(id);
+    directory.entries = Entries(
+      invitations: directory.entries.invitations,
+      requests: directory.entries.requests,
+      endings: [
+        ...directory.entries.endings,
+        ChatEnding(
+          chatId: id,
+          kind: kind,
+          name: name,
+          by: person(by),
+          reason: reason,
+          time: DateTime.now(),
+        ),
+      ],
+    );
   }
 
   @override
   Future<ServerInfo> findServer(String name) async {
-    await _call('findServer $name');
+    await call('findServer $name');
     return ServerInfo(Uri.https('matrix.$name'), methods);
   }
 
@@ -123,52 +194,150 @@ final class FakeAccount implements ChatAccount {
     required String password,
     required String deviceName,
   }) async {
-    await _call('signIn $user $password');
+    await call('signIn $user $password');
     state = AccountState.online;
   }
 
   @override
   Future<void> continueSession(String password) async {
-    await _call('continueSession $password');
+    await call('continueSession $password');
     state = AccountState.online;
   }
 
   @override
   Future<void> signOut({bool loseKeys = false}) async {
-    await _call('signOut $loseKeys');
+    await call('signOut $loseKeys');
     state = AccountState.signedOut;
   }
 
   @override
   Future<void> deleteEndedData() async {
-    await _call('deleteEndedData');
+    await call('deleteEndedData');
     state = AccountState.signedOut;
   }
 
   @override
   Future<String> createChat(List<String> userIds, {String? name}) async {
-    await _call('createChat ${userIds.join(' ')} $name');
+    await call('createChat ${userIds.join(' ')} $name');
     timelines['new'] = FakeTimeline([]);
-    chats = [chat('new', name: name), ...chats];
+    addChat(chat('new', name: name));
     return 'new';
   }
 
   @override
   Future<ChatTimeline> openTimeline(String chatId) async {
-    await _call('openTimeline $chatId');
-    return timelines.putIfAbsent(chatId, () => FakeTimeline([]))..closes = 0;
+    await call('openTimeline $chatId');
+    return timelines.putIfAbsent(chatId, () => FakeTimeline([]))
+      ..ignored = ignoredPeople
+      ..closes = 0;
   }
 
+  @override
+  Future<ChatSettings> openSettings(String chatId) async {
+    await call('openSettings $chatId');
+    final chat = _chat(chatId);
+    return settings.putIfAbsent(chatId, () => FakeSettings(this, chat))
+      ..closes = 0;
+  }
+
+  @override
+  Future<void> leave(String chatId) async {
+    await call('leave $chatId');
+    _chat(chatId);
+    await removeChat(chatId);
+  }
+
+  @override
+  Future<void> setNotices(String chatId, ChatNotices notices) async {
+    await call('setNotices $chatId ${notices.name}');
+    _chat(chatId);
+    changeChat(chatId, notices: notices);
+  }
+
+  @override
+  Set<String> ignoredPeople = const {};
+
+  @override
+  Stream<Set<String>> get ignoredUpdates => _ignoredUpdates.stream;
+
+  @override
+  Future<void> ignore(String userId) async {
+    await call('ignore $userId');
+    require(
+      isUserId(userId) && userId != this.userId,
+      RefusalReason.invalidInput,
+    );
+    _setIgnored({...ignoredPeople, userId});
+  }
+
+  @override
+  Future<void> stopIgnoring(String userId) async {
+    await call('stopIgnoring $userId');
+    _setIgnored({...ignoredPeople}..remove(userId));
+  }
+
+  void _setIgnored(Set<String> people) {
+    _ignoredUpdates.add(ignoredPeople = Set.unmodifiable(people));
+    for (final timeline in timelines.values) {
+      timeline.ignored = people;
+    }
+    directory.hideIgnored();
+  }
+
+  /// Ends the count of a chat that is read to its end.
   @override
   Future<void> markRead(
     String chatId, {
     String? messageId,
     required bool tellOthers,
-  }) => _call('markRead $chatId $messageId $tellOthers');
+  }) async {
+    await call('markRead $chatId $messageId $tellOthers');
+    _chat(chatId);
+    final messages = timelines[chatId]?.state.messages ?? const <Message>[];
+    int? positionOf(String? id) {
+      final i = messages.indexWhere((m) => m.id == id);
+      return i < 0 ? null : i;
+    }
+
+    final position = messageId == null ? 0 : positionOf(messageId);
+    // Older than all that are here.
+    if (position == null) return;
+    final before = positionOf(timelines[chatId]?.state.readUpTo);
+    // Nothing moves back.
+    if (before == null || position < before) {
+      timelines[chatId]?.readUpTo = messages.elementAtOrNull(position)?.id;
+    }
+    final others = messages.take(position).where((m) => !m.isMine);
+    changeChat(
+      chatId,
+      unread: others.length,
+      mentions: others.where((m) => m.mentionsMe).length,
+      isMarkedUnread: false,
+    );
+  }
+
+  @override
+  Future<void> markUnread(String chatId) async {
+    await call('markUnread $chatId');
+    _chat(chatId);
+    changeChat(chatId, isMarkedUnread: true);
+  }
+
+  @override
+  Draft? draftOf(String chatId) => _isSignedIn ? _drafts[chatId] : null;
+
+  /// Not among [calls], because it can come with every letter.
+  @override
+  Future<void> saveDraft(String chatId, Draft? draft) async {
+    if (!_isSignedIn) throw const AccountException(AccountFailure.wrongState);
+    draft == null || draft.isEmpty
+        ? _drafts.remove(chatId)
+        : _drafts[chatId] = draft;
+  }
 
   @override
   Future<void> confirmIdentity(String userId, String identity) async {
-    await _call('confirmIdentity $userId $identity');
+    await call('confirmIdentity $userId $identity');
     for (final timeline in timelines.values) {
       timeline.issues = [];
     }
@@ -180,80 +349,7 @@ final class FakeAccount implements ChatAccount {
     isClosed = true;
     await _states.close();
     await _updates.close();
+    await _ignoredUpdates.close();
+    await directory.close();
   }
-}
-
-final class FakeTimeline implements ChatTimeline {
-  /// Newest first.
-  FakeTimeline(this._messages, {this.older = const []});
-
-  List<Message> _messages;
-  List<Message> older;
-  List<RecipientIssue> _issues = [];
-  final _states = StreamController<TimelineState>.broadcast();
-  AccountFailure? failure;
-  final calls = <String>[];
-  int closes = 0;
-
-  @override
-  TimelineState get state => TimelineState(
-    messages: _messages,
-    hasOlder: older.isNotEmpty,
-    issues: _issues,
-  );
-
-  @override
-  Stream<TimelineState> get states => _states.stream;
-
-  set messages(List<Message> value) {
-    _messages = value;
-    _states.add(state);
-  }
-
-  set issues(List<RecipientIssue> value) {
-    _issues = value;
-    _states.add(state);
-  }
-
-  void receive(Message message) => messages = [message, ..._messages];
-
-  Future<void> _call(String name) async {
-    calls.add(name);
-    final now = failure;
-    failure = null;
-    if (now != null) throw AccountException(now);
-  }
-
-  @override
-  Future<void> loadOlder() async {
-    await _call('loadOlder');
-    final next = older;
-    older = [];
-    messages = [..._messages, ...next];
-  }
-
-  /// Storing a message waits for this.
-  Future<void> storing = Future.value();
-
-  @override
-  Future<void> send(String text) async {
-    await storing;
-    await _call('send $text');
-    receive(message(text, sender: anna));
-  }
-
-  @override
-  Future<void> retry(String messageId) => _call('retry $messageId');
-
-  @override
-  Future<void> cancel(String messageId) async {
-    await _call('cancel $messageId');
-    messages = [
-      for (final m in _messages)
-        if (m.id != messageId) m,
-    ];
-  }
-
-  @override
-  Future<void> close() async => closes++;
 }

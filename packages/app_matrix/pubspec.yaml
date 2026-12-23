@@ -11,6 +11,7 @@ resolution: workspace
 
 dependencies:
   app_core: any
+  characters: any # Flutter fixes the version.
   flutter:
     sdk: flutter
   # Brings the native vodozemac library into every build. AGPL-3.0, as the SDK.

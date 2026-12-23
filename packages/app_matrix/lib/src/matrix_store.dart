@@ -3,9 +3,12 @@ import 'dart:convert';
 
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
+import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
+import 'message_index.dart';
 import 'trust_store.dart';
+import 'untrusted.dart';
 
 /// The SDK's tables in our encrypted database. Without `fileStorageLocation`
 /// and `secureStorage` the SDK keeps nothing anywhere else.
@@ -61,10 +64,31 @@ final class MatrixStore extends MatrixSdkDatabase {
     Client client,
   ) async {
     _access.require();
-    if (event.type == EventTypes.Encryption) {
+    // An invitation only claims it: whoever sends one could make a chat of
+    // others unusable here.
+    // And without a state key it is a message, which every member can write.
+    if (event.type == EventTypes.Encryption &&
+        event.stateKey == '' &&
+        type != EventUpdateType.inviteState) {
       await _trust.rememberEncryptedRoom(roomId);
     }
+    final deleted = event is MatrixEvent && event.type == EventTypes.Redaction
+        ? event.redacts
+        : null;
+    final room = deleted == null ? null : client.getRoomById(roomId);
+    final before = room == null ? null : await getEventById(deleted!, room);
     await super.storeEventUpdate(roomId, event, type, client);
+    if (before != null && isEdit(before)) {
+      final edit = (await getEventById(deleted!, room!))!;
+      edit.unsigned = {...?edit.unsigned, deletedEdit: true};
+      // As history it keeps its place.
+      await super.storeEventUpdate(
+        roomId,
+        edit,
+        EventUpdateType.history,
+        client,
+      );
+    }
   }
 
   /// With the keys, which tell who wrote a message.
@@ -117,6 +141,72 @@ final class MatrixStore extends MatrixSdkDatabase {
             EventId(id as String),
         ],
     };
+  }
+
+  /// The event that was sent as [transaction], also before the last start.
+  Future<EventId?> sentIdOf(Room room, String transaction) async {
+    for (final event in await _eventsWith(room, transaction)) {
+      if (event.transactionId == transaction && event.status.isSent) {
+        return event.eventId;
+      }
+    }
+    return null;
+  }
+
+  /// Stored edits of each of [ids], whoever sent them.
+  Future<Map<String, List<Event>>> editsOf(Room room, Set<String> ids) async {
+    final result = <String, List<Event>>{};
+    if (ids.isEmpty) return result;
+    final needle = ids.length == 1 ? ids.single : RelationshipTypes.edit;
+    for (final event in await _eventsWith(room, needle)) {
+      final id = relatedTo(event, RelationshipTypes.edit);
+      if (ids.contains(id)) (result[id!] ??= []).add(event);
+    }
+    return result;
+  }
+
+  /// The events of one chat, through the index of the table. Its size must not
+  /// depend on how much there is in others.
+  @visibleForTesting
+  static const inChat = 'k >= ? AND k < ?';
+
+  /// Events of [room] that contain [text] anywhere. The SDK could only load
+  /// all.
+  Future<List<Event>> _eventsWith(Room room, String text) async {
+    // Writes of the SDK that are not finished.
+    await transaction(() async {});
+    final first = TupleKey(room.id, '').toString();
+    final end = first.length - 1;
+    final last =
+        first.substring(0, end) +
+        String.fromCharCode(first.codeUnitAt(end) + 1);
+    final rows = await _access.query(
+      'box_events',
+      columns: ['v'],
+      where: '$inChat AND instr(v, ?) > 0',
+      whereArgs: [first, last, text],
+    );
+    return [
+      for (final row in rows)
+        Event.fromJson(
+          jsonDecode(row['v']! as String) as Map<String, Object?>,
+          room,
+        ),
+    ];
+  }
+
+  /// IDs of the stored events of [room] that the server has, newest first.
+  Future<List<String>> eventIds(Room room) async {
+    await transaction(() async {});
+    final rows = await _access.query(
+      'box_timeline_fragments',
+      columns: ['v'],
+      where: 'k = ?',
+      whereArgs: [TupleKey(room.id, '').toString()],
+    );
+    return rows.isEmpty
+        ? const []
+        : [...(jsonDecode(rows.single['v']! as String) as List).cast<String>()];
   }
 
   /// The SDK calls this when [clear] fails, and would delete the file.

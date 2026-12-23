@@ -299,7 +299,6 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
       );
     }
     final now = DateTime.now();
-    final isDirect = chat?.isDirect ?? true;
     return FocusTraversalGroup(
       child: AppTimelineView(
         controller: _scroll,
@@ -339,7 +338,8 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
         itemBuilder: (context, i) => _MessageView(
           row: _rows[i],
           now: now,
-          showsSender: !isDirect,
+          showsSender:
+              chat != null && texts.namesSender(chat, _rows[i].message),
           warnsPlain: chat?.isEncrypted ?? true,
           onRetry: _timeline.retry,
           onTakeBack: _timeline.cancel,
