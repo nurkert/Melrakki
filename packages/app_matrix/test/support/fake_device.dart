@@ -30,7 +30,7 @@ Map<String, Object?> _signed(
   String user,
   Map<String, String Function(String)> signers,
 ) {
-  final text = jsonEncode(_sorted(json));
+  final text = jsonEncode(sorted(json));
   return {
     ...json,
     'signatures': {
@@ -43,9 +43,13 @@ Map<String, Object?> _signed(
 }
 
 /// Matrix signs JSON with sorted keys.
-Object? _sorted(Object? json) => json is Map<String, Object?>
-    ? {for (final key in json.keys.toList()..sort()) key: _sorted(json[key])}
+Object? sorted(Object? json) => json is Map<String, Object?>
+    ? {for (final key in json.keys.toList()..sort()) key: sorted(json[key])}
     : json;
+
+/// The key of [group] in the format of a backup.
+String exportOf(GroupSession group) =>
+    group.toInbound().exportAtFirstKnownIndex();
 
 /// Somebody's device with real keys, which a server may show to anyone.
 final class FakeDevice {
@@ -170,6 +174,11 @@ final class FakeDevice {
 final class SharedSession {
   SharedSession._(this._group, this._senderKey, this._device)
     : _key = _group.sessionKey;
+
+  String get id => _group.sessionId;
+
+  /// Its key as a backup has it, from the next message on.
+  String get exported => exportOf(_group);
 
   final GroupSession _group;
 

@@ -105,6 +105,19 @@ extension AccountWaiting on ChatAccount {
       until<AccountState>(states, () => state, (s) => s == wanted);
 }
 
+extension IdentityWaiting on OwnIdentity {
+  Future<IdentityStatus> shows(bool Function(IdentityStatus status) matches) =>
+      until(statuses, () => status, matches);
+
+  Future<IdentityStatus> reaches(IdentityState wanted) =>
+      shows((s) => s.state == wanted);
+}
+
+extension ComparisonWaiting on IdentityComparison {
+  Future<void> reaches(ComparisonState wanted) =>
+      until<ComparisonState>(states, () => state, (s) => s == wanted);
+}
+
 extension TimelineWaiting on ChatTimeline {
   Future<TimelineState> shows(bool Function(TimelineState state) matches) =>
       until(states, () => state, matches);

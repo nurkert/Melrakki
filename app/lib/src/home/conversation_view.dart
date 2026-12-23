@@ -14,6 +14,7 @@ import '../chats/drafts.dart';
 import '../chats/emoji.dart';
 import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
+import '../identity/identity_providers.dart';
 import '../people/chat_dialog.dart';
 import '../people/matrix_link_dialog.dart';
 import '../shared/action_button.dart';
@@ -1053,16 +1054,14 @@ class _ConversationViewState extends ConsumerState<ConversationView>
               actions: [
                 AppButton(
                   label: texts.identityReview,
-                  onPressed: () => unawaited(
-                    showAppDialog<void>(
-                      context,
-                      closeLabel: texts.close,
-                      builder: (_) => IdentityDialog(
-                        chatId: widget.chatId,
-                        userId: changed.userId,
-                      ),
-                    ),
-                  ),
+                  onPressed: changed.userId == own
+                      ? ref.read(identityPageProvider.notifier).open
+                      : () => _open(
+                          IdentityDialog(
+                            chatId: widget.chatId,
+                            userId: changed.userId,
+                          ),
+                        ),
                 ),
               ],
             ),

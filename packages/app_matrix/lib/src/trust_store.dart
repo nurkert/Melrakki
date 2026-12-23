@@ -5,6 +5,28 @@ import 'package:sqflite_common/sqlite_api.dart';
 /// A session that the server ended, until its messages are deleted.
 typedef EndedSession = ({AccountIdentity identity, DateTime since});
 
+/// What this device knows of the user's own identity.
+enum OwnNote {
+  /// The public key that was proven to be the user's: by the recovery key, by a
+  /// comparison, or because it was created here.
+  proven,
+
+  /// The public key of an identity that is being created here. It stays if
+  /// that was interrupted.
+  pending,
+
+  /// The IDs of the recovery keys that were in use before [pending], with a
+  /// space between them. What they open belongs to another identity.
+  former,
+
+  /// The ID of the recovery key that was shown last, until it is certain that
+  /// it counts and the user knows it.
+  shown,
+
+  /// The version of the backup whose keys are all here.
+  restored,
+}
+
 /// Whom this account trusts. Kept apart from the SDK, which forgets the
 /// earlier identity of a person as soon as the server names another one.
 final class TrustStore {
@@ -14,16 +36,18 @@ final class TrustStore {
     this._fullDevices,
     this._encryptedRooms,
     this._confirmedSenders,
+    this._ownIdentity,
     this._ended,
   );
 
-  static const _version = 1;
+  static const _version = 2;
 
   final Database _db;
   final Map<String, String> _identities;
   final Set<(String, String)> _fullDevices;
   final Set<String> _encryptedRooms;
-  final Set<(String, String, String)> _confirmedSenders;
+  final Map<(String, String), String> _confirmedSenders;
+  final Map<OwnNote, String> _ownIdentity;
   EndedSession? _ended;
 
   static Future<TrustStore> open(Database db) async {
@@ -32,25 +56,11 @@ final class TrustStore {
     if (version > _version) {
       throw const AccountException(AccountFailure.startFailed);
     }
-    if (version == 0) {
+    if (version < _version) {
       await db.transaction((t) async {
+        if (version < 1) await _createFirst(t);
         await t.execute(
-          'CREATE TABLE identities (user_id TEXT PRIMARY KEY, master_key TEXT NOT NULL)',
-        );
-        await t.execute(
-          'CREATE TABLE full_devices (device_id TEXT, ed25519_key TEXT, '
-          'PRIMARY KEY (device_id, ed25519_key))',
-        );
-        await t.execute(
-          'CREATE TABLE encrypted_rooms (room_id TEXT PRIMARY KEY)',
-        );
-        await t.execute(
-          'CREATE TABLE confirmed_senders (room_id TEXT, session_id TEXT, '
-          'user_id TEXT, PRIMARY KEY (room_id, session_id, user_id))',
-        );
-        await t.execute(
-          'CREATE TABLE ended_session (user_id TEXT NOT NULL, server TEXT NOT NULL, '
-          'since INTEGER NOT NULL)',
+          'CREATE TABLE own_identity (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
         );
         await t.execute('PRAGMA user_version = $_version');
       });
@@ -72,11 +82,12 @@ final class TrustStore {
       },
       {
         for (final row in await db.query('confirmed_senders'))
-          (
-            row['room_id']! as String,
-            row['session_id']! as String,
-            row['user_id']! as String,
-          ),
+          (row['room_id']! as String, row['session_id']! as String):
+              row['user_id']! as String,
+      },
+      {
+        for (final row in await db.query('own_identity'))
+          ?OwnNote.values.asNameMap()[row['name']]: row['value']! as String,
       },
       ended == null
           ? null
@@ -89,6 +100,25 @@ final class TrustStore {
                 ended['since']! as int,
               ),
             ),
+    );
+  }
+
+  static Future<void> _createFirst(Transaction t) async {
+    await t.execute(
+      'CREATE TABLE identities (user_id TEXT PRIMARY KEY, master_key TEXT NOT NULL)',
+    );
+    await t.execute(
+      'CREATE TABLE full_devices (device_id TEXT, ed25519_key TEXT, '
+      'PRIMARY KEY (device_id, ed25519_key))',
+    );
+    await t.execute('CREATE TABLE encrypted_rooms (room_id TEXT PRIMARY KEY)');
+    await t.execute(
+      'CREATE TABLE confirmed_senders (room_id TEXT, session_id TEXT, '
+      'user_id TEXT, PRIMARY KEY (room_id, session_id, user_id))',
+    );
+    await t.execute(
+      'CREATE TABLE ended_session (user_id TEXT NOT NULL, server TEXT NOT NULL, '
+      'since INTEGER NOT NULL)',
     );
   }
 
@@ -131,6 +161,11 @@ final class TrustStore {
     );
   }
 
+  Future<void> clearFullDevices() async {
+    _fullDevices.clear();
+    await _db.delete('full_devices');
+  }
+
   /// The SDK forgets this when the server says that the user left and joined.
   bool isEncryptedRoom(String roomId) => _encryptedRooms.contains(roomId);
 
@@ -144,19 +179,42 @@ final class TrustStore {
   /// Whether [userId] was seen to own the message keys [sessionId]. Kept,
   /// because the device can be gone when an old message is read again.
   bool isConfirmedSender(String roomId, String sessionId, String userId) =>
-      _confirmedSenders.contains((roomId, sessionId, userId));
+      _confirmedSenders[(roomId, sessionId)] == userId;
 
+  /// The first one counts. Whoever receives message keys can pass them on.
   Future<void> confirmSender(
     String roomId,
     String sessionId,
     String userId,
   ) async {
-    if (!_confirmedSenders.add((roomId, sessionId, userId))) return;
+    if (_confirmedSenders.containsKey((roomId, sessionId))) return;
+    _confirmedSenders[(roomId, sessionId)] = userId;
     await _db.insert('confirmed_senders', {
       'room_id': roomId,
       'session_id': sessionId,
       'user_id': userId,
     }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
+
+  String? own(OwnNote note) => _ownIdentity[note];
+
+  /// Null removes it.
+  Future<void> noteOwn(OwnNote note, String? value) async {
+    if (_ownIdentity[note] == value) return;
+    if (value == null) {
+      await _db.delete(
+        'own_identity',
+        where: 'name = ?',
+        whereArgs: [note.name],
+      );
+      _ownIdentity.remove(note);
+    } else {
+      await _db.insert('own_identity', {
+        'name': note.name,
+        'value': value,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      _ownIdentity[note] = value;
+    }
   }
 
   Future<void> markEnded(EndedSession session) async {
@@ -174,12 +232,14 @@ final class TrustStore {
       await t.delete('full_devices');
       await t.delete('encrypted_rooms');
       await t.delete('confirmed_senders');
+      await t.delete('own_identity');
       await t.delete('ended_session');
     });
     _identities.clear();
     _fullDevices.clear();
     _encryptedRooms.clear();
     _confirmedSenders.clear();
+    _ownIdentity.clear();
     _ended = null;
   }
 }

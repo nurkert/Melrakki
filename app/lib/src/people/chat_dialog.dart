@@ -11,6 +11,10 @@ import '../../l10n/generated/app_localizations.dart';
 import '../chats/chat_actions.dart';
 import '../chats/chat_settings_controller.dart';
 import '../chats/session_providers.dart';
+import '../chats/timeline_controller.dart';
+import '../home/identity_dialog.dart';
+import '../identity/identity_providers.dart';
+import '../identity/person_dialog.dart';
 import '../shared/chat_texts.dart';
 import '../shared/failure_text.dart';
 import '../shared/people_texts.dart';
@@ -170,6 +174,56 @@ class _ChatDialogState extends ConsumerState<ChatDialog> {
       if (isOpen) open.open(null);
       if (mounted) Navigator.pop(context);
     }
+  }
+
+  /// The identity of the other person, and the way to be sure of it. Null where
+  /// there is nobody or more than one to compare with.
+  Widget? _identity(AppLocalizations texts, ChatSettingsState state) {
+    // What was compared or proven meanwhile.
+    ref.watch(identityStatusProvider);
+    final person = ref
+        .read(accountProvider)
+        .ownIdentity
+        .personIn(widget.chatId);
+    if (person == null) return null;
+    final id = person.userId;
+    // Without a key there may be a new one, which only the timeline knows.
+    final isNew =
+        person.key == null &&
+        ref
+            .watch(timelineProvider(widget.chatId))
+            .changedIdentities
+            .any((i) => i.userId == id);
+    final known =
+        ref.watch(contactsProvider)[id] ??
+        state.members.where((m) => m.person.id == id).firstOrNull?.person;
+    return AppRow(
+      icon: AppIcons.shield,
+      title: texts.personKey,
+      text: isNew ? texts.identityNew : null,
+      value: isNew
+          ? null
+          : person.key == null
+          ? texts.identityNone
+          : person.isCompared
+          ? texts.identityCompared
+          : texts.identityNotCompared,
+      warns: isNew,
+      onPressed: () async {
+        await showAppDialog<void>(
+          context,
+          closeLabel: texts.close,
+          // A new identity has to be accepted before it can be compared.
+          builder: (_) => isNew
+              ? IdentityDialog(chatId: widget.chatId, userId: id)
+              : PersonDialog(
+                  chatId: widget.chatId,
+                  name: texts.personName(known ?? Person(id, '')),
+                ),
+        );
+        if (mounted) setState(() {});
+      },
+    );
   }
 
   Future<void> _loadLink() async {
@@ -405,6 +459,7 @@ class _ChatDialogState extends ConsumerState<ChatDialog> {
                   ? () => go(_Plain.encryption)
                   : null,
             ),
+            ?_identity(texts, state),
             AppRow(
               icon: chat.notices == ChatNotices.none
                   ? AppIcons.bellOff
@@ -773,7 +828,7 @@ class _ChatDialogState extends ConsumerState<ChatDialog> {
             Person(userId, '');
         return built(
           ('member', userId),
-          texts.personTitle(person),
+          texts.personHeading(person),
           ContactView(
             person: person,
             canWrite: chat.contactId != userId,

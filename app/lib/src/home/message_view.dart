@@ -108,6 +108,10 @@ class MessageView extends StatelessWidget {
     final hidden = isText && (message.edit?.hidesNewer ?? false)
         ? texts.editHidden
         : null;
+    // The server could have put it there, so nobody vouches for the sender.
+    final origin = isText && message.protection == Protection.restored
+        ? texts.messageRestored
+        : null;
     final state = failed
         ? texts.sendFailed
         : isGoing
@@ -142,7 +146,7 @@ class MessageView extends StatelessWidget {
       texts.personNames(readers.map((r) => r.person), shared: sharedNames),
     );
     final note = AppMessageNote(
-      text: [state ?? time, ?doubt, ?hidden].join(' · '),
+      text: [state ?? time, ?doubt, ?hidden, ?origin].join(' · '),
       icon: failed || doubt != null || hidden != null
           ? AppIcons.warning
           : state != null
@@ -246,6 +250,7 @@ class MessageView extends StatelessWidget {
               ?state,
               ?doubt,
               ?hidden,
+              ?origin,
             ].join('. '),
             reactions: reactions.isEmpty
                 ? null

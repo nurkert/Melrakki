@@ -10,6 +10,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
 import '../chats/chat_actions.dart';
 import '../chats/session_providers.dart';
+import '../identity/identity_note.dart';
 import '../people/chat_dialog.dart';
 import '../people/requests.dart';
 import '../shared/action_button.dart';
@@ -159,6 +160,7 @@ class _ChatListState extends ConsumerState<ChatList> {
                 child: search,
               ),
             const _ConnectionNote(),
+            const IdentityNote(),
             Expanded(
               child: Stack(
                 fit: StackFit.expand,

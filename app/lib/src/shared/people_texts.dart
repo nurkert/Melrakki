@@ -85,7 +85,7 @@ extension PeopleTexts on AppLocalizations {
   /// Who or what an invitation is about.
   String invitationTitle(Invitation invitation) {
     return invitation.isDirect
-        ? personTitle(invitation.inviter)
+        ? personHeading(invitation.inviter)
         : groupTitle(invitation.name);
   }
 

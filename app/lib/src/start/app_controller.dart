@@ -209,7 +209,7 @@ final class AppController extends Notifier<AppPhase> {
       AppLifecycleState.hidden || AppLifecycleState.paused => true,
       _ => false,
     };
-    if (hidden && (environment.suspendsInBackground ?? _isPhone)) {
+    if (hidden && _closesWhenLeft) {
       // Left while the vault was opening, so the event is already over.
       state = const Covered();
       return autoLock.background();
@@ -217,7 +217,9 @@ final class AppController extends Notifier<AppPhase> {
     await _openContent();
   }
 
-  static final _isPhone = Platform.isAndroid || Platform.isIOS;
+  bool get _closesWhenLeft =>
+      ref.read(environmentProvider).suspendsInBackground ??
+      (Platform.isAndroid || Platform.isIOS);
 
   /// Tries again after [AccountNotOpened].
   Future<void> openAgain() async {
@@ -261,6 +263,7 @@ final class AppController extends Notifier<AppPhase> {
       pickPicture: ref.read(environmentProvider).pickPicture,
       links: _links ??= ref.read(environmentProvider).links ?? SystemLinks(),
       picture: _picture,
+      closesWhenLeft: _closesWhenLeft,
     );
     state = Unlocked(content.container);
   }
@@ -341,6 +344,7 @@ final class _Content {
     required Future<Uint8List?> Function() pickPicture,
     required SystemLinks links,
     required WaitingPicture picture,
+    required bool closesWhenLeft,
   }) : container = ProviderContainer(
          overrides: [
            accountProvider.overrideWithValue(_account),
@@ -349,6 +353,7 @@ final class _Content {
            pickPictureProvider.overrideWithValue(pickPicture),
            systemLinksProvider.overrideWithValue(links),
            waitingPictureProvider.overrideWithValue(picture),
+           closesWhenLeftProvider.overrideWithValue(closesWhenLeft),
          ],
        ) {
     _store.belongTo(_account.identity?.userId);

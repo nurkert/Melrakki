@@ -60,7 +60,7 @@ class MessageDetailsDialog extends ConsumerWidget {
                   avatar: avatar(Person(message.senderId, message.senderName)),
                   title: message.isMine
                       ? texts.you
-                      : texts.personTitle(
+                      : texts.personHeading(
                           Person(message.senderId, message.senderName),
                         ),
                   text: foreignId(message.senderId),
@@ -85,6 +85,7 @@ class MessageDetailsDialog extends ConsumerWidget {
                   note(switch (message.protection) {
                     Protection.none => texts.protectionNone,
                     Protection.unconfirmed => texts.protectionUnconfirmed,
+                    Protection.restored => texts.protectionRestored,
                     Protection.confirmed => texts.protectionConfirmed,
                   }),
                 if (message.edit case final edit?) ...[
@@ -103,7 +104,7 @@ class MessageDetailsDialog extends ConsumerWidget {
                             : person.id ==
                                   ref.watch(accountProvider).identity?.userId
                             ? texts.you
-                            : texts.personTitle(person),
+                            : texts.personHeading(person),
                         text: idOf(person),
                         note: reaction.symbol,
                       ),
@@ -114,7 +115,7 @@ class MessageDetailsDialog extends ConsumerWidget {
                   for (final receipt in message.readBy)
                     AppPersonRow(
                       avatar: avatar(receipt.person),
-                      title: texts.personTitle(receipt.person),
+                      title: texts.personHeading(receipt.person),
                       text: idOf(receipt.person),
                       note: texts.moment(context, receipt.time, now),
                     ),

@@ -65,6 +65,10 @@ enum Protection {
   /// or deleted, or its key came from somebody else or an unconfirmed device.
   unconfirmed,
 
+  /// Encrypted, and its key came from the backup. Whoever runs the server can
+  /// add keys there, so it does not show who wrote the message.
+  restored,
+
   /// Encrypted by a device that the sender's known identity has signed.
   confirmed,
 }

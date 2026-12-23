@@ -370,7 +370,7 @@ class InvitationDialog extends ConsumerWidget {
         children: [
           AppPersonRow(
             avatar: AppAvatar(id: inviter.id, name: inviter.shownName),
-            title: texts.personTitle(inviter),
+            title: texts.personHeading(inviter),
             text: foreignId(inviter.id),
             isWhole: true,
           ),

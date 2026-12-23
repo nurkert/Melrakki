@@ -85,7 +85,7 @@ extension ChatTexts on AppLocalizations {
   }) => people.map((p) => personName(p, shared: shared)).join(', ');
 
   /// The name of somebody whose ID stands beside or below it.
-  String personTitle(Person person) =>
+  String personHeading(Person person) =>
       person.shownName.isEmpty ? contactTitle : person.shownName;
 
   /// The text in the conversation. A deleted message says who deleted it, if

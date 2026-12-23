@@ -16,6 +16,7 @@ export 'src/chat/draft.dart';
 export 'src/chat/message.dart';
 export 'src/chat/message_change.dart';
 export 'src/chat/names.dart';
+export 'src/chat/own_identity.dart';
 export 'src/chat/timeline.dart';
 export 'src/chat/values.dart' show sameItems;
 export 'src/ids.g.dart';

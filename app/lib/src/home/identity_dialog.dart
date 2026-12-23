@@ -7,11 +7,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
-import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
 import '../shared/failure_text.dart';
 
-/// Explains a changed identity and accepts exactly the one it shows.
+/// Explains the changed identity of somebody else and accepts exactly the one it
+/// shows. The user's own needs a proof, see IdentityScreen.
 class IdentityDialog extends ConsumerStatefulWidget {
   const IdentityDialog({super.key, required this.chatId, required this.userId});
 
@@ -59,11 +59,10 @@ class _IdentityDialogState extends ConsumerState<IdentityDialog> {
       _shown = now;
     }
     final issue = _shown;
-    final isOwn = widget.userId == ref.read(accountProvider).identity?.userId;
     final name = cleanPersonName(issue?.name ?? '', widget.userId);
     final user = name.isEmpty ? foreignId(widget.userId) : foreignName(name);
     return AppDialog(
-      title: isOwn ? texts.identityOwnTitle : texts.identityTitle(user),
+      title: texts.identityTitle(user),
       closeLabel: texts.close,
       actions: [
         AppButton(
@@ -86,7 +85,7 @@ class _IdentityDialogState extends ConsumerState<IdentityDialog> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
-              isOwn ? texts.identityOwnText : texts.identityText(user),
+              texts.identityText(user),
               style: theme.text(AppTextSizes.body),
             ),
           ),
@@ -94,10 +93,7 @@ class _IdentityDialogState extends ConsumerState<IdentityDialog> {
             const SizedBox(height: 16),
             AppFact(label: texts.accountId, value: foreignId(widget.userId)),
             const SizedBox(height: 14),
-            AppFact(
-              label: texts.identityKey,
-              value: isOwn ? texts.identityOwnWhere : texts.identityWhere(user),
-            ),
+            AppFact(label: texts.identityKey, value: texts.identityWhere(user)),
             const SizedBox(height: 10),
             AppKeySheet(text: inGroups(identity), label: texts.identityKey),
           ],

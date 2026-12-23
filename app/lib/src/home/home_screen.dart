@@ -9,6 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../chats/chat_actions.dart';
 import '../chats/session_providers.dart';
+import '../identity/comparison_dialog.dart';
+import '../identity/identity_providers.dart';
+import '../identity/identity_screen.dart';
 import '../people/chat_dialog.dart';
 import '../people/contact_dialog.dart';
 import '../people/matrix_link_dialog.dart';
@@ -31,12 +34,17 @@ class HomeScreen extends ConsumerWidget {
       switch (ref.watch(accountStateProvider)) {
         AccountState.signedOut => const SignInScreen(),
         AccountState.ended => const SessionEndedScreen(),
-        _ => _Chats(key: ValueKey(ref.watch(userIdProvider))),
+        _ => ComparisonRequests(
+          key: ValueKey(ref.watch(userIdProvider)),
+          child: ref.watch(identityPageProvider)
+              ? const IdentityScreen()
+              : const _Chats(),
+        ),
       };
 }
 
 class _Chats extends ConsumerStatefulWidget {
-  const _Chats({super.key});
+  const _Chats();
 
   @override
   ConsumerState<_Chats> createState() => _ChatsState();

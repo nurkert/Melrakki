@@ -236,7 +236,7 @@ class _NewChatDialogState extends ConsumerState<NewChatDialog> {
   AppDialogPage _personPage(AppLocalizations texts, Person person) =>
       AppDialogPage(
         key: const ValueKey('person'),
-        title: texts.personTitle(person),
+        title: texts.personHeading(person),
         child: ContactView(person: person, onOpened: _end),
       );
 

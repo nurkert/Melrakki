@@ -5,7 +5,6 @@ library;
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:matrix/encryption.dart';
 import 'package:matrix/matrix.dart';
 
 import '../support/homeserver.dart';
@@ -42,7 +41,7 @@ void main() {
     accounts.add(account);
     await account.signInAs(await register(name));
     await account.reaches(AccountState.online);
-    await account.sdkClient!.initCryptoIdentity();
+    await account.createIdentity();
     return account;
   }
 

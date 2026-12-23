@@ -4,14 +4,18 @@
 /// The app must not import this: it accepts servers without a certificate.
 library;
 
-import 'package:matrix/encryption.dart';
-import 'package:matrix/matrix.dart';
+// This is a test, only for another package.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
 
-import 'src/matrix_account.dart' show OpenDatabase;
+import 'dart:async';
 
-/// Another person with another app: the SDK as it is, on a local server.
+import 'package:app_core/app_core.dart';
+
+import 'src/matrix_account.dart';
+
+/// Another person with this app, but without its screens, on a local server.
 final class TestPerson {
-  TestPerson._(this._client);
+  TestPerson._(this._account);
 
   static Future<TestPerson> signIn({
     required Uri server,
@@ -19,99 +23,106 @@ final class TestPerson {
     required String password,
     required OpenDatabase openDatabase,
   }) async {
-    final client = Client(
-      'other',
-      database: await MatrixSdkDatabase.init(
-        'other',
-        database: await openDatabase('other'),
-      ),
+    final account = await MatrixAccount.open(
+      openDatabase: openDatabase,
+      allowLoopbackHttp: true,
     );
-    final identifier = AuthenticationUserIdentifier(user: user);
-    client.onUiaRequest.stream
-        .where((request) => request.state == UiaRequestState.waitForUser)
-        .listen(
-          (request) => request.completeStage(
-            AuthenticationPassword(
-              session: request.session,
-              password: password,
-              identifier: identifier,
-            ),
-          ),
-        );
-    await client.checkHomeserver(server, checkWellKnown: false);
-    await client.login(
-      LoginType.mLoginPassword,
-      identifier: identifier,
+    await account.signIn(
+      await account.findServer('$server'),
+      user: user,
       password: password,
+      deviceName: 'Test',
     );
-    // The app gives message keys only to confirmed devices.
-    await client.initCryptoIdentity();
-    return TestPerson._(client);
+    final identity = account.ownIdentity;
+    while (identity.status.state != IdentityState.missing) {
+      await identity.statuses.first.timeout(const Duration(seconds: 30));
+    }
+    final setup = await identity.begin();
+    await setup.finish(setup.recoveryKey, approve: (_) async => password);
+    return TestPerson._(account).._agree();
   }
 
-  final Client _client;
-  Timeline? _timeline;
+  final MatrixAccount _account;
+  ChatTimeline? _timeline;
+
+  /// Says yes to every comparison, as if both looked at the same.
+  void _agree() => _account.ownIdentity.requests.listen((comparison) {
+    comparison.states.listen((state) {
+      if (state == ComparisonState.comparing) {
+        unawaited(comparison.answer(isSame: true));
+      }
+    });
+    unawaited(comparison.accept());
+  });
 
   /// Accepts the first invitation. False if there is none yet.
   Future<bool> join() async {
-    final room = _client.rooms.firstOrNull;
+    final client = _account.sdkClient!;
+    final room = client.rooms.firstOrNull;
     if (room == null) return false;
     await room.join();
-    _timeline = await room.getTimeline();
+    await client.waitForRoomInSync(room.id, join: true);
+    _timeline = await _account.openTimeline(room.id);
     return true;
   }
 
-  Future<void> send(String text) => _timeline!.room.sendTextEvent(text);
+  Future<void> send(String text) => _timeline!.send(text);
 
   /// Everything that could be decrypted, newest first.
   List<String> get texts => [
-    for (final event in _timeline!.events)
-      if (event.messageType == MessageTypes.Text) event.body,
+    for (final message in _timeline!.state.messages)
+      if (message.content case TextContent(:final text)) text,
   ];
 
-  /// The text that [text] answers, null without one.
-  String? answeredBy(String text) {
-    final answer = _find(text);
-    final id = answer?.content
-        .tryGetMap<String, Object?>('m.relates_to')
-        ?.tryGetMap<String, Object?>('m.in_reply_to')
-        ?.tryGet<String>('event_id');
-    return _timeline!.events.where((e) => e.eventId == id).firstOrNull?.body;
-  }
+  Message? _find(String text) => _timeline!.state.messages
+      .where(
+        (message) => switch (message.content) {
+          TextContent(text: final own) => own == text,
+          _ => false,
+        },
+      )
+      .firstOrNull;
 
-  /// What a message says now, by its first words.
-  String? nowSaid(String text) => _find(text)?.getDisplayEvent(_timeline!).body;
+  /// The text that [text] answers, null without one.
+  String? answeredBy(String text) =>
+      switch (_find(text)?.replyTo?.message?.content) {
+        TextContent(:final text) => text,
+        _ => null,
+      };
+
+  /// Every version of the message that says [text] now, the oldest first.
+  List<String> versionsOf(String text) => [
+    if (_find(text) case final message?)
+      for (final version in _timeline!.versionsOf(message.id))
+        if (version.content case TextContent(:final text)) text,
+  ];
 
   /// The symbols of the reactions to a message.
   Set<String> reactionsTo(String text) => {
-    for (final event
-        in _find(text)
-                ?.aggregatedEvents(_timeline!, RelationshipTypes.reaction) ??
-            const <Event>{})
-      ?event.content
-          .tryGetMap<String, Object?>('m.relates_to')
-          ?.tryGet<String>('key'),
+    for (final reaction in _find(text)?.reactions ?? const <Reaction>[])
+      reaction.symbol,
   };
 
-  Event? _find(String text) =>
-      _timeline!.events.where((e) => e.body == text).firstOrNull;
+  /// Starts an encrypted group with [userId]. Returns its ID.
+  Future<String> inviteToGroup(String name, String userId) async {
+    final group = await _account.directory.createGroup(
+      NewGroup(name: name, people: [userId]),
+    );
+    return group.chatId;
+  }
 
-  /// Starts an encrypted group with the other person of the chat.
-  Future<void> inviteToGroup(String name) => _client.createGroupChat(
-    groupName: name,
-    enableEncryption: true,
-    invite: [_timeline!.room.directChatMatrixID ?? _others.first],
-  );
+  /// Whether the invited person is in the group.
+  Future<bool> isJoined(String chatId, String userId) async {
+    final settings = await _account.openSettings(chatId);
+    try {
+      await settings.loadMembers();
+      return settings.state.members.any(
+        (m) => m.person.id == userId && m.state == MemberState.joined,
+      );
+    } finally {
+      await settings.close();
+    }
+  }
 
-  List<String> get _others => [
-    for (final user in _timeline!.room.getParticipants())
-      if (user.id != _client.userID) user.id,
-  ];
-
-  /// Whether somebody else has joined the group.
-  bool isJoined(String name) => _client.rooms.any(
-    (room) => room.name == name && (room.summary.mJoinedMemberCount ?? 0) == 2,
-  );
-
-  Future<void> close() => _client.dispose();
+  Future<void> close() => _account.close();
 }

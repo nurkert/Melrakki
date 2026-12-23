@@ -582,7 +582,7 @@ Nobody should have to switch security on afterwards.
 - If a contact's identity changes, sending stops until the user confirms.
 - This needs `self_sign` on every bridge; Melrakki detects when it is missing.
 - A bridged message counts as authentic only if a cross-signed device of the confirmed bot encrypted it. Its label is "secured up to the bridge", never "end-to-end encrypted".
-- Melrakki's own device is verified before the first message. Setup also covers an identity reset that needs approval in the browser.
+- Melrakki's own device is verified before the first message. Setup also covers an identity reset that needs approval in the browser. On phones the app closes its content when it is left, and the lock has no exception for that: an approval on the account page of the server lasts, so the user returns and starts again with a new key; one that belongs to a single request has to be given on a computer. An identity that exists is never replaced without a clear question, whatever fails. "Later" is allowed; a notice above the chats then stays.
 
 Tests: contact without keys, unsigned device, changed identity, forged ghost message.
 
@@ -623,7 +623,7 @@ A random 256-bit vault key encrypts the database files. It is stored only in wra
 
 Changed biometrics invalidate only slot 1; passphrase or recovery key opens the vault and creates it again. Wrong passphrases are delayed progressively; the vault is never wiped automatically.
 
-The Matrix recovery key is a different key. It restores messages and synced data on a new device and never opens the vault. Both are on one sheet, clearly labelled. If every way in is lost, the vault is deleted and set up again; mail passwords and PGP keys without another copy are gone, and setup says so.
+The Matrix recovery key is a different key. It restores messages and synced data on a new device and never opens the vault. Both belong on one sheet, clearly labelled. The vault's key is not kept anywhere and cannot be shown again, so when the Matrix key is shown, the sheet names both, tells them apart by their number of groups and asks for one paper. If every way in is lost, the vault is deleted and set up again; mail passwords and PGP keys without another copy are gone, and setup says so.
 
 Vault files and keys are excluded from system backups and never go to iCloud. On macOS a build signed with a provisioning profile uses the data protection keychain. An unsigned build has no access to it and works like Linux: the passphrase is mandatory, its slot is a file, and there is no Touch ID. The app decides this by the entitlement in its own signature, never by a Keychain that fails. A vault from an unsigned build opens in a signed one, and its passphrase slot moves to the Keychain with the next change of the passphrase. Only one copy of the app can use a vault at a time; a second start shows the running window.
 

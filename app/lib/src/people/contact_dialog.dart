@@ -23,7 +23,7 @@ class ContactDialog extends ConsumerWidget {
     final texts = AppLocalizations.of(context);
     final known = ref.watch(contactsProvider)[person.id] ?? person;
     return AppDialog(
-      title: texts.personTitle(known),
+      title: texts.personHeading(known),
       closeLabel: texts.close,
       child: ContactView(person: known, onOpened: () => Navigator.pop(context)),
     );
@@ -178,7 +178,7 @@ class _IgnoredDialogState extends ConsumerState<IgnoredDialog> {
               ),
               title: contacts[id] == null
                   ? foreignId(id)
-                  : texts.personTitle(contacts[id]!),
+                  : texts.personHeading(contacts[id]!),
               text: contacts[id] == null ? null : foreignId(id),
               actions: [
                 AppTextLink(

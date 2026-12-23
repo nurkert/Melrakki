@@ -31,7 +31,7 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 
 - **Surface:** `Glass` (frosted, solid; refracting follows; solid where text has to be read on it), `ScrollEdge`, `Split` (list beside or before what is open)
 - **Controls:** `Button` (primary, secondary, danger, quiet, icon), `TextLink`, `Segmented`, `SwitchRow`, `Spinner` (`LateSpinner` where it is usually fast), `Tooltip` with the shortcut, `CountButton`, `Row` (something to open or do in a dialog, with what is set now), `Choices` (a few choices with what follows from each); later `Slider`
-- **People:** `Avatar`, `ServiceBadge`, `ConversationTile`, `TitlePill`, `Readers`, `PersonRow` and `SectionLabel` for dialogs, `PersonChip` (somebody who was chosen), `Request` (somebody waits for an answer); later `PinnedTile`
+- **People:** `Avatar`, `ServiceBadge`, `ConversationTile`, `TitlePill` (opens everything about the chat), `ComparedPictures`, `Readers`, `PersonRow` and `SectionLabel` for dialogs, `PersonChip` (somebody who was chosen), `Request` (somebody waits for an answer); later `PinnedTile`
 - **Timeline:** `TimelineView`, `Bubble`, `Quote`, `MessageNote`, `DayLabel`, `NewLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Album`, `Poll`, `LaneGutter`, `LaneHead`
 - **Reactions:** `Reactions`, `MessageMenu` with the row of symbols, `EmojiPicker`
 - **Input:** `TextField`, `SearchField`, `Composer`, `ReplyBar`, `TextMenu`; later `ChannelButton`
@@ -43,6 +43,7 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 
 - Time and state stand once below a block of messages from one person. A block ends after five minutes, at midnight, and where something has to be explained.
 - Protection is mentioned only when something is wrong, in `warning` with a symbol and words.
+- Messages from the key backup say so without a warning: it does not prove who wrote them.
 - Somebody who reads older messages keeps their place when others arrive. At the bottom the view follows. A solid pill centered above the composer leads back and says how many are new.
 - A chat counts as read when its newest message is on the screen and the app is in front. The badge in the list goes at once. Others are not told. A chat that was marked as unread by hand stays open and unread until somebody comes back to it or writes.
 - A line stands above the first new message, and the chat opens there if the new ones do not fit on the screen. It goes when somebody writes.
@@ -77,6 +78,16 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - Roles are Owner, Administration, Moderation and Member, each with one sentence. What cannot be taken back is said before it is saved.
 - A name that looks like a Matrix ID is not shown as a name, unless it is the own ID of that person. Two chats or people with the same name show their ID, in the list, in the title, among the members, and where names stand together. Letters that only look alike are not recognised.
 - Swipe, right click, long press and keys do the same with a chat in the list: read or unread, and mute. Undo stays for five seconds. A chat that was silent goes back to what it was before, such as mentions only. The keys mean the chat with the keyboard focus, otherwise the open one.
+
+## Identity
+
+- What the user has to do for it stands on a page of its own before the chats, one question at a time. "Later" is always there, with what does not work until then. Afterwards one notice above the chats leads back.
+- A page never takes the screen from somebody who writes because the identity changed. That is a notice in `warning`.
+- Whoever wrote a recovery key down is told what it is worth when the set-up did not end: keep it, enter it, or cross it out. This stays until it was read.
+- The two recovery keys are never called just "recovery key" on the same page: one is for this device, the other for the Matrix account.
+- Creating a new identity over an old one is the least visible way and lists its consequences. The keyboard is on "Cancel".
+- The identity of the other person is a line in the details of the chat: compared or not. A changed one is a warning there too, and is accepted before it can be compared.
+- A comparison shows every picture with its name. Requests from others are never accepted by Enter.
 
 ## Lanes
 

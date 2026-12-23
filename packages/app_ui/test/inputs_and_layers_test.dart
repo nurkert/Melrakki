@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -167,6 +169,48 @@ void main() {
         group = group.parent;
       }
       expect(group, isNotNull);
+      semantics.dispose();
+    },
+  );
+
+  // Flutter for macOS crashes over a field that is off and changes its text.
+  testWidgets(
+    'a field that is off is plain text on macOS only',
+    variant: const TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.iOS,
+    }),
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      Future<SemanticsData> show({
+        required bool enabled,
+        bool obscure = false,
+      }) async {
+        await tester.pumpWidget(
+          app(
+            AppTextInput(
+              controller: text,
+              label: 'Name',
+              enabled: enabled,
+              obscure: obscure,
+            ),
+          ),
+        );
+        return tester
+            .getSemantics(find.byType(EditableText))
+            .getSemanticsData();
+      }
+
+      final isMac = defaultTargetPlatform == TargetPlatform.macOS;
+      text.text = 'words';
+      expect((await show(enabled: true)).flagsCollection.isTextField, isTrue);
+      final off = await show(enabled: false);
+      expect(off.flagsCollection.isTextField, !isMac);
+      expect(off.label, 'Name');
+      expect(off.value, 'words');
+      final hidden = await show(enabled: false, obscure: true);
+      expect(hidden.value, isNot(contains('words')));
+      expect((await show(enabled: true)).flagsCollection.isTextField, isTrue);
       semantics.dispose();
     },
   );
@@ -797,6 +841,16 @@ void main() {
         text: List.filled(13, 'WMWM').join('-'),
         label: 'Schlüssel',
       ),
+      'title to press': (_) => AppTitlePill(
+        avatar: const AppAvatar(id: 'a', name: 'Ein Name'),
+        title: 'Ein Name, der viel länger ist als der Platz dafür',
+        pressHint: 'Identität zeigen',
+        onPressed: () {},
+      ),
+      'compared pictures': (_) => AppComparedPictures([
+        for (final name in ['Schraubenschlüssel', 'Weihnachtsmann', 'Hut'])
+          ('🐶', name),
+      ]),
       'fact': (_) => const AppFact(label: 'Name', value: 'Wert'),
     };
 
