@@ -30,7 +30,7 @@ Every message, email included, lands in a conversation with a person or a thing.
 - Test and build pipeline with clean releases from day one.
 
 ## Brand Commitments
-- Name: Melrakki.
+- Name: Melrakki Messenger. Under the app icon and in running text: Melrakki.
 - Minimal, at first glance as calm as Signal; modern, responsive, beautiful. Explicitly not shadcn-looking.
 - Apple apps are a model for clarity and care. Melrakki stays cross-platform with an identity of its own.
 

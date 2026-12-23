@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="brand/title.svg" alt="Melrakki" width="830">
+  <img src="brand/title.svg" alt="Melrakki Messenger" width="830">
 </p>
 
 <p align="center">
@@ -7,7 +7,7 @@
   your bridged chats and email together in one place.
 </p>
 
-> **Early development.** There is nothing to install yet. This repository currently holds the plan and the design.
+> **Early development.** There is nothing to install yet. The foundations are done and the first chats are being built; the [status](docs/STATUS.md) shows what works.
 
 ## <picture><source media="(prefers-color-scheme: dark)" srcset="brand/headers/idea-dark.svg"><img src="brand/headers/idea-light.svg" alt="The idea" width="830"></picture><rp>The idea</rp>
 

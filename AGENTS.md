@@ -1,6 +1,6 @@
 # Rules for agents and contributors
 
-Melrakki is a Matrix messenger that brings bridged chats and email together. Flutter; iOS, macOS and Linux first, then Windows and Android. Progress is in `docs/STATUS.md`.
+Melrakki Messenger is a Matrix messenger that brings bridged chats and email together. Flutter; iOS, macOS and Linux first, then Windows and Android. Progress is in `docs/STATUS.md`.
 
 These rules apply to every change. If a request conflicts with one of them, say so before you change anything. If a rule itself is wrong, change it in the same pull request and give the reason.
 
