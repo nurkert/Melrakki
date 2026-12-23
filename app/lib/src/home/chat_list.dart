@@ -26,6 +26,7 @@ class _ChatListState extends ConsumerState<ChatList> {
   late final _search = TextEditingController(
     text: ref.read(chatSearchProvider),
   );
+  final _scroll = ScrollController();
   late Timer _midnight;
 
   @override
@@ -47,7 +48,17 @@ class _ChatListState extends ConsumerState<ChatList> {
   void dispose() {
     _midnight.cancel();
     _search.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  void _toTop() {
+    if (!_scroll.hasClients) return;
+    final duration = AppTheme.of(context).duration(AppDurations.slow);
+    if (duration == Duration.zero) return _scroll.jumpTo(0);
+    unawaited(
+      _scroll.animateTo(0, duration: duration, curve: Curves.easeOutCubic),
+    );
   }
 
   void _openFirst() {
@@ -91,93 +102,97 @@ class _ChatListState extends ConsumerState<ChatList> {
       onSubmitted: (_) => _openFirst(),
       onCancel: isTouchPlatform ? null : _toComposer,
     );
-    return Padding(
-      padding: EdgeInsets.fromLTRB(safe.left, safe.top, safe.right, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 66),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 10, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        Brand.shortName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.text(
-                          isNarrow
-                              ? AppTextSizes.display
-                              : AppTextSizes.heading,
-                          weight: FontWeight.w700,
+    return AppActions(
+      handlers: {AppAction.scrollToTop: _toTop},
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(safe.left, safe.top, safe.right, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 66),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 10, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          Brand.shortName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.text(
+                            isNarrow
+                                ? AppTextSizes.display
+                                : AppTextSizes.heading,
+                            weight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  ActionButton(
-                    action: AppAction.openAccount,
-                    icon: AppIcons.person,
-                  ),
-                  ActionButton(
-                    action: AppAction.toggleBrightness,
-                    icon: isDark ? AppIcons.sun : AppIcons.moon,
-                    label: isDark ? texts.toLight : texts.toDark,
-                  ),
-                  ActionButton(action: AppAction.lock, icon: AppIcons.lock),
-                  ActionButton(
-                    action: AppAction.newConversation,
-                    icon: AppIcons.edit,
-                  ),
+                    ActionButton(
+                      action: AppAction.openAccount,
+                      icon: AppIcons.person,
+                    ),
+                    ActionButton(
+                      action: AppAction.toggleBrightness,
+                      icon: isDark ? AppIcons.sun : AppIcons.moon,
+                      label: isDark ? texts.toLight : texts.toDark,
+                    ),
+                    ActionButton(action: AppAction.lock, icon: AppIcons.lock),
+                    ActionButton(
+                      action: AppAction.newConversation,
+                      icon: AppIcons.edit,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (!isNarrow)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                child: search,
+              ),
+            const _ConnectionNote(),
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _Chats(isNarrow: isNarrow, scroll: _scroll),
+                  if (isNarrow)
+                    const Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: AppScrollEdge(atTop: false),
+                    ),
                 ],
               ),
             ),
-          ),
-          if (!isNarrow)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: search,
-            ),
-          const _ConnectionNote(),
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                _Chats(isNarrow: isNarrow),
-                if (isNarrow)
-                  const Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: AppScrollEdge(atTop: false),
-                  ),
-              ],
-            ),
-          ),
-          if (isNarrow)
-            // Near the thumb.
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                14,
-                8,
-                14,
-                12 + safe.bottom + MediaQuery.viewInsetsOf(context).bottom,
+            if (isNarrow)
+              // Near the thumb.
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  14,
+                  8,
+                  14,
+                  12 + safe.bottom + MediaQuery.viewInsetsOf(context).bottom,
+                ),
+                child: search,
               ),
-              child: search,
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
 class _Chats extends ConsumerWidget {
-  const _Chats({required this.isNarrow});
+  const _Chats({required this.isNarrow, required this.scroll});
 
   final bool isNarrow;
+  final ScrollController scroll;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -211,6 +226,7 @@ class _Chats extends ConsumerWidget {
       explicitChildNodes: true,
       label: texts.chats,
       child: ListView.separated(
+        controller: scroll,
         padding: EdgeInsets.fromLTRB(8, 2, 8, isNarrow ? 28 : 12),
         itemCount: chats.length,
         separatorBuilder: (_, _) => const SizedBox(height: 2),

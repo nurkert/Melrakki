@@ -11,6 +11,7 @@ import '../icons/icons.g.dart';
 import '../layers/app_glass.dart';
 import '../theme/app_theme.dart';
 import '../tokens.g.dart';
+import '../touch/app_keyboard_space.dart';
 
 /// Scrolls messages with the newest at the bottom.
 ///
@@ -78,6 +79,8 @@ class AppTimelineController {
   _AppTimelineViewState? _view;
 
   void toNewest() => _view?._toNewest();
+
+  void toOldest() => _view?._toOldest();
 
   /// Almost one screen, so that a line stays to go on from.
   void pageUp() => _view?._page(1);
@@ -186,6 +189,27 @@ class _AppTimelineViewState extends State<AppTimelineView> {
         position.jumpTo(0);
       })
       ..scheduleFrame();
+  }
+
+  /// As far as messages are loaded. More of them load there.
+  void _toOldest() {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    final duration = AppTheme.of(context).duration(AppDurations.slow);
+    // The heights on the way are only estimates, so the end is set at last.
+    void end() => position.jumpTo(position.maxScrollExtent);
+    if (duration == Duration.zero) return end();
+    unawaited(
+      position
+          .animateTo(
+            position.maxScrollExtent,
+            duration: duration,
+            curve: Curves.easeOutCubic,
+          )
+          .then((_) {
+            if (mounted && !position.isScrollingNotifier.value) end();
+          }),
+    );
   }
 
   /// Up is positive, as in the reversed list.
@@ -314,38 +338,39 @@ class _AppTimelineViewState extends State<AppTimelineView> {
                 onNotification: (n) => _onMetrics(n.metrics),
                 child: Semantics(
                   explicitChildNodes: true,
-                  child: CustomScrollView(
-                    controller: _scroll,
-                    reverse: true,
-                    center: _center,
-                    // The fixed point lies above the floating field.
-                    anchor: (widget.bottomPadding / height).clamp(0, 1),
-                    physics: const _FollowNewest(),
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    slivers: [
-                      SliverToBoxAdapter(
-                        child: SizedBox(height: widget.bottomPadding),
-                      ),
-                      // Laid out away from the fixed point, so the order is
-                      // the other way round.
-                      SliverList.builder(
-                        itemCount: _newer,
-                        itemBuilder: (context, i) =>
-                            _item(context, _newer - 1 - i),
-                      ),
-                      SliverList.builder(
-                        key: _center,
-                        itemCount: widget.ids.length - _newer,
-                        itemBuilder: (context, i) => _item(context, _newer + i),
-                      ),
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.only(top: widget.topPadding),
-                          child: widget.header,
+                  child: AppKeyboardHandle(
+                    child: CustomScrollView(
+                      controller: _scroll,
+                      reverse: true,
+                      center: _center,
+                      // The fixed point lies above the floating field.
+                      anchor: (widget.bottomPadding / height).clamp(0, 1),
+                      physics: const _FollowNewest(),
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: SizedBox(height: widget.bottomPadding),
                         ),
-                      ),
-                    ],
+                        // Laid out away from the fixed point, so the order is
+                        // the other way round.
+                        SliverList.builder(
+                          itemCount: _newer,
+                          itemBuilder: (context, i) =>
+                              _item(context, _newer - 1 - i),
+                        ),
+                        SliverList.builder(
+                          key: _center,
+                          itemCount: widget.ids.length - _newer,
+                          itemBuilder: (context, i) =>
+                              _item(context, _newer + i),
+                        ),
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.only(top: widget.topPadding),
+                            child: widget.header,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -523,7 +548,8 @@ class _ItemFocus extends InheritedWidget {
   bool updateShouldNotify(_ItemFocus old) => hasFocus != old.hasFocus;
 }
 
-/// Stays at the newest message if it was there before the content changed.
+/// Stays at the newest message if it was there before the content changed, and
+/// below the finger while the space changes.
 class _FollowNewest extends ScrollPhysics {
   const _FollowNewest({super.parent});
 
@@ -542,6 +568,13 @@ class _FollowNewest extends ScrollPhysics {
         newPosition.minScrollExtent < oldPosition.minScrollExtent &&
         oldPosition.pixels - oldPosition.minScrollExtent < 1) {
       return newPosition.minScrollExtent;
+    }
+    // The keyboard leaves with the finger that scrolls. The messages stay
+    // below the finger instead of moving twice.
+    final growth =
+        newPosition.viewportDimension - oldPosition.viewportDimension;
+    if (isScrolling && growth != 0) {
+      return math.max(newPosition.minScrollExtent, newPosition.pixels - growth);
     }
     return super.adjustPositionForNewDimensions(
       oldPosition: oldPosition,

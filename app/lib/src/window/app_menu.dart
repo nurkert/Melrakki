@@ -34,11 +34,13 @@ const _conversation = [
     AppAction.searchList,
     AppAction.nextConversation,
     AppAction.previousConversation,
+    AppAction.goBack,
   ],
   [
     AppAction.focusComposer,
     AppAction.scrollUp,
     AppAction.scrollDown,
+    AppAction.scrollToTop,
     AppAction.toNewest,
   ],
 ];
@@ -228,6 +230,7 @@ const _named = {
   'ArrowRight': LogicalKeyboardKey.arrowRight,
   'PageUp': LogicalKeyboardKey.pageUp,
   'PageDown': LogicalKeyboardKey.pageDown,
+  'Home': LogicalKeyboardKey.home,
   'End': LogicalKeyboardKey.end,
   'Enter': LogicalKeyboardKey.enter,
 };

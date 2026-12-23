@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../theme/app_theme.dart';
 import '../tokens.g.dart';
 import '../window/app_window_frame.dart';
+import 'app_page_stack.dart';
 
 /// A list and what is open in it: side by side where there is room, otherwise
 /// one after the other. Both keep their state when the window changes between
@@ -14,6 +15,7 @@ class AppSplit extends StatefulWidget {
     required this.list,
     required this.detail,
     required this.empty,
+    required this.onBack,
   });
 
   /// Below this width the two take turns.
@@ -29,6 +31,9 @@ class AppSplit extends StatefulWidget {
 
   /// Beside the list while nothing is open.
   final Widget empty;
+
+  /// Closes what is open, where it covers the list.
+  final VoidCallback? onBack;
 
   @override
   State<AppSplit> createState() => _AppSplitState();
@@ -102,52 +107,13 @@ class _AppSplitState extends State<AppSplit> {
         ),
       );
     }
-    return ColoredBox(
-      color: colors.window,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Stays, so that coming back finds the same place in it.
-          ExcludeSemantics(
-            excluding: isOpen,
-            child: ExcludeFocus(
-              excluding: isOpen,
-              child: TickerMode(enabled: !isOpen, child: list),
-            ),
-          ),
-          AnimatedSwitcher(
-            duration: theme.duration(AppDurations.base),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            layoutBuilder: (current, previous) => Stack(
-              fit: StackFit.expand,
-              children: [
-                for (final child in previous)
-                  IgnorePointer(child: ExcludeFocus(child: child)),
-                ?current,
-              ],
-            ),
-            transitionBuilder: (child, animation) => SlideTransition(
-              position: Tween(
-                begin: const Offset(1, 0),
-                end: Offset.zero,
-              ).animate(animation),
-              textDirection: Directionality.of(context),
-              child: child,
-            ),
-            child: detail == null
-                ? const IgnorePointer(
-                    key: ValueKey('nothing open'),
-                    child: SizedBox.expand(),
-                  )
-                : ColoredBox(
-                    key: widget.detail!.key,
-                    color: colors.window,
-                    child: detail,
-                  ),
-          ),
-        ],
-      ),
+    return AppPageStack(
+      onBack: widget.onBack,
+      pages: [
+        KeyedSubtree(key: const ValueKey('list'), child: list),
+        if (detail != null)
+          KeyedSubtree(key: widget.detail!.key, child: detail),
+      ],
     );
   }
 }

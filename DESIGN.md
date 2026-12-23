@@ -35,7 +35,8 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - **Timeline:** `TimelineView`, `Bubble`, `MessageNote`, `DayLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Album`, `Poll`, `Quote`, `LaneGutter`, `LaneHead`
 - **Reactions:** `ReactionChip`, `ReactionPicker`, `MessageMenu`
 - **Input:** `TextField`, `SearchField`, `Composer`, `TextMenu`; later `ChannelButton`, `ReplyBar`
-- **Layers:** `Page` (one question on an empty screen, with a place for a picture), `Dialog`, `Notice` and its short form `NoticeLine`, `KeySheet`, `Fact`; later `Panel`, `Assistant`
+- **Layers:** `Page` (one question on an empty screen, with a place for a picture), `Dialog`, `Notice` and its short form `NoticeLine`, `KeySheet`, `Fact`, `PageStack` (screens lying on one another, with every way back), `Stage` (one part of the app at a time, such as set-up or lock); later `Panel`, `Assistant`
+- **Touch:** `SwipeRecognizer`, `KeyboardSpace` with `KeyboardHandle`, `Haptics`
 - **Window:** `WindowFrame`, `WindowColumn`, `WindowRow`, `WindowSpace`
 
 ## Conversation
@@ -131,3 +132,12 @@ A gesture is a shortcut, never the only way: each has a visible control or a men
 - Reduced motion: the page still follows the finger, the rest is a short cross-fade.
 - Touch targets are at least 44 x 44, also where the picture is smaller.
 - On touch screens of Linux and Windows the same gestures work; a trackpad goes back with two fingers.
+- `PageStack` is the only place that knows how to go back: the swipe, the back button, `Alt+G`, Esc, the mouse's back button, two fingers and the system's step all end there. A screen says which pages lie on one another and what back means, or that it is not possible now.
+- The edge is 24 wide, plus the safe area. Where the system keeps the edge for itself, its own step is used instead.
+- Letting go counts if the movement would come to rest beyond half of the way. The page changes only once it is out of sight; until then a swipe can be taken back. Another step back, or a touch on what is uncovered below, finishes it at once, so that nothing is lost by being quick.
+- Only a page that a finger set in motion can be caught anywhere on it. While a page comes in after a tap, going back starts at the edge as always.
+- What moves back and looks still takes touches again, even if its spring has not come to rest.
+- A page below keeps its state but takes no focus, no touch and is not read out.
+- Up to a width of 560 a dialog is a sheet at the lower edge with a handle, above it stands in the middle. Pulling closes the whole sheet, and only once the content of the page below the finger is scrolled to the beginning.
+- The keyboard moves with the finger on iPhone and iPad. Elsewhere it closes when the finger reaches it.
+- Tapping the status bar and `Ctrl+Home` or `Cmd+Home` do the same.

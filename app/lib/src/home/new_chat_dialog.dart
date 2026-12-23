@@ -19,8 +19,16 @@ class NewChatDialog extends ConsumerStatefulWidget {
 }
 
 class _NewChatDialogState extends ConsumerState<NewChatDialog> {
-  final _people = TextEditingController();
-  final _name = TextEditingController();
+  late final _input = ref.read(newChatInputProvider);
+  late final _people = TextEditingController(text: _input.people);
+  late final _name = TextEditingController(text: _input.name);
+
+  @override
+  void initState() {
+    super.initState();
+    _people.addListener(() => _input.people = _people.text);
+    _name.addListener(() => _input.name = _name.text);
+  }
 
   @override
   void dispose() {
@@ -33,7 +41,15 @@ class _NewChatDialogState extends ConsumerState<NewChatDialog> {
     final isDone = await ref
         .read(newChatProvider.notifier)
         .create(_people.text, name: _name.text);
-    if (isDone && mounted) Navigator.pop(context);
+    if (isDone && mounted) _end();
+  }
+
+  /// Closed in any other way, the dialog keeps what was typed for the next
+  /// time.
+  void _end() {
+    _people.clear();
+    _name.clear();
+    Navigator.pop(context);
   }
 
   @override
@@ -45,7 +61,7 @@ class _NewChatDialogState extends ConsumerState<NewChatDialog> {
       title: texts.newChatTitle,
       closeLabel: texts.close,
       actions: [
-        AppButton(label: texts.cancel, onPressed: () => Navigator.pop(context)),
+        AppButton(label: texts.cancel, onPressed: _end),
         AppButton(
           label: texts.newChatCreate,
           kind: AppButtonKind.primary,
