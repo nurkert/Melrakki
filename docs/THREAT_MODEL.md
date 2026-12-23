@@ -65,4 +65,4 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 
 ## Open points
 
-The OpenPGP library (T9) is settled by the remaining results of stage 0 in `docs/prototypes/`.
+The OpenPGP library (T9) is Sequoia-PGP. Hidden text in mail (T8) is detected as well as possible and can still pass; the source text is therefore on every mail.
