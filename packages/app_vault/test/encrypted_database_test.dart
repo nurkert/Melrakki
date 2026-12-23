@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -85,6 +86,24 @@ void main() {
       failsWith(DatabaseFailure.rejected),
     );
   });
+
+  test(
+    'the driver prints nothing, since that could be SQL with a key',
+    () async {
+      File(path).writeAsBytesSync(Uint8List(8192)..fillRange(0, 8192, 7));
+      final printed = <String>[];
+      await runZoned(
+        () => expectLater(
+          EncryptedDatabase.open(path, key),
+          failsWith(DatabaseFailure.rejected),
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+      expect(printed, isEmpty);
+    },
+  );
 
   test('a key of another length is refused', () {
     expect(
