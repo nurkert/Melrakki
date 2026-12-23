@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Reference server: Synapse, PostgreSQL and the mautrix bridges for four services.
+# Run ./setup.py once before the first start. Every port is bound to 127.0.0.1.
+name: server
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+
+x-bridge: &bridge
+  <<: *hardening
+  user: "${RUN_AS:?run setup.py first}"
+  cap_drop: [ALL]
+  environment:
+    # Adds the homeserver's local certificate to the system roots.
+    SSL_CERT_DIR: /etc/ssl/certs:/tls
+  depends_on:
+    synapse:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/_matrix/mau/live"]
+    interval: 2s
+    retries: 60
+
+services:
+  postgres:
+    <<: *hardening
+    image: postgres:17.11-alpine3.24@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
+    environment:
+      POSTGRES_USER: synapse
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?run setup.py first}"
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./data/postgres/bridges.sql:/docker-entrypoint-initdb.d/bridges.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "synapse"]
+      interval: 2s
+      retries: 60
+
+  synapse:
+    <<: *hardening
+    image: ghcr.io/element-hq/synapse:v1.167.1@sha256:7349ce7195d8154b9aa1ba683cbae695d94b8eae172819bd3b372b94f2eb0550
+    user: "${RUN_AS:?run setup.py first}"
+    cap_drop: [ALL]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports: ["127.0.0.1:18008:8008"]
+    volumes: ["./data/synapse:/data"]
+    networks:
+      default:
+        # Bridges check OpenID tokens at https://<server name>:8448.
+        aliases: [matrix.test]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8008/health"]
+      interval: 2s
+      retries: 60
+
+  whatsapp:
+    <<: *bridge
+    image: dock.mau.dev/mautrix/whatsapp:v0.2611.0@sha256:0f44d561ea591072182ea99bebd463fa8acd0af8400eb3f9c88a90a8cc569805
+    entrypoint: ["/usr/bin/mautrix-whatsapp", "-n", "-c", "/data/config.yaml"]
+    ports: ["127.0.0.1:18318:8080"]
+    volumes: ["./data/whatsapp:/data", "./data/tls:/tls:ro"]
+
+  signal:
+    <<: *bridge
+    image: dock.mau.dev/mautrix/signal:v0.2611.0@sha256:5e6e8f4a9b840e71484e330538a73994a8b31bc11a10054ef662971019bc2d2f
+    entrypoint: ["/usr/bin/mautrix-signal", "-n", "-c", "/data/config.yaml"]
+    ports: ["127.0.0.1:18328:8080"]
+    volumes: ["./data/signal:/data", "./data/tls:/tls:ro"]
+
+  telegram:
+    <<: *bridge
+    image: dock.mau.dev/mautrix/telegram:v0.2611.0@sha256:fe78dbce96dca82f077371f429776ab1fee3b65ddc83924a257279b142160945
+    entrypoint: ["/usr/bin/mautrix-telegram", "-n", "-c", "/data/config.yaml"]
+    ports: ["127.0.0.1:18317:8080"]
+    volumes: ["./data/telegram:/data", "./data/tls:/tls:ro"]
+
+  # mautrix-meta is two programs since it was split: Messenger here, Instagram below.
+  meta:
+    <<: *bridge
+    image: dock.mau.dev/mautrix/meta:v0.2611.0@sha256:b8928aaec0ac37ddaf5e04cded685c2503dafc3bf084737147a4d9ad342c299b
+    entrypoint: ["/usr/bin/mautrix-meta", "-n", "-c", "/data/config.yaml"]
+    ports: ["127.0.0.1:18319:8080"]
+    volumes: ["./data/meta:/data", "./data/tls:/tls:ro"]
+
+  instagram:
+    <<: *bridge
+    image: dock.mau.dev/mautrix/meta:ig-v0.2611.0@sha256:c1a5a0d4bd54cfb77d2f6dcd2924f0028118bc1e4b3f4f75158a5519c66dde0c
+    # The program in this image is mautrix-instagram, in spite of its file name.
+    entrypoint: ["/usr/bin/mautrix-meta", "-n", "-c", "/data/config.yaml"]
+    ports: ["127.0.0.1:18320:8080"]
+    volumes: ["./data/instagram:/data", "./data/tls:/tls:ro"]
+
+networks:
+  default:
+    ipam:
+      config:
+        # The bridges refuse to check OpenID tokens at a private address
+        # (mautrix-go, DefaultAllowIP). A real homeserver has a public one; this
+        # documentation range (RFC 5737) stands in for it and is never routed.
+        - subnet: 198.51.100.0/24
+
+volumes:
+  postgres:

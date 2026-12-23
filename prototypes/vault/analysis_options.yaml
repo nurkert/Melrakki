@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+include: package:lints/recommended.yaml
+analyzer:
+  language:
+    strict-casts: true

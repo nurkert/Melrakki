@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+server_name: matrix.test
+public_baseurl: "http://127.0.0.1:18008/"
+report_stats: false
+pid_file: /tmp/homeserver.pid
+signing_key_path: /data/signing.key
+media_store_path: /data/media
+log_config: /data/log.yaml
+enable_registration: false
+registration_shared_secret: "@REGISTRATION_SECRET@"
+macaroon_secret_key: "@MACAROON_SECRET@"
+form_secret: "@FORM_SECRET@"
+
+# No federation: only the OpenID endpoint for the bridges is offered over TLS.
+federation_domain_whitelist: []
+trusted_key_servers: []
+suppress_key_server_warning: true
+tls_certificate_path: /data/tls.crt
+tls_private_key_path: /data/tls.key
+
+listeners:
+  - port: 8008
+    type: http
+    bind_addresses: ["0.0.0.0"]
+    resources:
+      - names: [client]
+  - port: 8448
+    type: http
+    tls: true
+    bind_addresses: ["0.0.0.0"]
+    resources:
+      - names: [openid]
+
+database:
+  name: psycopg2
+  args:
+    user: synapse
+    password: "@POSTGRES_PASSWORD@"
+    dbname: synapse
+    host: postgres
+    cp_min: 5
+    cp_max: 10
+
+# Scheduled messages (MSC4140).
+max_event_delay_duration: 90d
+
+# Test clients all sign in from one address. A real server keeps the defaults.
+rc_login:
+  address: {per_second: 10, burst_count: 100}
+  account: {per_second: 10, burst_count: 100}
+
+app_service_config_files:
+  - /data/registrations/doublepuppet.yaml
+  - /data/registrations/whatsapp.yaml
+  - /data/registrations/signal.yaml
+  - /data/registrations/telegram.yaml
+  - /data/registrations/meta.yaml
+  - /data/registrations/instagram.yaml

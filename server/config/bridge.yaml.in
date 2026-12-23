@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Settings all four bridges share. The bridge fills in its defaults; setup.py
+# appends network/@SERVICE@.yaml.
+homeserver:
+  address: http://synapse:8008
+  domain: matrix.test
+appservice:
+  address: "http://@SERVICE@:8080"
+  hostname: 0.0.0.0
+  port: 8080
+database:
+  type: postgres
+  uri: "postgres://@SERVICE@:@DATABASE_PASSWORD@@postgres/@SERVICE@?sslmode=disable"
+bridge:
+  permissions:
+    "matrix.test": user
+provisioning:
+  shared_secret: "@PROVISIONING_SECRET@"
+  allow_matrix_auth: true
+backfill:
+  enabled: true
+  max_initial_messages: 2000
+double_puppet:
+  servers: {}
+  secrets:
+    matrix.test: "as_token:@DOUBLE_PUPPET_TOKEN@"
+encryption:
+  allow: true
+  default: true
+  require: true
+  self_sign: true
+  msc4190: true
+  pickle_key: "@PICKLE_KEY@"
+  verification_levels:
+    receive: cross-signed-tofu
+    send: cross-signed-tofu
+    share: cross-signed-tofu
+logging:
+  min_level: info
+  writers:
+    - type: stdout
+      format: json
