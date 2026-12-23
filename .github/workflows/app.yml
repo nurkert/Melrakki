@@ -50,6 +50,24 @@ jobs:
           sudo apt-get install -qq --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
       - *flutter
       - run: cd app && flutter build linux --release
+      - name: Build the package twice, as this version and as a newer one
+        run: |
+          bundle=$(echo app/build/linux/*/release/bundle)
+          python3 packaging/linux/build_deb.py "$bundle" out
+          python3 packaging/linux/build_deb.py "$bundle" newer --version 999.0.0
+          python3 packaging/linux/build_deb.py "$bundle" again
+          cmp out/*.deb again/*.deb
+      - name: Install, start, update and remove it on every supported system
+        run: |
+          for image in debian:13 ubuntu:24.04 ubuntu:26.04; do
+            docker run --rm -v "$PWD:/src:ro" "$image" sh -c 'sh /src/packaging/linux/test_deb.sh /src/out/*.deb /src/newer/*.deb'
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deb-${{ runner.arch }}
+          path: out/*.deb
+          if-no-files-found: error
+          retention-days: 7
 
   renamed:
     # The name is a setting: build with an invented one and look for the real one.
