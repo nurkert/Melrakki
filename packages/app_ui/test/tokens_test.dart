@@ -7,9 +7,9 @@ import 'package:app_ui/app_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final json =
-      jsonDecode(File('../../docs/design/tokens.json').readAsStringSync())
-          as Map<String, dynamic>;
+  final json = jsonDecode(
+    File('../../docs/design/tokens.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
 
   test('dark inherits every value it does not set itself', () {
     expect((json['dark'] as Map).containsKey('onlight'), isFalse);

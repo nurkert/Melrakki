@@ -35,6 +35,7 @@ jobs:
           echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  osv-scanner" | sha256sum --check --strict
           chmod +x osv-scanner
           ./osv-scanner scan source --lockfile pubspec.lock
+      - run: python3 tool/check_package_age.py
 
   linux:
     strategy:
