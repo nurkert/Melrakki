@@ -478,22 +478,20 @@ final class MatrixAccount implements ChatAccount {
         // From here on no plain text goes there, whatever the server says.
         await _trust.rememberEncryptedRoom(id);
         // The chat exists now. An error would make the caller try again and
-        // invite the person twice.
-        // Not only until it exists: its state arrives one by one.
-        if (!(client.getRoomById(id)?.encrypted ?? false)) {
-          try {
-            await client.onSync.stream
-                .firstWhere((_) => client.getRoomById(id) != null)
-                .timeout(const Duration(seconds: 10));
-          } on TimeoutException {
-            return id;
-          }
+        // invite the person twice, so without news of it the ID is returned.
+        // Its state can arrive one by one: being there is not enough.
+        bool isReady() =>
+            client.getRoomById(id)?.getState(EventTypes.Encryption) != null;
+        if (!isReady()) {
+          await client.onSync.stream
+              .firstWhere((_) => isReady())
+              .timeout(const Duration(seconds: 10))
+              .then<void>((_) {}, onError: (_) {});
         }
-        final room = client.getRoomById(id)!;
-        // The server could have left it out.
-        if (!room.encrypted) {
-          throw const AccountException(AccountFailure.refused);
-        }
+        final room = client.getRoomById(id);
+        if (room == null) return id;
+        // The server left it out.
+        if (!isReady()) throw const AccountException(AccountFailure.refused);
         if (isDirect) {
           await room
               .addToDirectChat(UserId(userIds.single))

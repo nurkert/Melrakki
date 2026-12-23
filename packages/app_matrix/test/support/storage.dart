@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
-import 'package:app_vault/app_vault.dart';
 import 'package:app_vault/testing.dart';
 import 'package:http/http.dart' as http;
 import 'package:sqflite_common/sqlite_api.dart';

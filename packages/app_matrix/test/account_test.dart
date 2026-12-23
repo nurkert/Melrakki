@@ -596,6 +596,14 @@ void main() {
       expect(server.called('/createRoom'), hasLength(1));
     });
 
+    test('when its state arrives in two parts', () async {
+      final account = await signedIn();
+      final creating = account.createChat([bob]);
+      await account.receiveChat(server, []);
+      await account.receiveChat(server, [], state: [encryption()]);
+      expect(await creating, roomId);
+    });
+
     test('when it cannot be marked as direct', () async {
       final account = await signedIn();
       server.overrides['/user/'] = (_) => (403, {'errcode': 'M_FORBIDDEN'});
