@@ -45,6 +45,46 @@ String nameFrom(Object? chosen, String userId) {
   return '?';
 }
 
+/// The names in one chat at one moment. Members the server has not told about
+/// yet are missing.
+final class RoomNames {
+  RoomNames(this._room);
+
+  final Room _room;
+  final _known = <String, String>{};
+  final _shared = <String, bool>{};
+
+  /// How many members have a name that looks the same.
+  late final _counts = () {
+    final counts = <String, int>{};
+    for (final id in _room.states[EventTypes.RoomMember]?.keys ?? <String>[]) {
+      counts.update(
+        comparableName(nameOf(_room, id)),
+        (n) => n + 1,
+        ifAbsent: () => 1,
+      );
+    }
+    return counts;
+  }();
+
+  String of(String userId) => _known[userId] ??= nameOf(_room, userId);
+
+  /// Whether the name does not say who [userId] is: somebody else has it too,
+  /// or it poses as an ID.
+  bool isShared(String userId) => _shared[userId] ??= () {
+    final name = of(userId);
+    return (_counts[comparableName(name)] ?? 0) > 1 ||
+        name.contains(_idLike) && name != userId;
+  }();
+
+  /// Whether nothing that was asked of these names is different in [other].
+  bool isSameIn(RoomNames other) =>
+      _known.entries.every((e) => other.of(e.key) == e.value) &&
+      _shared.entries.every((e) => other.isShared(e.key) == e.value);
+
+  static final _idLike = RegExp(r'@\S+:\S');
+}
+
 enum _Kind { message, edit, reaction, other }
 
 _Kind _kindOf(Event event) {
@@ -136,7 +176,10 @@ final class MessageIndex {
 
   /// The symbols of each message in the order they are shown.
   final _symbols = <String, List<String>>{};
-  final _names = <String, String>{};
+  late var _names = RoomNames(_room);
+
+  /// Of how many members the SDK had the names when they were read.
+  late var _memberCount = _membersHere;
 
   /// Own events under the ID they had before the server accepted them.
   final _sentIds = <String, String>{};
@@ -167,21 +210,27 @@ final class MessageIndex {
 
   String _now(String id) => _sentIds[id] ?? id;
 
-  String _name(String userId) => _names[userId] ??= () {
+  String _name(String userId) {
     if (_room.getState(EventTypes.RoomMember, userId) == null) {
       unknownPeople.add(userId);
     }
-    return nameOf(_room, userId);
-  }();
+    return _names.of(userId);
+  }
+
+  /// Nobody has to be told apart from the user, whose own messages stand on
+  /// the other side.
+  bool _isNameShared(String userId) => userId != _me && _names.isShared(userId);
 
   Person person(String userId) => Person(userId, _name(userId));
 
+  int get _membersHere => _room.states[EventTypes.RoomMember]?.length ?? 0;
+
   /// Reads the names again.
   void refreshNames() {
-    final old = {..._names};
-    _names.clear();
-    final isSame = old.entries.every((e) => _name(e.key) == e.value);
-    if (isSame) return;
+    final old = _names;
+    _names = RoomNames(_room);
+    _memberCount = _membersHere;
+    if (old.isSameIn(_names)) return;
     _dirty.addAll(_entries.keys);
     _hasNewReceipts = true;
   }
@@ -227,6 +276,9 @@ final class MessageIndex {
 
   /// Takes in [events], newest first, and what is stored to be done.
   void update(List<Event> events) {
+    // The SDK also loads members without a word, and one of them can have the
+    // name of somebody who is shown.
+    if (_memberCount != _membersHere) refreshNames();
     final hasNewOrder = _read(events);
     if (hasNewOrder || _hasNewReceipts) _readReceipts();
     _readActions();
@@ -501,6 +553,7 @@ final class MessageIndex {
       key: _keyOf(event),
       senderId: event.senderId,
       senderName: _name(event.senderId),
+      isNameShared: _isNameShared(event.senderId),
       time: event.originServerTs,
       content: shown.content,
       protection: shown.protection,
@@ -576,6 +629,7 @@ final class MessageIndex {
           key: _keyOf(event),
           senderId: event.senderId,
           senderName: _name(event.senderId),
+          isNameShared: _isNameShared(event.senderId),
           time: event.originServerTs,
           content: switch (shown.content) {
             TextContent(:final text) => TextContent(

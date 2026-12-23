@@ -4,7 +4,8 @@ import 'dart:async';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:matrix/matrix.dart' show EventId, RoomId, StateEvent, UserId;
+import 'package:matrix/matrix.dart'
+    show EventId, Membership, RoomId, StateEvent, UserId;
 
 import 'support/fake_server.dart';
 import 'support/matchers.dart';
@@ -100,6 +101,118 @@ void main() {
     expect(messages.first.senderName, 'Bob');
     expect(messages.map((m) => m.delivery), [null, null, null, Delivery.sent]);
     expect(account!.chats.single.isEncrypted, isTrue);
+  });
+
+  test('tells members with the same name apart', () async {
+    final timeline = await chat(
+      state: [
+        member('@bob:example.test', name: 'Bob'),
+        // Looks the same, but is somebody else.
+        member('@eve:evil.test', name: '\u200Bbob '),
+        member('@carol:example.test', name: 'Carol'),
+        member('@dave:example.test', name: '@bob:example.test'),
+        member('@fay:example.test', name: '\u2800'),
+      ],
+      timeline: [
+        for (final name in ['bob', 'carol', 'dave', 'fay'])
+          text('from $name', sender: '@$name:example.test'),
+        text('from eve', sender: '@eve:evil.test'),
+        text('mine'),
+      ],
+    );
+    expect(
+      {
+        for (final m in timeline.state.messages)
+          (m.content as TextContent).text: (m.senderName, m.isNameShared),
+      },
+      {
+        'from bob': ('Bob', true),
+        'from eve': ('bob', true),
+        'from carol': ('Carol', false),
+        'from dave': ('@bob:example.test', true),
+        'from fay': ('fay', false),
+        'mine': ('Alice', false),
+      },
+    );
+  });
+
+  test('a name is shared as long as somebody else has it', () async {
+    const bob = '@bob:example.test';
+    const eve = '@eve:evil.test';
+    final first = text('from bob', sender: bob);
+    final timeline = await chat(
+      state: [member(bob, name: 'Bob')],
+      timeline: [first],
+    );
+    expect(timeline.state.messages.single.isNameShared, isFalse);
+    // Somebody comes later and takes the name.
+    server.pushRoom(
+      state: [member(eve, name: 'BOB')],
+      timeline: [
+        event('m.room.message', {
+          'msgtype': 'm.text',
+          'body': 'answer',
+          'm.relates_to': {
+            'm.in_reply_to': {'event_id': first['event_id']},
+          },
+        }, sender: eve),
+      ],
+    );
+    final both = await timeline.shows(
+      (s) => s.messages.length == 2 && s.messages.last.isNameShared,
+    );
+    expect(both.messages.first.isNameShared, isTrue);
+    expect(both.messages.first.replyTo!.message!.isNameShared, isTrue);
+    server.pushRoom(state: [member(eve, name: 'Eve')]);
+    final again = await timeline.shows(
+      (s) => s.messages.every((m) => !m.isNameShared),
+    );
+    expect(again.messages.first.senderName, 'Eve');
+    expect(again.messages.first.replyTo!.message!.isNameShared, isFalse);
+
+    // The SDK also takes in members without telling anybody.
+    server.overrides['/rooms/${Uri.encodeComponent(roomId)}/members'] = (_) => (
+      200,
+      {
+        'chunk': [
+          member(bob, name: 'Bob'),
+          member('@mallory:evil.test', name: 'bob'),
+        ],
+      },
+    );
+    await account!.sdkClient!.rooms.single.requestParticipants(
+      [Membership.join],
+      true,
+      true,
+      true,
+    );
+    server.pushRoom(timeline: [text('later', sender: eve)]);
+    await timeline.message('later');
+    expect(timeline.state.messages.last.isNameShared, isTrue);
+  });
+
+  test('marks as read without telling the others', () async {
+    final timeline = await chat(
+      state: [member('@bob:example.test', name: 'Bob')],
+      timeline: [text('hello', sender: '@bob:example.test')],
+    );
+    final newest = timeline.state.messages.first.id;
+    await account!.markRead(roomId, tellOthers: false);
+    // It is stored now and goes to the server after that.
+    bool isMark(Call c) => c.path.endsWith('/read_markers');
+    for (var i = 0; !server.calls.any(isMark); i++) {
+      expect(i, lessThan(1000), reason: 'the server is never told');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    final body = server.calls.lastWhere(isMark).body;
+    expect(body['m.fully_read'], newest);
+    expect(body['m.read.private'], newest);
+    expect(body, isNot(contains('m.read')));
+    expect(account!.chats.single.unread, 0);
+    await expectLater(
+      account!.markRead('!other:example.test', tellOthers: false),
+      failsWith(AccountFailure.refused),
+    );
   });
 
   test('loads older messages', () async {

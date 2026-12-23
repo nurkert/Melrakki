@@ -20,6 +20,9 @@ class AppPressable extends StatefulWidget {
     this.focusNode,
     this.autofocus = false,
     this.minSize = 0,
+    this.ringGap = 2,
+    this.reach = EdgeInsets.zero,
+    this.shrinks = true,
     required this.builder,
   });
 
@@ -39,6 +42,17 @@ class AppPressable extends StatefulWidget {
 
   /// The smallest area that reacts. Touch controls use [AppControlSizes.touch].
   final double minSize;
+
+  /// From the edge to the focus ring. Negative draws it inside, for controls
+  /// that touch the edge of the window.
+  final double ringGap;
+
+  /// Reacts this far around what is drawn, for controls near an edge.
+  final EdgeInsets reach;
+
+  /// Whether pressing makes it a little smaller. Not for areas that touch an
+  /// edge, which would come away from it.
+  final bool shrinks;
   final Widget Function(BuildContext context, PressableState state) builder;
 
   @override
@@ -72,7 +86,7 @@ class _AppPressableState extends State<AppPressable> {
       focused: _focused,
     ));
     content = AnimatedScale(
-      scale: pressed && !theme.reduceMotion ? 0.965 : 1,
+      scale: pressed && widget.shrinks && !theme.reduceMotion ? 0.965 : 1,
       duration: theme.duration(
         pressed ? AppDurations.press : AppDurations.base,
       ),
@@ -122,19 +136,23 @@ class _AppPressableState extends State<AppPressable> {
               minWidth: widget.minSize,
               minHeight: widget.minSize,
             ),
-            child: Center(
-              widthFactor: 1,
-              heightFactor: 1,
-              child: Opacity(
-                opacity: opacity,
-                child: CustomPaint(
-                  foregroundPainter: _focused
-                      ? _FocusRing(
-                          theme.colors.accent,
-                          theme.radius(widget.radius),
-                        )
-                      : null,
-                  child: content,
+            child: Padding(
+              padding: widget.reach,
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Opacity(
+                  opacity: opacity,
+                  child: CustomPaint(
+                    foregroundPainter: _focused
+                        ? _FocusRing(
+                            theme.colors.accent,
+                            theme.radius(widget.radius),
+                            widget.ringGap,
+                          )
+                        : null,
+                    child: content,
+                  ),
                 ),
               ),
             ),
@@ -145,22 +163,49 @@ class _AppPressableState extends State<AppPressable> {
   }
 }
 
+/// The ring of the keyboard focus around something that is not a control.
+class AppFocusRing extends StatelessWidget {
+  const AppFocusRing({
+    super.key,
+    required this.isVisible,
+    required this.radius,
+    required this.child,
+  });
+
+  final bool isVisible;
+
+  /// One of [AppRadii].
+  final double radius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppTheme.of(context);
+    return CustomPaint(
+      foregroundPainter: isVisible
+          ? _FocusRing(theme.colors.accent, theme.radius(radius))
+          : null,
+      child: child,
+    );
+  }
+}
+
 /// Drawn outside the control, so it never changes the layout.
 class _FocusRing extends CustomPainter {
-  const _FocusRing(this.color, this.radius);
+  const _FocusRing(this.color, this.radius, [this.gap = 2]);
 
   final Color color;
   final BorderRadius radius;
+  final double gap;
 
   static const _width = 2.5;
-  static const _gap = 2.0;
 
   @override
   void paint(Canvas canvas, Size size) {
     final shape = radius
         .toRRect(Offset.zero & size)
         .scaleRadii()
-        .inflate(_gap + _width / 2);
+        .inflate(gap + _width / 2);
     canvas.drawRRect(
       shape,
       Paint()
@@ -172,7 +217,7 @@ class _FocusRing extends CustomPainter {
 
   @override
   bool shouldRepaint(_FocusRing old) =>
-      color != old.color || radius != old.radius;
+      color != old.color || radius != old.radius || gap != old.gap;
 }
 
 /// Heights of controls.

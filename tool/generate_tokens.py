@@ -17,14 +17,16 @@ COLORS = {
     "them": "bubbleTheirs", "fill": "fill", "hov": "hover", "sep": "separator", "sel": "selected",
     "glass": "glass", "tint": "tint", "veil": "lockVeil", "over": "mediaOverlay", "back": "dialogBackdrop",
     "dlg": "dialog", "tile": "artTile", "edge": "badgeEdge", "dotb": "nodeBorder", "dot": "unreadDot",
-    "ok": "success", "okt": "successText", "badge": "badge", "on": "onColor",
+    "warn": "warning", "ok": "success", "okt": "successText", "badge": "badge", "on": "onColor",
     "wa": "whatsapp", "si": "signal", "te": "telegram", "ma": "mail",
     "l1": "lane1", "l2": "lane2", "l3": "lane3",
     "quote": "quoteTheirs", "quoteme": "quoteMine",
     "deep": "mixDark", "lite": "mixLight", "onlight": "onLight",
 }
 SHADOWS = {"flo": "floatingShadow", "lift": "liftShadow", "cast": "dialogShadow", "rim": "glassRim"}
-SIZES = {"mw": "contentMaxWidth", "lx": "laneStart", "cx": "contentStart"}
+SIZES = {"mw": "contentMaxWidth", "lx": "laneStart", "cx": "contentStart",
+         "winband": "windowBand", "winmid": "windowControlCentre", "winctl": "windowControl", "winicon": "windowControlIcon",
+         "wincapw": "windowCaptionWidth", "wincaph": "windowCaptionHeight"}
 
 
 def color(value, table):

@@ -3,20 +3,34 @@ import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
   private let systemLock = SystemLock()
+  private var controls: WindowFrame?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
-    let windowFrame = self.frame
     self.contentViewController = flutterViewController
-    self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     FlutterEventChannel(
       name: "app/system_lock",
       binaryMessenger: flutterViewController.engine.binaryMessenger
     ).setStreamHandler(systemLock)
+    controls = WindowFrame(window: self, content: flutterViewController)
+    setUpFrame()
 
     super.awakeFromNib()
+  }
+
+  /// Large enough for list and conversation at first, afterwards as it was left.
+  private func setUpFrame() {
+    if !setFrameUsingName("main") {
+      setContentSize(NSSize(width: 1100, height: 760))
+      center()
+    }
+    setFrameAutosaveName("main")
+  }
+
+  override func sendEvent(_ event: NSEvent) {
+    if controls?.take(event) != true { super.sendEvent(event) }
   }
 }
 

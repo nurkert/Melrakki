@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The app on a real system against a real Matrix server, with an invented
+// account. tool/test_real_app.sh runs it twice: the second process finds what
+// the first one left.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:app/src/app.dart';
+import 'package:app/src/start/app_controller.dart';
+import 'package:app/src/start/environment.dart';
+import 'package:app_matrix/app_matrix.dart';
+import 'package:app_matrix/pictures.dart';
+import 'package:app_matrix/testing.dart';
+import 'package:app_ui/app_ui.dart';
+import 'package:app_vault/app_vault.dart';
+import 'package:app_vault/testing.dart' show testKey;
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:integration_test/integration_test.dart';
+
+const homeserver = String.fromEnvironment('HOMESERVER');
+const run = String.fromEnvironment('RUN');
+
+/// In every message, so that it can be searched for everywhere.
+const marker = 'zebrafinch';
+const passphrase = 'invented words for a test';
+const password = 'invented-password-of-a-test';
+
+final folder = Directory('${Directory.systemTemp.path}/app-test-$run');
+final vaultFolder = Directory('${folder.path}/vault');
+final note = File('${folder.path}/recovery');
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final isSecondRun = note.existsSync();
+  setUpAll(() async {
+    expect(homeserver, isNotEmpty, reason: 'use tool/test_real_app.sh');
+    folder.createSync(recursive: true);
+  });
+
+  testWidgets('first run', skip: isSecondRun, (tester) async {
+    final names = [
+      for (final n in ['anna', 'ben']) await _register(n),
+    ];
+    final app = _App(tester);
+    await app.start();
+
+    // First start.
+    expect(app.phase, isA<FirstStart>());
+    await app.press('Get started');
+    await tester.enterText(find.byType(EditableText).first, passphrase);
+    await tester.enterText(find.byType(EditableText).last, passphrase);
+    await app.press('Continue');
+    final key = tester.widget<AppKeySheet>(find.byType(AppKeySheet)).text;
+    await app.press('I have written it down');
+    expect(vaultFolder.existsSync(), isFalse);
+    await tester.enterText(find.byType(EditableText), key);
+    await app.press('Finish');
+
+    // Sign-in.
+    await app.waitFor(find.text('Server or Matrix ID'));
+    await tester.enterText(find.byType(EditableText), homeserver);
+    await app.press('Continue');
+    await app.waitFor(find.text('User name'));
+    await tester.enterText(find.byType(EditableText).first, names.first);
+    await tester.enterText(find.byType(EditableText).last, 'wrong');
+    await app.press('Sign in');
+    await app.waitFor(find.textContaining('is not right'));
+    await tester.enterText(find.byType(EditableText).last, password);
+    await app.press('Sign in');
+    // The window may have any width, so only what is always there is used.
+    await app.waitFor(find.text('New conversations appear here.'));
+
+    // Somebody else, with the same code but without a screen.
+    final benKey = await testKey();
+    final ben = await TestPerson.signIn(
+      server: Uri.parse(homeserver),
+      user: names.last,
+      password: password,
+      openDatabase: (name) =>
+          EncryptedDatabase.open('${folder.path}/other-$name.db', benKey),
+    );
+
+    // A new chat and a message in each direction.
+    await app.shortcut(LogicalKeyboardKey.keyE);
+    await tester.enterText(
+      find
+          .descendant(
+            of: find.byType(AppDialog),
+            matching: find.byType(EditableText),
+          )
+          .first,
+      names.last,
+    );
+    await app.press('Begin');
+    await app.waitFor(find.byType(AppComposer));
+    while (!await ben.join()) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // The sender has to learn that the other side can read.
+    await app.waitFor(find.byType(AppNotice), isGone: true);
+    await app.send('$marker one');
+    await app.waitFor(find.text('Waiting to be sent'), isGone: true);
+    expect(find.text('Not sent'), findsNothing);
+    await app.waitForValue(
+      () => ben.texts.contains('$marker one') ? true : null,
+    );
+    await ben.send('$marker two');
+    await app.waitFor(find.text('$marker two'));
+    await tester.enterText(find.byType(EditableText).last, '$marker draft');
+
+    // Locked, nothing is on the screen or readable on the disk.
+    await app.shortcut(LogicalKeyboardKey.keyL, shift: true);
+    expect(app.phase, isA<Locked>());
+    expect(find.textContaining(marker), findsNothing);
+    await app.closed();
+    _expectNothingReadable([...names, key, passphrase]);
+
+    await app.unlock();
+    await app.waitFor(find.text('$marker one'));
+    await app.waitFor(find.text('$marker two'));
+    expect(find.text('$marker draft'), findsOneWidget);
+    // Also while it is open.
+    _expectNothingReadable([...names, key, passphrase]);
+
+    await ben.close();
+    await app.end();
+    note.writeAsStringSync('done');
+  });
+
+  testWidgets('second run', skip: !isSecondRun, (tester) async {
+    final app = _App(tester);
+    await app.start();
+    expect(app.phase, isA<Locked>());
+    await tester.enterText(find.byType(EditableText), 'wrong');
+    await app.press('Unlock');
+    await app.waitFor(find.text('That passphrase is not right.'));
+    await app.unlock();
+    await app.waitFor(find.text('$marker one'));
+    await app.waitFor(find.text('$marker two'));
+    expect(find.text('$marker draft'), findsOneWidget);
+    await app.send('$marker three');
+    await app.waitFor(find.text('Waiting to be sent'), isGone: true);
+    expect(find.text('Not sent'), findsNothing);
+
+    await app.shortcut(LogicalKeyboardKey.keyA, shift: true);
+    await app.press('Sign out');
+    await app.press('Sign out');
+    final lose = find.widgetWithText(AppButton, 'Sign out and lose them');
+    await app.waitForValue(
+      () =>
+          lose.evaluate().isNotEmpty ||
+              find.text('Server or Matrix ID').evaluate().isNotEmpty
+          ? true
+          : null,
+    );
+    if (lose.evaluate().isNotEmpty) await app.tap(lose);
+    await app.waitFor(find.text('Server or Matrix ID'));
+    _expectNothingReadable([passphrase]);
+    await app.end();
+    folder.deleteSync(recursive: true);
+  });
+}
+
+final _primary = Platform.isMacOS
+    ? LogicalKeyboardKey.metaLeft
+    : LogicalKeyboardKey.controlLeft;
+
+Future<String> _register(String prefix) async {
+  final name = '$prefix-${DateTime.now().microsecondsSinceEpoch}';
+  final response = await http.post(
+    Uri.parse('$homeserver/_matrix/client/v3/register'),
+    body: jsonEncode({
+      'username': name,
+      'password': password,
+      'inhibit_login': true,
+      'auth': {'type': 'm.login.dummy'},
+    }),
+  );
+  expect(response.statusCode, 200);
+  return name;
+}
+
+/// Searches every file of the vault, in both encodings a database can use.
+void _expectNothingReadable(List<String> secrets) {
+  final files = vaultFolder.listSync(recursive: true).whereType<File>();
+  expect(files.length, greaterThan(2));
+  for (final file in files) {
+    final content = latin1.decode(file.readAsBytesSync());
+    for (final secret in [marker, homeserver, password, ...secrets]) {
+      final wide = String.fromCharCodes([
+        for (final unit in secret.codeUnits) ...[unit, 0],
+      ]);
+      expect(content.contains(secret), isFalse, reason: file.path);
+      expect(content.contains(wide), isFalse, reason: file.path);
+    }
+  }
+}
+
+final class _App {
+  _App(this.tester);
+
+  final WidgetTester tester;
+  final container = ProviderContainer(
+    overrides: [
+      environmentProvider.overrideWithValue(
+        AppEnvironment(
+          openVault: (prompt) => platformVault(vaultFolder, prompt),
+          openAccount: (openDatabase) => MatrixAccount.open(
+            openDatabase: openDatabase,
+            preparePicture: redrawnPicture,
+            // Only the throwaway server on this computer has no certificate.
+            allowLoopbackHttp: true,
+          ),
+        ),
+      ),
+    ],
+  );
+
+  AppPhase get phase => container.read(appControllerProvider);
+  AppController get _controller =>
+      container.read(appControllerProvider.notifier);
+
+  Future<void> start() async {
+    // Otherwise the keyboard of the system answers as well and can put back
+    // what was in a field before.
+    tester.testTextInput.register();
+    addTearDown(tester.testTextInput.unregister);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const App(locale: Locale('en')),
+      ),
+    );
+    await waitForValue(() => phase is Starting ? null : true);
+  }
+
+  Future<T> waitForValue<T extends Object>(T? Function() probe) async {
+    final end = DateTime.now().add(const Duration(seconds: 60));
+    while (true) {
+      final value = probe();
+      if (value != null) return value;
+      if (DateTime.now().isAfter(end)) {
+        fail(
+          'waited too long, on the screen: ${[for (final text in tester.widgetList<Text>(find.byType(Text))) text.data]}',
+        );
+      }
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  Future<void> waitFor(Finder finder, {bool isGone = false}) =>
+      waitForValue(() => finder.evaluate().isEmpty == isGone ? true : null);
+
+  Future<void> tap(Finder finder) async {
+    await waitFor(finder);
+    // Until moving things have come to rest.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.ensureVisible(finder.first);
+    await tester.tap(finder.first);
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  Future<void> shortcut(LogicalKeyboardKey key, {bool shift = false}) async {
+    await tester.sendKeyDownEvent(_primary);
+    if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(key);
+    if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(_primary);
+    await tester.pump();
+  }
+
+  Future<void> press(String label) =>
+      tap(find.widgetWithText(AppButton, label));
+
+  Future<void> send(String text) async {
+    await tester.enterText(find.byType(EditableText).last, text);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await waitFor(find.text(text));
+    await tester.pump(const Duration(milliseconds: 200));
+  }
+
+  Future<void> unlock() async {
+    await tester.enterText(find.byType(EditableText), passphrase);
+    await press('Unlock');
+    await waitForValue(() => phase is Unlocked ? true : null);
+  }
+
+  Future<void> closed() async {
+    var isClosed = false;
+    unawaited(_controller.closed.whenComplete(() => isClosed = true));
+    await waitForValue(() => isClosed ? true : null);
+  }
+
+  Future<void> end() async {
+    unawaited(_controller.lock());
+    await closed();
+    await tester.pumpWidget(const SizedBox());
+    await _controller.vault.release();
+    container.dispose();
+    // tool/check_accessibility.swift switches the screen reader's tree on at
+    // any moment, and a test may not leave it on.
+    if (tester.platformDispatcher.semanticsEnabled) {
+      tester.platformDispatcher.semanticsEnabledTestValue = false;
+      addTearDown(tester.platformDispatcher.clearSemanticsEnabledTestValue);
+    }
+  }
+}

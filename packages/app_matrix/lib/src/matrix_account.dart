@@ -335,6 +335,18 @@ final class MatrixAccount implements ChatAccount {
   AccountIdentity? get identity => _identity;
 
   @override
+  String? get identityKey {
+    final client = _client;
+    final user = client?.userID;
+    // One that is not confirmed is nothing to compare with.
+    return client == null ||
+            user == null ||
+            client.changedIdentityOf(user) != null
+        ? null
+        : client.userDeviceKeys[user]?.masterKey?.publicKey;
+  }
+
+  @override
   Stream<List<Chat>> get chatUpdates => _chatUpdates.stream;
 
   static final _hostName = RegExp(r'^[\w.:-]+$');

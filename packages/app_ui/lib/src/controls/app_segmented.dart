@@ -57,15 +57,7 @@ class AppSegmented<T> extends StatelessWidget {
                       : const Color(0x00000000),
                   borderRadius: theme.radius(AppRadii.full),
                   boxShadow: option == value
-                      ? [
-                          for (final s in colors.liftShadow)
-                            BoxShadow(
-                              color: s.color,
-                              offset: Offset(s.x, s.y),
-                              blurRadius: s.blur,
-                              spreadRadius: s.spread,
-                            ),
-                        ]
+                      ? theme.shadow(colors.liftShadow)
                       : null,
                 ),
                 child: Text(

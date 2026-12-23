@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Watches the app of tool/test_real_app.sh as VoiceOver would, while the test
+// runs. Every text field needs a name, of its own or of a group around it, and
+// the names in the arguments must all have been seen before a file appears that
+// says the test is over:
+//   check_accessibility <folder of the app> <file> <name>...
+//
+// It stops once it has seen them all: Flutter 3.50.2 crashes if somebody reads
+// the tree while the test takes it down (FlutterPlatformNodeDelegate::ChildAtIndex).
+//
+// Widget tests cannot find this: the framework names the fields, and the part
+// of Flutter for macOS drops it.
+import ApplicationServices
+import Cocoa
+
+let folder = CommandLine.arguments[1]
+let over = CommandLine.arguments[2]
+var missing = Set(CommandLine.arguments.dropFirst(3))
+
+func value(_ element: AXUIElement, _ name: String) -> AnyObject? {
+  var value: AnyObject?
+  AXUIElementCopyAttributeValue(element, name as CFString, &value)
+  return value
+}
+
+func name(_ element: AXUIElement) -> String? {
+  for attribute in [kAXDescriptionAttribute, kAXTitleAttribute] {
+    if let name = value(element, attribute) as? String, !name.isEmpty { return name }
+  }
+  return nil
+}
+
+/// The names of all text fields below, nil for one without. While the screen
+/// changes, an element can appear below itself, hence the limit.
+func fields(_ element: AXUIElement, group: String?, depth: Int = 0) -> [String?] {
+  if depth > 100 { return [] }
+  let role = value(element, kAXRoleAttribute) as? String
+  if role == kAXTextFieldRole || role == kAXTextAreaRole { return [name(element) ?? group] }
+  let group = role == kAXGroupRole ? name(element) ?? group : nil
+  let children = value(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+  return children.flatMap { fields($0, group: group, depth: depth + 1) }
+}
+
+guard AXIsProcessTrusted() else {
+  print("accessibility tree: NOT CHECKED, the terminal may not control the computer")
+  exit(0)
+}
+
+/// Asked anew each time: the app of the run before may still be ending.
+func running() -> [pid_t] {
+  RunLoop.main.run(until: Date() + 0.1)
+  return NSWorkspace.shared.runningApplications
+    .filter { $0.executableURL?.path.hasPrefix(folder) == true }.map(\.processIdentifier)
+}
+
+var unnamed = 0
+while !missing.isEmpty, !FileManager.default.fileExists(atPath: over) {
+  var names: [String?] = []
+  for pid in running() {
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+    let windows = value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
+    names += windows.flatMap { fields($0, group: nil) }
+  }
+  missing.subtract(names.compactMap { $0 })
+  // Once can be a moment in which the screen changes.
+  unnamed = names.contains(nil) ? unnamed + 1 : 0
+  if unnamed == 3 {
+    print("accessibility tree: a text field has no name; the others: \(names.compactMap { $0 })")
+    exit(1)
+  }
+}
+let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+if !missing.isEmpty, session?["CGSSessionScreenIsLocked"] as? Bool == true {
+  print("accessibility tree: NOT CHECKED, the screen is locked and shows no windows")
+  exit(0)
+}
+if !missing.isEmpty {
+  print("accessibility tree: no text field with the name \(missing.sorted())")
+  exit(1)
+}
+print("accessibility tree: every text field has a name")

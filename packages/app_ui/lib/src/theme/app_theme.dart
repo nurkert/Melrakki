@@ -73,6 +73,18 @@ final class AppThemeData {
     token == AppRadii.full ? token : token * radiusScale,
   );
 
+  /// One of the shadows in [AppColors], without its inset layers.
+  List<BoxShadow> shadow(List<TokenShadow> token) => [
+    for (final s in token)
+      if (!s.inset)
+        BoxShadow(
+          color: s.color,
+          offset: Offset(s.x, s.y),
+          blurRadius: s.blur,
+          spreadRadius: s.spread,
+        ),
+  ];
+
   double space(double value) => value * density;
 
   /// One of [AppDurations], or nothing with reduced motion.
@@ -143,7 +155,7 @@ class AppTheme extends StatelessWidget {
       ),
       child: _ThemeScope(
         data: data,
-        child: DefaultTextStyle(
+        child: DefaultTextStyle.merge(
           style: data.text(AppTextSizes.body),
           child: child,
         ),

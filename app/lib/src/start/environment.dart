@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:io';
+
+import 'package:app_core/app_core.dart';
+import 'package:app_matrix/app_matrix.dart';
+import 'package:app_matrix/native_library.dart';
+import 'package:app_matrix/pictures.dart';
+import 'package:app_vault/app_vault.dart';
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../brand.g.dart';
+import 'data_directory.dart';
+
+/// What the app gets from the system it runs on. Tests replace parts of it.
+final class AppEnvironment {
+  const AppEnvironment({
+    this.openVault = _openVault,
+    this.loadLibraries = loadEncryptionLibrary,
+    this.openAccount = _openAccount,
+    this.brightnessFile = _brightnessFile,
+    this.openLink = _openLink,
+    this.uptime = timeSinceBoot,
+    this.policy = LockPolicy.personal,
+    this.computerLocks,
+    this.suspendsInBackground,
+  });
+
+  final Future<Vault> Function(BiometricPromptText prompt) openVault;
+  final Future<void> Function() loadLibraries;
+  final Future<ChatAccount> Function(OpenDatabase openDatabase) openAccount;
+  final Future<File> Function() brightnessFile;
+  final Future<bool> Function(Uri address) openLink;
+  final Duration Function() uptime;
+  final LockPolicy policy;
+
+  /// Null uses what the system reports.
+  final Stream<void>? computerLocks;
+  final bool? suspendsInBackground;
+
+  static Future<Vault> _openVault(BiometricPromptText prompt) async =>
+      platformVault(await vaultDirectory(), prompt);
+
+  static Future<bool> _openLink(Uri address) async {
+    try {
+      return await launchUrl(address, mode: LaunchMode.externalApplication);
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Beside the vault, not in it.
+  static Future<File> _brightnessFile() async =>
+      File('${(await vaultDirectory()).parent.path}/brightness');
+
+  static Future<ChatAccount> _openAccount(OpenDatabase openDatabase) =>
+      MatrixAccount.open(
+        openDatabase: openDatabase,
+        preparePicture: redrawnPicture,
+      );
+}
+
+final environmentProvider = Provider((_) => const AppEnvironment());
+
+/// The name of this session in the user's list of devices. The server sees it,
+/// so it says nothing about the computer but its system.
+String deviceName([String? system]) {
+  final name = switch (system ?? Platform.operatingSystem) {
+    'macos' => 'macOS',
+    'ios' => 'iOS',
+    'linux' => 'Linux',
+    'windows' => 'Windows',
+    'android' => 'Android',
+    final other => other,
+  };
+  return '${Brand.shortName}, $name';
+}

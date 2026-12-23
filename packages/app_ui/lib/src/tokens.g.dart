@@ -45,6 +45,7 @@ final class AppColors {
     required this.badgeEdge,
     required this.nodeBorder,
     required this.unreadDot,
+    required this.warning,
     required this.success,
     required this.successText,
     required this.badge,
@@ -92,6 +93,7 @@ final class AppColors {
     badgeEdge: Color(0x00000000),
     nodeBorder: Color(0xFFFFFFFF),
     unreadDot: Color(0xFFD1431F),
+    warning: Color(0xFFB3381B),
     success: Color(0xFF1C7A43),
     successText: Color(0xFF0B8450),
     badge: Color(0xFFD1431F),
@@ -207,6 +209,7 @@ final class AppColors {
     badgeEdge: Color(0xFF2B2B30),
     nodeBorder: Color(0xFF0C0C0D),
     unreadDot: Color(0xFFE2553A),
+    warning: Color(0xFFFF9478),
     success: Color(0xFF5FE3A1),
     successText: Color(0xFF6FD79A),
     badge: Color(0xFFD1431F),
@@ -313,6 +316,7 @@ final class AppColors {
       badgeEdge,
       nodeBorder,
       unreadDot,
+      warning,
       success,
       successText,
       badge,
@@ -360,6 +364,12 @@ abstract final class AppSizes {
   static const double contentMaxWidth = 920;
   static const double laneStart = 27;
   static const double contentStart = 66;
+  static const double windowBand = 60;
+  static const double windowControlCentre = 36;
+  static const double windowControl = 28;
+  static const double windowControlIcon = 16;
+  static const double windowCaptionWidth = 46;
+  static const double windowCaptionHeight = 48;
 }
 
 /// Durations of motion that is not a spring.
@@ -369,6 +379,9 @@ abstract final class AppDurations {
   static const base = Duration(milliseconds: 300);
   static const slow = Duration(milliseconds: 450);
   static const grow = Duration(milliseconds: 520);
+  static const late = Duration(milliseconds: 400);
+  static const hint = Duration(milliseconds: 500);
+  static const spin = Duration(milliseconds: 900);
 }
 
 /// Springs as damping ratio and response in seconds.

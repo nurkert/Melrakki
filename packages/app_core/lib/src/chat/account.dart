@@ -111,6 +111,10 @@ abstract interface class ChatAccount {
   /// Null while signed out.
   AccountIdentity? get identity;
 
+  /// The public key of the own identity, which others compare. Null without
+  /// one, or while it is not known.
+  String? get identityKey;
+
   /// Newest activity first.
   List<Chat> get chats;
   Stream<List<Chat>> get chatUpdates;

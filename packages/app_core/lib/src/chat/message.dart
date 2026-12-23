@@ -231,6 +231,7 @@ final class Message {
     required this.id,
     required this.senderId,
     required this.senderName,
+    this.isNameShared = false,
     required this.time,
     required this.content,
     required this.protection,
@@ -251,6 +252,10 @@ final class Message {
   final String key;
   final String senderId;
   final String senderName;
+
+  /// Whether somebody else in the chat has the same name. Then only
+  /// [senderId] tells the two apart.
+  final bool isNameShared;
   final DateTime time;
 
   /// Of the newest version.
@@ -285,6 +290,7 @@ final class Message {
           other.key == key &&
           other.senderId == senderId &&
           other.senderName == senderName &&
+          other.isNameShared == isNameShared &&
           other.time == time &&
           other.content == content &&
           other.protection == protection &&

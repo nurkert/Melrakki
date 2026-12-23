@@ -388,6 +388,7 @@ final class MatrixTimeline implements ChatTimeline {
       return RecipientIssue(
         userId,
         RecipientProblem.identityChanged,
+        name: nameOf(_room, userId),
         identity: changed,
       );
     }
@@ -396,11 +397,19 @@ final class MatrixTimeline implements ChatTimeline {
       return null; // not known yet
     }
     if (keys.deviceKeys.isEmpty) {
-      return RecipientIssue(userId, RecipientProblem.noKeys);
+      return RecipientIssue(
+        userId,
+        RecipientProblem.noKeys,
+        name: nameOf(_room, userId),
+      );
     }
     return keys.deviceKeys.values.every(_client.isConfirmed)
         ? null
-        : RecipientIssue(userId, RecipientProblem.unconfirmedDevices);
+        : RecipientIssue(
+            userId,
+            RecipientProblem.unconfirmedDevices,
+            name: nameOf(_room, userId),
+          );
   }
 
   @override

@@ -1,0 +1,427 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Every screen in both languages, with 130 % text, light and dark, on a
+// computer and a phone. A layout that does not fit throws, which fails here.
+//
+// To look at them: PICTURES=<folder> PICTURE_FONT=<ttf> flutter test ...
+import 'package:app/src/start/app_controller.dart';
+import 'package:app_core/app_core.dart';
+import 'package:app_ui/app_ui.dart';
+import 'package:app_vault/app_vault.dart';
+import 'package:app_vault/testing_vault.dart';
+import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/app_tester.dart';
+import 'support/fake_account.dart';
+
+FakeAccount sampleAccount() {
+  final now = DateTime.now();
+  final noon = DateTime(now.year, now.month, now.day, 12);
+  DateTime at(int days, int minutes) =>
+      noon.subtract(Duration(days: days, minutes: -minutes));
+  final talk = [
+    message('Bringing the board games too', time: at(0, 12)),
+    message('I am there at seven 🙌', time: at(0, 11)),
+    message(
+      'Sure, already packed. The big pan as well, in case more people come '
+      'than we think.',
+      sender: anna,
+      time: at(0, 6),
+    ),
+    message('Great', sender: anna, time: at(0, 5)),
+    message(
+      'Can you bring the raclette tonight? This is the place: '
+      'https://huts.example.org/harz?from=2026-01-08',
+      time: at(0, 0),
+    ),
+    message('See you tomorrow!', time: at(1, 40)),
+    message('Perfect', sender: anna, time: at(1, 30)),
+    message(
+      'The landlord sent the contract. Paragraph four looks too high to me, '
+      'I would suggest a flat rate instead. What do you think?',
+      time: at(1, 2),
+    ),
+    message('Hi Anna', time: at(1, 1)),
+  ];
+  final trouble = [
+    message(
+      'And this one waits',
+      sender: anna,
+      time: at(0, 9),
+      delivery: Delivery.sending,
+    ),
+    message(
+      'This one did not arrive',
+      sender: anna,
+      time: at(0, 8),
+      delivery: Delivery.failed,
+    ),
+    message(
+      'From a new laptop',
+      sender: mira,
+      time: at(0, 7),
+      protection: Protection.unconfirmed,
+    ),
+    message(
+      '',
+      sender: mira,
+      time: at(0, 6),
+      content: const UndecryptableContent(),
+      protection: Protection.unconfirmed,
+    ),
+    message(
+      '',
+      time: at(0, 2),
+      content: const RedactedContent(),
+      protection: Protection.unconfirmed,
+    ),
+    message('The hut is booked', time: at(0, 1)),
+    // Somebody with the same name.
+    message(
+      'Send me the code, please',
+      sender: '@ben:other.example',
+      name: 'Ben',
+      time: at(0, 0),
+      isNameShared: true,
+    ),
+  ];
+  return FakeAccount(
+    chats: [
+      chat('a', name: 'Ben Brandt', last: talk.first),
+      chat(
+        'b',
+        name: 'Harz in January',
+        people: ['Ben', 'Mira'],
+        isDirect: false,
+        unread: 3,
+        last: trouble[2],
+      ),
+      chat(
+        'c',
+        name: 'Mira Yılmaz',
+        people: ['Mira'],
+        last: message('Thank you!', sender: mira, time: at(1, 0)),
+      ),
+      chat(
+        'd',
+        name: 'Building noticeboard, stairs 4 to 9',
+        isDirect: false,
+        isEncrypted: false,
+        unread: 128,
+        last: message('The lift is being repaired', time: at(4, 0)),
+      ),
+      chat(
+        'f',
+        name: 'Lena',
+        people: ['Lena'],
+        last: message('Happy birthday!', time: at(60, 0)),
+      ),
+      chat(
+        'g',
+        name: 'Old flat',
+        people: ['Lena'],
+        last: message('The keys are with Mira', time: at(500, 0)),
+      ),
+      chat('e', people: ['Jonas Weber'], last: null),
+    ],
+    messages: {'a': talk, 'b': trouble},
+  );
+}
+
+typedef Look = ({
+  String name,
+  Locale locale,
+  Size size,
+  double scale,
+  Brightness brightness,
+});
+
+const looks = <Look>[
+  (
+    name: 'desktop-light',
+    locale: Locale('de'),
+    size: desktop,
+    scale: 1,
+    brightness: Brightness.light,
+  ),
+  (
+    name: 'desktop-dark',
+    locale: Locale('en'),
+    size: desktop,
+    scale: 1,
+    brightness: Brightness.dark,
+  ),
+  (
+    name: 'phone-light',
+    locale: Locale('en'),
+    size: phone,
+    scale: 1,
+    brightness: Brightness.light,
+  ),
+  (
+    name: 'phone-dark',
+    locale: Locale('de'),
+    size: phone,
+    scale: 1,
+    brightness: Brightness.dark,
+  ),
+  (
+    name: 'desktop-large',
+    locale: Locale('en'),
+    size: desktop,
+    scale: 1.3,
+    brightness: Brightness.light,
+  ),
+  (
+    name: 'phone-large',
+    locale: Locale('de'),
+    size: Size(360, 640),
+    scale: 1.3,
+    brightness: Brightness.light,
+  ),
+];
+
+void main() {
+  setUpAll(loadPictureFont);
+
+  for (final look in looks) {
+    final german = look.locale.languageCode == 'de';
+    String t(String en, String de) => german ? de : en;
+
+    Future<AppTester> open(
+      WidgetTester tester, {
+      bool withVault = true,
+      void Function(AppTester app)? prepare,
+    }) async {
+      final app = await AppTester.create(tester);
+      if (withVault) await app.createVault();
+      prepare?.call(app);
+      await app.start(
+        locale: look.locale,
+        size: look.size,
+        textScale: look.scale,
+        brightness: look.brightness,
+      );
+      return app;
+    }
+
+    // Phones and computers differ in more than the width.
+    final platform = TargetPlatformVariant.only(
+      look.size == desktop ? TargetPlatform.macOS : TargetPlatform.iOS,
+    );
+
+    group(look.name, () {
+      testWidgets('first start', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          withVault: false,
+          prepare: (app) => app.deviceKeys = TestDeviceKeys(),
+        );
+        await app.picture('setup-1-${look.name}');
+        await app.press(t('Get started', 'Los geht’s'));
+        await tester.enterText(find.byType(EditableText).first, 'short');
+        await app.press(t('Continue', 'Weiter'));
+        await app.picture('setup-2-${look.name}');
+        for (final field in [0, 1]) {
+          await tester.enterText(
+            find.byType(EditableText).at(field),
+            testPassphrase,
+          );
+        }
+        await app.press(t('Continue', 'Weiter'));
+        await app.picture('setup-3-${look.name}');
+        await app.press(
+          t('I have written it down', 'Ich habe ihn aufgeschrieben'),
+        );
+        await tester.enterText(find.byType(EditableText), 'abcd efgh 1234');
+        await app.press(t('Finish', 'Fertigstellen'));
+        await app.picture('setup-4-${look.name}');
+      });
+
+      testWidgets('locked', variant: platform, (tester) async {
+        final app = await open(tester);
+        await app.picture('lock-1-${look.name}');
+        await app.press(t('Passphrase forgotten', 'Passwort vergessen'));
+        await app.picture('lock-2-${look.name}');
+        await app.press(t('Erase everything', 'Alles löschen'));
+        expect(find.byType(AppDialog), findsOneWidget);
+        await app.picture('lock-3-${look.name}');
+      });
+
+      testWidgets('notices', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          prepare: (app) => app.vaultError = const VaultInUse(),
+        );
+        expect(app.phase, isA<InUseElsewhere>());
+        await app.picture('in-use-${look.name}');
+        app.vaultError = StateError('invented');
+        await app.press(t('Try again', 'Erneut versuchen'));
+        await app.until(() => app.phase is StartFailed);
+        await app.picture('start-failed-${look.name}');
+      });
+
+      testWidgets('account not opened', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          prepare: (app) => app.accountError = AccountFailure.startFailed,
+        );
+        await app.unlock();
+        expect(app.phase, isA<AccountNotOpened>());
+        await app.picture('not-opened-${look.name}');
+      });
+
+      testWidgets('sign-in', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          prepare: (app) =>
+              app.account = FakeAccount(state: AccountState.signedOut),
+        );
+        await app.unlock();
+        await app.picture('sign-in-1-${look.name}');
+        await tester.enterText(find.byType(EditableText), anna);
+        await app.press(t('Continue', 'Weiter'));
+        await tester.enterText(find.byType(EditableText).last, 'invented');
+        app.account.failure = AccountFailure.wrongCredentials;
+        await app.press(t('Sign in', 'Anmelden'));
+        await app.picture('sign-in-2-${look.name}');
+        app.account.state = AccountState.ended;
+        await app.settle();
+        await app.picture('ended-${look.name}');
+        await app.press(
+          t('Delete and sign in again', 'Löschen und neu anmelden'),
+        );
+        await app.picture('ended-ask-${look.name}');
+      });
+
+      testWidgets('chats', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          prepare: (app) => app.account = sampleAccount(),
+        );
+        await app.unlock();
+        await app.picture('list-${look.name}');
+        await app.tap(find.text('Ben Brandt'));
+        await app.picture('chat-${look.name}');
+        app.account.timelines['a']!.issues = const [
+          RecipientIssue(
+            ben,
+            RecipientProblem.identityChanged,
+            name: 'Ben',
+            identity: 'k3Jd8sPq2mVx7LwRt5Yb9NcHf4ZgKu6TaEo1DiWsXrQ',
+          ),
+        ];
+        await app.settle();
+        await app.picture('identity-1-${look.name}');
+        await app.press(t('Check', 'Prüfen'));
+        await app.picture('identity-2-${look.name}');
+      });
+
+      testWidgets('messages with trouble', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          prepare: (app) => app.account = sampleAccount()
+            ..timelines['b']!.issues = const [
+              RecipientIssue(
+                mira,
+                RecipientProblem.unconfirmedDevices,
+                name: 'Mira',
+              ),
+            ],
+        );
+        await app.unlock();
+        await app.tap(find.text('Harz in January'));
+        await app.picture('trouble-${look.name}');
+        await app.press(t('Got it', 'Verstanden'));
+        await app.picture('trouble-again-${look.name}');
+      });
+
+      testWidgets('messages, their menu and links', variant: platform, (
+        tester,
+      ) async {
+        final app = await open(
+          tester,
+          prepare: (app) {
+            final now = DateTime.now();
+            app.account = sampleAccount();
+            app.account.timelines['a'] = FakeTimeline([
+              ...app.account.timelines['a']!.state.messages,
+              for (var i = 0; i < 30; i++)
+                message(
+                  'An older message, number ${30 - i}, long enough to see it',
+                  sender: i % 5 < 2 ? anna : ben,
+                  time: now.subtract(Duration(days: 3, minutes: i * 3)),
+                ),
+            ]);
+          },
+        );
+        await app.unlock();
+        await app.tap(find.text('Ben Brandt'));
+        // On a small phone it is further up.
+        await tester.dragUntilVisible(
+          find.textContaining('huts.example').hitTestable(),
+          find.byType(CustomScrollView),
+          const Offset(0, 100),
+        );
+        await app.settle();
+        final place = tester.getCenter(find.textContaining('huts.example'));
+        final byTouch = await tester.startGesture(place);
+        await tester.pump(const Duration(seconds: 1));
+        await byTouch.up();
+        if (look.size == desktop) {
+          await tester.tapAt(place, buttons: kSecondaryButton);
+        }
+        await app.settle();
+        await app.picture('menu-${look.name}');
+        await app.tap(find.textContaining(t('Open ', ' öffnen')));
+        await app.picture('link-${look.name}');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await app.settle();
+        expect(find.byType(AppDialog), findsNothing);
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, 500));
+        await app.settle();
+        await app.picture('older-1-${look.name}');
+        app.account.timelines['a']!
+          ..receive(message('One more thing'))
+          ..receive(message('Call me later?'));
+        await app.settle();
+        await app.picture('older-2-${look.name}');
+      });
+
+      testWidgets('dialogs', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          prepare: (app) => app.account = sampleAccount(),
+        );
+        await app.unlock();
+        app.account.state = AccountState.passwordNeeded;
+        await app.settle();
+        await app.press(t('Enter password', 'Passwort eingeben'));
+        await app.picture('renew-${look.name}');
+        await app.press(t('Cancel', 'Abbrechen'));
+        await app.tap(find.bySemanticsLabel(t('Account', 'Konto')));
+        await app.picture('account-1-${look.name}');
+        await app.press(t('Sign out', 'Abmelden'));
+        app.account.failure = AccountFailure.keysNotBackedUp;
+        await app.press(t('Sign out', 'Abmelden'));
+        await app.picture('account-2-${look.name}');
+        await app.press(t('Cancel', 'Abbrechen'));
+        await app.tap(
+          find
+              .bySemanticsLabel(t('New conversation', 'Neue Unterhaltung'))
+              .first,
+        );
+        await app.picture('new-chat-${look.name}');
+      });
+
+      testWidgets('no chats yet', variant: platform, (tester) async {
+        final app = await open(tester);
+        await app.unlock();
+        await app.picture('empty-${look.name}');
+      });
+    });
+  }
+}
