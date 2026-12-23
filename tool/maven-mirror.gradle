@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Maven Central answers shared runners with "429 Too Many Requests". Google keeps a copy of it
+// for such cases: https://maven-central.storage.googleapis.com/index.html
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def redirect = { repositories ->
+    repositories.withType(MavenArtifactRepository).configureEach { repository ->
+        if (repository.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) repository.url = mirror
+    }
+}
+beforeSettings { settings ->
+    redirect(settings.pluginManagement.repositories)
+    redirect(settings.dependencyResolutionManagement.repositories)
+}
+allprojects {
+    redirect(buildscript.repositories)
+    redirect(repositories)
+}

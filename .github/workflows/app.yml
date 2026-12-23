@@ -124,5 +124,6 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('app/android/**/*.kts', 'app/android/gradle/wrapper/gradle-wrapper.properties', '.github/actions/flutter/action.yml', 'pubspec.lock') }}
           restore-keys: gradle-
+      - run: mkdir -p ~/.gradle/init.d && cp tool/maven-mirror.gradle ~/.gradle/init.d/
       - *flutter
       - run: cd app && flutter build apk --debug
