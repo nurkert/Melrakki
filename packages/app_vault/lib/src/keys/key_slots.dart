@@ -168,7 +168,7 @@ final class KeySlots {
     PassphraseCost cost,
   ) {
     // The same letter can be typed as different characters: "ü" is one or two.
-    final password = unorm.nfkc(passphrase).toCharArray();
+    final password = unorm.nfkc(passphrase);
     final sodium = _sodium;
     return sodium.runIsolated(
       (_, _) => sodium.crypto.pwhash.callStr(

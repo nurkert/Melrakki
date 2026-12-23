@@ -43,7 +43,7 @@ void main() {
     // hash_secret_raw(b'correct horse', bytes(range(16)), 4, 262144, 1, 32, Type.ID)
     final key = sodium.crypto.pwhash.callStr(
       outLen: 32,
-      password: 'correct horse'.toCharArray(),
+      password: 'correct horse',
       salt: _range(0, 16),
       opsLimit: 4,
       memLimit: 256 * 1024 * 1024,
