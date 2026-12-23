@@ -49,6 +49,24 @@ String cleanName(String name, {int longest = 100}) {
       : '${String.fromCharCodes(line.runes.take(longest)).trimRight()}…';
 }
 
+final _notInFileNames = RegExp('[<>:"|?*]');
+
+/// A file name that somebody else chose, as [cleanName] and without a path.
+/// What is too long is cut in the middle, so that the extension stays visible.
+String cleanFileName(String name) {
+  // Cut before the search as well, at the front: the end says what it is.
+  final end = name.length > 1000 ? name.substring(name.length - 1000) : name;
+  final last = end.substring(end.lastIndexOf(RegExp(r'[/\\]')) + 1);
+  final clean = cleanName(
+    last.replaceAll(_notInFileNames, '_'),
+    longest: 1000,
+  ).replaceFirst(RegExp(r'^[. ]+'), '').replaceFirst(RegExp(r'[. ]+$'), '');
+  final runes = clean.runes.toList();
+  if (runes.length <= 100) return clean;
+  return '${String.fromCharCodes(runes.take(79))}…'
+      '${String.fromCharCodes(runes.skip(runes.length - 20))}';
+}
+
 /// Equal for names that nobody could tell apart by invisible characters,
 /// spaces or capitals. Letters that only look alike are not found.
 String comparableName(String name) =>

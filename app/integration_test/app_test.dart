@@ -11,6 +11,7 @@ import 'package:app/src/app.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
 import 'package:app_matrix/app_matrix.dart';
+import 'package:app_matrix/native_library.dart';
 import 'package:app_matrix/pictures.dart';
 import 'package:app_matrix/testing.dart';
 import 'package:app_ui/app_ui.dart';
@@ -114,6 +115,7 @@ void main() {
       password: password,
       openDatabase: (name) =>
           EncryptedDatabase.open('${folder.path}/other-$name.db', benKey),
+      loadLibrary: loadEncryptionLibrary,
     );
 
     // A new chat and a message in each direction.
@@ -258,6 +260,7 @@ final class _App {
           openAccount: (openDatabase) => MatrixAccount.open(
             openDatabase: openDatabase,
             preparePicture: redrawnPicture,
+            loadLibrary: loadEncryptionLibrary,
             // Only the throwaway server on this computer has no certificate.
             allowLoopbackHttp: true,
           ),

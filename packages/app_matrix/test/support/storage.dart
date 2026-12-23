@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
@@ -34,12 +36,16 @@ final class Storage {
     http.Client? httpClient,
     PreparePicture? preparePicture,
     DateTime Function() now = DateTime.now,
+    int fileBudget = 1000 * 1000 * 1000,
+    Future<void> Function() load = loadLibrary,
   }) => MatrixAccount.open(
     openDatabase: open,
     httpClient: httpClient,
     preparePicture: preparePicture,
     allowLoopbackHttp: true,
     now: now,
+    fileBudget: fileBudget,
+    loadLibrary: load,
   );
 
   /// What would be left if the program was killed now.
@@ -67,13 +73,22 @@ final class Storage {
   /// All values of all tables.
   Future<String> dump() async {
     final text = StringBuffer();
-    for (final name in ['matrix', 'matrix_trust', 'matrix_work']) {
+    for (final name in [
+      'matrix',
+      'matrix_trust',
+      'matrix_work',
+      'matrix_files',
+    ]) {
       await inspect(name, (db) async {
         final tables = await db.query('sqlite_master', where: "type = 'table'");
         for (final table in tables) {
           final rows = await db.query(table['name']! as String);
           for (final row in rows) {
-            text.writeln('${table['name']} ${row.values.join(' ')}');
+            final values = [
+              for (final value in row.values)
+                value is Uint8List ? latin1.decode(value) : value,
+            ];
+            text.writeln('${table['name']} ${values.join(' ')}');
           }
         }
       });

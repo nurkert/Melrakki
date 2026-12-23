@@ -5,9 +5,11 @@ import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
 
 import 'action_queue.dart';
+import 'attachment_event.dart';
 import 'matrix_client.dart';
 import 'message_index.dart';
 import 'quiet.dart';
+import 'timeline_attachments.dart';
 import 'untrusted.dart';
 import 'work_store.dart';
 
@@ -26,6 +28,13 @@ final class MatrixTimeline implements ChatTimeline {
   final void Function(MatrixTimeline) _onClosed;
   late final Timeline _timeline;
   final _subscriptions = <StreamSubscription<void>>[];
+  @override
+  late final TimelineAttachments attachments = TimelineAttachments(
+    _client,
+    _room,
+    _index,
+    _prepareSending,
+  );
   Timer? _update;
   Future<void>? _loading;
 
@@ -117,6 +126,7 @@ final class MatrixTimeline implements ChatTimeline {
       .._issues = result._findIssues()
       .._index.update(result._timeline.events);
     await result._loadPeople();
+    await result.attachments.lookWhoIsHere();
     result
       .._isOpen = true
       .._publish();
@@ -206,6 +216,7 @@ final class MatrixTimeline implements ChatTimeline {
     if (_states.isClosed || !_isOpen) return;
     final before = state;
     _index.update(_timeline.events);
+    attachments.refresh();
     final hasNewMessages = !identical(_published, _index.messages);
     _published = _index.messages;
     final next = before.next(
@@ -443,6 +454,15 @@ final class MatrixTimeline implements ChatTimeline {
 
   @override
   Future<void> send(String text, {String? replyTo}) => quietly(() async {
+    await _client.post(_room, {
+      'msgtype': MessageTypes.Text,
+      'body': text,
+      ..._prepareSending(replyTo),
+    });
+  });
+
+  /// What every new message says besides its content. Fails if none can be sent.
+  Map<String, Object?> _prepareSending(String? replyTo) {
     _requireKnownIdentities();
     if (!_rights.canSend) {
       throw const AccountException.refused(RefusalReason.notAllowed);
@@ -452,9 +472,7 @@ final class MatrixTimeline implements ChatTimeline {
     unawaited(setTyping(false));
     // Without the quote of the answered message that older apps expect: it
     // would go on when that message is deleted.
-    await _client.post(_room, {
-      'msgtype': MessageTypes.Text,
-      'body': text,
+    return {
       // Always: without it everybody whose name is in the text is called.
       'm.mentions': {
         if (answered != null && answered.senderId != _client.userID)
@@ -464,8 +482,8 @@ final class MatrixTimeline implements ChatTimeline {
         'm.relates_to': {
           'm.in_reply_to': {'event_id': answered.eventId},
         },
-    });
-  });
+    };
+  }
 
   static const _refused = AccountException(AccountFailure.refused);
 
@@ -483,8 +501,19 @@ final class MatrixTimeline implements ChatTimeline {
     final event = _present(messageId);
     final message = _index.message(messageId)!;
     _requireKnownIdentities();
-    if (!state.canEdit(message) || text.trim().isEmpty) throw _refused;
-    final type = event.messageType;
+    final isFile = message.content is AttachmentContent;
+    if (!state.canEdit(message) || !isFile && text.trim().isEmpty) {
+      throw _refused;
+    }
+    // Without the relations and mentions of the message.
+    final edited = isFile
+        ? withCaption({
+            for (final MapEntry(:key, :value) in event.content.entries)
+              if ((!key.startsWith('m.') || key == 'm.voice') &&
+                  (key != waitingFiles || !event.status.isSynced))
+                key: value,
+          }, text)
+        : {'msgtype': event.messageType, 'body': text};
     final unsent = _index.unsentRelations(messageId, onlyEdits: true);
     if (event.status.isError) {
       // Nobody has the first text.
@@ -493,24 +522,23 @@ final class MatrixTimeline implements ChatTimeline {
         content: {
           for (final key in ['m.mentions', 'm.relates_to'])
             key: ?event.content[key],
-          'msgtype': type,
-          'body': text,
+          ...edited,
         },
       );
       return _cancelAll(unsent);
     }
-    if (unsent.isEmpty && message.content == TextContent(text)) return;
+    final isSame = switch (message.content) {
+      AttachmentContent(:final caption) => caption == text,
+      final content => content == TextContent(text),
+    };
+    if (unsent.isEmpty && isSame) return;
     // The new one first: nothing is lost if the program ends in between.
     await _client.post(_room, {
-      'msgtype': type,
-      'body': '* $text',
+      ...edited,
+      'body': '* ${edited['body']}',
       // Whoever was named by the message is not called again.
       'm.mentions': <String, Object?>{},
-      'm.new_content': {
-        'msgtype': type,
-        'body': text,
-        'm.mentions': ?event.content['m.mentions'],
-      },
+      'm.new_content': {...edited, 'm.mentions': ?event.content['m.mentions']},
       'm.relates_to': {
         'rel_type': RelationshipTypes.edit,
         'event_id': event.eventId,
@@ -536,6 +564,9 @@ final class MatrixTimeline implements ChatTimeline {
       target: event.eventId,
       value: words.isEmpty ? null : words,
     );
+    // The message is not shown any more. If the server refuses to delete it,
+    // the files can be loaded again.
+    await _client.files.forget(_room.id, event.eventId);
   });
 
   @override
@@ -693,6 +724,7 @@ final class MatrixTimeline implements ChatTimeline {
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }
+    attachments.close();
     unawaited(_states.close());
     _onClosed(this);
   }

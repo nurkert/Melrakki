@@ -687,6 +687,7 @@ void main() {
             options: OpenDatabaseOptions(singleInstance: false),
           ),
           httpClient: server,
+          loadLibrary: loadLibrary,
         ),
         failsWith(AccountFailure.startFailed),
       );

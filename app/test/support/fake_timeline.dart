@@ -122,6 +122,10 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     _show();
   }
 
+  /// No screen shows files yet.
+  @override
+  ChatAttachments get attachments => throw UnimplementedError();
+
   static const everything = ChatRights(
     canSend: true,
     canReact: true,

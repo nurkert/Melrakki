@@ -38,6 +38,19 @@ bool isChatAddress(Object? address) =>
 
 bool isServerName(String name) => UserId('@a:$name').isValid;
 
+/// The address of a file on a Matrix server, or null if [url] cannot be one.
+Uri? mediaAddress(Object? url) {
+  final uri = url is String && url.length <= 500 ? Uri.tryParse(url) : null;
+  return uri != null &&
+          uri.isScheme('mxc') &&
+          isServerName(uri.authority) &&
+          RegExp(r'^/[\w-]+$').hasMatch(uri.path) &&
+          !uri.hasQuery &&
+          !uri.hasFragment
+      ? uri
+      : null;
+}
+
 bool _isMessageId(String id) =>
     id.startsWith(r'$') &&
     id.length > 1 &&

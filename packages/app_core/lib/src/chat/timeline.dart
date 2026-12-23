@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'account.dart';
+import 'attachment.dart';
 import 'message.dart';
 import 'message_change.dart';
 
@@ -175,7 +176,12 @@ final class TimelineState {
       rights.canSend && message.content is! RedactedContent;
 
   bool canEdit(Message message) =>
-      rights.canSend && message.isMine && message.content is TextContent;
+      rights.canSend &&
+      message.isMine &&
+      switch (message.content) {
+        TextContent() || AttachmentContent() => true,
+        _ => false,
+      };
 
   bool canReact(Message message) =>
       rights.canReact && message.content is! RedactedContent;
@@ -208,11 +214,15 @@ abstract interface class ChatTimeline {
 
   Future<void> loadOlder();
 
+  /// The files of this chat, and how new ones are sent.
+  ChatAttachments get attachments;
+
   /// Completes once [text] is stored; its delivery shows in [states].
   Future<void> send(String text, {String? replyTo});
 
-  /// Gives an own message a new text. A second change replaces the first one
-  /// if that was not sent.
+  /// Gives an own message a new text, or an attachment a new caption, which can
+  /// be empty. The file itself stays. A second change replaces the first one if
+  /// that was not sent.
   Future<void> edit(String messageId, String text);
 
   /// All versions of an edited message, the first one first.

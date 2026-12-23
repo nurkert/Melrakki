@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
 import 'package:http/http.dart';
@@ -25,12 +26,16 @@ typedef Answer = FutureOr<(int, Object)> Function(Call call);
 final class FakeServer extends BaseClient {
   final calls = <Call>[];
 
+  /// What was uploaded, by its address.
+  final files = <String, List<int>>{};
+
   /// Answers by the start of the path, before the usual ones.
   final overrides = <String, Answer>{};
   final _syncs = StreamController<void>.broadcast();
   final _pending = <Map<String, Object?>>[];
   final _members = <Map<String, Object?>>[];
   var isOnline = true;
+  var _uploaded = const <int>[];
   var _logins = 0;
   var _batch = 0;
 
@@ -189,11 +194,12 @@ final class FakeServer extends BaseClient {
         '',
       ),
       url: request.url,
-      body: bytes.isEmpty
+      body: bytes.isEmpty || request.url.path.endsWith('/media/v3/upload')
           ? {}
           : jsonDecode(utf8.decode(bytes)) as Map<String, Object?>,
     );
     calls.add(call);
+    if (call.path.endsWith('/media/v3/upload')) _uploaded = bytes;
     final override = overrides.entries
         .where((e) => call.path.startsWith(e.key))
         .firstOrNull;
@@ -203,9 +209,12 @@ final class FakeServer extends BaseClient {
             ? _unknownToken
             : await _answer(call, request));
     return StreamedResponse(
-      ByteStream.fromBytes(
-        utf8.encode(body is String ? body : jsonEncode(body)),
-      ),
+      switch (body) {
+        final Stream<List<int>> stream => ByteStream(stream),
+        final Uint8List bytes => ByteStream.fromBytes(bytes),
+        final String text => ByteStream.fromBytes(utf8.encode(text)),
+        _ => ByteStream.fromBytes(utf8.encode(jsonEncode(body))),
+      },
       status,
       request: request,
       isRedirect: status ~/ 100 == 3,
@@ -282,6 +291,17 @@ final class FakeServer extends BaseClient {
     }
     if (path == '/sync') return _sync(request);
     if (path.endsWith('/filter')) return (200, {'filter_id': 'filter'});
+    if (path == '/_matrix/media/v3/upload') {
+      final address = 'mxc://example.test/file${files.length}';
+      files[address] = _uploaded;
+      return (200, {'content_uri': address});
+    }
+    if (path.startsWith('/media/download/')) {
+      final file = files['mxc://${path.split('/').skip(3).join('/')}'];
+      return file == null
+          ? (404, {'errcode': 'M_NOT_FOUND'})
+          : (200, Uint8List.fromList(file));
+    }
     if (path == '/createRoom') return (200, {'room_id': roomId});
     if (path.endsWith('/members')) return (200, {'chunk': _members});
     if (path.contains('/relations/')) {

@@ -22,9 +22,11 @@ final class TestPerson {
     required String user,
     required String password,
     required OpenDatabase openDatabase,
+    required Future<void> Function() loadLibrary,
   }) async {
     final account = await MatrixAccount.open(
       openDatabase: openDatabase,
+      loadLibrary: loadLibrary,
       allowLoopbackHttp: true,
     );
     await account.signIn(

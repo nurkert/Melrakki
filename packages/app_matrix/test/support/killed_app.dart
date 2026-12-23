@@ -40,7 +40,10 @@ Future<void> main(List<String> args) async {
   await loadLibrary(root: root);
   final storage = Storage(Directory(folder), await testKey(base64Decode(key)));
   final network = _LostAnswers();
-  final MatrixAccount account = await storage.openAccount(httpClient: network);
+  final MatrixAccount account = await storage.openAccount(
+    httpClient: network,
+    load: () => loadLibrary(root: root),
+  );
   await account.signInAs(user);
   final chat = await account.createChat([contact]);
   final timeline = await account.openTimeline(chat);
