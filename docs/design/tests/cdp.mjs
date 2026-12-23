@@ -2,7 +2,9 @@
 import {spawn} from 'child_process';import {writeFileSync,rmSync} from 'fs';
 const dir=process.cwd(),port=20000+process.pid%20000,ch=spawn(process.env.CHROME||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'google-chrome'),['--headless=new','--remote-debugging-port='+port,'--user-data-dir='+dir+'/prof'+process.pid,'--no-first-run','--hide-scrollbars','about:blank'],{stdio:'ignore'});
 const W=ms=>new Promise(r=>setTimeout(r,ms));setTimeout(()=>{console.log('TIMEOUT');ch.kill();process.exit(1)},+(process.env.T||50000));
-let ok;for(let i=0;i<60&&!ok;i++){await W(200);ok=await fetch(`http://127.0.0.1:${port}/json/version`).then(r=>r.ok,()=>0)}
+// A cold start on a CI runner can take far longer than on a desk.
+let ok,gone;ch.on('exit',c=>gone=c??'signal');ch.on('error',e=>gone=e.message);for(const end=Date.now()+45000;!ok&&gone===undefined&&Date.now()<end;){await W(200);ok=await fetch(`http://127.0.0.1:${port}/json/version`).then(r=>r.ok,()=>0)}
+if(!ok){console.log('Chrome did not start'+(gone===undefined?' in time':': '+gone));ch.kill();process.exit(1)}
 const errs=[];
 async function tab(name,w,h,file,steps,media){const t=await fetch(`http://127.0.0.1:${port}/json/new?about:blank`,{method:'PUT'}).then(r=>r.json()),ws=new WebSocket(t.webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);let id=0;const P={};let loaded;const L=new Promise(r=>loaded=r);
  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id)P[m.id](m.result||m);else if(m.method==='Page.loadEventFired')loaded();else if(m.method==='Runtime.exceptionThrown')errs.push(name+': '+(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text).slice(0,200))};
