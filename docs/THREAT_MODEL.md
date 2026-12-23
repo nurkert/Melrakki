@@ -34,7 +34,7 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 | # | Threat | Attacker | Measure | Proof | Stage |
 |---|---|---|---|---|---|
 | T1 | Reading files of a locked or closed app | A1, A3 | SQLCipher for everything, key only in slots, `cipher_version` checked before any write | Marker-text test over all files, also after crash and kill; cipher check in each packaged app | 0, 1a |
-| T2 | Guessing the passphrase from a copied vault | A1 | Argon2id with a fixed minimum cost; on Apple and Android also bound to a device key; random recovery key | Known test vectors; cost measured in stage 0 | 0, 1a |
+| T2 | Guessing the passphrase from a copied vault | A1 | Argon2id with a fixed minimum cost; on Apple and Android the slot lies only in the system's key store, so a copy lacks it; random recovery key | Known test vectors; cost measured in stage 0 | 0, 1a |
 | T3 | Open computer | A2 | Automatic lock that closes the database and drops keys; desktop process restarts | Lock test looks for keys and text in files; timing test | 1a |
 | T4 | Leaks beside the vault: temporary files, logs, clipboard, previews | A3 | Decrypt in memory, logger takes event codes only, sensitive clipboard flag, covered app switcher | Marker-text test after opening media; logger has no text parameter | 1a |
 | T5 | Sending to a device the user never approved | A6 | Keys only to cross-signed devices, stop on changed identity | Tests with unsigned device, changed identity and contact without keys | 1a |
@@ -45,7 +45,7 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 | T10 | False sender | A8 | Show who really sent it; DKIM through a library; signature valid only for the From address | Invented mails with mismatching senders | 3a, 3b |
 | T11 | Reading or changing traffic | A5 | TLS only, no plain-text fallback, system certificates | Test servers without TLS and with a wrong certificate are refused | 1a, 3a |
 | T12 | Denial of service by huge or endless input | A8, A6 | Size limits, parsing off the interface isolate, `re2` for user rules | Tests with oversized input and slow patterns | 1a, 3a, 4 |
-| T13 | Workplace computer collects long-term secrets | A4 | Never requests or stores backup, recovery or cross-signing keys; other Melrakki devices refuse to send them | Manipulated client asks for secrets; database searched | 0, 1b |
+| T13 | Workplace computer collects long-term secrets | A4 | Never requests or stores backup, recovery or cross-signing keys; other Melrakki devices send them only to listed full devices | Manipulated client asks for secrets; database searched | 0, 1b |
 | T14 | Notices reveal content on a locked phone | A2 | "New message" only; the opt-in uses a separate small store and says that it weakens the lock | Test gateway sees neither sender nor subject | 3b, 5 |
 | T15 | Poisoned dependency or build | A10 | Exact versions, 14 days waiting time, actions pinned to commits, vulnerability scan, no release secrets in pull requests | CI checks; SBOM and provenance per release | 0, 6 |
 | T16 | Malicious update | A10, A5 | Signed packages, separate keys, manual approval of releases | A wrongly signed package is refused | 5, 6 |
@@ -65,4 +65,4 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 
 ## Open points
 
-These are settled by the results of stage 0 in `docs/prototypes/`: the exact construction of the key slots (T2), whether the SDK can run without backup secrets (T13), and the OpenPGP library (T9).
+The OpenPGP library (T9) is settled by the remaining results of stage 0 in `docs/prototypes/`.
