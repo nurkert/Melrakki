@@ -745,7 +745,8 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - libsodium through the Dart package `sodium` is approved for Argon2id, key wrapping, random keys and the export file (2026-12-23).
 - The passphrase slot lies in the system's key store on Apple and Android instead of a second layer of encryption (2026-12-23).
 - Devices are trusted with secrets through a list of full devices, not refused through a mark, because the mark could arrive too late (result of prototype 3).
-- The Matrix SDK loses a message in rare cases after a restart. Until it is fixed upstream, a pinned one-line correction is carried and tested; the report to the project is shown to the maintainer first (2026-12-23).
+- The Matrix SDK loses a message in rare cases after a restart. It is reported as [matrix-dart-sdk #2641](https://github.com/famedly/matrix-dart-sdk/issues/2641). Until it is fixed there, a pinned, tested correction of `Box.get` and `Box.getAll` is carried (2026-12-23).
+- Flutter moves to 3.50.2 before stage 1a, because the current SQLCipher and libsodium packages need it (2026-12-23).
 
 ## 13. Open
 
