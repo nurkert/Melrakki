@@ -4,14 +4,18 @@
 /// The app must not import this: it accepts servers without a certificate.
 library;
 
-import 'package:matrix/encryption.dart';
-import 'package:matrix/matrix.dart';
+// This is a test, only for another package.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
 
-import 'src/matrix_account.dart' show OpenDatabase;
+import 'dart:async';
 
-/// Another person with another app: the SDK as it is, on a local server.
+import 'package:app_core/app_core.dart';
+
+import 'src/matrix_account.dart';
+
+/// Another person with this app, but without its screens, on a local server.
 final class TestPerson {
-  TestPerson._(this._client);
+  TestPerson._(this._account);
 
   static Future<TestPerson> signIn({
     required Uri server,
@@ -19,55 +23,56 @@ final class TestPerson {
     required String password,
     required OpenDatabase openDatabase,
   }) async {
-    final client = Client(
-      'other',
-      database: await MatrixSdkDatabase.init(
-        'other',
-        database: await openDatabase('other'),
-      ),
+    final account = await MatrixAccount.open(
+      openDatabase: openDatabase,
+      allowLoopbackHttp: true,
     );
-    final identifier = AuthenticationUserIdentifier(user: user);
-    client.onUiaRequest.stream
-        .where((request) => request.state == UiaRequestState.waitForUser)
-        .listen(
-          (request) => request.completeStage(
-            AuthenticationPassword(
-              session: request.session,
-              password: password,
-              identifier: identifier,
-            ),
-          ),
-        );
-    await client.checkHomeserver(server, checkWellKnown: false);
-    await client.login(
-      LoginType.mLoginPassword,
-      identifier: identifier,
+    await account.signIn(
+      await account.findServer('$server'),
+      user: user,
       password: password,
+      deviceName: 'Test',
     );
-    // The app gives message keys only to confirmed devices.
-    await client.initCryptoIdentity();
-    return TestPerson._(client);
+    final identity = account.ownIdentity;
+    while (identity.status.state != IdentityState.missing) {
+      await identity.statuses.first.timeout(const Duration(seconds: 30));
+    }
+    final setup = await identity.begin();
+    await setup.finish(setup.recoveryKey, approve: (_) async => password);
+    return TestPerson._(account).._agree();
   }
 
-  final Client _client;
-  Timeline? _timeline;
+  final MatrixAccount _account;
+  ChatTimeline? _timeline;
+
+  /// Says yes to every comparison, as if both looked at the same.
+  void _agree() => _account.ownIdentity.requests.listen((comparison) {
+    comparison.states.listen((state) {
+      if (state == ComparisonState.comparing) {
+        unawaited(comparison.answer(isSame: true));
+      }
+    });
+    unawaited(comparison.accept());
+  });
 
   /// Accepts the first invitation. False if there is none yet.
   Future<bool> join() async {
-    final room = _client.rooms.firstOrNull;
+    final client = _account.sdkClient!;
+    final room = client.rooms.firstOrNull;
     if (room == null) return false;
     await room.join();
-    _timeline = await room.getTimeline();
+    await client.waitForRoomInSync(room.id, join: true);
+    _timeline = await _account.openTimeline(room.id);
     return true;
   }
 
-  Future<void> send(String text) => _timeline!.room.sendTextEvent(text);
+  Future<void> send(String text) => _timeline!.send(text);
 
   /// Everything that could be decrypted, newest first.
   List<String> get texts => [
-    for (final event in _timeline!.events)
-      if (event.messageType == MessageTypes.Text) event.body,
+    for (final message in _timeline!.state.messages)
+      if (message.content case TextContent(:final text)) text,
   ];
 
-  Future<void> close() => _client.dispose();
+  Future<void> close() => _account.close();
 }

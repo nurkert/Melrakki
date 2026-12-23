@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/app_tester.dart';
 import 'support/fake_account.dart';
+import 'support/fake_identity.dart';
 
 FakeAccount sampleAccount() {
   final now = DateTime.now();
@@ -415,6 +416,153 @@ void main() {
               .first,
         );
         await app.picture('new-chat-${look.name}');
+      });
+
+      testWidgets('identity', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          prepare: (app) => app.account = sampleAccount()
+            ..ownIdentity.status = const IdentityStatus(
+              state: IdentityState.missing,
+              backup: BackupState.missing,
+            ),
+        );
+        final identity = app.account.ownIdentity;
+        await app.unlock();
+        await app.picture('id-missing-${look.name}');
+        await app.press(t('Set up', 'Einrichten'));
+        await app.picture('id-sheet-${look.name}');
+        await app.press(
+          t('I have written it down', 'Ich habe ihn aufgeschrieben'),
+        );
+        await tester.enterText(find.byType(EditableText), testRecoveryKey);
+        identity.failure = AccountFailure.wrongRecoveryKey;
+        await app.press(t('Set up', 'Einrichten'));
+        await app.picture('id-type-${look.name}');
+        identity.approval = ApprovalRequest(
+          page: Uri.parse(
+            'https://login.example.org/_matrix/client/v3/auth/m.login.sso/'
+            'fallback/web?session=QmVpc3BpZWw',
+          ),
+        );
+        await app.press(t('Set up', 'Einrichten'));
+        await app.picture('id-approve-page-${look.name}');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await app.settle();
+        await app.picture('id-void-${look.name}');
+        identity.status = const IdentityStatus(state: IdentityState.incomplete);
+        await app.settle();
+        await app.picture('id-incomplete-${look.name}');
+        await app.press(t('Start again', 'Neu beginnen'));
+        await app.picture('id-reset-${look.name}');
+        await app.tap(find.bySemanticsLabel(t('Back', 'Zurück')));
+        identity.status = allDone;
+        await app.settle();
+        await app.picture('id-ready-${look.name}');
+      });
+
+      testWidgets('confirming', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          prepare: (app) =>
+              app.account = sampleAccount()
+                ..ownIdentity.status = const IdentityStatus(
+                  state: IdentityState.unconfirmed,
+                  backup: BackupState.locked,
+                  takesKey: true,
+                  hasOtherDevices: true,
+                ),
+        );
+        final identity = app.account.ownIdentity;
+        await app.unlock();
+        await app.picture('id-unconfirmed-${look.name}');
+        await app.press(
+          t('Enter recovery key', 'Wiederherstellungsschlüssel eingeben'),
+        );
+        await app.picture('id-key-${look.name}');
+        await app.tap(find.bySemanticsLabel(t('Back', 'Zurück')));
+        await app.press(
+          t('Compare with another device', 'Mit anderem Gerät vergleichen'),
+        );
+        await app.picture('compare-1-${look.name}');
+        identity.comparison.state = ComparisonState.comparing;
+        await app.settle();
+        await app.picture('compare-2-${look.name}');
+        await app.press(t('They differ', 'Sie sind anders'));
+        await app.picture('compare-3-${look.name}');
+        await app.press(t('Done', 'Fertig'));
+        await app.press(t('Later', 'Später'));
+        await app.picture('id-later-${look.name}');
+        identity.status = const IdentityStatus(
+          state: IdentityState.changed,
+          takesKey: true,
+        );
+        await app.settle();
+        await app.picture('id-changed-${look.name}');
+      });
+
+      testWidgets('devices and people', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          prepare: (app) => app.account = sampleAccount(),
+        );
+        final now = DateTime.now();
+        final noon = DateTime(now.year, now.month, now.day, 12);
+        app.account.ownIdentity
+          ..known = [
+            OwnDevice(
+              id: 'QMCVLRTANE',
+              name: 'MacBook',
+              lastUse: noon,
+              isThis: true,
+              isConfirmed: true,
+              canCompare: true,
+            ),
+            OwnDevice(
+              id: 'JLAFKJWSCS',
+              name: t('Phone', 'Telefon'),
+              lastUse: noon.subtract(const Duration(days: 1)),
+              isThis: false,
+              isConfirmed: false,
+              canCompare: true,
+            ),
+            OwnDevice(
+              id: 'BXWGOYTUPD',
+              name: '',
+              lastUse: noon.subtract(const Duration(days: 300)),
+              isThis: false,
+              isConfirmed: true,
+              canCompare: true,
+            ),
+          ]
+          ..person = const PersonIdentity(
+            userId: ben,
+            key: 'k3Jd8sPq2mVx7LwRt5Yb9NcHf4ZgKu6TaEo1DiWsXrQ',
+            isCompared: false,
+          );
+        await app.unlock();
+        await app.tap(find.bySemanticsLabel(t('Account', 'Konto')));
+        await app.press(t('Devices', 'Geräte'));
+        await app.picture('devices-1-${look.name}');
+        await app.tap(
+          find.widgetWithText(AppButton, t('Sign out', 'Abmelden')).last,
+        );
+        app.account.ownIdentity.approval = const ApprovalRequest(
+          isRepeated: true,
+        );
+        await app.picture('devices-2-${look.name}');
+        await app.tap(
+          find.widgetWithText(AppButton, t('Sign out', 'Abmelden')).last,
+        );
+        await app.picture('approve-password-${look.name}');
+        for (var i = 0; i < 3; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await app.settle();
+        }
+        expect(find.byType(AppDialog), findsNothing);
+        await app.tap(find.text('Ben Brandt'));
+        await app.tap(find.byType(AppTitlePill));
+        await app.picture('person-${look.name}');
       });
 
       testWidgets('no chats yet', variant: platform, (tester) async {

@@ -30,7 +30,7 @@ Map<String, Object?> _signed(
   String user,
   Map<String, String Function(String)> signers,
 ) {
-  final text = jsonEncode(_sorted(json));
+  final text = jsonEncode(sorted(json));
   return {
     ...json,
     'signatures': {
@@ -43,9 +43,13 @@ Map<String, Object?> _signed(
 }
 
 /// Matrix signs JSON with sorted keys.
-Object? _sorted(Object? json) => json is Map<String, Object?>
-    ? {for (final key in json.keys.toList()..sort()) key: _sorted(json[key])}
+Object? sorted(Object? json) => json is Map<String, Object?>
+    ? {for (final key in json.keys.toList()..sort()) key: sorted(json[key])}
     : json;
+
+/// The key of [group] in the format of a backup.
+String exportOf(GroupSession group) =>
+    group.toInbound().exportAtFirstKnownIndex();
 
 /// Somebody's device with real keys, which a server may show to anyone.
 final class FakeDevice {
@@ -95,8 +99,13 @@ final class FakeDevice {
     };
   }
 
-  /// Gives the keys of a new session for [chat] to the account at [server].
-  SharedSession shareSession(FakeServer server, {String chat = roomId}) {
+  /// Gives the keys of a session for [chat] to the account at [server]: of a
+  /// new one, or passed on from [relayed].
+  SharedSession shareSession(
+    FakeServer server, {
+    String chat = roomId,
+    SharedSession? relayed,
+  }) {
     final uploads = [
       for (final call in server.called('/keys/upload')) call.body,
     ];
@@ -108,7 +117,7 @@ final class FakeDevice {
         .map((u) => u['one_time_keys'] as Map<String, Object?>?)
         .firstWhere((keys) => keys?.isNotEmpty ?? false)!;
     final receiverKey = receiver['curve25519:FAKEDEVICE']! as String;
-    final group = GroupSession();
+    final group = relayed?._group ?? GroupSession();
     final message = _account
         .createOutboundSession(
           identityKey: Curve25519PublicKey.fromBase64(receiverKey),

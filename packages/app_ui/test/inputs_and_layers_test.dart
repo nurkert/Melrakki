@@ -717,6 +717,16 @@ void main() {
         text: List.filled(13, 'WMWM').join('-'),
         label: 'Schlüssel',
       ),
+      'title to press': (_) => AppTitlePill(
+        avatar: const AppAvatar(id: 'a', name: 'Ein Name'),
+        title: 'Ein Name, der viel länger ist als der Platz dafür',
+        pressHint: 'Identität zeigen',
+        onPressed: () {},
+      ),
+      'compared pictures': (_) => AppComparedPictures([
+        for (final name in ['Schraubenschlüssel', 'Weihnachtsmann', 'Hut'])
+          ('🐶', name),
+      ]),
       'fact': (_) => const AppFact(label: 'Name', value: 'Wert'),
     };
 

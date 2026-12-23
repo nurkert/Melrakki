@@ -8,6 +8,7 @@ import 'package:app_core/app_core.dart';
 import 'package:http/http.dart' show BaseResponse, Request;
 import 'package:matrix/matrix.dart';
 
+import 'identity_guard.dart';
 import 'matrix_store.dart';
 import 'secure_http.dart';
 import 'trust_store.dart';
@@ -47,7 +48,7 @@ void _clean(Iterable<MatrixEvent>? events) {
 
 /// The SDK's client with our defaults. All ways of the SDK to create a room,
 /// to send a message and to give away a key end in a method overridden here.
-final class MatrixClient extends Client {
+final class MatrixClient extends Client with IdentityGuard {
   MatrixClient({
     required this.store,
     required this.trust,
@@ -70,6 +71,7 @@ final class MatrixClient extends Client {
   static const _requestTimeout = Duration(seconds: 35);
 
   final MatrixStore store;
+  @override
   final TrustStore trust;
 
   /// The server ended the session for good.
@@ -218,6 +220,37 @@ final class MatrixClient extends Client {
     return members;
   }
 
+  /// How many times the SDK is asking for the devices of people right now.
+  var _deviceQueries = 0;
+
+  @override
+  Future<void> updateUserDeviceKeys({Set<String>? additionalUsers}) async {
+    _deviceQueries++;
+    try {
+      await super.updateUserDeviceKeys(additionalUsers: additionalUsers);
+    } finally {
+      _deviceQueries--;
+    }
+  }
+
+  /// While it asks for a person it did not know, the SDK has an empty list of
+  /// their devices, and a message sent then would leave them out without a
+  /// word. Without the list it asks and waits.
+  @override
+  Map<String, DeviceKeysList> get userDeviceKeys {
+    final known = super.userDeviceKeys;
+    bool isOpen(String user, DeviceKeysList list) =>
+        user != userID && list.outdated && list.deviceKeys.isEmpty;
+    if (_deviceQueries == 0 ||
+        !known.entries.any((e) => isOpen(e.key, e.value))) {
+      return known;
+    }
+    return {
+      for (final MapEntry(:key, :value) in known.entries)
+        if (!isOpen(key, value)) key: value,
+    };
+  }
+
   /// Without keys under a name or for a use that is not their own. The SDK
   /// takes both from the key itself: a device of somebody else, or a false
   /// identity that calls itself one, would pass as signed.
@@ -294,14 +327,31 @@ final class MatrixClient extends Client {
     return known == null || current == known ? null : current;
   }
 
-  /// Whether the known identity of its owner has signed [device].
-  bool isConfirmed(DeviceKeys device) =>
+  /// Whether the user has proven that the identity the server names is theirs.
+  bool get isOwnProven {
+    final current = userDeviceKeys[userID]?.masterKey?.publicKey;
+    return current != null &&
+        current == trust.own(OwnNote.proven) &&
+        changedIdentityOf(userID!) == null;
+  }
+
+  /// Whether the identity that the server names now has signed [device]. Says
+  /// nothing about whose identity that is.
+  bool isSigned(DeviceKeys device) =>
       !device.blocked &&
-      changedIdentityOf(device.userId) == null &&
       device.hasValidSignatureChain(
+        // A device that was compared once vouches for nobody.
+        verifiedOnly: false,
         verifiedByTheirMasterKey: true,
         onlyValidateUserIds: {device.userId},
       );
+
+  /// Whether the known identity of its owner has signed [device]. For the
+  /// user's own it has to be proven: the first one seen can be the server's.
+  bool isConfirmed(DeviceKeys device) =>
+      changedIdentityOf(device.userId) == null &&
+      (device.userId != userID || isOwnProven) &&
+      isSigned(device);
 
   /// Also when the server says by now that it is not.
   bool isEncrypted(Room room) =>
@@ -328,15 +378,20 @@ final class MatrixClient extends Client {
       room.id,
       sessionId,
     );
+    if (session == null || session.roomId != room.id) {
+      return Protection.unconfirmed;
+    }
+    // Straight from a device, a key has another format (version 2) than from a
+    // backup, whose words about the sender nobody can check.
+    final key = session.content['session_key'];
+    if (key is! String || !key.startsWith('Ag')) return Protection.restored;
     final devices = userDeviceKeys[senderId]?.deviceKeys.values;
     final isOwnDevice =
-        senderId == userID && session?.senderKey == encryption?.identityKey;
-    if (session == null ||
-        session.roomId != room.id ||
-        !isOwnDevice &&
-            !(devices ?? const []).any(
-              (d) => d.curve25519Key == session.senderKey && isConfirmed(d),
-            )) {
+        senderId == userID && session.senderKey == encryption?.identityKey;
+    if (!isOwnDevice &&
+        !(devices ?? const []).any(
+          (d) => d.curve25519Key == session.senderKey && isConfirmed(d),
+        )) {
       return Protection.unconfirmed;
     }
     unawaited(trust.confirmSender(room.id, sessionId, senderId));
@@ -352,8 +407,8 @@ final class MatrixClient extends Client {
           .followedBy([userID!])
           .any((id) => changedIdentityOf(id) != null);
 
-  /// Room keys go to confirmed devices, secrets and old room keys only to the
-  /// user's own full devices.
+  /// Room keys go to confirmed devices, secrets and old room keys only to those
+  /// of the user that are full devices as well.
   @override
   Future<void> sendToDeviceEncrypted(
     List<DeviceKeys> deviceKeys,
@@ -368,7 +423,9 @@ final class MatrixClient extends Client {
       ),
       EventTypes.SecretSend || EventTypes.ForwardedRoomKey => deviceKeys.where(
         (d) =>
-            d.userId == userID && trust.isFullDevice(d.deviceId, d.ed25519Key),
+            d.userId == userID &&
+            trust.isFullDevice(d.deviceId, d.ed25519Key) &&
+            isConfirmed(d),
       ),
       _ => deviceKeys,
     }.toList();

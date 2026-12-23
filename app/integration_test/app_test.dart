@@ -72,10 +72,40 @@ void main() {
     await app.waitFor(find.textContaining('is not right'));
     await tester.enterText(find.byType(EditableText).last, password);
     await app.press('Sign in');
+
+    // The identity of the new account, with a key of its own.
+    await app.press('Set up');
+    await app.waitFor(find.byType(AppKeySheet));
+    final accountKey = tester
+        .widget<AppKeySheet>(find.byType(AppKeySheet))
+        .text;
+    expect(accountKey, isNot(key));
+    await app.press('I have written it down');
+    await tester.enterText(find.byType(EditableText), accountKey);
+    await app.press('Set up');
+    final ready = find.text('This device is confirmed');
+    await app.waitForValue(
+      () => [ready, find.byType(AppDialog)].any((f) => f.evaluate().isNotEmpty)
+          ? true
+          : null,
+    );
+    // Whether the server asks for the password again is up to its version.
+    if (find.byType(AppDialog).evaluate().isNotEmpty) {
+      await tester.enterText(find.byType(EditableText).last, password);
+      await app.press('Continue');
+    }
+    await app.waitFor(ready);
+    await app.waitFor(find.textContaining('Encrypted on your server'));
+    await app.press('Done');
+    final keys = [
+      key,
+      for (final between in ['-', ' ', '']) accountKey.split('-').join(between),
+    ];
+
     // The window may have any width, so only what is always there is used.
     await app.waitFor(find.text('New conversations appear here.'));
 
-    // Somebody else, with the same code but without a screen.
+    // Somebody else with the same app, but without a screen.
     final benKey = await testKey();
     final ben = await TestPerson.signIn(
       server: Uri.parse(homeserver),
@@ -111,6 +141,17 @@ void main() {
     );
     await ben.send('$marker two');
     await app.waitFor(find.text('$marker two'));
+
+    // Both compare who they are.
+    await app.tap(find.byType(AppTitlePill));
+    await app.press('Compare with pictures');
+    await app.waitFor(find.byType(AppComparedPictures));
+    await app.press('They are the same');
+    await app.waitFor(find.textContaining('You are really writing with'));
+    await app.press('Done');
+    await app.waitFor(find.textContaining('You have compared'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.waitFor(find.byType(AppDialog), isGone: true);
     await tester.enterText(find.byType(EditableText).last, '$marker draft');
 
     // Locked, nothing is on the screen or readable on the disk.
@@ -118,14 +159,14 @@ void main() {
     expect(app.phase, isA<Locked>());
     expect(find.textContaining(marker), findsNothing);
     await app.closed();
-    _expectNothingReadable([...names, key, passphrase]);
+    _expectNothingReadable([...names, ...keys, passphrase]);
 
     await app.unlock();
     await app.waitFor(find.text('$marker one'));
     await app.waitFor(find.text('$marker two'));
     expect(find.text('$marker draft'), findsOneWidget);
     // Also while it is open.
-    _expectNothingReadable([...names, key, passphrase]);
+    _expectNothingReadable([...names, ...keys, passphrase]);
 
     await ben.close();
     await app.end();
@@ -147,6 +188,7 @@ void main() {
     await app.waitFor(find.text('Waiting to be sent'), isGone: true);
     expect(find.text('Not sent'), findsNothing);
 
+    // The backup has every key, so nothing is lost and nothing asked.
     await app.shortcut(LogicalKeyboardKey.keyA, shift: true);
     await app.press('Sign out');
     await app.press('Sign out');

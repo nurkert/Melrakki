@@ -3,6 +3,8 @@ import 'dart:async';
 
 import 'package:app_core/app_core.dart';
 
+import 'fake_identity.dart';
+
 const anna = '@anna:example.org';
 const ben = '@ben:example.org';
 const mira = '@mira:example.org';
@@ -67,6 +69,9 @@ final class FakeAccount implements ChatAccount {
 
   /// Who is signed in.
   String userId = anna;
+
+  @override
+  final FakeIdentity ownIdentity = FakeIdentity();
 
   @override
   String? identityKey = 'ownkey12ownkey34';
@@ -178,6 +183,7 @@ final class FakeAccount implements ChatAccount {
   Future<void> close() async {
     await closing;
     isClosed = true;
+    await ownIdentity.close();
     await _states.close();
     await _updates.close();
   }

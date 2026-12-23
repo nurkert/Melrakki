@@ -2,7 +2,7 @@
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:matrix/matrix.dart' show MatrixException;
+import 'package:matrix/matrix.dart' show MatrixException, UserId;
 import 'package:vodozemac/vodozemac.dart' show PkSigning;
 
 import 'support/fake_device.dart';
@@ -435,6 +435,82 @@ void main() {
         expect(
           account!.chats.single.lastMessage!.protection,
           Protection.unconfirmed,
+        );
+      });
+
+      test('not for a member who passes the keys on', () async {
+        final identity = PkSigning();
+        final signing = PkSigning();
+        final other = FakeDevice(mallory, 'OTHER');
+        (listed['device_keys']! as Map<String, Object?>)[mallory] = {
+          'OTHER': other.keys(signedBy: signing),
+        };
+        (listed['master_keys']! as Map<String, Object?>)[mallory] =
+            crossSigningKey(mallory, identity, ['master']);
+        (listed['self_signing_keys']!
+            as Map<String, Object?>)[mallory] = crossSigningKey(
+          mallory,
+          signing,
+          ['self_signing'],
+          signedBy: identity,
+        );
+        final timeline = await chatWithBob();
+        final client = account!.sdkClient!;
+        server.pushRoom(state: [member(mallory)]);
+        while (!(client
+                .userDeviceKeys[mallory]
+                ?.deviceKeys['OTHER']
+                ?.encryptToDevice ??
+            false)) {
+          await client.updateUserDeviceKeys(
+            additionalUsers: {const UserId(mallory)},
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        final session = phone.shareSession(server);
+        await receive(timeline, session, 'first by Bob');
+        final passedOn = client.onToDeviceEvent.stream.first;
+        other.shareSession(server, relayed: session);
+        await passedOn;
+        server.pushRoom(
+          timeline: [session.message('words of Bob', sender: mallory)],
+        );
+        await timeline.message('words of Bob');
+        // Whatever is noted late.
+        server.pushRoom(timeline: [text('later')]);
+        await timeline.message('later', Delivery.sent);
+        final words = await timeline.message('words of Bob');
+        expect(words.senderId, mallory);
+        expect(words.protection, Protection.unconfirmed);
+        final first = await timeline.message('first by Bob');
+        expect(first.protection, Protection.confirmed);
+        // Nor for one that nobody else is confirmed for.
+        addThief(PkSigning());
+        await client.updateUserDeviceKeys(additionalUsers: {const UserId(bob)});
+        final open = thief.shareSession(server);
+        await receive(timeline, open, 'from an open device');
+        final again = client.onToDeviceEvent.stream.first;
+        other.shareSession(server, relayed: open);
+        await again;
+        server.pushRoom(
+          timeline: [open.message('also not mine', sender: mallory)],
+        );
+        await timeline.message('also not mine');
+        server.pushRoom(timeline: [text('last')]);
+        await timeline.message('last', Delivery.sent);
+        final borrowed = await timeline.message('also not mine');
+        expect(borrowed.protection, Protection.unconfirmed);
+        // Control: a session of her own is hers.
+        server.pushRoom(
+          timeline: [
+            other.shareSession(server).message('of my own', sender: mallory),
+          ],
+        );
+        await timeline.shows(
+          (s) => s.messages.any(
+            (m) =>
+                m.senderId == mallory && m.protection == Protection.confirmed,
+          ),
         );
       });
 

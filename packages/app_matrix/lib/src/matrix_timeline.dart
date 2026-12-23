@@ -55,7 +55,7 @@ final class RoomNames {
 
 /// Null for events that are not messages.
 Message? toMessage(MatrixClient client, Event event, [RoomNames? names]) {
-  if (!_shownTypes.contains(event.type)) return null;
+  if (!_shownTypes.contains(event.type) || _isComparison(event)) return null;
   final (name, isShared) = event.senderId == client.userID
       ? (nameOf(event.room, event.senderId), false)
       : (names ?? RoomNames(event.room)).of(event.senderId);
@@ -82,6 +82,10 @@ Message? toMessage(MatrixClient client, Event event, [RoomNames? names]) {
         : Delivery.sent,
   );
 }
+
+/// The first step of a comparison comes as a message.
+bool _isComparison(Event event) =>
+    event.messageType == EventTypes.KeyVerificationRequest;
 
 final class MatrixTimeline implements ChatTimeline {
   MatrixTimeline._(this._client, this._room, this._onClosed);

@@ -58,7 +58,7 @@ void main() {
     accounts.add(account);
     await account.signInAs(user);
     await account.reaches(AccountState.online);
-    if (isSigned) await account.sdkClient!.initCryptoIdentity();
+    if (isSigned) await account.createIdentity();
     return account;
   }
 

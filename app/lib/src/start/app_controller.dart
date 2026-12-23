@@ -202,7 +202,7 @@ final class AppController extends Notifier<AppPhase> {
       AppLifecycleState.hidden || AppLifecycleState.paused => true,
       _ => false,
     };
-    if (hidden && (environment.suspendsInBackground ?? _isPhone)) {
+    if (hidden && _closesWhenLeft) {
       // Left while the vault was opening, so the event is already over.
       state = const Covered();
       return autoLock.background();
@@ -210,7 +210,9 @@ final class AppController extends Notifier<AppPhase> {
     await _openContent();
   }
 
-  static final _isPhone = Platform.isAndroid || Platform.isIOS;
+  bool get _closesWhenLeft =>
+      ref.read(environmentProvider).suspendsInBackground ??
+      (Platform.isAndroid || Platform.isIOS);
 
   /// Tries again after [AccountNotOpened].
   Future<void> openAgain() async {
@@ -251,6 +253,7 @@ final class AppController extends Notifier<AppPhase> {
       account,
       store,
       openLink: ref.read(environmentProvider).openLink,
+      closesWhenLeft: _closesWhenLeft,
     );
     state = Unlocked(content.container);
   }
@@ -327,11 +330,13 @@ final class _Content {
     this._account,
     this._store, {
     required Future<bool> Function(Uri) openLink,
+    required bool closesWhenLeft,
   }) : container = ProviderContainer(
          overrides: [
            accountProvider.overrideWithValue(_account),
            localStoreProvider.overrideWithValue(_store),
            openLinkProvider.overrideWithValue(openLink),
+           closesWhenLeftProvider.overrideWithValue(closesWhenLeft),
          ],
        ) {
     _store.belongTo(_account.identity?.userId);

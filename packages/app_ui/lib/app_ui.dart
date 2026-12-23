@@ -24,6 +24,7 @@ export 'src/layers/app_glass.dart';
 export 'src/layers/app_page.dart';
 export 'src/layers/app_split.dart';
 export 'src/people/app_avatar.dart';
+export 'src/people/app_compared_pictures.dart';
 export 'src/people/app_conversation_tile.dart';
 export 'src/people/app_title_pill.dart';
 export 'src/people/service.dart';

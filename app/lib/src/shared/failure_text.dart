@@ -16,6 +16,10 @@ extension FailureTexts on AppLocalizations {
     AccountFailure.keysNotBackedUp => failureKeys,
     AccountFailure.identityChanged => failureIdentity,
     AccountFailure.refused => failureRefused,
+    AccountFailure.wrongRecoveryKey => failureRecoveryKey,
+    AccountFailure.identityMismatch => failureMismatch,
+    AccountFailure.identityExists => failureExists,
+    AccountFailure.cancelled => failureCancelled,
     AccountFailure.wrongState || AccountFailure.unexpected => failureUnexpected,
   };
 }

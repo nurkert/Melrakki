@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show max;
 
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
@@ -81,6 +82,11 @@ class KeyManager {
     _keyRequestMissedAtEtag.clear();
   }
 
+  /// Whether the session key has the signed format (version 2) that a device
+  /// sends, and not that of an export.
+  static bool _isSigned(Map<String, dynamic> content) =>
+      content.tryGet<String>('session_key')?.startsWith('Ag') ?? false;
+
   Future<void> setInboundGroupSession(
     RoomId roomId,
     String sessionId,
@@ -119,6 +125,12 @@ class KeyManager {
       Logs().e('[Vodozemac] Could not create new InboundGroupSession', e, s);
       return Future.value();
     }
+    // The ID is the public key of whoever writes with the session. A backup or
+    // another device may claim any ID for a session of its own.
+    if (inboundGroupSession.sessionId != sessionId) {
+      Logs().w('[KeyManager] The session has another ID than claimed');
+      return;
+    }
     final newSession = SessionKey(
       content: content,
       inboundGroupSession: inboundGroupSession,
@@ -132,7 +144,17 @@ class KeyManager {
     );
     final oldFirstIndex = oldSession?.inboundGroupSession?.firstKnownIndex ?? 0;
     final newFirstIndex = newSession.inboundGroupSession!.firstKnownIndex;
-    if (oldSession == null ||
+    // Only a key straight from a device is signed. A backup can hold anything
+    // under the right ID, so where both have the same message they must agree.
+    final commonIndex = max(oldFirstIndex, newFirstIndex);
+    final contradictsOld =
+        oldSession != null &&
+        oldSession.inboundGroupSession?.exportAt(commonIndex) !=
+            inboundGroupSession.exportAt(commonIndex);
+    if (contradictsOld) {
+      if (forwarded || _isSigned(oldSession.content)) return;
+      // The old one was false: use new session
+    } else if (oldSession == null ||
         newFirstIndex < oldFirstIndex ||
         (oldFirstIndex == newFirstIndex &&
             newSession.forwardingCurve25519KeyChain.length <

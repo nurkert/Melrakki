@@ -249,13 +249,16 @@ void main() {
     server.goOffline();
     await account!.reaches(AccountState.offline);
     await timeline.send('one');
-    await timeline.send('two');
-    final two = await timeline.message('two', Delivery.sending);
+    await timeline.send('taken back');
+    final two = await timeline.message('taken back', Delivery.sending);
     await timeline.cancel(two.id).timeout(const Duration(seconds: 1));
     // Nor would it come back if the program was killed now.
     final killed = storage.snapshot();
     addTearDown(killed.delete);
-    expect(await killed.dump(), allOf(contains('one'), isNot(contains('two'))));
+    expect(
+      await killed.dump(),
+      allOf(contains('one'), isNot(contains('taken back'))),
+    );
     String? last() => switch (account!.chats.single.lastMessage?.content) {
       TextContent(:final text) => text,
       final other => '$other',
@@ -270,7 +273,7 @@ void main() {
     expect(last(), 'three');
     expect(timeline.state.messages, hasLength(3));
     await close();
-    expect(await storage.dump(), isNot(contains('two')));
+    expect(await storage.dump(), isNot(contains('taken back')));
   });
 
   test('a sent message survives a kill right afterwards', () async {

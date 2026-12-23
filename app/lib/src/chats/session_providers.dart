@@ -36,6 +36,11 @@ final openLinkProvider = Provider<Future<bool> Function(Uri)>(
   (_) => throw StateError('the vault is locked'),
 );
 
+/// Whether everything here is closed as soon as the app is left, as on phones.
+final closesWhenLeftProvider = Provider<bool>(
+  (_) => throw StateError('the vault is locked'),
+);
+
 /// Who is signed in. What a person typed or opened ends with the account.
 final userIdProvider = Provider<String?>((ref) {
   ref.watch(accountStateProvider);

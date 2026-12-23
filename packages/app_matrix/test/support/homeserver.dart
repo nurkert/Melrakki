@@ -2,10 +2,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'storage.dart';
 
 /// Set by tool/with_homeserver.sh.
 final homeserver = Platform.environment['HOMESERVER'];
@@ -36,7 +39,19 @@ extension RealSession on MatrixAccount {
     password: testPassword,
     deviceName: 'Test',
   );
+
+  /// Creates the identity as a user does and returns the recovery key.
+  Future<String> createIdentity({bool replace = false}) async {
+    if (!replace) await ownIdentity.reaches(IdentityState.missing);
+    final setup = await ownIdentity.begin(replace: replace);
+    final key = setup.recoveryKey;
+    await setup.finish(key, approve: byPassword);
+    await ownIdentity.shows((s) => s.isComplete);
+    return key;
+  }
 }
+
+Future<String?> byPassword(ApprovalRequest request) async => testPassword;
 
 /// A device with the unchanged SDK: another app, or an attacker.
 Future<Client> otherDevice(String user) async {

@@ -10,6 +10,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
 import '../chats/session_providers.dart';
+import '../identity/devices_dialog.dart';
+import '../identity/identity_providers.dart';
+import '../identity/identity_texts.dart';
 import '../shared/failure_text.dart';
 import '../sign_in/sign_in_controller.dart';
 import 'identity_dialog.dart' show inGroups;
@@ -64,6 +67,16 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
             ]
           : [
               AppButton(
+                label: texts.devicesOpen,
+                onPressed: () => unawaited(
+                  showAppDialog<void>(
+                    context,
+                    closeLabel: texts.close,
+                    builder: (_) => const DevicesDialog(),
+                  ),
+                ),
+              ),
+              AppButton(
                 label: texts.signOut,
                 onPressed: () => setState(() => _isLeaving = true),
               ),
@@ -108,6 +121,11 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
                   const SizedBox(height: 10),
                   AppKeySheet(text: inGroups(key), label: texts.accountKey),
                 ],
+                const SizedBox(height: 14),
+                AppFact(
+                  label: texts.backupTitle,
+                  value: texts.backup(ref.watch(identityStatusProvider)),
+                ),
               ],
             ),
     );
