@@ -8,14 +8,14 @@ runs:
         path: |
           ~/flutter
           ~/.pub-cache
-        key: flutter-${{ runner.os }}-${{ runner.arch }}-058e0af2c2b57e369d905a03ac9748b0ebf543c6-${{ hashFiles('pubspec.lock') }}
+        key: flutter-${{ runner.os }}-${{ runner.arch }}-7ba05ddf9b7af365a5d690bd7c42718d74a17a75-${{ hashFiles('pubspec.lock') }}
     - shell: bash
       env:
-        # Tag 3.44.8. The commit is checked, so a moved tag is noticed.
-        FLUTTER_COMMIT: 058e0af2c2b57e369d905a03ac9748b0ebf543c6
+        # Tag 3.50.2. The commit is checked, so a moved tag is noticed.
+        FLUTTER_COMMIT: 7ba05ddf9b7af365a5d690bd7c42718d74a17a75
       run: |
         if [ ! -x ~/flutter/bin/flutter ]; then
-          git clone --quiet --depth 1 --branch 3.44.8 https://github.com/flutter/flutter.git ~/flutter
+          git clone --quiet --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git ~/flutter
         fi
         test "$(git -C ~/flutter rev-parse HEAD)" = "$FLUTTER_COMMIT"
         if [ "$RUNNER_OS" = Windows ]; then cygpath -w ~/flutter/bin; else echo ~/flutter/bin; fi >> "$GITHUB_PATH"
