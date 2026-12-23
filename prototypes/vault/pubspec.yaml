@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: vault_prototype
+description: Stage 0 prototypes 1 and 2, never imported by the app.
+publish_to: none
+environment:
+  sdk: ^3.12.0
+dependencies:
+  http: 1.6.0
+  matrix: 20.0.0
+  path: any
+  # The last release for Dart 3.12; 4.1.0 needs 3.13 and 4.1.5 needs 3.14.
+  sodium: 4.0.4
+  sqflite_common_ffi: 2.4.7
+  sqlite3: 3.9.3
+  vodozemac: 0.10.0
+dev_dependencies:
+  lints: any
+  test: any
+# Transitive packages whose newest version is less than 14 days old.
+dependency_overrides:
+  html: 0.15.7
+  http_parser: 4.1.2
+  markdown: 7.3.1
+  sqflite_common: 2.5.17
+  synchronized: 3.6.1+1
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlcipher

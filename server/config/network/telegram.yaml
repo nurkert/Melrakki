@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Placeholders: enough to start and to list login flows. The bridge refuses its
+# own sample values. A real login needs keys from https://my.telegram.org/apps.
+network:
+  api_id: 12345
+  api_hash: "00000000000000000000000000000000"

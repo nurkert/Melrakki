@@ -181,7 +181,7 @@ Tests: a stranger forges `m.bridge`, `functional_members` and the room type; nob
 
 Melrakki checks what a client can see (server capabilities, encryption of new bridged rooms, reachability of the provisioning API) and lists what is missing under "Technical".
 
-The Matrix SDK has no sliding sync, so we use classic sync with lazy-loaded members. Prototype 4 measured this: with 1,000 rooms the SDK's defaults take 16 s until the list is usable and block the interface for up to 0.18 s. Stage 1a therefore uses the planned fallback, which stayed between 11.1 and 14.4 s:
+The Matrix SDK has no sliding sync, so we use classic sync with lazy-loaded members. Prototype 4 measured this: with 1,000 rooms the SDK's defaults take 16 s until the list is usable and block the interface for up to 0.18 s. Stage 1a therefore uses the planned fallback, with medians between 10.9 and 13.8 s against a limit of 15 s. Single runs on a busy Mac took up to 15.8 s, so there is little margin:
 
 - A slim filter for the very first request only, and decoding the answer outside the interface isolate.
 - Readiness comes from the sync events, not from the login call: the SDK gives its first request 10 seconds and hides a failure.

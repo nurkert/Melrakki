@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Throw-away homeserver for tests: SQLite, loopback only, no federation.
+server_name: localhost
+report_stats: false
+pid_file: "@DIR@/homeserver.pid"
+signing_key_path: "@DIR@/signing.key"
+media_store_path: "@DIR@/media"
+log_config: "@DIR@/log.yaml"
+registration_shared_secret: "@REGISTRATION_SECRET@"
+macaroon_secret_key: "@MACAROON_SECRET@"
+form_secret: "@FORM_SECRET@"
+trusted_key_servers: []
+suppress_key_server_warning: true
+database:
+  name: sqlite3
+  args:
+    database: "@DIR@/homeserver.db"
+listeners:
+  - port: @PORT@
+    type: http
+    bind_addresses: ["127.0.0.1"]
+    resources:
+      - names: [client]
