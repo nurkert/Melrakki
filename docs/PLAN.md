@@ -1,4 +1,4 @@
-# Melrakki Messenger: implementation plan
+# <picture><source media="(prefers-color-scheme: dark)" srcset="../brand/headers/plan-dark.svg"><img src="../brand/headers/plan-light.svg" alt="Implementation plan" width="830"></picture><rp>Implementation plan</rp>
 
 As of 2026-12-23. Confirmed by the maintainer; progress is in `docs/STATUS.md`.
 
