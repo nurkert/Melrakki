@@ -13,11 +13,19 @@ dependencies:
   app_core: any
   flutter:
     sdk: flutter
+  http: 1.6.0
   # 20.0.0 with a correction, see third_party/README.md.
   matrix:
     path: ../../third_party/matrix
+  meta: any # Flutter fixes the version.
+  # The database arrives opened; this is only its interface.
+  sqflite_common: 2.5.17
+  # The version the SDK is built for.
+  vodozemac: 0.10.0
 
 dev_dependencies:
+  # Tests join both packages as the app does.
+  app_vault: any
   flutter_test:
     sdk: flutter
   sqflite_common_ffi: 2.4.7

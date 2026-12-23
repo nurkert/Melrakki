@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LIMITS = {"app_core": 90, "app_vault": 90, "app_bridges": 90, "app_streams": 90}
+LIMITS = {"app_core": 90, "app_vault": 90, "app_matrix": 90, "app_bridges": 90, "app_streams": 90}
 failed = False
 for name, limit in LIMITS.items():
     package = ROOT / "packages" / name
