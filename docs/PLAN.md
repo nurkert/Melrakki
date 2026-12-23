@@ -134,6 +134,24 @@ Standard Matrix servers cannot insert older messages into an existing room, so a
 
 **Service logins.** Codes, cookies and passwords go straight to the bridge, stay in memory only and are then discarded. Web logins use a temporary, isolated browser profile limited to the service's domains. Every login has a visible disconnect.
 
+### Connecting a service: it just works
+
+Nobody ever copies a cookie, token or command. Where a service signs in on a web page (Instagram, Messenger, Facebook), connecting takes three steps: choose the service, sign in on its own page inside the app, done.
+
+- **The bridge describes the login, the app carries it out.** A `cookies` step names the page, the values it needs and the address that means "signed in". Melrakki opens the page in an in-app browser window, waits until all required values exist and the address matches, sends them straight to the bridge, closes the window and shows the connected account. Nothing is hard-coded per service, so a new bridge flow works without an app update.
+- **Native controls for every other step:** QR code, pairing code, phone number, password and second factor appear as our own screens, never as a chat with a bot.
+- **Two-factor codes, security checks and cookie notices** happen on the service's own page, as the person knows them. An expired session offers "Sign in again" in the affected chat and keeps the history.
+- **Feedback at every moment:** loading, waiting for the service, connecting, importing chats, done. An error says what to do next in one sentence. Closing the window cancels cleanly on the bridge too.
+- **Safety:**
+  - The window always shows the real domain and accepts HTTPS only.
+  - Its profile is temporary, separate for each login and erased afterwards.
+  - Melrakki never reads or stores the password. The collected values go only to the confirmed bridge and never into logs or the database.
+  - Scripts supplied by the bridge run only in this window and only on the login's own domains. This is allowed solely for a bridge the user has confirmed.
+- **Honest notice before connecting:** the bridge can use this account like a signed-in browser, and the service may object to unofficial clients.
+- **Browser engine:** the system's engine on iOS, macOS, Android and Windows. Linux needs a prototype at the start of stage 2, because the available packages are young. Fallback there: finish the sign-in on another device with Melrakki; the bridge keeps the account for all of them.
+
+Tests: a simulated login page covers success, second factor, security check, cancel, expiry, a foreign domain and a missing value. After each run a search finds none of the values in files or logs. Instagram and Messenger are separate bridge programs of the same project; both are tested once by hand with a real account.
+
 ### The bot disappears
 
 The Matrix SDK does not evaluate the necessary markers, so our own `ConversationResolver` does:
@@ -430,7 +448,7 @@ Everything that encrypts, signs, checks signatures, derives keys or creates rand
 |---|---|
 | Matrix encryption, device verification, key backup | vodozemac, through the Matrix SDK |
 | Encrypted database and attachments | SQLCipher |
-| Passphrase to key (Argon2id), wrapping the vault key, random keys, encrypted export file | libsodium is the candidate; confirmed in stage 0 |
+| Passphrase to key (Argon2id), wrapping the vault key, random keys, encrypted export file | libsodium, through the Dart package `sodium`. Its binding has a single maintainer, so the version is pinned and known test vectors run in CI |
 | Releasing the device key | The system: Keychain and Secure Enclave, Android Keystore, Windows Hello |
 | OpenPGP | rPGP or Sequoia-PGP, settled in stage 0 |
 | DKIM signatures | An established library, chosen before stage 3a |
@@ -495,7 +513,7 @@ Attachments live inside the encrypted database as well: the Matrix SDK's file ca
 
 A random 256-bit vault key encrypts the database files. It is stored only in wrapped form, in independent slots:
 1. **Device slot:** released by Face ID, Touch ID, strong biometrics or Windows Hello. None on Linux.
-2. **Passphrase slot:** Argon2id from an established library, random salt, fixed minimum cost. Mandatory on Linux, Windows and every device without biometrics; optional elsewhere. On Apple and Android it is also bound to a key that never leaves the device, so a copied vault cannot be attacked by guessing.
+2. **Passphrase slot:** Argon2id from an established library, random salt, fixed minimum cost. Mandatory on Linux, Windows and every device without biometrics; optional elsewhere. On Apple and Android this slot is stored only in the system's key store, for this device only and never in a file. A copied vault therefore lacks the slot and cannot be attacked by guessing. Nothing is encrypted twice for this.
 3. **Recovery slot:** a generated random recovery key, mandatory everywhere, shown once at setup to print or write down, and confirmed.
 
 Changed biometrics invalidate only slot 1; passphrase or recovery key opens the vault and creates it again. Wrong passphrases are delayed progressively; the vault is never wiped automatically.
@@ -504,7 +522,7 @@ The Matrix recovery key is a different key. It restores messages and synced data
 
 Vault files and keys are excluded from system backups and never go to iCloud. On macOS every signed build, including the DMG, uses the data protection keychain with a provisioning profile. Unsigned CI builds cannot use it: a test-only build flag, which release builds reject, lets setup create the recovery slot alone, and the macOS end-to-end test unlocks with the recovery key. The other two slots are tested in a signed build on the maintainer's Mac.
 
-SQLCipher comes from `package:sqlite3` 3.x with `source: sqlcipher4`. Before any write the app checks `PRAGMA cipher_version` and refuses to start if it is empty, because Dart can silently load the system's unencrypted SQLite. CI checks this in the packaged app on all five platforms.
+SQLCipher comes from `package:sqlite3` 3.x with `source: sqlcipher`. Before any write the app checks `PRAGMA cipher_version` and refuses to start if it is empty, because Dart can silently load the system's unencrypted SQLite. CI checks this in the packaged app on all five platforms.
 
 ### What this achieves on a managed computer
 
@@ -519,7 +537,7 @@ SQLCipher comes from `package:sqlite3` 3.x with `source: sqlcipher4`. Before any
 | The network sees which server you talk to | No, only the content is protected |
 
 The **workplace profile** is chosen before sign-in and limits what the computer stores:
-- It is verified from the phone and never requests, accepts or stores the key backup key, the Matrix recovery key or cross-signing keys. The phone marks it as a workplace device in the encrypted sync, and the user's other Melrakki devices refuse its requests for secrets and older room keys. Older messages stay locked there. Other Matrix clients of the user do not know this mark and may answer such requests; setup says so. A test sends these requests from a manipulated workplace client.
+- It is verified from the phone and never requests, accepts or stores the key backup key, the Matrix recovery key or cross-signing keys. The user's other Melrakki devices give secrets and older room keys only to devices on a list of full devices; unknown means no. The workplace device is never on it. Older messages stay locked there. Other Matrix clients of the user do not know this mark and may answer such requests; setup says so. A test sends these requests from a manipulated workplace client.
 - It keeps only selected chats and the chosen number of days. Message keys for other chats are discarded.
 - No mail accounts or PGP keys unless added one by one with a notice. No sync of people and rules, no cloud AI, no link previews.
 - It asks a confirmed bridge who its bot is, so chats look native, but has no bridge management.
@@ -659,7 +677,7 @@ Every release publishes the complete matching source under the same tag. The app
 | **0 Foundation** | Workspace, CI, `brand.yaml` and `ids.yaml` with their checks, neutral domain, threat model, tokens, both languages, action layer, reference server. Prototypes: SQLCipher under the Matrix SDK, key slots, SDK without backup secrets, sync speed, OpenID token with all four bridges, PGP, mail rendering, glass, lanes. Checks: homeserver as a normal process on Apple runners, hosting of the Linux repositories, thread support in the Matrix SDK and the bridges | Pass criteria, including times for first sync and resume, are written down before each prototype starts. Every prototype and check has a written result: go, the fallback named in this plan, or, where none is named, a plan change the maintainer approves before stage 1a |
 | **1a Matrix core** | Sign-in, verification, key backup, vault, lock, encrypted chats, media, voice messages, replies, edits, deletion, reactions, receipts, drafts, read position, pins, local search, shortcuts, palette, ignore and report, muting, local notices while Melrakki runs unlocked | The owner uses it daily for Matrix chats on iPhone, Mac and Linux. The file test finds no plain text |
 | **1b Full chat** | Threads, lanes, polls, stickers, GIFs, location, scheduled messages, link previews, transcription, workplace profile, encrypted sync | Features with a Matrix event are tested between two Melrakki clients and once against Element; local features have their own tests |
-| **2 Bridges** | Four bridges, on-demand history, server guide, `docs/BRIDGES.md` | Every supported entry passes against the simulated bridge in CI and once by hand. The bot appears only in the chat info |
+| **2 Bridges** | Four bridges, sign-in through an in-app browser window, on-demand history, server guide, `docs/BRIDGES.md` | Every supported entry passes against the simulated bridge in CI and once by hand. The bot appears only in the chat info |
 | **3a Mail** | Accounts, conversations per sender, sync, reading, writing, search | The acceptance list in section 4 passes. The owner replaces the current mail program for one account for two weeks |
 | **3b PGP and watcher** | OpenPGP, optional new-mail watcher | Mails work with Thunderbird and GnuPG in both directions; all EFAIL tests pass; the watcher's notice arrives at a test gateway without sender or subject. The check on a locked iPhone follows as soon as the Apple account exists, at the latest in stage 5 |
 | **4 Fusion** | People, topics, rules, order cards, classifiers | Fixed, invented sample mails give the expected cards; every merge and rule can be undone |
@@ -720,9 +738,15 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - Mail client in 1.0 leaves out answering invitations, S/MIME, POP3, Exchange, contact and calendar sync, and server-side filters. Answering invitations is the first candidate afterwards.
 - GIF search only through the user's own server, off by default.
 - Linux: apt repository and `.deb` first, plus Flatpak, AppImage and an Arch package.
-- Logo: the sitting arctic fox with a tail of four lanes, approved on 2026-12-23. The files are in `brand/`: colour, app icon, single colour, and simplified versions for 32 and 16 pixels, plus a title banner: the fox at night, its tail turning into northern lights above the name.
+- Logo: the sitting arctic fox with a tail of four lanes, approved on 2026-12-23. The files are in `brand/`: colour, app icon, single colour, and simplified versions for 32 and 16 pixels, plus a title banner: the fox on snow, whose tail lanes run on above the name and merge like a graph.
 - Name: **Melrakki**, Icelandic for arctic fox, decided on 2026-12-23 as long as nobody objects and the maintainer has no second thoughts. The GitHub repository already has this name. A search on 2026-12-22 found no app with this name in the German App Store, but a Swedish app developer called Melrakki AB and an Icelandic word mark for tourism. The name therefore lives only in `brand.yaml`, and no permanent ID, folder or package contains it. A forced rename must cost no data and no updates.
 - First public release is **0.1.0** (decided on 2026-12-23): all features up to stage 5, with at least the `.deb` files on GitHub Releases. The external security review and the stores belong to 1.0. The maintainer confirmed this plan on 2026-12-23.
+- Services with a web login are connected through an in-app browser window; nobody copies cookies (decided on 2026-12-23).
+- libsodium through the Dart package `sodium` is approved for Argon2id, key wrapping, random keys and the export file (2026-12-23).
+- The passphrase slot lies in the system's key store on Apple and Android instead of a second layer of encryption (2026-12-23).
+- Devices are trusted with secrets through a list of full devices, not refused through a mark, because the mark could arrive too late (result of prototype 3).
+- The Matrix SDK loses a message in rare cases after a restart. It is reported as [matrix-dart-sdk #2641](https://github.com/famedly/matrix-dart-sdk/issues/2641). Until it is fixed there, a pinned, tested correction of `Box.get` and `Box.getAll` is carried (2026-12-23).
+- Flutter moves to 3.50.2 before stage 1a, because the current SQLCipher and libsodium packages need it (2026-12-23).
 
 ## 13. Open
 

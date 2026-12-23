@@ -8,6 +8,8 @@ analyzer:
   exclude:
     - prototypes/**
     - "**/build/**"
+    # Written by flutter gen-l10n and not in the repository.
+    - app/lib/l10n/generated/**
   errors:
     unawaited_futures: error
     discarded_futures: error
