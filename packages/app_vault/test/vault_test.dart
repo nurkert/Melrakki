@@ -138,7 +138,7 @@ void main() {
       expect(key.confirm(vault.newRecoveryKey().text), isNull);
       expect(key.confirm(' ${key.text.toLowerCase()}\n'), isNotNull);
       expect(await vault.isCreated(), isFalse);
-      expect(root.listSync(), isEmpty);
+      expect(remains(root), isEmpty);
     });
 
     test('every slot opens the same content', () async {
@@ -177,7 +177,7 @@ void main() {
         linux.create(recoveryKey: key, passphrase: ''),
         throwsArgumentError,
       );
-      expect(root.listSync(), isEmpty);
+      expect(remains(root), isEmpty);
       final session = await linux.create(
         recoveryKey: key,
         passphrase: oldPassphrase,
@@ -260,7 +260,7 @@ void main() {
         open().unlockWithPassphrase(oldPassphrase),
         notOpened(Slot.passphrase, SlotFailure.missing),
       );
-      expect(root.listSync(), isEmpty);
+      expect(remains(root), isEmpty);
     });
 
     test('wrong passphrases are delayed, also after a restart', () async {
@@ -726,10 +726,7 @@ void main() {
       expect(session.isLocked, isTrue);
       expect(keyStore.files, isEmpty);
       expect(await vault.isCreated(), isFalse);
-      expect(
-        root.listSync().map((e) => e.path),
-        everyElement(endsWith('keychain')),
-      );
+      expect(remains(root), everyElement(endsWith('keychain')));
       await (await createIn(vault)).lock();
     });
 

@@ -260,6 +260,47 @@ void main() {
     },
   );
 
+  test(
+    'a passphrase slot from an unsigned Mac build opens and moves',
+    () async {
+      final files = FileSlotStore(
+        Directory('${directory.path}/files')..createSync(),
+      );
+      final system = FileSlotStore(
+        Directory('${directory.path}/system')..createSync(),
+      );
+      await KeySlots(
+        sodium,
+        files,
+      ).writePassphraseSlot(vaultKey, passphrase, cost: cheap);
+      final old = (await files.read(Slot.passphrase))!;
+      final signed = KeySlots(
+        sodium,
+        SplitSlotStore(files: files, system: system),
+      );
+      expect(await signed.openPassphraseSlot(passphrase) == vaultKey, isTrue);
+      await signed.writePassphraseSlot(
+        vaultKey,
+        'invented second',
+        cost: cheap,
+      );
+      expect(await files.read(Slot.passphrase), isNull);
+
+      // Interrupted before the old file was deleted: only the new one opens.
+      await files.write(Slot.passphrase, old);
+      expect(
+        await signed.openPassphraseSlot('invented second') == vaultKey,
+        isTrue,
+      );
+      expect(await files.read(Slot.passphrase), isNull);
+
+      await files.write(Slot.passphrase, old);
+      await signed.remove(Slot.passphrase);
+      expect(await files.read(Slot.passphrase), isNull);
+      expect(await system.read(Slot.passphrase), isNull);
+    },
+  );
+
   test('a failure says which slot and why, and nothing else', () {
     expect(
       '${const SlotNotOpened(Slot.recovery, SlotFailure.rejected)}',

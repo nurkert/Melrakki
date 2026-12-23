@@ -25,9 +25,9 @@ final class BiometricPromptText {
 /// - Apple: the flags become a `SecAccessControl`, on macOS in the data
 ///   protection keychain. There a build needs a provisioning profile and the
 ///   entitlement `keychain-access-groups`; a signature alone is not enough.
-///   Without them every call fails, also listing, so no vault can be created.
-///   Nothing falls back to a weaker entry. The project lacks the entitlement,
-///   because Xcode does not build with it unless a certificate signs.
+///   Without them every call fails, also listing, so `mayUseKeychain` decides
+///   before this class is used. The project lacks the entitlement, because
+///   Xcode does not build with it unless a certificate signs.
 /// - Android: the Keystore key requires strong biometrics on every use and is
 ///   lost when the enrolment changes. The encrypted entry itself lies in the
 ///   app's private preferences, which are useless without the Keystore.

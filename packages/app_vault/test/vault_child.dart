@@ -44,6 +44,12 @@ Vault vaultIn(SodiumSumo sodium, Directory root, [Step? step]) {
   );
 }
 
+/// What lies in [root], without the empty file that claims the vault.
+List<String> remains(Directory root) => [
+  for (final entry in root.listSync())
+    if (!entry.path.endsWith('vault.lock')) entry.path,
+];
+
 Future<VaultSession> createIn(Vault vault) => vault.create(
   recoveryKey: confirmed(oldRecoveryKey),
   passphrase: oldPassphrase,
@@ -62,8 +68,11 @@ Future<void> main(List<String> arguments) async {
   final vault = vaultIn(await SodiumSumoInit.init(), Directory(path), step);
   if (task == 'create') {
     await createIn(vault);
-  } else if (task == 'create-recovery-only') {
-    await vault.create(recoveryKey: confirmed(oldRecoveryKey));
+  } else if (task == 'hold') {
+    await vault.isCreated();
+    stdout.writeln('holding');
+    await stdout.flush();
+    await stdin.drain<void>(); // Until it is killed.
   } else if (task == 'erase') {
     await vault.erase();
   } else {

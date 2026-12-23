@@ -3,6 +3,7 @@
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
+#include "brand.h"
 #include "resource.h"
 
 namespace {
@@ -16,7 +17,8 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
-constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+// Also how a second start finds the window; see main.cpp.
+constexpr const wchar_t kWindowClassName[] = APPLICATION_ID_W;
 
 /// Registry key for app theme preference.
 ///
