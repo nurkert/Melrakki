@@ -15,6 +15,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# Opened while the app runs, so dpkg-shlibdeps cannot see them. test_deb.sh notices a missing one.
+RUNTIME_PACKAGES = ["libegl1", "libgl1", "libgles2"]
 sys.path.insert(0, str(ROOT / "tool"))
 from generate_brand import load  # noqa: E402
 
@@ -46,7 +48,8 @@ def dependencies(tree, program):
         libraries = [str(p) for p in sorted((program / "lib").glob("*.so"))]
         out = run("dpkg-shlibdeps", "-O", f"-l{program / 'lib'}", "--ignore-missing-info",
                   str(program / "app"), *libraries, cwd=work)
-    return out.removeprefix("shlibs:Depends=")
+    found = out.removeprefix("shlibs:Depends=").split(", ")
+    return ", ".join(sorted({*found, *RUNTIME_PACKAGES}))
 
 
 def main():
