@@ -1,0 +1,5 @@
+// The internal name stays "app". What people see comes from Brand.xcconfig.
+#include "Brand.xcconfig"
+PRODUCT_NAME = app
+PRODUCT_BUNDLE_IDENTIFIER = $(APP_ID)
+PRODUCT_COPYRIGHT = $(APP_COPYRIGHT)

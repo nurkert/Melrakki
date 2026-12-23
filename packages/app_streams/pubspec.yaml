@@ -1,0 +1,15 @@
+name: app_streams
+description: Derives lanes, people, topics and cards from messages.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.14.2
+
+resolution: workspace
+
+dependencies:
+  app_core: any
+
+dev_dependencies:
+  test: any

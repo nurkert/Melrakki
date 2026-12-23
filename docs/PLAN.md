@@ -126,9 +126,9 @@ Standard Matrix servers cannot insert older messages into an existing room, so a
 
 ### Finding and trusting a bridge
 
-**Trust.** Room state is a claim, not proof. A bridge counts only after the user has confirmed it once, by address and bot ID. Melrakki then calls `whoami` (v4, v3 as fallback) and stores bot ID, network and logins in the vault. Bridges without this API are confirmed by bot ID.
+**Trust.** Room state is a claim, not proof. A bridge counts only after the user has confirmed it once, by address and bot ID. Melrakki then calls `whoami` (v3; v4 where a bridge offers it, which the pinned versions do not) and stores bot ID, network and logins in the vault. Bridges without this API are confirmed by bot ID.
 
-**Credential.** Melrakki sends a Matrix OpenID token (`openid:...`), which proves who the user is and gives no access to the Matrix account. It is not bound to one bridge: until it expires, whoever receives it can use it at the user's other bridges. A bridge outside the user's own server therefore gets one only after a warning that says this; without consent it is connected through bot commands. The access token is used only if a bridge on the user's own server rejects the OpenID token, and after a warning; third-party bridges never get it. HTTPS only, no redirects to another host, nothing logged.
+**Credential.** Melrakki sends a Matrix OpenID token (`openid:...`), which proves who the user is and gives no access to the Matrix account. It is not bound to one bridge: until it expires, whoever receives it can use it at the user's other bridges. A bridge keeps accepting a token it has checked for up to an hour longer, so one can stay usable for about two hours, and bridges may write it to their log when a check fails. A bridge outside the user's own server therefore gets one only after a warning that says this; without consent it is connected through bot commands. The access token is used only if a bridge on the user's own server rejects the OpenID token, and after a warning; third-party bridges never get it. HTTPS only, no redirects to another host, nothing logged.
 
 **Profiles** for bridges without an API are data, never code. They are checked against a schema, reply patterns run on RE2, inserted values are escaped and contain no line breaks. An imported profile shows its commands before activation and cannot name other recipients or addresses. Commands go only to the confirmed bot, one at a time per room, with a timeout. An unknown reply is an error, never a success.
 
@@ -171,7 +171,7 @@ Tests: a stranger forges `m.bridge`, `functional_members` and the room type; nob
 `server/` holds a tested Compose setup with placeholder secrets and pinned versions. Integration tests run against exactly this setup. Other homeservers work as far as they report the features.
 
 **Required settings**
-- Bridges based on mautrix bridgev2; provisioning API reachable over HTTPS; bridges can reach the homeserver's OpenID userinfo endpoint; double puppeting through an appservice registration.
+- Bridges based on mautrix bridgev2. Messenger and Instagram are two separate programs, so four services need five bridges; provisioning API reachable over HTTPS; bridges can reach the homeserver's OpenID userinfo endpoint. From their point of view its name must resolve to a public address with a valid certificate, otherwise they refuse every token (prototype 5); this is checked on the existing server before stage 2. Double puppeting through an appservice registration.
 - Bridge encryption: `allow`, `default`, `require`, `self_sign` and `msc4190` on; `verification_levels` (`receive`, `send`, `share`) set to `cross-signed-tofu`. Synapse 1.141 or later supports `msc4190` directly; older versions also need `io.element.msc4190: true` in each bridge registration and `msc3202_device_masquerading: true` under `experimental_features`. The existing server is checked for this before stage 2.
 - `backfill.enabled` on and `max_initial_messages` set to about 2,000 **before the first bridge login**. For WhatsApp also `request_full_sync`; for Signal the history transfer is accepted when linking. Older messages load through `history` (see "History without a fixed limit").
 - `max_event_delay_duration` set to 90 days for scheduled messages.
@@ -181,7 +181,11 @@ Tests: a stranger forges `m.bridge`, `functional_members` and the room type; nob
 
 Melrakki checks what a client can see (server capabilities, encryption of new bridged rooms, reachability of the provisioning API) and lists what is missing under "Technical".
 
-The Matrix SDK has no sliding sync, so we use classic sync with lazy-loaded members. Stage 0 measures first sync and resume with a realistic and a 1,000-room account. If that is too slow, it is solved before stage 1a.
+The Matrix SDK has no sliding sync, so we use classic sync with lazy-loaded members. Prototype 4 measured this: with 1,000 rooms the SDK's defaults take 16 s until the list is usable and block the interface for up to 0.18 s. Stage 1a therefore uses the planned fallback, with medians between 10.9 and 13.8 s against a limit of 15 s. Single runs on a busy Mac took up to 15.8 s, so there is little margin:
+
+- A slim filter for the very first request only, and decoding the answer outside the interface isolate.
+- Readiness comes from the sync events, not from the login call: the SDK gives its first request 10 seconds and hides a failure.
+- Repeated in the real app with the encrypted database and on an iPhone before 1a is done.
 
 ## 4. A complete email client
 
@@ -238,7 +242,7 @@ Tests: forged header, wrong server name, two headers, forwarded mail, lookalike 
 ### Rendering and untrusted content
 
 - **Reading view**, the default: strictly sanitized HTML converted into Melrakki's own widgets. No browser engine, same on every platform.
-- **Original view** means original layout, not original rights. The platform's web engine shows the sanitized HTML with JavaScript off, a policy that blocks everything, no network, no cookies, temporary storage and no navigation. If an engine cannot enforce this, only the reading view and the source text are offered. The stage 0 prototype decides whether Linux gets the original view in 1.0.
+- **Original view** means original layout, not original rights. The platform's web engine shows the sanitized HTML with JavaScript off, a policy that blocks everything, no network, no cookies, temporary storage and no navigation. If an engine cannot enforce this, only the reading view and the source text are offered. Linux offers only the reading view and the source text in 1.0, because no mature engine package exists there; none was tested.
 - **Remote images** are never loaded by a view. After a click Melrakki fetches them itself, without cookies or referrer, and checks type and size.
 - **Encrypted mail** always uses the reading view and never loads remote content, not even after a click. MIME parts are rendered separately, so decrypted text never mixes with foreign HTML.
 - **Links** open in the system browser, with a warning when text and target differ or characters imitate another domain. Only https, http, mailto, tel and matrix are opened.
@@ -363,13 +367,21 @@ Pure Dart in `streams`; membership, column and color are stored in the encrypted
 | Mail topic | Root of `References` / `In-Reply-To`; the subject is only a fallback |
 | Order | Rule plus order number |
 
-Messages sort by timestamp plus event ID, frozen on arrival. A lane takes the lowest free column and keeps it. Loading older history never changes rows that already exist. To check in stage 0: thread support in the Matrix SDK, and which bridges deliver `m.thread`.
+Messages sort by timestamp plus event ID, frozen on arrival. A lane takes the lowest free column and keeps it. Loading older history never changes rows that already exist.
+
+Rules from prototype 9 and check C:
+
+- Each lane stores whether its first message is loaded. Until then it is drawn up to the oldest loaded row, so loading history changes nothing below.
+- Column 0 belongs to the main service.
+- A late message older than its lane's start is placed right after that start. A late finish never cuts off later messages of the lane.
+- Threads are accepted in every room. "Reply in thread" is offered in bridged chats only where the room reports the `thread` capability: WhatsApp announcement groups and Facebook community chats. Each Telegram topic is a room of its own.
+- The SDK drops unread counts per thread, so Melrakki counts them from the receipts.
 
 ### Drawing lanes
 
 Each row paints its own piece of the graph from its own height, so the list stays virtualized. Bends begin and end inside one row (at most 40 px); only vertical lines cross row borders. One small overlay above the composer draws the curves into the tabs and the drop when sending. Animations repaint the gutter only, never the layout. The gutter width stays fixed while a chat is open.
 
-Targets, not yet measured: 8.3 ms per frame at 120 Hz, at most 1 ms of it for the graph. The stage 0 prototype uses 10,000 rows, random heights, four lanes, paging and late messages. It passes without visible seams or scroll jumps.
+Targets: 8.3 ms per frame at 120 Hz, at most 1 ms of it for the graph. Prototype 9 met them on an M1 Max with 10,000 rows of random height, four lanes, paging and late messages, without seams or jumps; the graph took 0.33 ms at most. iPhone and slow computers are still to be measured.
 
 Screen readers do not see the graph. Each message announces its lane and offers "next in lane" and "reply in lane".
 
@@ -483,7 +495,7 @@ Everything that encrypts, signs, checks signatures, derives keys or creates rand
 |---|---|
 | Matrix encryption, device verification, key backup | vodozemac, through the Matrix SDK |
 | Encrypted database and attachments | SQLCipher |
-| Passphrase to key (Argon2id), wrapping the vault key, random keys, encrypted export file | libsodium is the candidate; confirmed in stage 0 |
+| Passphrase to key (Argon2id), wrapping the vault key, random keys, encrypted export file | libsodium, through the Dart package `sodium`. Its binding has a single maintainer, so the version is pinned and known test vectors run in CI |
 | Releasing the device key | The system: Keychain and Secure Enclave, Android Keystore, Windows Hello |
 | OpenPGP | rPGP or Sequoia-PGP, settled in stage 0 |
 | DKIM signatures | An established library, chosen before stage 3a |
@@ -548,7 +560,7 @@ Attachments live inside the encrypted database as well: the Matrix SDK's file ca
 
 A random 256-bit vault key encrypts the database files. It is stored only in wrapped form, in independent slots:
 1. **Device slot:** released by Face ID, Touch ID, strong biometrics or Windows Hello. None on Linux.
-2. **Passphrase slot:** Argon2id from an established library, random salt, fixed minimum cost. Mandatory on Linux, Windows and every device without biometrics; optional elsewhere. On Apple and Android it is also bound to a key that never leaves the device, so a copied vault cannot be attacked by guessing.
+2. **Passphrase slot:** Argon2id from an established library, random salt, fixed minimum cost. Mandatory on Linux, Windows and every device without biometrics; optional elsewhere. On Apple and Android this slot is stored only in the system's key store, for this device only and never in a file. A copied vault therefore lacks the slot and cannot be attacked by guessing. Nothing is encrypted twice for this.
 3. **Recovery slot:** a generated random recovery key, mandatory everywhere, shown once at setup to print or write down, and confirmed.
 
 Changed biometrics invalidate only slot 1; passphrase or recovery key opens the vault and creates it again. Wrong passphrases are delayed progressively; the vault is never wiped automatically.
@@ -557,7 +569,7 @@ The Matrix recovery key is a different key. It restores messages and synced data
 
 Vault files and keys are excluded from system backups and never go to iCloud. On macOS every signed build, including the DMG, uses the data protection keychain with a provisioning profile. Unsigned CI builds cannot use it: a test-only build flag, which release builds reject, lets setup create the recovery slot alone, and the macOS end-to-end test unlocks with the recovery key. The other two slots are tested in a signed build on the maintainer's Mac.
 
-SQLCipher comes from `package:sqlite3` 3.x with `source: sqlcipher4`. Before any write the app checks `PRAGMA cipher_version` and refuses to start if it is empty, because Dart can silently load the system's unencrypted SQLite. CI checks this in the packaged app on all five platforms.
+SQLCipher comes from `package:sqlite3` 3.x with `source: sqlcipher`. Before any write the app checks `PRAGMA cipher_version` and refuses to start if it is empty, because Dart can silently load the system's unencrypted SQLite. CI checks this in the packaged app on all five platforms.
 
 ### What this achieves on a managed computer
 
@@ -572,7 +584,7 @@ SQLCipher comes from `package:sqlite3` 3.x with `source: sqlcipher4`. Before any
 | The network sees which server you talk to | No, only the content is protected |
 
 The **workplace profile** is chosen before sign-in and limits what the computer stores:
-- It is verified from the phone and never requests, accepts or stores the key backup key, the Matrix recovery key or cross-signing keys. The phone marks it as a workplace device in the encrypted sync, and the user's other Melrakki devices refuse its requests for secrets and older room keys. Older messages stay locked there. Other Matrix clients of the user do not know this mark and may answer such requests; setup says so. A test sends these requests from a manipulated workplace client.
+- It is verified from the phone and never requests, accepts or stores the key backup key, the Matrix recovery key or cross-signing keys. The user's other Melrakki devices give secrets and older room keys only to devices on a list of full devices; unknown means no. The workplace device is never on it. Older messages stay locked there. Other Matrix clients of the user do not know this mark and may answer such requests; setup says so. A test sends these requests from a manipulated workplace client.
 - It keeps only selected chats and the chosen number of days. Message keys for other chats are discarded.
 - No mail accounts or PGP keys unless added one by one with a notice. No sync of people and rules, no cloud AI, no link previews.
 - It asks a confirmed bridge who its bot is, so chats look native, but has no bridge management.
@@ -661,7 +673,7 @@ This needs the Apple Developer Program and, for stage 7, a Play and a Microsoft 
 - All packages come from the same build and carry the same version. Dependencies are declared, not bundled twice; SQLCipher stays bundled so the unencrypted system SQLite is never loaded.
 - Only Flatpak has a sandbox. The security page says so.
 - CI installs, starts, updates and removes each package in clean containers: current Debian stable, the two latest Ubuntu LTS versions, Arch, and Fedora for Flatpak and AppImage.
-- Where the repositories are hosted is measured in stage 0. GitHub Pages has size and traffic limits, so old versions stay only on the GitHub release.
+- Hosting (check B): signed package lists and the Flatpak repository on Cloudflare Pages under a subdomain of the neutral domain; the `.deb` files themselves stay on GitHub Releases and are reached through a redirect.
 - The maintainer creates the AUR account and the signing key. Flathub is a goal for 1.0; its rules on AI-assisted code are checked again then, and the maintainer writes that submission.
 
 ### Updates and signing
@@ -778,6 +790,11 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - Name: **Melrakki**, Icelandic for arctic fox, decided on 2026-12-23 as long as nobody objects and the maintainer has no second thoughts. The GitHub repository already has this name. A search on 2026-12-22 found no app with this name in the German App Store, but a Swedish app developer called Melrakki AB and an Icelandic word mark for tourism. The name therefore lives only in `brand.yaml`, and no permanent ID, folder or package contains it. A forced rename must cost no data and no updates.
 - First public release is **0.1.0** (decided on 2026-12-23): all features up to stage 5, with at least the `.deb` files on GitHub Releases. The external security review and the stores belong to 1.0. The maintainer confirmed this plan on 2026-12-23.
 - Services with a web login are connected through an in-app browser window; nobody copies cookies (decided on 2026-12-23).
+- libsodium through the Dart package `sodium` is approved for Argon2id, key wrapping, random keys and the export file (2026-12-23).
+- The passphrase slot lies in the system's key store on Apple and Android instead of a second layer of encryption (2026-12-23).
+- Devices are trusted with secrets through a list of full devices, not refused through a mark, because the mark could arrive too late (result of prototype 3).
+- The Matrix SDK loses a message in rare cases after a restart. It is reported as [matrix-dart-sdk #2641](https://github.com/famedly/matrix-dart-sdk/issues/2641). Until it is fixed there, a pinned, tested correction of `Box.get`, `Box.getAll` and `Box.getAllKeys` is carried (2026-12-23).
+- Flutter moves to 3.50.2 before stage 1a, because the current SQLCipher and libsodium packages need it (2026-12-23).
 
 ## 13. Open
 

@@ -1,0 +1,25 @@
+name: Set up Flutter
+description: Installs the pinned Flutter version from the official repository and fetches the packages.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/flutter
+          ~/.pub-cache
+        key: flutter-${{ runner.os }}-${{ runner.arch }}-7ba05ddf9b7af365a5d690bd7c42718d74a17a75-${{ hashFiles('pubspec.lock') }}
+    - shell: bash
+      env:
+        # Tag 3.50.2. The commit is checked, so a moved tag is noticed.
+        FLUTTER_COMMIT: 7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+      run: |
+        if [ ! -x ~/flutter/bin/flutter ]; then
+          git clone --quiet --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git ~/flutter
+        fi
+        test "$(git -C ~/flutter rev-parse HEAD)" = "$FLUTTER_COMMIT"
+        if [ "$RUNNER_OS" = Windows ]; then cygpath -w ~/flutter/bin; else echo ~/flutter/bin; fi >> "$GITHUB_PATH"
+    - shell: bash
+      run: |
+        flutter config --no-analytics > /dev/null
+        flutter pub get --enforce-lockfile

@@ -1,0 +1,68 @@
+# Threat model
+
+What Melrakki protects, against whom, and where it stops. Every pull request that touches encryption, sign-in, storage, notifications, bridges or mail rendering checks this file and updates it. The measures are specified in section 6 of the [plan](PLAN.md); the "Proof" column says how we know they work. Until the named stage is built, a measure is planned, not present.
+
+## What is worth protecting
+
+| Asset | Where it is |
+|---|---|
+| Message and mail text, attachments, drafts, search index | Vault (encrypted database) |
+| Matrix access token, message keys, cross-signing and backup keys | Vault |
+| Mail passwords and tokens, PGP private keys | Vault |
+| Vault key | Only wrapped, in the key slots |
+| Who talks to whom, and when | Vault; also known to the homeserver, bridges and mail servers |
+| People, rules, topics | Vault; synced only in encrypted form |
+| Trust in updates | Signing keys, kept outside the repository |
+
+## Who attacks, and what they can do
+
+| # | Attacker | Able to |
+|---|---|---|
+| A1 | Thief or finder of a device | Copy the disk, try passphrases offline, read backups |
+| A2 | Person at the unlocked computer | Use the app until it locks |
+| A3 | Another program of the same user | Read files, clipboard, keyring on Linux, temporary files |
+| A4 | Administrator or malware with system rights | Everything, including memory, keyboard and replacing the app |
+| A5 | Network, including a company proxy with its own certificate | Read and change traffic outside end-to-end encryption |
+| A6 | Homeserver or its operator | Withhold, reorder and inject events; add devices; see metadata |
+| A7 | Bridge or bridge operator | Read and forge everything of the bridged network |
+| A8 | Sender of a message or mail | Choose every byte of text, HTML, attachments, links, names and headers |
+| A9 | Contact who leaves or turns hostile | Keep copies, send crafted events |
+| A10 | Someone who changes a dependency, build or download | Run code in our app or in CI |
+
+## What we do about it
+
+| # | Threat | Attacker | Measure | Proof | Stage |
+|---|---|---|---|---|---|
+| T1 | Reading files of a locked or closed app | A1, A3 | SQLCipher for everything, key only in slots, `cipher_version` checked before any write | Marker-text test over all files, also after crash and kill; cipher check in each packaged app | 0, 1a |
+| T2 | Guessing the passphrase from a copied vault | A1 | Argon2id with a fixed minimum cost; on Apple and Android the slot lies only in the system's key store, so a copy lacks it; random recovery key | Known test vectors; cost measured in stage 0 | 0, 1a |
+| T3 | Open computer | A2 | Automatic lock that closes the database and drops keys; desktop process restarts | Lock test looks for keys and text in files; timing test | 1a |
+| T4 | Leaks beside the vault: temporary files, logs, clipboard, previews | A3 | Decrypt in memory, logger takes event codes only, sensitive clipboard flag, covered app switcher | Marker-text test after opening media; logger has no text parameter | 1a |
+| T5 | Sending to a device the user never approved | A6 | Keys only to cross-signed devices, stop on changed identity | Tests with unsigned device, changed identity and contact without keys | 1a |
+| T6 | A chat that is silently unencrypted | A6 | Rooms created in one place with encryption in the initial state | Lint against the SDK's own create functions; integration test | 1a |
+| T7 | Forged bridged messages | A6, A7 | A message counts as bridged only when a cross-signed device of the confirmed bot encrypted it; label "secured up to the bridge" | Forged ghost message test | 2 |
+| T8 | Hostile mail content: scripts, forms, trackers, hidden text | A8 | Allow-list into our own blocks, no browser engine, no remote content unasked | Corpus of hostile mails; fuzzing | 0, 3a |
+| T9 | EFAIL and unsafe OpenPGP input | A8, A5 | No external content in decrypted mail; refuse missing integrity protection, SHA-1 and MD5 signatures | EFAIL tests; both directions with GnuPG | 0, 3b |
+| T10 | False sender | A8 | Show who really sent it; DKIM through a library; signature valid only for the From address | Invented mails with mismatching senders | 3a, 3b |
+| T11 | Reading or changing traffic | A5 | TLS only, no plain-text fallback, system certificates | Test servers without TLS and with a wrong certificate are refused | 1a, 3a |
+| T12 | Denial of service by huge or endless input | A8, A6 | Size limits, parsing off the interface isolate, `re2` for user rules | Tests with oversized input and slow patterns | 1a, 3a, 4 |
+| T13 | Workplace computer collects long-term secrets | A4 | Never requests or stores backup, recovery or cross-signing keys; other Melrakki devices send them only to listed full devices | Manipulated client asks for secrets; database searched | 0, 1b |
+| T14 | Notices reveal content on a locked phone | A2 | "New message" only; the opt-in uses a separate small store and says that it weakens the lock | Test gateway sees neither sender nor subject | 3b, 5 |
+| T15 | Poisoned dependency or build | A10 | Exact versions, 14 days waiting time, actions pinned to commits, vulnerability scan, no release secrets in pull requests | CI checks; SBOM and provenance per release | 0, 6 |
+| T16 | Malicious update | A10, A5 | Signed packages, separate keys, manual approval of releases | A wrongly signed package is refused | 5, 6 |
+| T17 | Prompt injection into classifiers or the later companion | A8 | Message text is data only; results are suggestions, sending needs a click | Hostile sample mails | 4 |
+
+## What we do not protect against
+
+- **An open app on a computer someone else controls (A4).** Screen, keyboard and memory are readable then. No app can prevent it.
+- **A replaced app or a recorded passphrase (A4).** The next unlock gives everything away.
+- **Remains in memory.** Dart cannot guarantee that memory is overwritten. We overwrite native key buffers and end processes or isolates; copies in the managed heap may stay until the memory is reused. On iOS and Android keys can remain in a suspended process until the lock time is checked on return.
+- **Swap and hibernation files.** They depend on the disk encryption of the system.
+- **Metadata.** Homeserver, bridges and mail providers see who communicates and when. The network sees which servers are used.
+- **Bridges (A7).** They must decrypt to do their job.
+- **A company proxy (A5)** reads mail, passwords and sign-ins, though not encrypted Matrix content.
+- **Copies at recipients (A9).** Deleting "for everyone" is a request.
+- **Other Matrix clients of the user** do not know the workplace mark and may answer requests for secrets.
+
+## Open points
+
+The OpenPGP library (T9) is settled by the remaining results of stage 0 in `docs/prototypes/`.

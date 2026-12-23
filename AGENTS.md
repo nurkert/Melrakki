@@ -1,6 +1,6 @@
 # Rules for agents and contributors
 
-Melrakki is a Matrix messenger that brings bridged chats and email together. Flutter; iOS, macOS and Linux first, then Windows and Android. There is no app code yet: the repository holds the plan, the design and a clickable draft.
+Melrakki is a Matrix messenger that brings bridged chats and email together. Flutter; iOS, macOS and Linux first, then Windows and Android. Progress is in `docs/STATUS.md`.
 
 These rules apply to every change. If a request conflicts with one of them, say so before you change anything. If a rule itself is wrong, change it in the same pull request and give the reason.
 
@@ -53,10 +53,13 @@ After a visible change, look at it: desktop and phone width, light and dark. If 
 
 ```sh
 python3 tool/check_rules.py    # design rules, name, links, private data; seconds
+sh tool/check_app.sh           # generated files, format, analysis, tests, coverage
 sh tool/check_draft.sh         # clicks through the draft in Chrome; about a minute
 ```
 
-Run the first before every commit, and the second after any change in `docs/design/`. Both also run on every pull request. Add new rules to the script where a script can check them.
+Run the first two before every commit, and the third after any change in `docs/design/`. All of them run on every pull request, and CI builds every platform.
+
+Generated files are never edited by hand: `tool/generate_tokens.py` writes the design tokens, `tool/generate_brand.py` the name and permanent IDs. Add new rules to the script where a script can check them.
 
 ## Git
 

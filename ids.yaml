@@ -1,0 +1,12 @@
+# Permanent IDs. Changing one after a release loses data, sign-ins or updates.
+# They never contain the product name and rest on a neutral domain the maintainer controls.
+# provisional: the domain is not chosen yet. Release builds refuse to start with it.
+status: provisional
+domain: messenger.x7f3q9.invalid
+app_id: x7f3q9.messenger.app
+app_group: group.x7f3q9.messenger
+keychain_group: x7f3q9.messenger.vault
+data_directory: x7f3q9.messenger
+redirect_scheme: x7f3q9.messenger
+matrix_type_prefix: x7f3q9.messenger
+push_app_id: x7f3q9.messenger.push

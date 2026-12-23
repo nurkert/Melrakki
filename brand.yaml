@@ -1,0 +1,10 @@
+# Everything that shows the product name. After a change run: python3 tool/generate_brand.py
+# Flat "key: value" lines only.
+name: Melrakki
+package: melrakki
+description: A calm, open-source Matrix messenger that brings your bridged chats and email together in one place.
+publisher: The Melrakki contributors
+website: https://nurkert.github.io/Melrakki/
+repository: https://github.com/nurkert/Melrakki
+logo: brand/logo.svg
+app_icon: brand/app-icon.svg

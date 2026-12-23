@@ -1,0 +1,31 @@
+name: app
+description: The app itself. Wires the packages together.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.2
+  flutter: ">=3.50.2"
+
+resolution: workspace
+
+dependencies:
+  app_bridges: any
+  app_core: any
+  app_mail: any
+  app_matrix: any
+  app_streams: any
+  app_ui: any
+  app_vault: any
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  generate: true
