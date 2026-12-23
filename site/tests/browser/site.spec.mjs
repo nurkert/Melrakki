@@ -214,7 +214,8 @@ test('changing the language keeps the place and the night', async ({ page }) => 
   await page.locator('.lang a[lang=en]').click();
   await expect(page).toHaveURL(home.en);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  expect(Math.abs((await top()) - before)).toBeLessThan(20);
+  // The page finds its place once its script runs, a moment after the first lines in the head.
+  await expect.poll(async () => Math.abs((await top()) - before)).toBeLessThan(20);
   await page.locator('footer a', { hasText: 'Privacy' }).click();
   await expect(page).toHaveURL(`${address.plain}en/privacy/`);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
