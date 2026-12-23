@@ -17,6 +17,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tool/check_rules.py
+      - run: python3 tool/generate_headers.py --check
   draft:
     runs-on: ubuntu-latest
     timeout-minutes: 10

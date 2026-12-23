@@ -1,4 +1,4 @@
-# Threat model
+# <picture><source media="(prefers-color-scheme: dark)" srcset="../brand/headers/threat-model-dark.svg"><img src="../brand/headers/threat-model-light.svg" alt="Threat model" width="830"></picture><rp>Threat model</rp>
 
 What Melrakki protects, against whom, and where it stops. Every pull request that touches encryption, sign-in, storage, notifications, bridges or mail rendering checks this file and updates it. The measures are specified in section 6 of the [plan](PLAN.md); the "Proof" column says how we know they work. Until the named stage is built, a measure is planned, not present.
 

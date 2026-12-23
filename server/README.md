@@ -1,4 +1,4 @@
-# Reference server
+# <picture><source media="(prefers-color-scheme: dark)" srcset="../brand/headers/server-dark.svg"><img src="../brand/headers/server-light.svg" alt="Reference server" width="830"></picture><rp>Reference server</rp>
 
 A complete local homeserver for tests: Synapse, PostgreSQL and the mautrix bridges for WhatsApp, Signal, Telegram, Messenger and Instagram, with the settings that section 3a of the [plan](../docs/PLAN.md) requires. Images are pinned by digest. Every port is bound to `127.0.0.1`; there is no federation. It is not meant to be put on the internet as it is.
 

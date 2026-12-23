@@ -1,4 +1,4 @@
-# Melrakki design system
+# <picture><source media="(prefers-color-scheme: dark)" srcset="brand/headers/design-dark.svg"><img src="brand/headers/design-light.svg" alt="Design system" width="830"></picture><rp>Design system</rp>
 
 **Single source:** `docs/design/tokens.json`. Colors, type sizes, radii, durations and springs live only there. The clickable draft reads the file directly, the app gets generated Dart code, the website gets CSS variables.
 
@@ -10,6 +10,7 @@
 4. Color carries meaning: service, warning, selection. It is never the only cue.
 5. Glass is for floating controls only. Content sits on solid surfaces without gradients. The only fade is at a scroll edge, into the background.
 6. Layouts survive text that is 40 % longer, so translations fit.
+7. Section banners in `brand/headers/` announce the README's sections and the titles of main documents: letters of the wordmark, four lanes, one small motif, no background. Headings inside long documents stay plain text.
 
 ## Scales
 

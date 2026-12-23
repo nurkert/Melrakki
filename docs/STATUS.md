@@ -1,4 +1,4 @@
-# Status
+# <picture><source media="(prefers-color-scheme: dark)" srcset="../brand/headers/status-dark.svg"><img src="../brand/headers/status-light.svg" alt="Status" width="830"></picture><rp>Status</rp>
 
 Built and tested means code, tests and written results exist and CI is green. Confirmed means the maintainer has checked what only a person, an account or a device can show. See section 10 of the [plan](PLAN.md).
 

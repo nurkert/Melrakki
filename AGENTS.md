@@ -1,6 +1,6 @@
 # Rules for agents and contributors
 
-Melrakki is a Matrix messenger that brings bridged chats and email together. Flutter; iOS, macOS and Linux first, then Windows and Android. Progress is in `docs/STATUS.md`.
+Melrakki Messenger is a Matrix messenger that brings bridged chats and email together. Flutter; iOS, macOS and Linux first, then Windows and Android. Progress is in `docs/STATUS.md`.
 
 These rules apply to every change. If a request conflicts with one of them, say so before you change anything. If a rule itself is wrong, change it in the same pull request and give the reason.
 
@@ -26,7 +26,7 @@ Do not reopen decisions in section 12 of the plan. A feature that is not in the 
 7. **Motion explains something** or it goes. Every motion has a reduced version.
 8. **Keyboard:** every command is in the action registry, so it can be found and rebound. Components never bind keys themselves.
 9. **Text** goes into the translation files, English and German together. Layouts survive text that is 40 % longer.
-10. **The logo** is used only from `brand/`, not redrawn or recoloured.
+10. **The logo** is used only from `brand/`, not redrawn or recoloured. Section banners in the README and main documents come from `tool/generate_headers.py`, which also prints their headings; never write either by hand.
 
 After a visible change, look at it: desktop and phone width, light and dark. If the look changes on purpose, update `DESIGN.md`, `tokens.json` and the draft in the same pull request.
 
@@ -59,7 +59,7 @@ sh tool/check_draft.sh         # clicks through the draft in Chrome; about a min
 
 Run the first two before every commit, and the third after any change in `docs/design/`. All of them run on every pull request, and CI builds every platform.
 
-Generated files are never edited by hand: `tool/generate_tokens.py` writes the design tokens, `tool/generate_icons.py` the icons, `tool/generate_brand.py` the name and permanent IDs. Add new rules to the script where a script can check them.
+Generated files are never edited by hand: `tool/generate_tokens.py` writes the design tokens, `tool/generate_icons.py` the icons, `tool/generate_brand.py` the name and permanent IDs, `tool/generate_headers.py` the section banners. Add new rules to the script where a script can check them.
 
 ## Git
 
