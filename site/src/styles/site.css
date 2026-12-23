@@ -334,6 +334,9 @@
     font-weight: 720;
     letter-spacing: -0.035em;
     text-wrap: balance;
+    /* On Linux a wider font can step in. */
+    hyphens: auto;
+    overflow-wrap: break-word;
   }
   .text p {
     margin-top: 18px;

@@ -108,6 +108,32 @@ test('at the top of a page no lane runs behind the header', async ({ page }) => 
   }
 });
 
+// Linux often has none of the named fonts and puts a much wider one in their place.
+test('a wide substitute font fits', async ({ page }) => {
+  for (const url of Object.values(home)) {
+    await page.goto(url);
+    await page.addStyleTag({ content: '* { font-family: Verdana, "DejaVu Sans", sans-serif !important }' });
+    for (const width of [320, 360, 390, 600, 700, 768, 900, 1100, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 850 });
+      const over = await page.evaluate(() => [
+        document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ...[...document.querySelectorAll('main h1, main h2, .pill')].map((e) => e.scrollWidth - e.clientWidth - 1),
+      ].filter((n) => n > 0));
+      expect(over, `${url} at ${width} px`).toEqual([]);
+    }
+  }
+});
+
+test('the name stays on one line where there is room', async ({ page }) => {
+  test.skip(process.platform !== 'darwin', 'only a Mac has the font the layout is drawn for');
+  await page.goto(home.de);
+  for (const width of [700, 768, 900, 1100, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 850 });
+    const lines = await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('main h1')); return new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size; });
+    expect(lines, `at ${width} px`).toBe(1);
+  }
+});
+
 test('symbols in the reply tabs stay round', async ({ page }) => {
   for (const url of Object.values(home)) {
     await page.goto(url);

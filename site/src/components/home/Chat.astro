@@ -28,8 +28,8 @@ const { t } = Astro.props;
     </div>
     <form class="foot" id="write" autocomplete="off" data-draft1={t.chat.draft1} data-draft2={t.chat.draft2} data-head={t.chat.sentHead} data-title={t.chat.sentTitle}>
       <div class="tabs" role="group" aria-label={t.chat.route}>
-        <button type="button" class="pill" style="--n:var(--wa-day)" aria-pressed="true" data-way="1"><i><svg width="13" height="13" aria-hidden="true"><use href="#i-chat"/></svg></i>WhatsApp</button>
-        <button type="button" class="pill" style="--n:var(--l2-day)" aria-pressed="false" data-way="2"><i><svg width="13" height="13" aria-hidden="true"><use href="#i-mail"/></svg></i>{t.chat.lease}</button>
+        <button type="button" class="pill" style="--n:var(--wa-day)" aria-pressed="true" data-way="1"><i><svg width="13" height="13" aria-hidden="true"><use href="#i-chat"/></svg></i><span>WhatsApp</span></button>
+        <button type="button" class="pill" style="--n:var(--l2-day)" aria-pressed="false" data-way="2"><i><svg width="13" height="13" aria-hidden="true"><use href="#i-mail"/></svg></i><span>{t.chat.lease}</span></button>
       </div>
       <div class="cw glass" id="cw" style="--n:var(--wa-day)"><input type="text" id="draft" maxlength="200" aria-label={t.chat.message} placeholder={t.chat.draft1}><button type="submit" class="send" aria-label={t.chat.send}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5.500M6.5 11L12 5.500l5.5 5.5"/></svg></button></div>
     </form>

@@ -144,7 +144,6 @@ h1 {
 @media (min-width: 700px) {
   h1 {
     font-size: var(--t-name-wide);
-    white-space: nowrap;
   }
   .hero {
     padding-top: clamp(88px, 12svh, 132px);
@@ -386,6 +385,7 @@ h1 {
 .pill {
   display: flex;
   align-items: center;
+  min-width: 0;
   gap: 7px;
   height: 44px;
   padding: 0 15px 0 8px;
@@ -406,6 +406,11 @@ h1 {
   place-items: center;
   background: var(--n);
   color: var(--on);
+}
+.pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pill[aria-pressed='true'] {
   background: var(--n);
