@@ -69,7 +69,9 @@ final class Deletions {
       try {
         final timeline = await account.openTimeline(chatId);
         try {
-          problem ??= await finish(chatId, timeline, ids);
+          // Also after a refusal: the others have nothing to do with it.
+          final failure = await finish(chatId, timeline, ids);
+          problem ??= failure;
         } finally {
           await timeline.close();
         }

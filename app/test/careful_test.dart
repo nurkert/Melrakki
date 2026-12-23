@@ -317,6 +317,21 @@ void main() {
       expect(waiting.of('b'), isEmpty);
     });
 
+    testApp('one refusal does not keep the others waiting', (tester) async {
+      final app = await open(tester);
+      final account = app.account;
+      final ids = {
+        for (final chat in ['b', 'g'])
+          chat: account.timelines[chat]!.state.messages.first.id,
+      };
+      final waiting = content(app).read(deletionsProvider);
+      ids.forEach(waiting.add);
+      account.timelines['b']!.failure = AccountFailure.refused;
+      expect(await waiting.finishAll(account), AccountFailure.refused);
+      expect(account.timelines['g']!.calls, [startsWith('delete')]);
+      expect(waiting.of('g'), isEmpty);
+    });
+
     testApp('undo takes back only what it can', (tester) async {
       final account = standard()
         ..timelines['b'] = FakeTimeline([

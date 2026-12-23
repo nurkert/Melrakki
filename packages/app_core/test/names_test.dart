@@ -46,12 +46,21 @@ void main() {
       '@mira\uFF1Aexample.org',
       '$mallory.example.org',
       '${'n' * 200}@mira:example.org',
+      '@mira:192.0.2.7',
+      '@mira:[2001:db8::7]',
     ]) {
       expect(posesAsId(name, userId: mallory), isTrue, reason: name);
       expect(const Person(mallory, '').shownName, isEmpty);
       expect(Person(mallory, name).shownName, isEmpty, reason: name);
     }
-    for (final name in [mallory, 'Mallory', 'M ($mallory)', 'a@b', '10:30']) {
+    for (final name in [
+      mallory,
+      'Mallory',
+      'M ($mallory)',
+      'a@b',
+      '10:30',
+      'Lunch @12:30',
+    ]) {
       expect(posesAsId(name, userId: mallory), isFalse, reason: name);
       expect(Person(mallory, name).shownName, name);
     }

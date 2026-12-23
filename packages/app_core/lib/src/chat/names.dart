@@ -55,8 +55,11 @@ String comparableName(String name) =>
     cleanName(name).replaceAll(_blank, '').toLowerCase();
 
 /// The form of a Matrix ID, also with the wide and small copies of its signs.
+/// A time such as @12:30 is none: a server has a letter, a dot or brackets.
 final _idLike = RegExp(
-  '[@\\uFF20\\uFE6B]\\S*[:\\uFF1A\\uFE55\\uFE13\\uA789\\u2236\\u02D0]\\S',
+  r'[@\uFF20\uFE6B]\S*[:\uFF1A\uFE55\uFE13\uA789\u2236\u02D0]'
+  r'\S*(?:\p{L}|\[|\.\p{N})',
+  unicode: true,
 );
 
 /// What may follow an ID without being a part of it.
