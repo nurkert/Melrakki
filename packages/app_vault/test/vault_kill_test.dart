@@ -45,15 +45,25 @@ void main() {
   }
 
   Future<bool> opens(Future<VaultSession> Function(Vault vault) unlock) async {
+    final vault = vaultIn(sodium, root);
     try {
-      final session = await unlock(vaultIn(sodium, root));
+      final session = await unlock(vault);
       final db = await session.openDatabase(VaultSession.mainDatabase);
       await db.rawQuery('SELECT count(*) FROM sqlite_master');
       await session.lock();
       return true;
     } on SlotNotOpened {
       return false;
+    } finally {
+      await vault.release();
     }
+  }
+
+  Future<bool> isCreated() async {
+    final vault = vaultIn(sodium, root);
+    final created = await vault.isCreated();
+    await vault.release();
+    return created;
   }
 
   Future<bool> opensWithRecovery(String key) =>
@@ -79,7 +89,7 @@ void main() {
   }
 
   Future<void> expectNothingOrWholeVault() async {
-    if (await vaultIn(sodium, root).isCreated()) {
+    if (await isCreated()) {
       expect(await opensWithRecovery(oldRecoveryKey), isTrue);
       expect(await opensWithPassphrase(oldPassphrase), isTrue);
       expect(await opensWithDevice(), isTrue);
@@ -93,11 +103,7 @@ void main() {
     () async {
       var step = 0;
       while (await killedAt('create', step)) {
-        expect(
-          await vaultIn(sodium, root).isCreated(),
-          isFalse,
-          reason: '$step',
-        );
+        expect(await isCreated(), isFalse, reason: '$step');
         expectNoRemains();
         step++;
       }
@@ -182,6 +188,7 @@ void main() {
         throwsA(isA<SlotNotOpened>()),
       );
       expect(await vault.isCreated(), isFalse);
+      await vault.release();
       expectNoRemains();
     });
   }, timeout: const Timeout(Duration(minutes: 3)));
@@ -211,47 +218,30 @@ void main() {
     await session.lock();
   });
 
-  test(
-    'only the flag for test builds allows the recovery slot alone',
-    () async {
-      Future<int> create(List<String> flags) async => (await Process.run(
-        '${Platform.environment['FLUTTER_ROOT']}/bin/dart',
-        [
-          'run', ...flags, 'test/vault_child.dart', //
-          root.path, 'create-recovery-only', '${1 << 30}',
-        ],
-      )).exitCode;
-      expect(await create([]), isNot(0));
-      expect(root.listSync(), isEmpty);
-      expect(await create(['-DVAULT_RECOVERY_ONLY=true']), 0);
-      expect(await opensWithRecovery(oldRecoveryKey), isTrue);
-      expect(await opensWithDevice(), isFalse);
-    },
-    timeout: const Timeout(Duration(minutes: 3)),
-  );
+  test('a second copy of the app is kept out until the first ends', () async {
+    final first = await start('hold', 1 << 30);
+    addTearDown(() => first.kill(ProcessSignal.sigkill));
+    first.stderr.drain<void>().ignore();
+    expect(
+      await first.stdout.transform(utf8.decoder).first,
+      startsWith('holding'),
+    );
+    // As if the first copy were just creating a vault.
+    final unfinished = File('${root.path}/vault.unfinished')..createSync();
+    final second = vaultIn(sodium, root);
+    final inUse = throwsA(isA<VaultInUse>());
+    await expectLater(second.isCreated(), inUse);
+    await expectLater(createIn(second), inUse);
+    await expectLater(second.unlockWithPassphrase(oldPassphrase), inUse);
+    await expectLater(second.erase(), inUse);
+    expect(unfinished.existsSync(), isTrue);
 
-  test(
-    'a release build with the flag for test vaults does not compile',
-    () async {
-      final program = File('${root.path}/flag.dart')
-        ..writeAsStringSync(
-          '${File('lib/src/vault/recovery_only.dart').readAsStringSync()}'
-          'void main() {}',
-        );
-      Future<ProcessResult> compile(String flag) =>
-          Process.run('${Platform.environment['FLUTTER_ROOT']}/bin/dart', [
-            'compile', 'kernel', '-Ddart.vm.product=true', flag, //
-            program.path, '-o', '${root.path}/out.dill',
-          ]);
-      final refused = await compile('-DVAULT_RECOVERY_ONLY=true');
-      expect(refused.exitCode, isNot(0));
-      expect(
-        '${refused.stdout}${refused.stderr}',
-        contains('non-zero divisor'),
-      );
-      expect((await compile('-DVAULT_RECOVERY_ONLY=false')).exitCode, 0);
-    },
-  );
+    first.kill(ProcessSignal.sigkill);
+    await first.exitCode;
+    expect(await second.isCreated(), isFalse);
+    expect(unfinished.existsSync(), isFalse);
+    await second.release();
+  });
 }
 
 String _utf16(List<int> bytes) => String.fromCharCodes([

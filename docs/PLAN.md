@@ -572,7 +572,7 @@ Changed biometrics invalidate only slot 1; passphrase or recovery key opens the 
 
 The Matrix recovery key is a different key. It restores messages and synced data on a new device and never opens the vault. Both are on one sheet, clearly labelled. If every way in is lost, the vault is deleted and set up again; mail passwords and PGP keys without another copy are gone, and setup says so.
 
-Vault files and keys are excluded from system backups and never go to iCloud. On macOS every signed build, including the DMG, uses the data protection keychain with a provisioning profile. Unsigned CI builds cannot use it: a test-only build flag, which release builds reject, lets setup create the recovery slot alone, and the macOS end-to-end test unlocks with the recovery key. The other two slots are tested in a signed build on the maintainer's Mac.
+Vault files and keys are excluded from system backups and never go to iCloud. On macOS a build signed with a provisioning profile uses the data protection keychain. An unsigned build has no access to it and works like Linux: the passphrase is mandatory, its slot is a file, and there is no Touch ID. The app decides this by the entitlement in its own signature, never by a Keychain that fails. A vault from an unsigned build opens in a signed one, and its passphrase slot moves to the Keychain with the next change of the passphrase. Only one copy of the app can use a vault at a time; a second start shows the running window.
 
 SQLCipher comes from `package:sqlite3` 3.x with `source: sqlcipher`. Before any write the app checks `PRAGMA cipher_version` and refuses to start if it is empty, because Dart can silently load the system's unencrypted SQLite. CI checks this in the packaged app on all five platforms.
 
@@ -698,7 +698,7 @@ Test before the beta: an update from the previous build on macOS, including reje
 
 **Until the beta** the maintainer and an invited team use internal TestFlight once the Apple account exists. Before that, Apple builds go only to the maintainer's own devices, installed directly (see section 10).
 
-**After stage 3b at the latest** a first build goes through external TestFlight review, so a refusal shows up long before 1.0. It needs a demo server with invented data and a simulated bridge, plus review notes.
+**Once the Apple account exists, ideally after stage 3b,** a first build goes through external TestFlight review, so a refusal shows up long before 1.0. It needs a demo server with invented data and a simulated bridge, plus review notes.
 
 **Before the public beta:** encryption answers in App Store Connect, the French encryption declaration or leaving France out at first, a privacy policy and a published contact address.
 
@@ -753,7 +753,9 @@ Every release publishes the complete matching source under the same tag. The app
 
 Accessibility, both languages, keyboard operation, reduced motion and the default-security tests are part of "done" in every stage. Every stage ends with an installable build.
 
-**Until the Apple Developer Program account exists** (the maintainer joins later), Apple builds run on the maintainer's own devices with free development signing. Such a build stops starting after seven days and is then reinstalled over the old one, which keeps its data. These builds use a separate, neutral development app ID, never the final one, because an ID registered under free signing may not be available to the later account. The move to the final ID is a new installation: sign in again and restore from the Matrix recovery key; local-only data moves with the encrypted export file. Push, TestFlight, the notarized DMG and the final keychain setup stay unproven until then. The account is needed at the latest after stage 3b, when the first build goes to external TestFlight; neutral push is built as soon as it exists. Joining earlier removes this risk earlier.
+**Signing may come at any time or never** (decided on 2026-12-23). Nothing else waits for it: whatever depends on it is postponed, stays listed as open in `docs/STATUS.md`, and is kept possible in the design. Every feature has a way that works unsigned or a clear notice why it is missing. The dates for the Apple account in this plan mean "once it exists".
+
+**Until the Apple Developer Program account exists**, Apple builds run on the maintainer's own devices with free development signing. Such a build stops starting after seven days and is then reinstalled over the old one, which keeps its data. These builds use a separate, neutral development app ID, never the final one, because an ID registered under free signing may not be available to the later account. The move to the final ID is a new installation: sign in again and restore from the Matrix recovery key; local-only data moves with the encrypted export file. Push, TestFlight, the notarized DMG and the final keychain setup stay unproven until then. External TestFlight and neutral push follow as soon as the account exists. An unsigned Mac app can be built from the source; a public download for the Mac waits for signing.
 
 ## 11. Biggest risks
 
@@ -763,7 +765,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 4. **Scope:** messenger and mail client are two products. Every stage must be usable on its own.
 5. **Apple may refuse in-app access to unofficial bridges.** Fallback: a build without bridge login, with bridges connected on the server.
 6. **Google may demand a costly assessment** before Gmail sign-in is open to everyone. We ask Google in writing, naming both the device-only client and the self-hosted watcher.
-7. **No Apple account yet.** Push and signing on Apple devices are proven late, see section 10.
+7. **No Apple account yet, perhaps never.** Push and signing on Apple devices are proven late or stay open, see section 10.
 
 ## 12. Decided
 
@@ -819,4 +821,4 @@ None of these blocks the start of stage 0.
 - Trademark registers (DPMA, EUIPO, WIPO) for the name: checked by the maintainer before the public beta.
 - Push for other people's iPhones: before the public beta.
 - Google verification: before the public beta.
-- When to join the Apple Developer Program: at the latest after stage 3b.
+- Whether and when to join the Apple Developer Program. No stage waits for it, see section 10.
