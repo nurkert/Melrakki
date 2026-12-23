@@ -1,4 +1,4 @@
-# Melrakki: implementation plan
+# Melrakki Messenger: implementation plan
 
 As of 2026-12-23. Confirmed by the maintainer; progress is in `docs/STATUS.md`.
 
@@ -36,7 +36,7 @@ Libraries: `matrix` (Famedly) with `vodozemac`, `sqlite3` with SQLCipher, `flutt
 
 The product name may have to change, for example after a trademark objection. So it is a setting, not part of the structure.
 
-**The name lives in one file,** `brand.yaml`: display name, short name for package files, description, website, repository address, and paths to logo and icons. A small generator writes it into the platform projects, the Linux packages, the store texts and the website. CI fails if generated files are out of date.
+**The name lives in one file,** `brand.yaml`: full name, short name for the place under the icon, package name, description, website, repository address, and paths to logo and icons. A small generator writes it into the platform projects, the Linux packages, the store texts and the website. CI fails if generated files are out of date.
 
 **Neutral everywhere else:**
 
@@ -670,11 +670,11 @@ This needs the Apple Developer Program and, for stage 7, a Play and a Microsoft 
 | **`.deb` through our own apt repository** (first priority) | Debian and Ubuntu, amd64 and arm64 | `apt upgrade` |
 | `.deb` as a single download | Same systems without the repository | Manual; the app announces new versions |
 | Flatpak from our own signed repository | Every distribution, with a sandbox | Automatic |
-| Arch package: `melrakki-bin` in the AUR | Arch and relatives | AUR helper |
+| Arch package: `melrakki-messenger-bin` in the AUR | Arch and relatives | AUR helper |
 | AppImage | Everything else | Manual; the app announces new versions |
 
 - The apt repository is static and signed with an OpenPGP key used only for it, kept outside the repository. Setup uses `signed-by` with a key file in `/etc/apt/keyrings`, never the global key list. The download page shows the fingerprint. Stable and beta are separate suites.
-- A small `melrakki-archive-keyring` package carries the key, so it can be replaced before it expires.
+- A small `melrakki-messenger-archive-keyring` package carries the key, so it can be replaced before it expires.
 - All packages come from the same build and carry the same version. Dependencies are declared, not bundled twice; SQLCipher stays bundled so the unencrypted system SQLite is never loaded.
 - Only Flatpak has a sandbox. The security page says so.
 - CI installs, starts, updates and removes each package in clean containers: current Debian stable, the two latest Ubuntu LTS versions, Arch, and Fedora for Flatpak and AppImage.
@@ -802,6 +802,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - Flutter moves to 3.50.2 before stage 1a, because the current SQLCipher and libsodium packages need it (2026-12-23).
 - Hidden text in mail is detected as well as possible, with the source text on every mail. A 1 MB mail is parsed away from the interface; the interface isolate is blocked for at most 16 ms in 99 % of the passes, measured without a timer, and no frame takes longer than 16 ms to build (result of prototype 7, 2026-12-23).
 - OpenPGP is Sequoia-PGP alone. Mails in the format only GnuPG uses show a clear notice (result of prototype 6, 2026-12-23).
+- The product, the project and the repository are called **Melrakki Messenger**; package files are called `melrakki-messenger`. Where space is short, such as under the app icon, and in running text it is "Melrakki" (decided on 2026-12-23).
 
 ## 13. Open
 

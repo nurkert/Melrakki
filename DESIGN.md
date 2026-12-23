@@ -1,4 +1,4 @@
-# Melrakki design system
+# Melrakki Messenger design system
 
 **Single source:** `docs/design/tokens.json`. Colors, type sizes, radii, durations and springs live only there. The clickable draft reads the file directly, the app gets generated Dart code, the website gets CSS variables.
 

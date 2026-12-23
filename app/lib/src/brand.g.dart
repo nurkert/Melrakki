@@ -3,7 +3,8 @@
 
 /// Name and addresses shown to people.
 abstract final class Brand {
-  static const name = 'Melrakki';
-  static const website = 'https://nurkert.github.io/Melrakki/';
-  static const repository = 'https://github.com/nurkert/Melrakki';
+  static const name = 'Melrakki Messenger';
+  static const shortName = 'Melrakki';
+  static const website = 'https://nurkert.github.io/Melrakki-Messenger/';
+  static const repository = 'https://github.com/nurkert/Melrakki-Messenger';
 }
