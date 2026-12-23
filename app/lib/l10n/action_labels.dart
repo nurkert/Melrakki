@@ -27,6 +27,9 @@ extension ActionLabels on AppLocalizations {
     AppAction.toggleBrightness => actionToggleBrightness,
     AppAction.lock => actionLock,
     AppAction.openShortcuts => actionOpenShortcuts,
+    AppAction.closeWindow => actionCloseWindow,
+    AppAction.minimizeWindow => actionMinimizeWindow,
+    AppAction.toggleFullScreen => actionToggleFullScreen,
   };
 
   String actionGroup(ActionGroup group) => switch (group) {

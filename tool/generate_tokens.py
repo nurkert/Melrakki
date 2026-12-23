@@ -24,7 +24,9 @@ COLORS = {
     "deep": "mixDark", "lite": "mixLight", "onlight": "onLight",
 }
 SHADOWS = {"flo": "floatingShadow", "lift": "liftShadow", "cast": "dialogShadow", "rim": "glassRim"}
-SIZES = {"mw": "contentMaxWidth", "lx": "laneStart", "cx": "contentStart"}
+SIZES = {"mw": "contentMaxWidth", "lx": "laneStart", "cx": "contentStart",
+         "winband": "windowBand", "winmid": "windowControlCentre", "winctl": "windowControl", "winicon": "windowControlIcon",
+         "wincapw": "windowCaptionWidth", "wincaph": "windowCaptionHeight"}
 
 
 def color(value, table):

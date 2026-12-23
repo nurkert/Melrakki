@@ -32,7 +32,10 @@ enum AppAction {
   openAppearance(ActionGroup.app, 'primary+,'),
   toggleBrightness(ActionGroup.app, 'alt+D'),
   lock(ActionGroup.app, 'primary+shift+L'),
-  openShortcuts(ActionGroup.app, 'primary+/');
+  openShortcuts(ActionGroup.app, 'primary+/'),
+  closeWindow(ActionGroup.app, 'primary+W'),
+  minimizeWindow(ActionGroup.app, 'primary+M'),
+  toggleFullScreen(ActionGroup.app, 'F11');
 
   const AppAction(this.group, this._defaultCombo);
 

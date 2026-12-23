@@ -207,6 +207,56 @@ abstract final class AppIcons {
       fill: false,
     ),
   ]);
+  static final minimize = AppIconData('minimize', [
+    IconLayer(
+      Path()
+        ..moveTo(6.75, 12.75)
+        ..lineTo(17.25, 12.75),
+      fill: false,
+    ),
+  ]);
+  static final maximize = AppIconData('maximize', [
+    IconLayer(
+      Path()..addRRect(
+        RRect.fromLTRBR(6.75, 6.75, 17.25, 17.25, const Radius.circular(2.5)),
+      ),
+      fill: false,
+    ),
+  ]);
+  static final restore = AppIconData('restore', [
+    IconLayer(
+      Path()..addRRect(
+        RRect.fromLTRBR(5.25, 8.25, 15.75, 18.75, const Radius.circular(2.5)),
+      ),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..moveTo(8.6, 5.25)
+        ..lineTo(16.25, 5.25)
+        ..arcToPoint(
+          const Offset(18.75, 7.75),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(18.75, 15.4),
+      fill: false,
+    ),
+  ]);
+  static final leaveFullScreen = AppIconData('leaveFullScreen', [
+    IconLayer(
+      Path()
+        ..moveTo(9.75, 5.25)
+        ..lineTo(9.75, 9.75)
+        ..lineTo(5.25, 9.75)
+        ..moveTo(14.25, 18.75)
+        ..lineTo(14.25, 14.25)
+        ..lineTo(18.75, 14.25),
+      fill: false,
+    ),
+  ]);
   static final send = AppIconData('send', [
     IconLayer(
       Path()
