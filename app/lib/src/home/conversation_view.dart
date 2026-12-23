@@ -171,7 +171,9 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
     }
     final isNarrow = AppSplit.isNarrow(context);
     final media = MediaQuery.of(context);
-    final safe = media.padding;
+    final space = AppWindowSpace.of(context);
+    // The title stands beside the controls of the window, not below them.
+    final safe = media.padding.copyWith(top: space.top);
     // On its own line the title needs no company from the server's side.
     final isUnencrypted = chat != null && !chat.isEncrypted;
     final hasFailed = view.failed.isNotEmpty;
@@ -208,7 +210,7 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
             top: 0,
             left: 0,
             right: 0,
-            child: AppScrollEdge(covered: safe.top),
+            child: AppScrollEdge(covered: media.padding.top),
           ),
           // Ends behind the field, so that no letters show below it.
           Positioned(
@@ -224,34 +226,44 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
                       : safe.bottom),
             ),
           ),
-          PositionedDirectional(
-            top: safe.top + 10,
-            start: safe.left + (isNarrow ? 10 : 14),
-            end: safe.right + 14,
-            child: Row(
-              children: [
-                if (isNarrow) ...[
-                  AppGlass(
-                    child: BackCorner(
-                      onPressed: () =>
-                          ref.read(openChatProvider.notifier).open(null),
+          Positioned(
+            top: 0,
+            left: safe.left,
+            right: safe.right,
+            child: AppWindowRow(
+              padding: EdgeInsetsDirectional.only(
+                start: isNarrow ? 10 : 14,
+                end: 14,
+              ).resolve(Directionality.of(context)),
+              child: Row(
+                children: [
+                  if (isNarrow) ...[
+                    AppGlass(
+                      child: BackCorner(
+                        onPressed: () =>
+                            ref.read(openChatProvider.notifier).open(null),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: AppTitlePill(
+                      avatar: ChatAvatar(
+                        chat: chat,
+                        id: widget.chatId,
+                        size: space.isTight ? 32 : 42,
+                      ),
+                      title: texts.chatName(chat),
+                      subtitle: isUnencrypted
+                          ? texts.chatUnencrypted
+                          : chat == null || chat.isDirect
+                          ? null
+                          : texts.members(chat),
+                      warns: isUnencrypted,
                     ),
                   ),
-                  const SizedBox(width: 8),
                 ],
-                Flexible(
-                  child: AppTitlePill(
-                    avatar: ChatAvatar(chat: chat, id: widget.chatId, size: 42),
-                    title: texts.chatName(chat),
-                    subtitle: isUnencrypted
-                        ? texts.chatUnencrypted
-                        : chat == null || chat.isDirect
-                        ? null
-                        : texts.members(chat),
-                    warns: isUnencrypted,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
           Positioned(

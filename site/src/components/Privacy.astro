@@ -1,0 +1,16 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { href, textOf, type Lang } from '../lib/site';
+import Leaf from './Leaf.astro';
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const { meta, privacy: t } = textOf(lang);
+const github = 'https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement';
+---
+<Leaf lang={lang} page="privacy" title={t.title} description={meta.privacy} scene="asleep">
+  <p class="lede">{t.lede}</p>
+  <div class="part"><h2>{t.hereTitle}</h2><div class="prose"><p>{t.here}</p></div></div>
+  <div class="part"><h2>{t.hostTitle}</h2><div class="prose"><p>{t.host}</p><p><a class="go" href={github}>{t.hostLink}</a></p></div></div>
+  <div class="part"><h2>{t.whoTitle}</h2><div class="prose"><p>{t.who}</p><p><a class="go" href={href('imprint', lang)}>{t.whoLink}</a></p></div></div>
+  <div class="part"><h2>{t.appTitle}</h2><div class="prose"><p>{t.app}</p></div></div>
+</Leaf>

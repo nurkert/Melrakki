@@ -71,7 +71,7 @@ class _ChatListState extends ConsumerState<ChatList> {
     final texts = AppLocalizations.of(context);
     final theme = AppTheme.of(context);
     final isNarrow = AppSplit.isNarrow(context);
-    final safe = isNarrow ? MediaQuery.paddingOf(context) : EdgeInsets.zero;
+    final safe = MediaQuery.paddingOf(context);
     ref.listen(chatSearchProvider, (_, next) {
       if (_search.text != next) _search.text = next;
     });

@@ -1,0 +1,59 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { createHash } from 'node:crypto';
+import icon from '../../../brand/logo-32.svg?url';
+import Footer from '../components/Footer.astro';
+import FoxParts from '../components/FoxParts.astro';
+import Header from '../components/Header.astro';
+import { brand, href, textOf, type Lang, type Page } from '../lib/site';
+import 'virtual:tokens.css';
+import '../styles/site.css';
+import '../styles/lanes.css';
+
+interface Props { lang: Lang; page: Page | null; title?: string; description?: string; noindex?: boolean; skip: string }
+const { lang, page, title, description, noindex = false, skip } = Astro.props;
+const t = textOf(lang);
+const address = (l: Lang) => new URL(href(page ?? 'home', l), Astro.site).href;
+const heading = title ? `${title} · ${brand.name}` : brand.name;
+
+// Before the first paint: the theme that the previous page handed over, or that this entry of the
+// tab's history had when the visitor left it. See scripts/page.js.
+const first = `{const d=document.documentElement,[h,a,t]=location.hash.split('~');d.classList.add('js');const m=a===undefined?history.state?.theme:t;if(m==='light'||m==='dark')d.dataset.theme=m;if(a!==undefined){if(/^\\d+\\.\\d+$/.test(a))d.dataset.at=a;history.replaceState({theme:d.dataset.theme},'',location.pathname+location.search+(h.length>1?h:''))}}`;
+const hash = createHash('sha256').update(first).digest('base64');
+const policy = `default-src 'none';script-src 'self' 'sha256-${hash}';style-src 'self' 'unsafe-inline';img-src 'self' data:;base-uri 'none';form-action 'none'`;
+---
+<!doctype html>
+<html lang={lang}>
+<head>
+  <meta charset="utf-8">
+  {import.meta.env.PROD && <meta http-equiv="Content-Security-Policy" content={policy}>}
+  <title>{heading}</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  {description && <meta name="description" content={description}>}
+  {noindex && <meta name="robots" content="noindex">}
+  <link rel="icon" type="image/svg+xml" href={icon}>
+  {page && <Fragment>
+    <link rel="canonical" href={address(lang)}>
+    <link rel="alternate" hreflang="de" href={address('de')}>
+    <link rel="alternate" hreflang="en" href={address('en')}>
+    <link rel="alternate" hreflang="x-default" href={address('en')}>
+    <meta property="og:title" content={heading}>
+    <meta property="og:description" content={description}>
+    <meta property="og:url" content={address(lang)}>
+    <meta property="og:type" content="website">
+  </Fragment>}
+  <script is:inline set:html={first} />
+  <slot name="head" />
+</head>
+<body>
+  <a class="skip" href={skip}>{t.chrome.skip}</a>
+  <FoxParts />
+  <Header t={t} lang={lang} page={page} />
+  <slot />
+  <div class="end">
+    <svg class="edge" viewBox="0 0 1440 100" preserveAspectRatio="none" aria-hidden="true"><path fill="var(--sky)" d="M0 74C260 20 520 10 800 40C1060 68 1260 66 1440 30V101H0Z"/></svg>
+    <slot name="end" />
+    <Footer t={t} lang={lang} page={page} />
+  </div>
+</body>
+</html>

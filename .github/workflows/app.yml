@@ -138,13 +138,15 @@ jobs:
           distribution: temurin
           java-version: 21
       # Maven Central refuses runners that download everything every time.
+      # The plugins bring libraries of their own, so their versions belong to the key.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('app/android/**/*.kts', 'app/android/gradle/wrapper/gradle-wrapper.properties', '.github/actions/flutter/action.yml') }}
+          key: gradle-${{ hashFiles('app/android/**/*.kts', 'app/android/gradle/wrapper/gradle-wrapper.properties', '.github/actions/flutter/action.yml', 'pubspec.lock') }}
           restore-keys: gradle-
+      - run: mkdir -p ~/.gradle/init.d && cp tool/maven-mirror.gradle ~/.gradle/init.d/
       - *flutter
       - *rust
       - run: cd app && flutter build apk --debug

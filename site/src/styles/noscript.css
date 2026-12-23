@@ -1,0 +1,49 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Inlined into <noscript> on the home page. */
+noscript {
+  display: contents;
+}
+:root {
+  --tb: calc(var(--fb) + 0.2174 * var(--fox));
+  --tl: 36%;
+  --tb2: calc(var(--fb2) + 0.2174 * var(--fox));
+  --tl2: 38%;
+  --under-fox: calc(var(--fox) + 100px);
+  --under: calc(6 * var(--p) + 90px + var(--rr));
+}
+.run,
+.sys li,
+.join {
+  position: relative;
+}
+.hero {
+  display: flex;
+}
+.hero .wrap {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+}
+.nx {
+  grid-area: 3/1;
+  position: relative;
+  margin-bottom: calc(-1 * var(--under-fox));
+}
+.lede {
+  grid-area: 3/1;
+}
+.foot,
+.try,
+.link {
+  display: none !important;
+}
+.more {
+  grid-template-rows: 1fr !important;
+  visibility: visible !important;
+}
+@media (min-width: 700px) {
+  :root {
+    --tl: 70%;
+    --tl2: 60%;
+    --under-fox: 60px;
+  }
+}

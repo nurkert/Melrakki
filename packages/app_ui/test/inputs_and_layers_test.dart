@@ -211,12 +211,76 @@ void main() {
     expect(places(), before);
   });
 
+  testWidgets('each pane of AppSplit keeps clear of its own edge', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(900, 400)
+      // A phone on its side.
+      ..padding = const FakeViewPadding(left: 59, right: 59);
+    for (final direction in TextDirection.values) {
+      final padding = <String, EdgeInsets>{};
+      Widget pane(String name) => Builder(
+        key: ValueKey(name),
+        builder: (context) {
+          padding[name] = MediaQuery.paddingOf(context);
+          return const SizedBox();
+        },
+      );
+      await tester.pumpWidget(
+        app(
+          Directionality(
+            textDirection: direction,
+            child: AppSplit(
+              list: pane('list'),
+              detail: pane('detail'),
+              empty: const SizedBox(),
+            ),
+          ),
+        ),
+      );
+      final isLtr = direction == TextDirection.ltr;
+      const left = EdgeInsets.only(left: 59);
+      const right = EdgeInsets.only(right: 59);
+      expect(padding['list'], isLtr ? left : right);
+      expect(padding['detail'], isLtr ? right : left);
+    }
+  });
+
   testWidgets('AppLateSpinner only shows if it takes long', (tester) async {
     await tester.pumpWidget(app(const AppLateSpinner()));
     expect(tester.hasRunningAnimations, isFalse);
     expect(find.byType(AppSpinner), findsNothing);
     await tester.pump(AppDurations.late);
     expect(find.byType(AppSpinner), findsOneWidget);
+  });
+
+  testWidgets('AppMessageNote keeps a second line at its side', (tester) async {
+    for (final atEnd in [true, false]) {
+      await tester.pumpWidget(
+        app(
+          SizedBox(
+            width: 220,
+            child: AppMessageNote(
+              text: 'Words that fill the first line',
+              atEnd: atEnd,
+              actions: [
+                AppTextLink(label: 'One', onPressed: () {}),
+                AppTextLink(label: 'Two', onPressed: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      final note = tester.getRect(find.byType(AppMessageNote));
+      final one = tester.getRect(find.widgetWithText(AppTextLink, 'One'));
+      final two = tester.getRect(find.widgetWithText(AppTextLink, 'Two'));
+      expect(one.top, greaterThan(note.top + 10));
+      expect(two.top, one.top);
+      expect(atEnd ? note.right - two.right : one.left - note.left, 10);
+    }
   });
 
   group('AppBubble', () {

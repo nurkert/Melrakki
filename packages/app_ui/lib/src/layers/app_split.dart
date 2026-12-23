@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../theme/app_theme.dart';
 import '../tokens.g.dart';
+import '../window/app_window_frame.dart';
 
 /// A list and what is open in it: side by side where there is room, otherwise
 /// one after the other. Both keep their state when the window changes between
@@ -51,6 +52,7 @@ class _AppSplitState extends State<AppSplit> {
     final theme = AppTheme.of(context);
     final colors = theme.colors;
     final isOpen = widget.detail != null;
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final list = KeyedSubtree(key: _list, child: widget.list);
     final detail = isOpen
         ? KeyedSubtree(key: _detail, child: widget.detail!)
@@ -70,10 +72,32 @@ class _AppSplitState extends State<AppSplit> {
                   color: colors.pane,
                   borderRadius: theme.radius(AppRadii.xl),
                 ),
-                child: FocusTraversalGroup(child: list),
+                // Only the pane at an edge has to keep clear of it.
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeRight: !isRtl,
+                  removeLeft: isRtl,
+                  child: AppWindowColumn(
+                    isLeftmost: !isRtl,
+                    isRightmost: isRtl,
+                    top: 10,
+                    child: FocusTraversalGroup(child: list),
+                  ),
+                ),
               ),
             ),
-            Expanded(child: FocusTraversalGroup(child: detail ?? widget.empty)),
+            Expanded(
+              child: MediaQuery.removePadding(
+                context: context,
+                removeLeft: !isRtl,
+                removeRight: isRtl,
+                child: AppWindowColumn(
+                  isLeftmost: isRtl,
+                  isRightmost: !isRtl,
+                  child: FocusTraversalGroup(child: detail ?? widget.empty),
+                ),
+              ),
+            ),
           ],
         ),
       );

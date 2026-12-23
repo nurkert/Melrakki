@@ -1,0 +1,20 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { brand, href, type Lang, type Page, type Text } from '../lib/site';
+interface Props { t: Text; lang: Lang; page: Page | null }
+const { t, lang, page } = Astro.props;
+const at = (place: string) => (page === 'home' ? `#${place}` : href('home', lang, place));
+const current = (name: Page) => (page === name ? 'page' : undefined);
+---
+<footer><div class="wrap">
+  <b>{brand.name}</b>
+  <nav aria-label={t.chrome.footer}>
+    <a class="low" href={at('security')}>{t.chrome.security}</a>
+    <a class="low" href={at('download')}>{t.chrome.downloads}</a>
+    <a class="low" href={at('source')}>{t.chrome.source}</a>
+    <a href={href('imprint', lang)} aria-current={current('imprint')}>{t.chrome.imprint}</a>
+    <a href={href('privacy', lang)} aria-current={current('privacy')}>{t.chrome.privacy}</a>
+    <a href={brand.repository}>GitHub</a>
+  </nav>
+  {page === 'home' && <p class="fine">{t.chrome.invented}</p>}
+</div></footer>

@@ -10,11 +10,12 @@ import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
 
 /// The menu bar of macOS, made from the registry: names, shortcuts and what is
-/// possible now. Other systems have none. Belongs below [ActionScope].
+/// possible now. Other systems have none. Belongs below [ActionScope] and the
+/// frame of the window.
 class AppMenu extends StatefulWidget {
   const AppMenu({super.key, required this.isUnlocked, required this.child});
 
-  /// While the app is locked, only what the system does is possible.
+  /// While the app is locked, only the window can be used.
   final bool isUnlocked;
   final Widget child;
 
@@ -44,6 +45,11 @@ const _conversation = [
 const _message = [
   [AppAction.previousMessage, AppAction.nextMessage, AppAction.copyMessage],
   [AppAction.retryFailed, AppAction.takeBackFailed],
+];
+
+/// Possible in every state of the app. The rest of this menu is the system's.
+const _window = [
+  [AppAction.closeWindow],
 ];
 
 class _AppMenuState extends State<AppMenu> {
@@ -86,6 +92,8 @@ class _AppMenuState extends State<AppMenu> {
             _message,
           ].expand((m) => m).expand((group) => group))
             if (_registry!.canRun(action)) action,
+        for (final action in _window.expand((group) => group))
+          if (_registry!.canRun(action)) action,
       };
       if (!setEquals(possible, _possible)) setState(() => _possible = possible);
     });
@@ -204,6 +212,7 @@ class _AppMenuState extends State<AppMenu> {
               PlatformProvidedMenuItemType.zoomWindow,
               PlatformProvidedMenuItemType.toggleFullScreen,
             ]),
+            ...groups(_window),
           ],
         ),
       ],
@@ -223,6 +232,8 @@ const _named = {
   'Enter': LogicalKeyboardKey.enter,
 };
 
+final _function = RegExp(r'^F(\d+)$');
+
 /// How a menu shows [combo]. The keys themselves are heard by [ActionScope],
 /// before the menu. Null for what the menu cannot show, and for the copying of
 /// a message, which has the keys of "Copy" while the keyboard is at one.
@@ -231,7 +242,12 @@ SingleActivator? menuShortcut(KeyCombo? combo) {
   if (combo == null || combo.toString() == 'primary+C') return null;
   final key = combo.key.length == 1
       ? LogicalKeyboardKey(combo.key.toLowerCase().codeUnitAt(0))
-      : _named[combo.key];
+      : switch (_function.firstMatch(combo.key)) {
+          final match? => LogicalKeyboardKey(
+            LogicalKeyboardKey.f1.keyId + int.parse(match[1]!) - 1,
+          ),
+          null => _named[combo.key],
+        };
   if (key == null) return null;
   bool has(KeyModifier modifier) => combo.modifiers.contains(modifier);
   return SingleActivator(

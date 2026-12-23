@@ -155,7 +155,7 @@ class AppTheme extends StatelessWidget {
       ),
       child: _ThemeScope(
         data: data,
-        child: DefaultTextStyle(
+        child: DefaultTextStyle.merge(
           style: data.text(AppTextSizes.body),
           child: child,
         ),

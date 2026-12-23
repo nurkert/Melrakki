@@ -1,0 +1,46 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// A quiet page beside the home page. The lanes come in from the right edge, pass under the title,
+// run down beside the text and end in the scene.
+import Page from '../layouts/Page.astro';
+import { ends, leaf } from '../lib/lanes';
+import { textOf, type Lang, type Page as Name } from '../lib/site';
+import '../styles/leaf.css';
+import House from './House.astro';
+import Fox from './Fox.astro';
+import Lanes from './Lanes.astro';
+import Post from './Post.astro';
+
+interface Props {
+  lang: Lang; page: Name | null; title: string; description?: string; noindex?: boolean;
+  /** house: the lanes join and lead to a door. asleep: they end in the tail of a fox that does not look. lost: they just stop. */
+  scene: 'house' | 'empty' | 'asleep' | 'lost';
+}
+const { lang, page, title, description, noindex, scene } = Astro.props;
+const joined = scene === 'house' || scene === 'empty';
+---
+<Page lang={lang} page={page} title={title} description={description} noindex={noindex} skip="#text">
+  <main>
+    <section class="opening">
+      <Lanes of={leaf.lead()} />
+      <div class="wrap"><h1><slot name="title">{title}</slot></h1></div>
+      <div class="run"></div>
+    </section>
+    <section class="words" id="text">
+      <Lanes of={joined ? leaf.merge() : leaf.apart()} />
+      <div class="wrap"><slot /></div>
+    </section>
+  </main>
+  <section class="view" slot="end" aria-hidden="true">
+    <div class="land">
+      <svg class="orbs" viewBox="0 0 100 100"><circle class="disc" id="sun" cx="50" cy="50" r="50" fill="var(--sun)"/><circle class="disc" id="moon" cx="50" cy="50" r="38" fill="var(--moon)"/></svg>
+      <svg viewBox="0 0 1440 600" preserveAspectRatio="none" style="bottom:0;height:72%"><path fill="var(--hill-far)" d="M0 330C130 330 270 300 420 210C560 126 680 30 840 30C1010 30 1190 170 1440 190V600H0Z"/></svg>
+      <svg viewBox="0 0 1440 400" preserveAspectRatio="none" style="bottom:0;height:44%"><path fill="var(--hill-near)" d="M0 90C240 140 470 150 720 110C980 70 1210 60 1440 130V400H0Z"/></svg>
+      <svg viewBox="0 0 1440 120" preserveAspectRatio="none" style="bottom:-1px;height:calc(var(--stand)*1.72)"><path fill="var(--snow)" d="M0 46C230 18 460 12 720 22C980 32 1210 34 1440 18V121H0Z"/></svg>
+    </div>
+    <Lanes of={joined ? leaf.door() : scene === 'asleep' ? leaf.tail() : leaf.stop()} />
+    {scene !== 'asleep' && <Lanes ends of={joined ? ends.door() : ends.stop()} />}
+    {joined ? <Fragment><Post full={scene === 'house'} /><House light={scene === 'house'} ground="var(--snow)" /></Fragment> : <Fox asleep={scene === 'asleep'} />}
+  </section>
+  <script>import '../scripts/page.js';</script>
+</Page>

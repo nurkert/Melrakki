@@ -19,7 +19,7 @@ import 'start/app_controller.dart';
 import 'start/appearance.dart';
 import 'start/start_screens.dart';
 import 'window/app_menu.dart';
-import 'window/window_paint.dart';
+import 'window/window_frame.dart';
 
 /// Root of the interface: theme, keyboard, and the phase that is shown.
 class App extends ConsumerStatefulWidget {
@@ -94,7 +94,7 @@ class _AppState extends ConsumerState<App> {
             onPointerDown: (_) => _controller.used(),
             onPointerHover: (_) => _controller.used(),
             onPointerSignal: (_) => _controller.used(),
-            child: WindowPaint(
+            child: WindowFrame(
               child: AppMenu(
                 isUnlocked: ref.watch(
                   appControllerProvider.select((p) => p is Unlocked),

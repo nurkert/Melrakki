@@ -13,12 +13,13 @@ Flutter, native on macOS, Windows, Linux, iPhone, iPad and Android. Priority pla
 People who run Matrix with bridges such as mautrix and want all their private communication in one app, including on computers they do not fully trust.
 
 ## Product Purpose
-A Matrix messenger that merges bridged chats and email into one interface. Success means "it just works": start conversations, join groups and connect services without ever writing to a bridge bot.
+A full Matrix client and a full email client in one calm interface. Chats from other services join in through bridges. Success means "it just works": start conversations, join groups and connect services without ever writing to a bridge bot.
 
 ## Positioning
 Every message, email included, lands in a conversation with a person or a thing. Recurring mails condense, by rules the user confirms, into one object, such as an order with item, picture and status. The full mail always stays reachable.
 
 ## Capabilities and Constraints
+- Native Matrix chats are the normal case and work without any bridge.
 - Bridges are loosely coupled and individually adaptable; mautrix first, others equally possible.
 - Private chats look like private chats; the bridge bot is not shown as a participant.
 - Senders can be assigned to topics and to any number of groups; Melrakki suggests rules after several similar mails.

@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'package:app/l10n/generated/app_localizations.dart';
+import 'package:app/src/shared/action_button.dart';
+import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/window/app_menu.dart';
+import 'package:app/src/window/window_frame.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/app_tester.dart';
@@ -17,17 +22,19 @@ void main() {
     }
     final lock = menuShortcut(AppAction.lock.defaultCombo)!;
     expect((lock.meta, lock.shift, lock.control), (true, true, false));
+    expect(
+      menuShortcut(KeyCombo.tryParse('F24'))!.trigger,
+      LogicalKeyboardKey.f24,
+    );
     expect(menuShortcut(null), isNull);
   });
 
   testWidgets(
-    'on a Mac the menu and the title bar follow the app',
+    'on a Mac the menu and the window follow the app',
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
     (tester) async {
       var menu = <Object?, Object?>{};
-      final painted = <Object?, Object?>{};
       final messenger = tester.binding.defaultBinaryMessenger;
-      const window = MethodChannel('app/window');
       messenger.setMockMethodCallHandler(SystemChannels.menu, (call) async {
         if (call.method == 'Menu.isPluginAvailable') return true;
         if (call.method == 'Menu.setMenus') {
@@ -35,15 +42,9 @@ void main() {
         }
         return null;
       });
-      messenger.setMockMethodCallHandler(window, (call) async {
-        painted.addAll(call.arguments as Map<Object?, Object?>);
-        return null;
-      });
-      addTearDown(() {
-        messenger
-          ..setMockMethodCallHandler(SystemChannels.menu, null)
-          ..setMockMethodCallHandler(window, null);
-      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.menu, null),
+      );
 
       Map<Object?, Object?>? find(Object? within, String label) {
         final children = switch (within) {
@@ -67,6 +68,9 @@ void main() {
       bool isEnabled(String label) => find(menu, label)!['enabled']! as bool;
 
       final app = await AppTester.create(tester);
+      Map<Object?, Object?> painted() =>
+          app.windowCalls.lastWhere((c) => c.method == 'paint').arguments
+              as Map<Object?, Object?>;
       await app.createVault();
       app.newAccount = () => FakeAccount(
         chats: [chat('a', name: 'Ben Brandt')],
@@ -75,7 +79,7 @@ void main() {
         },
       );
       await app.start();
-      expect(painted['dark'], isFalse);
+      expect(painted()['dark'], isFalse);
       expect(isEnabled('New conversation'), isFalse);
       expect(isEnabled('Lock'), isFalse);
       expect(find(menu, 'Paste'), isNotNull);
@@ -101,12 +105,93 @@ void main() {
       expect(isEnabled('Copy the text of the message'), isTrue);
 
       await choose('Light or dark');
-      expect(painted['dark'], isTrue);
-      expect(painted['background'], AppColors.dark.window.toARGB32());
+      expect(painted()['dark'], isTrue);
+      expect(painted()['background'], AppColors.dark.window.toARGB32());
 
       await choose('Lock');
-      expect(app.phase.toString(), contains('Locked'));
+      expect(app.phase, isA<Locked>());
       expect(isEnabled('New conversation'), isFalse);
+
+      // Nobody has to unlock a window to close it.
+      expect(isEnabled('Close window'), isTrue);
+      await choose('Close window');
+      expect(app.windowCalls.last.method, 'close');
+    },
+  );
+
+  testWidgets(
+    'the menu hears that there is a window',
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    (tester) async {
+      final registry = ActionRegistry();
+      var changes = 0;
+      var state = <String, Object?>{'drag': false};
+      const channel = MethodChannel('app/window');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => state);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: AppColors.light.accent,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (_, _) => AppTheme(
+            child: ActionScope(
+              registry: registry,
+              keymap: Keymap.defaults,
+              child: const WindowFrame(child: SizedBox.expand()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(registry.canRun(AppAction.closeWindow), isFalse);
+      registry.onChanged = () => changes++;
+      state = {'drag': true};
+      await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall('state', state)),
+        null,
+      );
+      expect(registry.canRun(AppAction.closeWindow), isTrue);
+      expect(changes, 1);
+      registry.onChanged = null;
+    },
+  );
+
+  testWidgets(
+    'only what is at the corner keeps clear of the controls',
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    (tester) async {
+      final app = await AppTester.create(tester);
+      await app.createVault();
+      app.account = FakeAccount(
+        chats: [chat('a', name: 'Ben Brandt')],
+        messages: {
+          'a': [message('hello')],
+        },
+      );
+      await app.start();
+      await app.unlock();
+      await app.tap(find.text('Ben Brandt').first);
+
+      Rect title() => tester.getRect(find.byType(AppTitlePill));
+      final search = find.byType(AppSearchField);
+      expect(title().top, lessThan(macControls.bottom));
+      expect(
+        tester.getRect(find.byType(ActionButton).first).top,
+        greaterThanOrEqualTo(macControls.bottom),
+      );
+      expect(tester.getRect(search).top, greaterThan(macControls.bottom));
+
+      // Beside the controls and on their line, not below them.
+      tester.view.physicalSize = const Size(420, 520) * 2;
+      await app.settle();
+      final back = tester.getRect(find.byType(BackCorner));
+      expect(back.left, greaterThan(macControls.right));
+      expect(back.center.dy, macControls.center.dy);
+      expect(title().center.dy, macControls.center.dy);
+      expect(title().right, lessThanOrEqualTo(420));
     },
   );
 }

@@ -1,0 +1,16 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// GitHub Pages shows this one file for every wrong address, so it speaks both languages.
+import Leaf from '../components/Leaf.astro';
+import { href, textOf } from '../lib/site';
+const de = textOf('de').missing;
+const en = textOf('en').missing;
+---
+<Leaf lang="en" page={null} title={en.title} noindex scene="lost">
+  <p class="lede">{en.text}</p>
+  <a class="btn" href={href('home', 'en')}>{en.button}</a>
+  <div class="part" lang="de">
+    <h2>{de.title}</h2>
+    <div class="prose"><p>{de.text}</p><p><a class="go" href={href('home', 'de')}>{de.button}</a></p></div>
+  </div>
+</Leaf>

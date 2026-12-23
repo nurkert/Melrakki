@@ -5,6 +5,8 @@ import '../controls/app_pressable.dart';
 import '../input/app_text_input.dart' show isTouchPlatform;
 import '../theme/app_theme.dart';
 import '../tokens.g.dart';
+import '../window/app_window_frame.dart';
+import 'app_glass.dart';
 
 /// One question or notice on an otherwise empty screen: locked, set-up,
 /// sign-in, or the pane without an open conversation.
@@ -101,11 +103,26 @@ class AppPage extends StatelessWidget {
               ),
             ),
           ),
+          if (media.padding.top > 0 || leading != null)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              // Nothing scrolls behind the way back. The page begins below.
+              child: leading == null
+                  ? AppScrollEdge(covered: media.padding.top)
+                  : AppScrollEdge(covered: media.padding.top + 54, fade: 16),
+            ),
           if (leading != null)
-            PositionedDirectional(
-              start: media.padding.left + 14,
-              top: media.padding.top + 14,
-              child: leading!,
+            Positioned(
+              top: 0,
+              left: media.padding.left,
+              right: media.padding.right,
+              child: AppWindowRow(
+                padding: const EdgeInsetsDirectional.only(start: 14)
+                    .resolve(Directionality.of(context)),
+                child: leading!,
+              ),
             ),
         ],
       ),

@@ -34,6 +34,9 @@ extension ActionLabels on AppLocalizations {
     AppAction.toggleBrightness => actionToggleBrightness,
     AppAction.lock => actionLock,
     AppAction.openShortcuts => actionOpenShortcuts,
+    AppAction.closeWindow => actionCloseWindow,
+    AppAction.minimizeWindow => actionMinimizeWindow,
+    AppAction.toggleFullScreen => actionToggleFullScreen,
   };
 
   /// The keys of [combo] as they stand on a keyboard of this system.

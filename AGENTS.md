@@ -36,7 +36,7 @@ After a visible change, look at it: desktop and phone width, light and dark. If 
 - Dependencies point inward to `app_core`.
 - New source files start with `SPDX-License-Identifier: AGPL-3.0-or-later`. Dependencies must have a licence that fits; see section 9 of the plan.
 - Tests come with the change. Never weaken or skip a test to make it pass.
-- Everything in the repository is in English. Exceptions are translation files and the German sample content in the draft.
+- Everything in the repository is in English. Exceptions are translation files, the German sample content in the draft and the invented imprint for tests.
 
 ## Security
 
@@ -48,6 +48,7 @@ After a visible change, look at it: desktop and phone width, light and dark. If 
 - Nothing decrypted, and no key or token, goes into logs, crash reports, notifications or unencrypted files.
 - Mail, messages, links and bridge data are untrusted input.
 - This repository is public. No secrets, personal data, real messages or private server names, also not in tests and screenshots.
+- The imprint is fetched only while the official website is built. Never save or print its text or put it into a screenshot; tests use the invented pages in `site/tests/`.
 
 ## Checks
 
@@ -55,11 +56,13 @@ After a visible change, look at it: desktop and phone width, light and dark. If 
 python3 tool/check_rules.py    # design rules, name, links, private data; seconds
 sh tool/check_app.sh           # generated files, format, analysis, tests, coverage
 sh tool/check_draft.sh         # clicks through the draft in Chrome; about a minute
+(cd site && npm ci && npm test) # website: imprint rules, links, HTML, three browsers; about a minute
+python3 tool/check_npm_age.py  # after a change to the website's packages
 ```
 
 `sh tool/with_homeserver.sh sh tool/check_app.sh` adds the tests against a real Matrix server; it needs Docker. Use it after changes in `app_matrix`; CI always does.
 
-Run the first two before every commit, and the third after any change in `docs/design/`. All of them run on every pull request, and CI builds every platform.
+Run the first two before every commit, the third after any change in `docs/design/`, and the fourth after any change in `site/`, `tokens.json`, `brand/` or `brand.yaml`. The website tests need `npx playwright install` once. CI runs them on every pull request they concern, and builds every platform.
 
 Generated files are never edited by hand: `tool/generate_tokens.py` writes the design tokens, `tool/generate_icons.py` the icons, `tool/generate_brand.py` the name and permanent IDs, `tool/generate_headers.py` the section banners. Add new rules to the script where a script can check them.
 

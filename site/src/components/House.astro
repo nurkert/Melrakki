@@ -1,0 +1,17 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// A snowed-in house. Its door is centred at 59 of 216 units.
+interface Props { id?: string; light?: boolean; ground?: string }
+const { id, light = true, ground = 'var(--slope)' } = Astro.props;
+const pane = light ? 'var(--sun)' : 'var(--fur-deep)';
+---
+<svg class="house" id={id} viewBox="-180 -150 216 156" aria-hidden="true">
+  <rect x="-15" y="-146" width="30" height="60" rx="3" fill="var(--fur-deep)"/><rect x="-15" y="-146" width="13" height="60" rx="3" fill="var(--fur-soft)"/><rect x="-19" y="-150" width="38" height="10" rx="5" fill="var(--fur-white)"/>
+  <path fill="var(--fur-shade)" d="M-84 -66H24V4H-84Z"/>
+  <path fill="var(--fur-light)" d="M-162 4V-62L-122 -110L-80 -62V4Z"/>
+  <path fill="var(--fur-white)" stroke="var(--fur-white)" stroke-width="10" stroke-linejoin="round" d="M-122 -112H-14L28 -60H-80Z"/>
+  <path fill="none" stroke="var(--fur-soft)" stroke-width="10" stroke-linecap="round" d="M-171 -56L-124 -112"/>
+  <rect x="-136" y="-50" width="30" height="54" rx="4" fill="var(--scene-ink)"/>
+  <rect x="-62" y="-40" width="26" height="24" rx="3" fill={pane}/><rect x="-24" y="-40" width="26" height="24" rx="3" fill={pane}/>
+  <path fill={ground} d="M-164 -6C-120 -7.500 -40 -8 26 -6.500V6H-164Z"/><slot name="path" />
+</svg>

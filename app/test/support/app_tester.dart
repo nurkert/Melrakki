@@ -10,6 +10,7 @@ import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:app_vault/testing_vault.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -22,6 +23,7 @@ const testPassphrase = 'four invented test words';
 
 const phone = Size(390, 844);
 const desktop = Size(1280, 800);
+const macControls = Rect.fromLTRB(19, 19, 79, 33);
 
 /// The whole app with a real vault in a temporary folder and an invented
 /// account behind it.
@@ -72,6 +74,20 @@ final class AppTester {
   LockPolicy policy = LockPolicy.personal;
   ProviderContainer? container;
 
+  /// What the runner says about the window. The default on a Mac has the
+  /// system's three buttons in the corner, so every test runs around them.
+  Map<String, Object?>? window = defaultTargetPlatform == TargetPlatform.macOS
+      ? {
+          'drag': true,
+          'systemControls': [
+            macControls.left,
+            macControls.top,
+          ].followedBy([macControls.right, macControls.bottom]).toList(),
+        }
+      : null;
+  static const _window = MethodChannel('app/window');
+  final windowCalls = <MethodCall>[];
+
   AppController? get controller =>
       container?.read(appControllerProvider.notifier);
   AppPhase get phase => container!.read(appControllerProvider);
@@ -111,6 +127,18 @@ final class AppTester {
       ..platformBrightnessTestValue = brightness;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(_window, (
+      call,
+    ) async {
+      windowCalls.add(call);
+      return call.method == 'state' ? window : null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        _window,
+        null,
+      ),
+    );
     container = ProviderContainer(
       overrides: [
         environmentProvider.overrideWithValue(
@@ -144,7 +172,13 @@ final class AppTester {
         key: _boundary,
         child: UncontrolledProviderScope(
           container: container!,
-          child: App(locale: locale),
+          child: DefaultTextStyle(
+            // Without a font of its own, a text in a test is drawn as boxes.
+            style: Platform.environment['PICTURES'] == null
+                ? const TextStyle()
+                : _pictureStyle,
+            child: App(locale: locale),
+          ),
         ),
       ),
     );
@@ -208,16 +242,13 @@ final class AppTester {
     if (folder == null) return;
     final boundary =
         _boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    const style = TextStyle(fontFamily: _pictureFont);
     void repaint(RenderObject object) {
       object
         ..markNeedsPaint()
         ..visitChildren(repaint);
-      // Without a font of its own, a text in a test is drawn as boxes.
-      if (object is RenderParagraph) {
-        object.text = TextSpan(style: style, children: [object.text]);
-      } else if (object is RenderEditable) {
-        object.text = TextSpan(style: style, children: [?object.text]);
+      // Fields do not take the font from around them.
+      if (object is RenderEditable) {
+        object.text = TextSpan(style: _pictureStyle, children: [?object.text]);
       }
     }
 
@@ -252,3 +283,4 @@ Future<void> loadPictureFont() async {
 }
 
 const _pictureFont = 'picture';
+const _pictureStyle = TextStyle(fontFamily: _pictureFont);

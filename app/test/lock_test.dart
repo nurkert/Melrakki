@@ -266,6 +266,28 @@ void main() {
     expect(find.text('Ben Brandt'), findsOneWidget);
   });
 
+  testWidgets('is as dark as chosen from the next start on', (tester) async {
+    final app = await AppTester.create(tester);
+    await app.createVault();
+    app.account = oneChat();
+    await app.start();
+    await app.unlock();
+    await app.tap(find.bySemanticsLabel('Dark'));
+    bool isDark() => AppTheme.of(tester.element(find.byType(AppPage))).isDark;
+    await app.lock();
+    expect(isDark(), isTrue);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(app.controller!.vault.release);
+    app.container!.dispose();
+    await app.start();
+    expect(app.phase, isA<Locked>());
+    expect(isDark(), isTrue);
+
+    // Nothing but this one word lies outside the vault.
+    expect(File('${app.root.path}/brightness').readAsStringSync(), 'dark');
+  });
+
   testWidgets('opens the account again after a failure', (tester) async {
     final app = await AppTester.create(tester);
     await app.createVault();

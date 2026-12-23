@@ -1,6 +1,6 @@
 # <picture><source media="(prefers-color-scheme: dark)" srcset="brand/headers/design-dark.svg"><img src="brand/headers/design-light.svg" alt="Design system" width="830"></picture><rp>Design system</rp>
 
-**Single source:** `docs/design/tokens.json`. Colors, type sizes, radii, durations and springs live only there. The clickable draft reads the file directly, the app gets generated Dart code, the website gets CSS variables.
+**Single source:** `docs/design/tokens.json`. Colors, type sizes, radii, durations and springs live only there. The clickable draft reads the file directly, the app gets generated Dart code, the website gets CSS variables. The group `site` holds what only the website needs: its landscape, the lanes over it, and text sizes that grow with the window.
 
 ## Rules
 
@@ -36,6 +36,7 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - **Reactions:** `ReactionChip`, `ReactionPicker`, `MessageMenu`
 - **Input:** `TextField`, `SearchField`, `Composer`, `TextMenu`; later `ChannelButton`, `ReplyBar`
 - **Layers:** `Page` (one question on an empty screen, with a place for a picture), `Dialog`, `Notice` and its short form `NoticeLine`, `KeySheet`, `Fact`; later `Panel`, `Assistant`
+- **Window:** `WindowFrame`, `WindowColumn`, `WindowRow`, `WindowSpace`
 
 ## Conversation
 
@@ -74,8 +75,28 @@ Chat bubbles carry a trace of the lane color (8 % light, 10 % dark). Mail cards 
 | First opening of a chat | Lanes grow top down, nodes appear as the line passes (`grow`); text is readable at once | Final state |
 | Sending | A drop runs from the tab up its lane; the node appears on arrival; the lane swings briefly within that row | Final state |
 | Thread finished | Lane curves back into the main lane, its tab disappears | Final state |
-| Isolating a lane | Other lanes fade to 20 %, nothing moves | Same |
+| Looking at a lane (pointer rests, tab held) | Other lanes fade to 20 %, nothing moves | Same |
+| Showing only one lane, hiding a lane | Its messages fade, then the rows close up around the message in the middle; back the same way | Cross-fade |
 | Switching the reply tab | Line widths swap | Final state |
+
+## Window frame
+
+There is no title bar. Content reaches the top edge and the window's controls float in the app's own top area. The system still knows the title.
+
+| System | Controls |
+|---|---|
+| macOS | The real ones. The system draws and places them, never the app |
+| Linux | Circles of 28, centred 36 from both edges. Side, order and selection follow the desktop; a tiling desktop gets none |
+| Windows | Areas of 46 x 48 in the upper right corner; close turns red under the pointer |
+
+- `WindowFrame` surrounds the whole app once, also the lock screen, and adds the controls to the safe area. Screens never ask for the platform.
+- Columns side by side are each a `WindowColumn`, so only the one below the controls makes room.
+- A row beside the controls is a `WindowRow`. It stands on their line: 26 below the edge on macOS, where the system decides, 24 on Windows, 36 on Linux and wherever nothing is beside it. Where the line is tight, the row is at most 44 high.
+- The controls are translucent and hide nothing. What scrolls below them fades out completely down to `WindowSpace.bottom`.
+- In a window that fills the screen the outer control reacts up to the corner.
+- The upper 60 move the window wherever nothing else reacts. Whatever reacts there must change the pointer's shape; that is how the frame recognises it.
+- Behind another window the controls lose their ground until the pointer comes. High contrast gives them an edge.
+- The smallest window is 420 x 520.
 
 ## Keyboard
 

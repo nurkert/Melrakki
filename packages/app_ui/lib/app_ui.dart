@@ -31,3 +31,5 @@ export 'src/theme/app_theme.dart';
 export 'src/timeline/app_bubble.dart';
 export 'src/timeline/app_timeline_view.dart';
 export 'src/tokens.g.dart';
+export 'src/window/app_window_frame.dart';
+export 'src/window/app_window_state.dart';

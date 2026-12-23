@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Checks the rules in AGENTS.md that a script can check. Standard library only."""
+import html
 import json
 import re
 import subprocess
@@ -14,6 +15,21 @@ RAW_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\([^)]
 BRANDED = {
     "app/lib/src/brand.g.dart", "app/ios/Flutter/Brand.xcconfig", "app/macos/Runner/Configs/Brand.xcconfig",
     "app/linux/brand.cmake", "app/windows/runner/brand.h", "app/android/brand.properties"}
+# What an imprint looks like. The maintainer's address must never get into the repository, so the common
+# German forms of a postal address or legal notice are refused. This is a net, not a guarantee: a street
+# without a usual ending, such as "Am Hang 5", passes. Only plainly invented addresses are allowed.
+ADDRESS = re.compile(
+    r"\b(?:[A-ZÄÖÜ][\wäöüß-]*(?:stra(?:ß|ss)e|str\.|weg|allee|gasse|platz|ring|damm|ufer|chaussee)"
+    r"|Stra(?:ß|ss)e|Str\.|Weg|Allee|Gasse|Platz|Ring|Damm|Ufer|Chaussee)\s+\d{1,4}\s?[a-z]?(?![\w.])"
+    r"|\b(?:D-)?\d{5}[ \u00a0]+(?:[A-ZÄÖÜ][a-zäöüß]{2,}|[A-ZÄÖÜ]{3,}|St\.\s*[A-ZÄÖÜ])")
+TAG = re.compile(r"</?[a-zA-Z][^<>]*>")
+# Disguises that must be caught; checked on every run.
+DISGUISED = ("Hauptstraße 5", "Hauptstra&szlig;e 5", "Hauptstraße&#32;5", "Hauptstraße <b>5</b>", "99999<br>Neustadt",
+             "<span>99999</span> <span>Neustadt</span>", "99999&nbsp;Neustadt", "99999 St. Neustadt", "99999 NEUSTADT",
+             '<p title="Hauptstraße 5">')
+NOTICE = re.compile(r"Angaben\s+gemäß\s+§|Verantwortlich\s+(?:für\s+den\s+Inhalt|i\.\s?S\.\s?d\.)|§\s*\d+\s+(?:Abs\.\s*\d+\s+)?(?:TMG|DDG|MStV|RStV)", re.I)
+INVENTED_IMPRINT = "site/tests/"
+INVENTED = re.compile(r"Musterstraße \d+|12345 Musterstadt|Platz 42")  # the last one is a seat on a train
 errors = []
 
 
@@ -96,9 +112,16 @@ def check_tokens():
     light, dark = tokens["light"], tokens["dark"]
     for key in dark.keys() - light.keys():
         fail(path, 0, f"dark token {key} has no light value")
+    site = tokens["site"]
+    for key in site["dark"].keys() - site["light"].keys():
+        fail(path, 0, f"dark token {key} has no light value")
+    if both := light.keys() & site["light"].keys() | tokens["type"]["sizes"].keys() & site["type"].keys():
+        fail(path, 0, f"defined twice: {', '.join(sorted(both))}")
+    light = {**light, **site["light"]}
+    dark = {**dark, **site["dark"]}
     for mode, values in (("light", light), ("dark", {**light, **dark})):
         for text in ("ink", "mut", "warn"):
-            for ground in ("bg", "base", "card", "pane", "them"):
+            for ground in ("bg", "base", "card", "pane", "them", "ground", "paper", "sky", "slope"):
                 a, b = values[text], values[ground]
                 if not (a.startswith("#") and b.startswith("#")):
                     continue
@@ -128,7 +151,7 @@ def check_tokens():
 def check_name(path, text):
     if PRODUCT_NAMES.search(path):
         fail(path, 0, "product name in a file or folder name")
-    free = path.endswith((".md", ".arb")) or path.startswith(("docs/", "brand/", "website/")) or path in (
+    free = path.endswith((".md", ".arb")) or path.startswith(("docs/", "brand/")) or path in (
         "brand.yaml", "LICENSE", "tool/check_rules.py") or path in BRANDED
     if not free:
         for m in PRODUCT_NAMES.finditer(text):
@@ -136,7 +159,7 @@ def check_name(path, text):
 
 
 def check_license(path, text):
-    if path.endswith((".dart", ".py", ".sh", ".js", ".mjs", ".css", ".rs", ".go")) \
+    if path.endswith((".dart", ".py", ".sh", ".js", ".mjs", ".ts", ".astro", ".css", ".rs", ".go")) \
             and "SPDX-License-Identifier: AGPL-3.0-or-later" not in "\n".join(text.split("\n")[:3]):
         fail(path, 1, "license header missing")
 
@@ -153,6 +176,39 @@ def check_private(path, text):
             fail(path, line_of(text, m.start()), f"{what} in a public repository")
 
 
+def check_imprint(path, text):
+    """No postal address, no legal notice and no built page, whatever the file is called."""
+    if path.startswith(("site/dist/", "site/test-results/", "site/.astro/", "site/node_modules/")):
+        fail(path, 0, "built files of the website stay out of the repository; they may contain the imprint")
+    if path == "tool/check_rules.py" or path.endswith(("package-lock.json", "pubspec.lock")):
+        return
+    addresses, notices = imprint_lines(text)
+    for line in addresses:
+        fail(path, line, "looks like a postal address; the imprint is only fetched while building")
+    if not path.startswith(INVENTED_IMPRINT):
+        for line in notices:
+            fail(path, line, "looks like an imprint; its text is only fetched while building")
+
+
+def imprint_lines(text):
+    """Lines with an address and lines with a legal notice, also behind tags and entities."""
+    # Line by line, so that an entity for a line break does not shift the numbers.
+    plain = "\n".join(html.unescape(line).replace("\n", " ") for line in text.split("\n"))
+    bare = TAG.sub(lambda tag: " " + "\n" * tag[0].count("\n"), text)
+    bare = "\n".join(html.unescape(line).replace("\n", " ") for line in bare.split("\n"))
+    addresses, notices = set(), set()
+    for version in (plain, bare):
+        addresses |= {line_of(version, m.start()) for m in ADDRESS.finditer(version) if not INVENTED.fullmatch(" ".join(m[0].split()))}
+        notices |= {line_of(version, m.start()) for m in NOTICE.finditer(version)}
+    return sorted(addresses), sorted(notices)
+
+
+def check_site(path, text):
+    """The website takes its colours from the tokens, also in drawings and scripts."""
+    for m in RAW_COLOR.finditer(text):
+        fail(path, line_of(text, m.start()), f"raw colour {m[0]}; use a token")
+
+
 def check_links(path, text):
     for m in re.finditer(r"\]\(([^)#\s]+)[^)]*\)|(?:src|srcset)=\"([^\"]+)\"", text):
         target = m[1] or m[2]
@@ -161,6 +217,9 @@ def check_links(path, text):
 
 
 def main():
+    for sample in DISGUISED:
+        if not imprint_lines(sample)[0]:
+            fail("tool/check_rules.py", 0, f"does not catch the invented address {sample!r}")
     for path in tracked():
         if path.startswith("third_party/matrix/"):
             continue  # published code, compared with its source by tool/vendor.py
@@ -170,6 +229,9 @@ def main():
             continue
         check_private(path, text)
         check_license(path, text)
+        check_imprint(path, text)
+        if path.startswith("site/src/") and not path.endswith(".css"):
+            check_site(path, text)
         if path.endswith(".css"):
             check_css(path, text)
         elif path.endswith(".dart"):

@@ -12,6 +12,7 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 | Vault key | Only wrapped, in the key slots |
 | Who talks to whom, and when | Vault; also known to the homeserver, bridges and mail servers |
 | People, rules, topics | Vault; synced only in encrypted form |
+| Copy of the system address book, if the user allows it | Vault of this device; never synced |
 | Trust in updates | Signing keys, kept outside the repository |
 
 ## Who attacks, and what they can do
@@ -50,6 +51,7 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 | T15 | Poisoned dependency or build | A10 | Exact versions, 14 days waiting time, actions pinned to commits, vulnerability scan, also of the Rust packages in the Matrix encryption library, with every exception explained and limited in time; one fixed Rust version; no release secrets in pull requests. Gap: the build tool of that library resolves a few packages of its own at build time. They are scanned, but only after they ran, and not held back for 14 days | CI checks; SBOM and provenance per release | 0, 6 |
 | T16 | Malicious update | A10, A5 | Signed packages, separate keys, manual approval of releases | A wrongly signed package is refused | 5, 6 |
 | T17 | Prompt injection into classifiers or the later companion | A8 | Message text is data only; results are suggestions, sending needs a click | Hostile sample mails | 4 |
+| T18 | The address book leaves the device, or helps a forger to look known | A6, A7, A8 | Off by default, read only, never uploaded or synced; a number is looked up at a service only one by one after a tap; an entry never replaces the check of the sender | Search for contact data in all requests, logs and synced data; forged mail from a known address | 2, 4 |
 
 ## What we do not protect against
 
