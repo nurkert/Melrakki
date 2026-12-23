@@ -92,3 +92,29 @@ There is no title bar. Content reaches the top edge and the window's controls fl
 ## Reacting
 
 Mouse: toolbar next to the message, or right click. Touch: long press. Double click adds a heart. Keyboard: focus the message, press Enter. The chosen emoji flies to its place. Where a service has no reactions, such as email, the control does not appear.
+
+## Touch
+
+A gesture is a shortcut, never the only way: each has a visible control or a menu entry, a command in the action registry and an action for screen readers.
+
+| Gesture | Where | What happens |
+|---|---|---|
+| Swipe from the leading edge | Every screen that lies on another, dialogs with several pages | Back. The page follows the finger and the one below comes into view. Letting go decides by where the movement is heading, and it can be caught again at any time |
+| System back | Android | The same step back, with the preview the system draws |
+| Swipe a message towards the middle | Conversation | Reply. The message follows with resistance; a tick marks the point from which it counts |
+| Swipe a row | Chat list | One action per side, by default read or unread, and mute. The colour field shows symbol and name; undo follows |
+| Long press | Message, chat, lane tab | Menu, or the look at one lane |
+| Pull down | Sheets | Closes them, with the speed of the finger |
+| Drag the conversation down | Keyboard is open | The keyboard goes with the finger |
+| Tap the status bar | iPhone, iPad | To the top |
+| Pinch, double tap, pull away | Pictures | Zoom, and close back into the message |
+
+- **Leading** means right in languages that run from right to left.
+- The edge belongs to going back. Everything that moves sideways, such as the lane tabs, starts beside it.
+- A direction is settled after a few pixels; scrolling always wins over a doubtful swipe.
+- Nothing is deleted or sent by a swipe alone. Unsaved input is kept, not asked about.
+- On the lock screen, and while the vault closes, no swipe leads back to content.
+- Haptics mark one point per gesture, the one from which it counts, and follow the system's setting.
+- Reduced motion: the page still follows the finger, the rest is a short cross-fade.
+- Touch targets are at least 44 x 44, also where the picture is smaller.
+- On touch screens of Linux and Windows the same gestures work; a trackpad goes back with two fingers.
