@@ -1,4 +1,4 @@
-# Product
+# <picture><source media="(prefers-color-scheme: dark)" srcset="brand/headers/product-dark.svg"><img src="brand/headers/product-light.svg" alt="Product" width="830"></picture><rp>Product</rp>
 
 <!-- impeccable:product-schema 1 -->
 
