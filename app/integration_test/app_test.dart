@@ -552,8 +552,11 @@ final class _App {
   Future<void> scrollTo(Finder message, double by) => waitForValue(() {
     if (message.evaluate().isNotEmpty) return true;
     final center = tester.getCenter(find.byType(AppTimelineView));
-    tester.binding.handlePointerEvent(
+    // Without the source it counts as a mouse of the system, which a test does
+    // not let through.
+    tester.binding.handlePointerEventForSource(
       PointerScrollEvent(position: center, scrollDelta: Offset(0, by)),
+      source: TestBindingEventSource.test,
     );
     return null;
   });
