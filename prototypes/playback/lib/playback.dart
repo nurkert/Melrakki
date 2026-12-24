@@ -63,9 +63,6 @@ final class MediaPlayer extends ChangeNotifier {
   /// Pictures handed to Flutter so far.
   int frames = 0;
   int bytesRead = 0;
-
-  /// How often the system's player had to be started a second time.
-  int restarts = 0;
   Timer? _waiting;
 
   void _wait() {
@@ -140,8 +137,6 @@ final class MediaPlayer extends ChangeNotifier {
         if (player.state == MediaState.loading) player.state = MediaState.ready;
       case 'frame':
         player.frames = arguments['count']! as int;
-      case 'restarted':
-        player.restarts++;
       case 'ended':
         player.state = MediaState.ended;
       case 'failed':

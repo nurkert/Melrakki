@@ -63,9 +63,8 @@ public final class PlaybackPlugin: NSObject, FlutterPlugin {
 /// `copyPixelBuffer`, which Flutter calls on its raster thread.
 private final class Player: NSObject, FlutterTexture, AVAssetResourceLoaderDelegate {
   /// Answered at a time, so a long video never lies in memory as a whole. With
-  /// pieces of 256 KB, AVFoundation lost the second one in about one of 600
-  /// starts and asked again only after nine seconds, or never. Sound therefore
-  /// has to fit into one piece.
+  /// pieces of 256 KB, AVFoundation sometimes asked for the second one only
+  /// after nine seconds. Sound therefore has to fit into one piece.
   private static let chunk = 4 * 1024 * 1024
   private static let types = [
     "audio/ogg": "org.xiph.ogg-audio", "audio/mp4": "com.apple.m4a-audio",
@@ -81,15 +80,14 @@ private final class Player: NSObject, FlutterTexture, AVAssetResourceLoaderDeleg
   private let type: String
   private let channel: FlutterMethodChannel
   private let textures: FlutterTextureRegistry
-  private let item: AVPlayerItem
-  private let player: AVPlayer
+  private var item: AVPlayerItem!
+  private let player = AVPlayer()
   private let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
     kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
     kCVPixelBufferMetalCompatibilityKey as String: true,
     kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
   ])
   private var rate: Float = 1
-  private var wanted = false
   private var frames = 0
   private var timer: Timer?
   private var observations: [NSKeyValueObservation] = []
@@ -109,10 +107,11 @@ private final class Player: NSObject, FlutterTexture, AVAssetResourceLoaderDeleg
     let asset = AVURLAsset(
       url: URL(string: "vault://media/\(id)")!,
       options: [AVURLAssetPreferPreciseDurationAndTimingKey: type.hasPrefix("audio/")])
-    item = AVPlayerItem(asset: asset)
-    player = AVPlayer(playerItem: item)
     super.init()
+    // Before anything can load: otherwise about one of a thousand files fails
+    // with "unsupported URL".
     asset.resourceLoader.setDelegate(self, queue: .main)
+    item = AVPlayerItem(asset: asset)
     item.audioTimePitchAlgorithm = .timeDomain
     if silent {
       player.volume = 0
@@ -125,6 +124,7 @@ private final class Player: NSObject, FlutterTexture, AVAssetResourceLoaderDeleg
         DispatchQueue.main.async { self?.statusChanged(item.status) }
       }
     ]
+    player.replaceCurrentItem(with: item)
     let center = NotificationCenter.default
     center.addObserver(
       self, selector: #selector(ended), name: .AVPlayerItemDidPlayToEndTime, object: item)
@@ -134,38 +134,12 @@ private final class Player: NSObject, FlutterTexture, AVAssetResourceLoaderDeleg
 
   var position: Int { milliseconds(player.currentTime()) }
 
-  // A speed set before the item is ready is sometimes forgotten, so it waits.
-  func play() {
-    wanted = true
-    if item.status == .readyToPlay { start() }
-  }
-
-  func pause() {
-    wanted = false
-    player.pause()
-  }
-
-  private func start() {
-    player.rate = rate
-    let from = player.currentTime()
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-      guard let self, self.wanted else { return }
-      let now = self.player.currentTime()
-      if now.seconds - from.seconds < 0.1 {
-        print("RESULT STUCK now", now, "from", from, "rate", self.player.rate, "control", self.player.timeControlStatus.rawValue, "why", self.player.reasonForWaitingToPlay?.rawValue ?? "-", "keepup", self.item.isPlaybackLikelyToKeepUp, "empty", self.item.isPlaybackBufferEmpty, "loaded", self.item.loadedTimeRanges, "timebase", self.item.timebase.map { CMTimebaseGetRate($0) } ?? -1, "error", self.player.error as Any, self.item.errorLog() as Any)
-        fflush(stdout)
-      }
-      guard now.seconds - from.seconds < 0.1 else { return }
-      self.send("restarted")
-      self.player.rate = 0
-      self.player.seek(to: from, toleranceBefore: .zero, toleranceAfter: .zero)
-      self.start()
-    }
-  }
+  func play() { player.rate = rate }
+  func pause() { player.pause() }
 
   func setRate(_ value: Float) {
     rate = value
-    if wanted, item.status == .readyToPlay { player.rate = value }
+    if player.rate != 0 { player.rate = value }
   }
 
   func seek(milliseconds: Int, done: @escaping () -> Void) {
@@ -179,7 +153,6 @@ private final class Player: NSObject, FlutterTexture, AVAssetResourceLoaderDeleg
   }
 
   func close() {
-    wanted = false
     timer?.invalidate()
     observations = []
     NotificationCenter.default.removeObserver(self)
@@ -198,7 +171,6 @@ private final class Player: NSObject, FlutterTexture, AVAssetResourceLoaderDeleg
   private func statusChanged(_ status: AVPlayerItem.Status) {
     if status == .failed { return failed() }
     guard status == .readyToPlay else { return }
-    if wanted { start() }
     let size = item.presentationSize
     send(
       "ready",
@@ -230,17 +202,8 @@ private final class Player: NSObject, FlutterTexture, AVAssetResourceLoaderDeleg
     return picture.map(Unmanaged.passRetained)
   }
 
-  @objc private func ended() { stopped("ended") }
-  @objc private func failed() { stopped("failed") }
-
-  private func stopped(_ how: String) {
-    print("RESULT STOPPED", how, "status", item.status.rawValue, "error", item.error as Any, "player", player.status.rawValue, player.error as Any, "now", player.currentTime().seconds)
-    fflush(stdout)
-    DispatchQueue.main.async {
-      self.wanted = false
-      self.send(how)
-    }
-  }
+  @objc private func ended() { DispatchQueue.main.async { self.send("ended") } }
+  @objc private func failed() { DispatchQueue.main.async { self.send("failed") } }
 
   func resourceLoader(
     _ loader: AVAssetResourceLoader,

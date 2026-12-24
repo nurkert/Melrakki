@@ -164,7 +164,7 @@ Future<void> startsRun(int rounds) async {
       all.add(time);
       if (time > 500) {
         result(
-          'slow: round $round $name ${player.state.name} read=${player.bytesRead} of ${source.length} opened=$opened asked=$asked ready=$ready playing=$time restarts=${player.restarts}',
+          'slow: round $round $name ${player.state.name} read=${player.bytesRead} of ${source.length} opened=$opened asked=$asked ready=$ready playing=$time',
         );
       }
       await close(player);

@@ -57,7 +57,7 @@ No published Flutter package plays from a callback and keeps everything in memor
 | just_audio 0.10.6 | Serves its own sources through an HTTP server on a local port |
 | video_player 2.14.1 | No own source |
 | fvp 0.41.0 | Built on an SDK whose source we did not find |
-| flutter_soloud 5.6.1 | Sound only. From memory it writes AAC to a temporary file on Linux and Android, by its source. @@SOLOUD |
+| flutter_soloud 5.6.1 | Sound only. From memory it writes AAC to a temporary file on Linux and Android, by its source. Version 5.5.2, tried on macOS, started all five sound files from memory in about 42 ms, survived 300 damaged files and adds 6.3 MB for two processors. It is the fallback for sound on macOS |
 
 libmpv itself, through `stream_cb`, was tried as well: it plays every format including WebM and survived 300 damaged files. It adds about 20 MB for one processor, over the limit of 15, and brings FFmpeg, whose fixes we would have to ship. It stays the fallback.
 
@@ -93,60 +93,65 @@ As of 2026-12-24. The Flutter part is our own code.
 
 | # | Criterion | macOS | Linux |
 |---|---|---|---|
-| 1 | Nothing leaves memory | **pass** | @@L1 |
+| 1 | Nothing leaves memory | **pass** | **pass**, by `strace` |
 | 2 | Source | **pass**, a 456 MB video in ranges | **pass** |
 | 3 | Sound formats | **pass** on macOS 27; before 15.4 only through WAV | **pass**; ADTS reports no length |
 | 4 | Video formats | **fails for WebM**; H.264 with the index at either end and HEVC pass | **pass**, all of them |
 | 5 | Recording | **pass** | library not run there |
-| 6 | Speed | **pass** | @@L6 |
-| 7 | Seeking | time passes; **position fails for MP3** | @@L7 |
+| 6 | Speed | **pass** | **pass** |
+| 7 | Seeking | **pass** | sound and H.264 pass; **HEVC misses it slightly**, 0.31 s with software decoding |
 | 8 | Changing the chat | **pass**: the player belongs to no widget, sound was measured without one | same |
-| 9 | Waveform | **pass**, 98 ms | not run |
+| 9 | Waveform | **pass**, 102 ms | not run |
 | 10 | Start | **pass** | **pass** |
-| 11 | Load | **pass** | not measured |
+| 11 | Load | **pass** | processor not measured; **memory over the limit**, see below |
 | 12 | Package size | **pass**, 0.6 MB plus a small plugin | **pass**, players come from the system |
 | 13 | Platforms | runs | runs. Android and iOS build; **Windows open** |
 | 14 | Licence | **pass** | **pass** |
 | 15 | Maintenance | **pass** except opusfile, see above | same |
-| 16 | Broken files | **pass** | @@L16 |
+| 16 | Broken files | **pass** | **pass**, through a time limit of our own |
 | 17 | macOS sandbox | **pass** | |
 
 ### Numbers
 
 | Measured | macOS | Linux container |
 |---|---|---|
-| Start, sound, median | 125 to 131 ms; the first one after the launch 211 to 223 ms | 17 to 58 ms |
-| Start, video, median | 224 to 240 ms | 73 to 90 ms |
-| Seek, sound, median | 127 to 139 ms, at most 156 | 5 to 15 ms |
-| Seek, video, median | 176 to 228 ms, at most 243 | H.264 264 to 300 ms, at most 394; HEVC 311, at most 486; VP9 113 |
-| Position after 24 seeks | Ogg within 0.07 s, M4A within 0.08 s, **MP3 up to 0.26 s off, 12 of 24 over 0.1 s** | @@LSEEK |
-| Speed 1, 1.5, 2 | 1.000, 1.500, 2.000; 440 Hz within 0.01 % | 0.999, 1.499, 1.999; @@LPITCH |
+| Start, sound, median | 116 to 131 ms; the first one after the launch up to 255 ms | 17 to 58 ms |
+| Start, video, median | 220 to 240 ms | 73 to 90 ms |
+| Seek, sound, median | 125 to 139 ms, at most 156 | 5 to 15 ms |
+| Seek, video, median | 172 to 228 ms, at most 268 | H.264 264 to 300 ms, at most 394; HEVC 311, at most 486; VP9 113 |
+| Position after 24 seeks | Ogg within 0.07 s, M4A within 0.08 s, MP3 within 0.06 s | Ogg and M4A within 0.01 s, MP3 within 0.04 s |
+| Speed 1, 1.5, 2 | 1.000, 1.500, 2.000; 440 Hz within 0.01 % | 0.999, 1.499, 1.999; 440 Hz within 0.02 % |
 | Load | voice 0.6 % of a core, 1080p 5 % plus 2 % in the system's decoder | not measured |
-| Memory, 456 MB video for two minutes | from 97 to at most 152 MB, 127 MB read | not measured |
-| Damaged files | 270: no crash, no hang | @@LBROKEN |
+| Memory, 456 MB video | one minute: from 95 to at most 164 MB, 160 MB read; no growth after the first 15 s | 40 s: from 241 to at most 411 MB, 33 MB read; no growth after the first 15 s |
+| Damaged files | 270: no crash, slowest answer 0.7 s | 270: no crash, slowest answer 4.1 s; 7 WebM files were given up by our time limit |
 
 macOS mixes all sound in `coreaudiod`, which used 8 to 11 % of a core for all programs together; our part of it is unknown and not counted. The Linux times come from a container without a sound card and must not be compared with the Mac.
 
-**Recording and Opus**, on the Mac: one minute of samples becomes 189 KB of Ogg/Opus, mono, in 0.25 s from 24 kHz and 0.75 s from 48 kHz. FFmpeg reads it without a warning at 60.0065 s, and AVPlayer plays it. The waveform of one minute takes 98 ms on an isolate. Of 3,000 damaged files 1,486 were read and 1,514 refused, the slowest in 94 ms.
+**Recording and Opus**, on the Mac: one minute of samples becomes 189 KB of Ogg/Opus, mono, in 0.25 s from 24 kHz and 0.2 to 0.75 s from 48 kHz. FFmpeg reads it without a warning at 60.0065 s, and AVPlayer plays it. The waveform of one minute takes 98 to 102 ms on an isolate. Of 3,000 damaged files 1,486 were read and 1,514 refused, the slowest in 246 ms.
 
-@@WAV
+The route for systems without Ogg, samples with a WAV header in memory, plays on macOS 27 with the right length.
+
+In the position test, the first 0.1 s after a jump into MP3 (macOS) and M4A (Linux) is distorted and cannot tell the position; the numbers there come from the sound right after it.
 
 ### How "no file, no port" was checked
 
-- **macOS:** the app has no network right. Its open files and sockets were read several times a second (234 to 913 looks per run): never a socket, and no file except the masked test media, a window state file and Metal's caches. Then its container, the user's temporary and cache folders and `/private/tmp` were searched for pieces of the media: nothing. Two files planted on purpose were found every time, so the search works.
+- **macOS:** the app has no network right. Its open files and sockets were read several times a second (165 to 913 looks per run): never a socket, and no file except the masked test media, a window state file and Metal's caches. Then its container, the user's temporary and cache folders and `/private/tmp` were searched for pieces of the media: nothing. Two files planted on purpose were found every time, so the search works.
 - **Not covered on macOS:** a file that lives for less than the time between two looks, and swap, which macOS encrypts.
-- **Linux:** @@LSTRACE
+- **Linux:** `strace` watched the calls that open a file or a socket, for Ogg, M4A, H.264, WebM and the 456 MB video. No port was bound, nobody listened, and the only connections were the local sockets of the window system and the session bus. Written were only the shader cache of the graphics driver and `orcexec` files, machine code that GStreamer's ORC library makes for itself. No changed file held content of the media; a file planted on purpose was found every time. The two memory files per run also appear in a program that plays nothing.
 
 ## Faults found on the way
 
-- **Apple, rare slow start:** with pieces of 256 KB, about one in 600 voice messages started only after 9 s, because AVFoundation lost the second piece and asked again. Now a piece is 4 MB, so a voice message fits into one. @@CHUNK
+- **Apple, our race:** 11 of 12,600 starts failed at once. The error, caught in one of them, was "unsupported URL": the player got the item before our loader was attached, and rejected the unknown address. Now the loader comes first. After that, 3,600 starts had no failure and the slowest took 226 ms.
+- **Apple, a lost piece:** with pieces of 256 KB, a few starts took 9 s, because AVFoundation asked for the second piece only then. Now a piece is 4 MB, so a voice message fits into one, and it was not seen again. For video this cause is not removed.
 - **Linux, exact amounts:** the MP4 reader hangs or fails unless `appsrc` gets exactly as many bytes as it asked for.
 - **Linux, a hang with a damaged WebM:** GStreamer reads the file inside a seek. On the main thread that waits for itself, because the bytes come from there. All such calls now run on a thread of their own.
+- **Files that never load:** some damaged WebM files leave GStreamer waiting for ever. A file now counts as failed when the player is neither ready nor reading for 4 s, on every platform.
 
 ## What the next stage must know
 
 - **Limit for samples in memory:** mono WAV needs 5.8 MB per minute, stereo 11.5. A voice message of 15 minutes, Element's limit, needs 86 MB. Above that the app should decode in ranges.
-- **MP3:** seeking may be off by up to 0.3 s. That is acceptable for music files; voice messages are never MP3.
+- **Memory on Linux:** a 1080p video adds about 170 MB in the container, with decoding in software, against a limit of 150. Measure again with a graphics card before changing anything.
+- **Failures must be visible:** the app shows that a file cannot be played, with a second try and with saving.
 - **Test on every platform:** a wrong answer of the callback shows only as a hang. The damaged files belong into the automatic tests.
 - **Signal:** the bridge converts Ogg to AAC itself and needs `ffmpeg` on the server for it. This belongs into the server setup.
 - **Android:** the size of the whole test app is 14.2 MB for one processor; the share of Media3 was not separated.
@@ -160,6 +165,7 @@ macOS mixes all sound in `coreaudiod`, which used 8 to 11 % of a core for all pr
 - Real phones, an Intel Mac, Linux on x86-64, Linux with a real sound or graphics card.
 - **macOS 12 to 15.3 and iOS 15 to 18.3.** That they lack Ogg/Opus is taken from WebKit's release notes; the WAV route was tried on macOS 27 only.
 - **A real microphone.** `record` was read, not run: permission, interruption by a call, Bluetooth headsets and echo are open.
+- `flutter_soloud` on Linux: it does not start without a sound device, so its temporary file is known from its source only.
 - Audible sound: everything was muted, and nobody listened.
 - Real voice messages from Element, WhatsApp or Signal; the files imitate their settings.
 - Calls through the app's real encrypted storage; the prototype's source hides its bytes only with a fixed pattern.
