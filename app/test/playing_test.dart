@@ -287,7 +287,7 @@ void main() {
       expect(find.byType(AppPlayingBar), findsOneWidget);
       expect(sound.calls.last, 'play');
       await sound.playTo(const Duration(seconds: 3));
-      expect(find.text('Voice message · 0:03 / 0:42'), findsOneWidget);
+      expect(find.text('0:03 / 0:42 · Harz in January'), findsOneWidget);
       await app.tap(labelled('Pause'));
       expect(sound.calls.last, 'pause');
       await app.tap(

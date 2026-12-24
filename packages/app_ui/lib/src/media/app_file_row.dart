@@ -110,7 +110,7 @@ class AppFileRow extends StatelessWidget {
                 ),
               ),
               Text(text, style: theme.text(AppTextSizes.small, color: muted)),
-              if (warning case final warning?)
+              if (warning case final warning? when play == null)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: AppWarningLine(warning, onAccent: onAccent),
@@ -129,11 +129,19 @@ class AppFileRow extends StatelessWidget {
         ],
       ],
     );
-    if (track == null) return row;
+    if (track == null && play == null) return row;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
-      children: [row, track!],
+      children: [
+        row,
+        if (warning case final warning? when play != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: AppWarningLine(warning, onAccent: onAccent),
+          ),
+        ?track,
+      ],
     );
   }
 }

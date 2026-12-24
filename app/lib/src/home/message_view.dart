@@ -365,7 +365,10 @@ class MessageView extends ConsumerWidget {
             spokenActions: {
               if (canReply) texts.actionReply: () => actions.reply(message),
               if (file != null && !isAlbum)
-                texts.attachmentOpen: () => actions.openAttachment(message),
+                (file.kind == AttachmentKind.video
+                    ? texts.playPlay
+                    : texts.attachmentOpen): () =>
+                    actions.openAttachment(message),
               if (quoted != null)
                 texts.actionShowAnswered: () => actions.showAnswered(message),
               if (edit != null)

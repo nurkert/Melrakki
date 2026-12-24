@@ -31,6 +31,7 @@ class VoiceField extends ConsumerStatefulWidget {
     required this.controller,
     required this.canRecord,
     required this.isEditing,
+    required this.onBegin,
     required this.onSay,
     required this.onSent,
     required this.onDone,
@@ -43,6 +44,9 @@ class VoiceField extends ConsumerStatefulWidget {
 
   /// The field is needed for a message that is there already.
   final bool isEditing;
+
+  /// Whatever was said before is over.
+  final VoidCallback onBegin;
 
   /// A word above the field, with a way back or on.
   final void Function(
@@ -107,6 +111,7 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
 
   void _start({required bool isHeld}) {
     if (!widget.canRecord || widget.isEditing) return;
+    widget.onBegin();
     unawaited(_recording.start(_chatId, isHeld: isHeld));
     if (!isHeld) _toPanel();
   }

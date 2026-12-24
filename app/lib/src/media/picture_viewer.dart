@@ -724,9 +724,6 @@ class _LargePictureState extends ConsumerState<_LargePicture> {
           : math.min(pixels.longestSide.ceil(), _longest);
       _open(full, AttachmentPart.full, math.max(1, longest));
     }
-    if (widget.player case final player? when player.hasPicture) {
-      return Center(child: MediaPicture(player));
-    }
     final large = _large;
     Widget draw(ui.Image? image) => AppPicture(
       image: image,
@@ -746,6 +743,18 @@ class _LargePictureState extends ConsumerState<_LargePicture> {
           AppPicture(image: large.image, isCut: false, hasGround: false),
       ],
     );
+    if (widget.player case final player? when player.hasPicture) {
+      final claimed = claimedSize(content)?.aspectRatio ?? 0;
+      final fits = (claimed / player.size.aspectRatio - 1).abs() < 0.02;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          // Until the first picture of the film is drawn.
+          if (fits) still,
+          Center(child: MediaPicture(player)),
+        ],
+      );
+    }
     final plays =
         large != null &&
         large.isMoving &&

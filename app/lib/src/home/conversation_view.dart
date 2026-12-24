@@ -1767,6 +1767,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
               controller: _voice,
               canRecord: _canAttach(view),
               isEditing: isEdit,
+              onBegin: () => _say(null),
               onSay: (text, {undo, way}) => _say(
                 text,
                 undo: undo == null

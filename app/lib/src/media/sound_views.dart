@@ -357,7 +357,7 @@ class _SoundViewState extends ConsumerState<SoundView> with ShowsSound {
             ? theme.colors.quoteOnAccent
             : theme.colors.quoteTheirs,
       ),
-      track: now == null && place == null
+      track: problem != null || now == null && place == null
           ? null
           : ValueListenableBuilder(
               valueListenable: now == null
@@ -435,14 +435,23 @@ class PlayingBar extends ConsumerWidget {
     final title = isSound ? texts.fileName(content) : texts.author(now.message);
     final kind = texts.attachmentKind(content.kind);
     final length = playing.lengthOf(now.message);
+    final chat = ref.watch(
+      chatsProvider.select(
+        (chats) => chats.where((c) => c.id == now.chatId).firstOrNull,
+      ),
+    );
+    // With one person it is the name above it.
+    final chatName = chat == null || chat.isDirect && !isSound
+        ? null
+        : texts.chatName(chat);
     List<String> keys(AppAction action) =>
         isTouchPlatform ? const [] : shortcutOf(context, action);
     return ValueListenableBuilder(
       valueListenable: playing.position,
       builder: (context, at, _) => AppPlayingBar(
         title: title,
-        text: '$kind · ${texts.playedOf(at, length)}',
-        semanticLabel: '$kind, $title',
+        text: [texts.playedOf(at, length), ?chatName].join(' · '),
+        semanticLabel: [kind, title, ?chatName].join(', '),
         value: shareAt(at, length),
         isPlaying: now.isPlaying,
         playLabel: now.isPlaying ? texts.playPause : texts.playPlay,

@@ -186,6 +186,39 @@ class _AppVoiceButtonState extends State<AppVoiceButton> {
     final voice = widget.voice;
     final isHeld = _pointer != null || widget.isListening;
     const size = AppControlSizes.touch;
+    final button = AppPressable(
+      label: voice.label,
+      // Fingers are heard above, from the moment they touch it.
+      onPressed: voice.onStart == null
+          ? null
+          : () {
+              if (!isHeld && !_isFinger) voice.onStart!(isHeld: false);
+            },
+      shrinks: false,
+      builder: (context, state) => AnimatedScale(
+        scale: isHeld && !theme.reduceMotion ? 1.3 : 1,
+        duration: theme.duration(AppDurations.fast),
+        curve: Curves.easeOutCubic,
+        child: AnimatedContainer(
+          duration: theme.duration(AppDurations.fast),
+          width: size,
+          height: size,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: isHeld
+                ? colors.accent
+                : state.hovered
+                ? colors.hover
+                : const Color(0x00000000),
+            shape: BoxShape.circle,
+          ),
+          child: AppIcon(
+            AppIcons.mic,
+            color: isHeld ? colors.onAccent : colors.text,
+          ),
+        ),
+      ),
+    );
     return Listener(
       onPointerDown: _onDown,
       onPointerMove: _onMove,
@@ -220,43 +253,15 @@ class _AppVoiceButtonState extends State<AppVoiceButton> {
               bottom: size + 22,
               child: IgnorePointer(child: _LockHint(share: _up)),
             ),
-          AppTooltip(
-            text: voice.label,
-            shortcut: voice.shortcut,
-            child: AppPressable(
-              label: voice.label,
-              // Fingers are heard above, from the moment they touch it.
-              onPressed: voice.onStart == null
-                  ? null
-                  : () {
-                      if (!isHeld && !_isFinger) voice.onStart!(isHeld: false);
-                    },
-              shrinks: false,
-              builder: (context, state) => AnimatedScale(
-                scale: isHeld && !theme.reduceMotion ? 1.3 : 1,
-                duration: theme.duration(AppDurations.fast),
-                curve: Curves.easeOutCubic,
-                child: AnimatedContainer(
-                  duration: theme.duration(AppDurations.fast),
-                  width: size,
-                  height: size,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: isHeld
-                        ? colors.accent
-                        : state.hovered
-                        ? colors.hover
-                        : const Color(0x00000000),
-                    shape: BoxShape.circle,
-                  ),
-                  child: AppIcon(
-                    AppIcons.mic,
-                    color: isHeld ? colors.onAccent : colors.text,
-                  ),
-                ),
-              ),
+          // A finger that stays on it would bring the tooltip.
+          if (isTouchPlatform)
+            button
+          else
+            AppTooltip(
+              text: voice.label,
+              shortcut: voice.shortcut,
+              child: button,
             ),
-          ),
         ],
       ),
     );
