@@ -332,6 +332,64 @@ void main() {
       expect(waiting.of('g'), isEmpty);
     });
 
+    testApp('left over do not take one that can still be undone', (
+      tester,
+    ) async {
+      final app = await open(tester);
+      final account = app.account;
+      final (first, second) = (
+        account.timelines['b']!,
+        account.timelines['g']!
+          ..messages = [
+            message('new', sender: anna),
+            message('old', sender: anna),
+          ],
+      );
+      final [fresh, left] = [for (final m in second.state.messages) m.id];
+      final waiting = content(app).read(deletionsProvider)
+        ..add('b', first.state.messages.first.id)
+        ..add('g', left);
+      final slow = Completer<void>();
+      first.delay = slow.future;
+      final all = waiting.finishAll(account);
+      await tester.pump();
+      // Chosen while the first chat is still at it.
+      waiting.add('g', fresh);
+      slow.complete();
+      expect(await all, isNull);
+      expect(second.calls, [startsWith('delete $left')]);
+      expect(waiting.of('g'), [fresh]);
+    });
+
+    testApp('left over are said if they are refused', (tester) async {
+      final app = await open(tester);
+      final timeline = app.account.timelines['b']!;
+      content(app)
+          .read(deletionsProvider)
+          .add('b', timeline.state.messages.first.id);
+      await app.lock();
+      timeline.failure = AccountFailure.refused;
+      await app.unlock();
+      await app.settle();
+      expect(find.textContaining('could not be deleted'), findsOneWidget);
+    });
+
+    testApp('are said if they are refused after the chat is left', (
+      tester,
+    ) async {
+      final app = await open(
+        tester,
+        standard()
+          ..timelines['b'] = FakeTimeline([message('first', sender: anna)]),
+      );
+      await app.tap(tile('Ben'));
+      await menu(app, 'first');
+      await app.tap(find.text('Delete'));
+      app.account.timelines['b']!.failure = AccountFailure.refused;
+      await app.tap(tile('Harz'));
+      expect(find.textContaining('could not be deleted'), findsOneWidget);
+    });
+
     testApp('undo takes back only what it can', (tester) async {
       final account = standard()
         ..timelines['b'] = FakeTimeline([
