@@ -609,7 +609,7 @@ The marker-text test also runs after opening an attachment, playing a video, a c
 
 ### Storage
 
-Attachments live inside an encrypted database as well: the Matrix SDK's file cache writes files straight to disk and therefore stays off. They have a database file of their own in the vault, so that storing or deleting a large one does not hold up messages. It keeps up to 2 GB; what was not used for the longest time goes first, but never a file that is not sent yet. One attachment has at most 100 MB, because Matrix encrypts and checks a file only as a whole, which needs several times its size in memory.
+Attachments live inside an encrypted database as well: the Matrix SDK's file cache writes files straight to disk and therefore stays off. They have a database file of their own in the vault, so that storing or deleting a large one does not hold up messages. It keeps up to 2 GB; what was not used for the longest time goes first, but never a file that is not sent yet. One attachment has at most 100 MB, because the Matrix SDK encrypts and checks a file only as a whole. Its library needs four times the size in memory for that, and an encrypted file of 100 MB took up to 520 MB for a moment when measured. Only one is encrypted or opened at a time. Files of unencrypted chats pass through piece by piece.
 
 | Platform | How the key is released |
 |---|---|

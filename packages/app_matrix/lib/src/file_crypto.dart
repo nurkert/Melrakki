@@ -14,7 +14,7 @@ typedef LoadLibrary = Future<void> Function();
 /// Encrypts and opens files with the SDK's own functions, in helper isolates.
 ///
 /// The SDK takes and gives a file only as a whole, and its library copies it
-/// three more times: 100 MB need 400 MB for a tenth of a second. So the pieces
+/// three more times: 100 MB need 400 MB for a moment. So the pieces
 /// go to the helper one after the other, never together through the interface,
 /// and only one helper works at a time.
 final class FileCrypto {
