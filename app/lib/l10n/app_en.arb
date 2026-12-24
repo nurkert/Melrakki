@@ -890,5 +890,285 @@
   "identityRecoveryText": "This device is confirmed, but your account has no recovery key. To confirm others and to read older messages, set up recovery in your other app. Then check again here.",
   "identityShownUndecided": "The set-up was interrupted. Keep the key you wrote down last. Whether it counts shows once the server answers.",
   "identityShownWorks": "The set-up was interrupted, but the key you wrote down last counts. Enter it to go on.",
-  "identityShownWorthless": "The key you wrote down last does not count. Cross it out. Next time you get a new one."
+  "identityShownWorthless": "The key you wrote down last does not count. Cross it out. Next time you get a new one.",
+  "actionAttachFiles": "Attach pictures or files",
+  "actionOpenAttachment": "Open the picture or file",
+  "actionSaveAttachment": "Save the picture or file",
+  "actionShareAttachment": "Share the picture or file",
+  "actionZoomIn": "Larger",
+  "actionZoomOut": "Smaller",
+  "actionZoomToFit": "Whole picture",
+  "attachmentPicture": "Picture",
+  "attachmentVideo": "Video",
+  "attachmentSound": "Sound",
+  "attachmentVoice": "Voice message",
+  "attachmentFile": "File",
+  "attachmentPictures": "{count} pictures",
+  "@attachmentPictures": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "attachmentVisuals": "{count} pictures and videos",
+  "@attachmentVisuals": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "attachmentNameless": "File without a name",
+  "attachmentLong": "Long",
+  "attachmentWide": "Wide",
+  "attachmentMoving": "Moving",
+  "attachmentUnencrypted": "File came unencrypted",
+  "attachmentUnencryptedText": "This chat is encrypted, but the file is not. The servers can see it and could have replaced it.",
+  "attachmentLoad": "Load",
+  "attachmentLoadSize": "Load · {size}",
+  "@attachmentLoadSize": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "attachmentLoading": "Loading",
+  "attachmentLoadingShare": "Loading, {percent} %",
+  "@attachmentLoadingShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "attachmentSendingShare": "Being sent, {percent} %",
+  "@attachmentSendingShare": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "attachmentStop": "Stop loading",
+  "attachmentOpen": "Open",
+  "attachmentPlace": "{at} of {count}",
+  "@attachmentPlace": {
+    "placeholders": {
+      "at": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "attachmentTile": "{kind}, {at} of {count}",
+  "@attachmentTile": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      },
+      "at": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "problemUnreachable": "No connection to the file.",
+  "problemMissing": "The server no longer has this file.",
+  "problemTooLarge": "This file is too large to load.",
+  "problemDamaged": "This is not the file that was sent, so it was not kept.",
+  "problemRefused": "The server did not give out this file.",
+  "problemDevice": "This device could not store the file. Is there enough free space?",
+  "problemNotShown": "This picture cannot be shown here. You can still save it.",
+  "sendProblemUnreachable": "Not sent: no connection",
+  "sendProblemTooLarge": "Not sent: too large for your server",
+  "sendProblemRefused": "Not sent: your server does not take this file",
+  "sendProblemDevice": "Not sent: this device could not read the file",
+  "viewerTitle": "Picture",
+  "viewerPrevious": "Older picture",
+  "viewerNext": "Newer picture",
+  "viewerPlay": "Move the picture",
+  "viewerPause": "Hold the picture",
+  "viewerVideo": "Videos cannot be played here yet.",
+  "exportSave": "Save",
+  "exportSaveAs": "Save as …",
+  "exportShare": "Share",
+  "exportOpenWith": "Open in another app",
+  "exportNote": "Outside {appName} the file is no longer protected. What you open elsewhere is a copy that is deleted when {appName} locks.",
+  "@exportNote": {
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
+  "exportProgramTitle": "This is a program",
+  "exportProgramText": "It can do anything on this device that you can. Save it only if you expected it and trust {name}. {appName} does not open programs.",
+  "@exportProgramText": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
+  "exportSaved": "Saved",
+  "exportFailed": "The file could not be written there.",
+  "exportNoApp": "No app on this device opens this file. You can save it.",
+  "attachButton": "Attach",
+  "attachPhotos": "Photos",
+  "attachCamera": "Camera",
+  "attachFilesEntry": "Files",
+  "attachReading": "Files are being read …",
+  "attachUnreadable": "{count, plural, =1{A file could not be read.} other{{count} files could not be read.}}",
+  "@attachUnreadable": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "attachMost": "At most {count} at once. The rest was left out.",
+  "@attachMost": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "attachDrop": "Drop to send to {name}",
+  "@attachDrop": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "attachDropNote": "You see them before anything is sent.",
+  "sendTitle": "{count, plural, =1{Send a file} other{Send {count} files}}",
+  "@sendTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sendTitlePictures": "{count, plural, =1{Send a picture} other{Send {count} pictures}}",
+  "@sendTitlePictures": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sendTo": "To {name}",
+  "@sendTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sendCaption": "Caption (optional)",
+  "sendCaptionFile": "Text with it (optional)",
+  "sendSize": "Size",
+  "sendSmall": "Small",
+  "sendNormal": "Normal",
+  "sendOriginal": "Original",
+  "sendSmallText": "Arrives quickly, also over a weak connection.",
+  "sendNormalText": "Sharp on every screen.",
+  "sendOriginalText": "Every pixel stays. Takes longer.",
+  "sendCleaned": "Place, device and author are removed from pictures.",
+  "sendUnchangedTitle": "Goes out unchanged",
+  "sendUnchanged": "{count, plural, =1{{name} can tell where and with which device it was made, and by whom.} other{{count} files can tell where and with which device they were made, and by whom.}}",
+  "@sendUnchanged": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sendUnreadable": "This picture cannot be cleaned here. It is sent as a file, unchanged.",
+  "sendTooLarge": "Too large: your server takes at most {size}.",
+  "@sendTooLarge": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "sendTooLargeHere": "Too large: at most {size} can be sent.",
+  "@sendTooLargeHere": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "sendEmpty": "This file is empty.",
+  "sendRemove": "Remove {name}",
+  "@sendRemove": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sendEarlier": "Move {name} forward",
+  "@sendEarlier": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sendLater": "Move {name} back",
+  "@sendLater": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sendMore": "Add more",
+  "sendPreparing": "Being prepared: {at} of {count}",
+  "@sendPreparing": {
+    "placeholders": {
+      "at": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sendFailedHere": "The files could not be read any more. Choose them again.",
+  "sendBlocked": "Remove what is too large to go on.",
+  "menuFile": "File",
+  "menuDeleteAll": "Delete all {count}",
+  "@menuDeleteAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "bytes": "{count} bytes",
+  "@bytes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

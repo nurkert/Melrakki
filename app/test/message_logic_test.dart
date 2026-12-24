@@ -125,6 +125,47 @@ void main() {
       expect(TimelineRows(const []).next(two).keys, rows.keys);
     });
 
+    test('put the pictures of an album into one row', () {
+      Message picture(int second, {String caption = '', String by = ben}) =>
+          message(
+            '',
+            sender: by,
+            time: start.add(Duration(seconds: second)),
+            content: AttachmentContent(
+              kind: AttachmentKind.picture,
+              name: 'p.jpg',
+              caption: caption,
+            ),
+          );
+      final first = picture(0, caption: 'all of them');
+      final second = picture(1);
+      final other = picture(2, by: mira);
+      final now = state([other, second, first]);
+      final rows = TimelineRows(now.messages);
+      expect([for (final row in rows.rows) row.messages.length], [1, 2]);
+      expect(rows.rows.last.album, [first, second]);
+      expect(rows.rows.last.message, first);
+      expect(rows.keys, [other.key, first.key]);
+      expect(rows.rowOf(second.key), first.key);
+      expect(rows.rowOf(other.key), other.key);
+
+      // One that has its own words begins another one.
+      expect(
+        TimelineRows([picture(3, caption: 'and this'), second, first]).rows,
+        hasLength(2),
+      );
+
+      // The eleventh begins another one, and a new one moves none.
+      final many = [for (var i = 0; i < 12; i++) picture(i)].reversed.toList();
+      final long = state(many);
+      final before = TimelineRows(long.messages);
+      expect([for (final r in before.rows) r.messages.length], [2, 10]);
+      final after = before.next(next(long, [picture(12), ...many]));
+      expect([for (final r in after.rows) r.messages.length], [3, 10]);
+      expect(after.keys, before.keys);
+      expect(after.rows.last, same(before.rows.last));
+    });
+
     test('a block ends where something has to be said', () {
       Message by(
         String id, {

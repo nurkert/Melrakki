@@ -43,6 +43,7 @@ const _conversation = [
   ],
   [
     AppAction.focusComposer,
+    AppAction.attachFiles,
     AppAction.scrollUp,
     AppAction.scrollDown,
     AppAction.scrollToTop,
@@ -64,6 +65,14 @@ const _message = [
     AppAction.copyMessage,
     AppAction.pinMessage,
     AppAction.messageDetails,
+  ],
+  [
+    AppAction.openAttachment,
+    AppAction.saveAttachment,
+    AppAction.shareAttachment,
+    AppAction.zoomIn,
+    AppAction.zoomOut,
+    AppAction.zoomToFit,
   ],
   [AppAction.reportMessage, AppAction.deleteMessage],
   [AppAction.undo, AppAction.retryFailed, AppAction.takeBackFailed],
