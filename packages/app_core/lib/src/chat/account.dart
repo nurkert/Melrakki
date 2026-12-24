@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import '../notices/news.dart';
+import '../search/message_search.dart';
 import 'chat.dart';
 import 'chat_settings.dart';
 import 'directory.dart';
@@ -164,6 +165,9 @@ abstract interface class ChatAccount {
   Future<String> createChat(List<String> userIds, {String? name});
 
   Future<ChatTimeline> openTimeline(String chatId);
+
+  /// Finds messages that are on this device.
+  MessageSearch get search;
 
   /// Finds people and chats, and holds the invitations.
   ChatDirectory get directory;

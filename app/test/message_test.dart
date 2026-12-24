@@ -222,6 +222,27 @@ void main() {
       expect(find.byType(AppToast), findsNothing);
     });
 
+    testApp('comes from this device, however far away it is', (tester) async {
+      final old = message('the question', time: _start);
+      final app = await open(
+        tester,
+        FakeTimeline([
+            message(
+              'the answer',
+              sender: anna,
+              replyTo: MessageReference(old.id, ReferenceState.found, old),
+            ),
+            ..._talk(60),
+          ], older: _talk(5, name: 'not needed'))
+          ..stored = [..._talk(30, name: 'older'), old],
+      );
+      await app.tap(find.byType(AppQuote));
+      await app.settle();
+      // The server would not have it.
+      expect(timeline.calls.first, 'loadUntil ${old.id}');
+      expect(isShown(tester, 'the question'), isTrue);
+    });
+
     testApp('is said to be missing', (tester) async {
       final app = await open(
         tester,

@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../chats/session_providers.dart';
+import '../commands/shortcuts.dart';
 import '../notices/notice_center.dart';
 import '../notices/system_notices.dart';
 import 'appearance.dart';
@@ -109,6 +110,8 @@ final class AppController extends Notifier<AppPhase> {
     });
     return const Starting();
   }
+
+  AppShortcuts get _shortcuts => ref.read(shortcutsProvider);
 
   Vault get vault => _vault!;
 
@@ -259,12 +262,13 @@ final class AppController extends Notifier<AppPhase> {
     final LocalStore store;
     final ChatAccount account;
     try {
-      store = await LocalStore.open(
-        await session.openDatabase(VaultSession.mainDatabase),
-      );
+      final database = await session.openDatabase(VaultSession.mainDatabase);
+      store = await LocalStore.open(database);
+      // Locked again, the first ones hold.
+      if (!isOvertaken()) await _shortcuts.open(database);
       account = await ref
           .read(environmentProvider)
-          .openAccount(session.openDatabase);
+          .openAccount(session.openDatabase, session.openSearchIndex);
     } catch (error) {
       if (isOvertaken()) return;
       reportEvent(AppEvent.accountNotOpened);
@@ -278,6 +282,7 @@ final class AppController extends Notifier<AppPhase> {
     final content = _content = _Content(
       account,
       store,
+      shortcuts: _shortcuts,
       openLink: ref.read(environmentProvider).openLink,
       pickPicture: ref.read(environmentProvider).pickPicture,
       links: _links ??= ref.read(environmentProvider).links ?? SystemLinks(),
@@ -293,6 +298,7 @@ final class AppController extends Notifier<AppPhase> {
   Future<void> _finishWork() async {
     final content = _content;
     _content = null;
+    await _shortcuts.written;
     await content?.close();
   }
 
@@ -330,6 +336,7 @@ final class AppController extends Notifier<AppPhase> {
   void _hide(AppPhase next) {
     _opening++;
     state = next;
+    _shortcuts.close();
     // After the state, so that no widget looks at a container that has ended.
     _content?.container.dispose();
   }
@@ -367,6 +374,7 @@ final class _Content {
   _Content(
     this._account,
     this._store, {
+    required AppShortcuts shortcuts,
     required Future<bool> Function(Uri) openLink,
     required Future<Uint8List?> Function() pickPicture,
     required SystemLinks links,
@@ -377,6 +385,7 @@ final class _Content {
          overrides: [
            accountProvider.overrideWithValue(_account),
            localStoreProvider.overrideWithValue(_store),
+           shortcutsProvider.overrideWithValue(shortcuts),
            openLinkProvider.overrideWithValue(openLink),
            pickPictureProvider.overrideWithValue(pickPicture),
            systemLinksProvider.overrideWithValue(links),

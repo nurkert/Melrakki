@@ -270,7 +270,7 @@ void main() {
       expect(find.text('Ben Brandt'), findsNothing);
       tester.testTextInput.enterText('nobody');
       await app.settle();
-      expect(find.text('Nothing matches your search.'), findsOneWidget);
+      expect(find.text('Nothing on this device matches.'), findsOneWidget);
       await app.tap(find.bySemanticsLabel('Clear the search'));
       expect(find.text('Ben Brandt'), findsOneWidget);
     });

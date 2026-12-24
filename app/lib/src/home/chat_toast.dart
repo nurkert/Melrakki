@@ -27,7 +27,10 @@ class ChatToastView extends ConsumerWidget {
       null => '',
     };
     final canUndo = switch (toast.note) {
-      ChatNote.declined || ChatNote.failed || ChatNote.notDeleted => false,
+      ChatNote.declined ||
+      ChatNote.failed ||
+      ChatNote.notDeleted ||
+      ChatNote.notPossible => false,
       _ => true,
     };
     return AppActions(
@@ -46,11 +49,14 @@ class ChatToastView extends ConsumerWidget {
           ChatNote.declined => texts.toastDeclined,
           ChatNote.ignored => texts.toastIgnored(person),
           ChatNote.notDeleted => texts.deleteFailed,
+          ChatNote.notPossible => texts.notPossible,
           ChatNote.failed => texts.problem(toast.problem!),
         },
         actionLabel: switch (toast.note) {
           ChatNote.declined => texts.toastIgnore,
-          ChatNote.failed || ChatNote.notDeleted => texts.close,
+          ChatNote.failed ||
+          ChatNote.notDeleted ||
+          ChatNote.notPossible => texts.close,
           _ => texts.undo,
         },
         shortcut: isTouchPlatform || !canUndo

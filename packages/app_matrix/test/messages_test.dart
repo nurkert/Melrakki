@@ -727,7 +727,7 @@ void main() {
       expect(
         storage.directory.listSync().map((f) => f.path.split('/').last),
         everyElement(
-          matches(r'^matrix(_trust|_work|_files)?\.db(-wal|-shm)?$'),
+          matches(r'^matrix(_trust|_work|_files|_search)?\.db(-wal|-shm)?$'),
         ),
       );
       expect(
