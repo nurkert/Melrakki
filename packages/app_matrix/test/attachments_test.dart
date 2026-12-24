@@ -30,6 +30,11 @@ Uint8List jpeg(int size) => Uint8List.fromList([
   for (var i = 4; i < size; i++) i % 256,
 ]);
 
+Future<void> loadSlowly() async {
+  await Future<void>.delayed(const Duration(milliseconds: 500));
+  await loadLibrary();
+}
+
 /// Files of a chat: a hostile sender, a hostile server, and a program that is
 /// interrupted.
 void main() {
@@ -37,11 +42,13 @@ void main() {
   late Storage storage;
   MatrixAccount? account;
   late Duration patience;
+  late Future<void> Function() load;
 
   setUpAll(loadLibrary);
   setUp(() async {
     server = FakeServer();
     patience = const Duration(seconds: 60);
+    load = loadLibrary;
     storage = await Storage.temporary();
   });
   tearDown(() async {
@@ -53,6 +60,7 @@ void main() {
   Future<MatrixAccount> open() async => account = await storage.openAccount(
     httpClient: server,
     filePatience: patience,
+    load: load,
   );
 
   Future<ChatTimeline> chat(
@@ -458,13 +466,13 @@ void main() {
     });
 
     test('a click right after a cancel begins again', () async {
-      final message = picture(jpeg(10));
+      load = loadSlowly;
+      final message = await encryptedPicture(jpeg(10));
       final timeline = await chat([message]);
       final id = idOf(message);
-      server.overrides[download] = (_) => Completer<(int, Object)>().future;
       final first = timeline.attachments.load(id, full);
-      await eventually(() async => server.called(download).isNotEmpty);
-      server.overrides.clear();
+      // It is opened by now, which cannot be interrupted.
+      await status(timeline, id, (s) => s.progress?.done == 10);
       timeline.attachments.cancelLoading(id, full);
       expect(await timeline.attachments.load(id, full), isNotNull);
       expect(await first, isNull);
@@ -951,6 +959,15 @@ void main() {
       });
     }
 
+    test('a slow upload that gets on is not ended', () async {
+      patience = const Duration(seconds: 1);
+      final timeline = await chat([text('first')]);
+      server.uploadPause = const Duration(milliseconds: 200);
+      await timeline.attachments.send([file(jpeg(600000))]); // 10 pieces
+      await attachment(timeline, 'x.jpg', Delivery.sent);
+      expect(server.called(upload), hasLength(1));
+    });
+
     test('large encrypted files go one after the other', () async {
       final timeline = await chat([text('first')], state: [encryption()]);
       const other = '!other:example.test';
@@ -1009,6 +1026,8 @@ void main() {
       source.add(jpeg(2 * 1024 * 1024));
       await Future<void>.delayed(const Duration(milliseconds: 200));
       await account!.signOut(loseKeys: true);
+      // What was stored is gone by then, and nobody cleans up a second time.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
       source.add(jpeg(10 * 1024 * 1024));
       await source.close();
       await failed;

@@ -39,6 +39,9 @@ final class FakeServer extends BaseClient {
 
   /// Whether it takes the bytes of an upload.
   var readsUploads = true;
+
+  /// How long it takes for each piece of them.
+  var uploadPause = Duration.zero;
   var stoppedUploads = 0;
   var _uploaded = const <int>[];
   var _logins = 0;
@@ -193,13 +196,15 @@ final class FakeServer extends BaseClient {
     if (!isOnline) throw const SocketException('offline');
     final isUpload = request.url.path.endsWith('/media/v3/upload');
     if (isUpload && !readsUploads) {
-      final reading = request.finalize().listen(null)..pause();
       stoppedUploads++;
       await (request as Abortable).abortTrigger;
-      unawaited(reading.cancel());
       throw RequestAbortedException(request.url);
     }
-    final bytes = await request.finalize().toBytes();
+    var sent = request.finalize() as Stream<List<int>>;
+    if (isUpload && uploadPause > Duration.zero) {
+      sent = sent.asyncMap((piece) => Future.delayed(uploadPause, () => piece));
+    }
+    final bytes = await ByteStream(sent).toBytes();
     final Call call = (
       method: request.method,
       path: request.url.path.replaceFirst(

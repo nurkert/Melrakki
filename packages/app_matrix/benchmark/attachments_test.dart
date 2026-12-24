@@ -6,9 +6,10 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
+import 'dart:convert' hide Codec;
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show Codec, Image;
 
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
@@ -47,6 +48,23 @@ final class _DiskServer extends http.BaseClient {
         ? http.StreamedResponse(_file.openRead(), 200)
         : server.send(request);
   }
+}
+
+final class _Received implements AttachmentFile {
+  _Received(this._file);
+
+  final File _file;
+
+  @override
+  AttachmentKind get kind => AttachmentKind.picture;
+  @override
+  String? get type => null;
+  @override
+  int get size => _file.lengthSync();
+  @override
+  Future<Uint8List> read(int start, int length) => throw UnimplementedError();
+  @override
+  Future<Uint8List> readAll() => _file.readAsBytes();
 }
 
 /// The highest use of memory while [work] runs, above the one before.
@@ -151,6 +169,46 @@ void main() {
         storage.delete();
       });
     }
+  }
+
+  // The largest that are opened, each in a process of its own as well.
+  for (final (type, width, height) in [
+    ('png', 5000, 5000),
+    ('jpg', 8000, 6250),
+    ('gif', 2000, 2000),
+  ]) {
+    test('open 6 received $type at once', skip: folder == null, () async {
+      final file = File('$folder/$width.$type');
+      if (!file.existsSync()) {
+        // In the first run, which measures nothing.
+        final image = img.Image(width: width, height: height);
+        if (type == 'gif') image.addFrame(img.Image.from(image));
+        file.writeAsBytesSync(img.encodeNamedImage(file.path, image)!);
+        return;
+      }
+      final codecs = <Codec>[];
+      final images = <Image>[];
+      final growth = await _growth(() async {
+        await Future.wait([
+          for (var i = 0; i < 6; i++)
+            () async {
+              final codec = await openPicture(_Received(file), longest: 400);
+              codecs.add(codec);
+              images.add((await codec.getNextFrame()).image);
+            }(),
+        ]);
+      });
+      print(
+        'open 6 $type of $width x $height: $growth MB of memory more, '
+        'shown with ${images.first.width} x ${images.first.height}',
+      );
+      for (final image in images) {
+        image.dispose();
+      }
+      for (final codec in codecs) {
+        codec.dispose();
+      }
+    });
   }
 
   test('opening with 2 GB of files', () async {

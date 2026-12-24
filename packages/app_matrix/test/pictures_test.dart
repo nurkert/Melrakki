@@ -214,11 +214,7 @@ void main() {
 
     test('nor one that is only in its table', () async {
       const text = 'invented place 12.34 N, dev';
-      final film = img.Image(
-        width: 20,
-        height: 20,
-        withPalette: true,
-      );
+      final film = img.Image(width: 20, height: 20, withPalette: true);
       film.addFrame(img.Image.from(film));
       for (final frame in film.frames) {
         final palette = frame.palette!..setRgb(1, 250, 0, 0);
