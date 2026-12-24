@@ -16,6 +16,7 @@ import '../commands/shortcuts_dialog.dart';
 import '../identity/devices_dialog.dart';
 import '../identity/identity_providers.dart';
 import '../identity/identity_texts.dart';
+import '../notices/notices_dialog.dart';
 import '../shared/failure_text.dart';
 import '../sign_in/sign_in_controller.dart';
 import 'identity_dialog.dart' show inGroups;
@@ -98,6 +99,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
                 value: texts.backup(ref.watch(identityStatusProvider)),
               ),
               const SizedBox(height: 14),
+              const NoticesRow(),
               // The only way to them without a keyboard.
               AppRow(
                 icon: AppIcons.search,

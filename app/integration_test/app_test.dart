@@ -11,6 +11,7 @@ import 'dart:ui' show ImageByteFormat, PictureRecorder;
 import 'package:app/src/app.dart';
 import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/home/chat_list.dart';
+import 'package:app/src/home/conversation_view.dart';
 import 'package:app/src/media/send_dialog.dart';
 import 'package:app/src/shared/action_button.dart';
 import 'package:app/src/start/app_controller.dart';
@@ -148,8 +149,15 @@ void main() {
     while (!await ben.join()) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    // The sender has to learn that the other side can read.
-    await app.waitFor(find.byType(AppNotice), isGone: true);
+    // The sender has to learn that the other side can read. Another notice, above
+    // the chats, asks about notifications where the system wants to be asked.
+    await app.waitFor(
+      find.descendant(
+        of: find.byType(ConversationView),
+        matching: find.byType(AppNotice),
+      ),
+      isGone: true,
+    );
     await app.send('$marker one');
     await app.waitFor(find.text('Waiting to be sent'), isGone: true);
     expect(find.text('Not sent'), findsNothing);

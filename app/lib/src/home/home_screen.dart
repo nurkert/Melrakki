@@ -18,9 +18,12 @@ import '../commands/shortcuts_dialog.dart';
 import '../identity/comparison_dialog.dart';
 import '../identity/identity_providers.dart';
 import '../identity/identity_screen.dart';
+import '../notices/notice_center.dart';
+import '../notices/system_notices.dart';
 import '../people/chat_dialog.dart';
 import '../people/contact_dialog.dart';
 import '../people/matrix_link_dialog.dart';
+import '../people/requests.dart';
 import '../search/chat_finder.dart';
 import '../shared/action_button.dart';
 import '../shared/picture.dart';
@@ -37,17 +40,19 @@ class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      switch (ref.watch(accountStateProvider)) {
-        AccountState.signedOut => const SignInScreen(),
-        AccountState.ended => const SessionEndedScreen(),
-        _ => ComparisonRequests(
-          key: ValueKey(ref.watch(userIdProvider)),
-          child: ref.watch(identityPageProvider)
-              ? const IdentityScreen()
-              : const _Chats(),
-        ),
-      };
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(noticeCenterProvider)?.texts = AppLocalizations.of(context);
+    return switch (ref.watch(accountStateProvider)) {
+      AccountState.signedOut => const SignInScreen(),
+      AccountState.ended => const SessionEndedScreen(),
+      _ => ComparisonRequests(
+        key: ValueKey(ref.watch(userIdProvider)),
+        child: ref.watch(identityPageProvider)
+            ? const IdentityScreen()
+            : const _Chats(),
+      ),
+    };
+  }
 }
 
 class _Chats extends ConsumerStatefulWidget {
@@ -61,6 +66,7 @@ class _ChatsState extends ConsumerState<_Chats> {
   final _searchFocus = FocusNode();
   late final SystemLinks _links = ref.read(systemLinksProvider);
   late final WaitingPicture _picture = ref.read(waitingPictureProvider);
+  late final SystemNotices _notices = ref.read(systemNoticesProvider);
 
   /// Whoever opened something: this screen, a menu or the chat.
   bool _isCovered = false;
@@ -77,6 +83,7 @@ class _ChatsState extends ConsumerState<_Chats> {
     );
     _links.addListener(_openWaiting);
     _picture.addListener(_openWaiting);
+    _notices.opened.addListener(_openWaiting);
   }
 
   @override
@@ -103,6 +110,7 @@ class _ChatsState extends ConsumerState<_Chats> {
         when userId == ref.read(userIdProvider)) {
       return unawaited(_open(ChatDialog(chatId: chatId, picture: file)));
     }
+    if (_notices.take() case final id?) return _openNotice(id);
     final text = _links.take();
     if (text == null) return;
     final link = ref.read(accountProvider).directory.readLink(text);
@@ -111,10 +119,33 @@ class _ChatsState extends ConsumerState<_Chats> {
     }
   }
 
+  /// Opens what a notice was about. If it is gone by now, there is only the
+  /// app.
+  void _openNotice(String id) {
+    final key = ref.read(noticeCenterProvider)?.open(id);
+    final open = ref.read(openChatProvider.notifier);
+    switch (key) {
+      case null:
+        return;
+      case InvitationNotice.only || ManyNotice.only:
+        // On a phone an open chat hides the list.
+        if (AppSplit.isNarrow(context)) open.open(null);
+        if (key == InvitationNotice.only &&
+            ref.read(entriesProvider).invitations.isNotEmpty) {
+          unawaited(_open(const RequestsDialog()));
+        }
+      case final chatId:
+        if (ref.read(chatsProvider).any((chat) => chat.id == chatId)) {
+          open.open(chatId);
+        }
+    }
+  }
+
   @override
   void dispose() {
     _links.removeListener(_openWaiting);
     _picture.removeListener(_openWaiting);
+    _notices.opened.removeListener(_openWaiting);
     _searchFocus.dispose();
     super.dispose();
   }

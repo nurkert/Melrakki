@@ -21,6 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_account.dart';
+import 'fake_notices.dart';
 import 'fake_system_files.dart';
 
 const testPassphrase = 'four invented test words';
@@ -81,6 +82,7 @@ final class AppTester {
   /// Instead of [picked], for a choice that takes its time.
   Future<Uint8List?>? picking;
   final links = SystemLinks.silent();
+  final notices = FakeNotices();
 
   /// Files from the system and to it.
   final files = FakeSystemFiles();
@@ -178,6 +180,7 @@ final class AppTester {
                 },
                 pickPicture: () async => await picking ?? picked,
                 links: links,
+                notices: notices,
                 files: files,
                 drops: drops,
                 uptime: () => (uptime ?? timeSinceBoot)(),

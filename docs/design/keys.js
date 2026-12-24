@@ -25,7 +25,7 @@ const KEYS=[
 ['Nachricht','reply','Antworten','alt+A',()=>{const m=focused()||lastMsg();m&&quote(m)}],
 ['Nachricht','edit','Letzte eigene bearbeiten','alt+B',()=>{const m=lastMsg(m=>m.me&&m.text);m&&edit(m)}],
 ['Nachricht','play','Sprachnachricht abspielen','alt+P',()=>{const b=[...document.querySelectorAll('.pl')].pop();b&&A.play(b)}],
-['Nachricht','pic','Bild groß zeigen','alt+V',()=>view(tiles().length-1)],
+['Nachricht','pic','Bild groß zeigen','mod+Y',()=>view(tiles().length-1)],
 ['Nachricht','mail','Letzte Mail öffnen','alt+M',()=>{const m=[...shown].reverse().find(m=>m.subject);if(m)move(()=>{s.panel=m;panel()})}],
 ['App','look','Aussehen','mod+,',()=>A.look()],
 ['App','mode','Hell oder dunkel','alt+D',()=>A.mode()],

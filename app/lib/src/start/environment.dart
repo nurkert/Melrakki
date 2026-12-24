@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../brand.g.dart';
 import '../media/file_drops.dart';
 import '../media/system_files.dart';
+import '../notices/system_notices.dart';
 import 'data_directory.dart';
 import 'system_links.dart';
 
@@ -30,6 +31,7 @@ final class AppEnvironment {
     this.links,
     this.files = const SystemFiles(),
     this.drops,
+    this.notices,
     this.uptime = timeSinceBoot,
     this.policy = LockPolicy.personal,
     this.computerLocks,
@@ -53,6 +55,7 @@ final class AppEnvironment {
 
   /// Null listens to the system.
   final FileDrops? drops;
+  final SystemNotices? notices;
   final Duration Function() uptime;
   final LockPolicy policy;
 

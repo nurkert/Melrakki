@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import '../notices/news.dart';
 import '../search/message_search.dart';
 import 'chat.dart';
 import 'chat_settings.dart';
@@ -134,6 +135,9 @@ abstract interface class ChatAccount {
   /// Newest activity first.
   List<Chat> get chats;
   Stream<List<Chat>> get chatUpdates;
+
+  /// What comes from the server, for notices.
+  Stream<AccountNews> get news;
 
   /// Finds the server for a name such as `example.org` or an address.
   Future<ServerInfo> findServer(String name);
