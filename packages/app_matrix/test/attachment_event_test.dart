@@ -182,6 +182,17 @@ void main() {
     expect(read(plain)!.cameUnencrypted, isFalse);
     final hidden = {'msgtype': 'm.image', 'body': 'x', 'file': secret};
     expect(read(hidden, isEncrypted: true)!.cameUnencrypted, isFalse);
+    // Only the preview, which loads without a click.
+    for (final type in ['m.image', 'm.video', 'm.file']) {
+      final preview = {
+        'msgtype': type,
+        'body': 'x',
+        'info': {'thumbnail_url': address},
+      };
+      final content = read(preview, isEncrypted: true)!;
+      expect((content.hasPreview, content.cameUnencrypted), (true, true));
+      expect(read(preview)!.cameUnencrypted, isFalse);
+    }
   });
 
   test('a preview beside an encrypted file has to be encrypted too', () {
@@ -204,6 +215,11 @@ void main() {
       'mxc://user@example.test/abc',
       'mxc://example.test/abc?x=1',
       'mxc://example.test/abc#x',
+      'mxc://./config',
+      'mxc://../config',
+      'mxc://%2e%2e/config',
+      'mxc://..:80/config',
+      'mxc://a..b/config',
     ]) {
       final content = {'msgtype': 'm.image', 'body': 'x', 'url': url};
       expect(remotePart(content, AttachmentPart.full), isNull, reason: url);

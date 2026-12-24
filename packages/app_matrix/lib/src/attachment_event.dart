@@ -100,7 +100,14 @@ AttachmentContent? attachmentIn(
         content[waitingFiles] is String && info['thumbnail_info'] is Map ||
         remotePart(content, AttachmentPart.preview) != null,
     blurhash: blurhash is String && isBlurhash(blurhash) ? blurhash : null,
-    cameUnencrypted: isChatEncrypted && content['url'] is String,
+    cameUnencrypted:
+        isChatEncrypted &&
+        AttachmentPart.values.any(
+          (part) => switch (remotePart(content, part)) {
+            null => false,
+            final remote => remote.secret == null,
+          },
+        ),
   );
 }
 

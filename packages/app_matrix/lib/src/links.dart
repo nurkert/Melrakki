@@ -44,6 +44,9 @@ Uri? mediaAddress(Object? url) {
   return uri != null &&
           uri.isScheme('mxc') &&
           isServerName(uri.authority) &&
+          // They would lead to another path of the user's own server.
+          !uri.host.startsWith('.') &&
+          !uri.host.contains('..') &&
           RegExp(r'^/[\w-]+$').hasMatch(uri.path) &&
           !uri.hasQuery &&
           !uri.hasFragment
