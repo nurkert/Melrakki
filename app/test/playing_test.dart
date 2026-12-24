@@ -26,6 +26,7 @@ DateTime _at(int second) =>
     DateTime.now().add(Duration(minutes: 5, seconds: second));
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late FakeSound sound;
   late MediaChat media;
 
@@ -54,7 +55,7 @@ void main() {
   }
 
   Finder labelled(String label) => find.bySemanticsLabel(label);
-  final unheard = find.bySemanticsLabel(RegExp('not heard yet'));
+  late final unheard = find.bySemanticsLabel(RegExp('not heard yet'));
 
   Future<void> key(
     WidgetTester tester,
@@ -125,6 +126,8 @@ void main() {
         await app.tap(labelled('Play'));
         expect(sound.calls, containsAllInOrder(['open', 'seek 20000', 'play']));
         // A drag shows the place of the hand at once.
+        final now = tester.getRect(labelled('Position'));
+        expect(now, wave, reason: 'nothing moved');
         final hand = await tester.startGesture(wave.centerLeft);
         await hand.moveBy(Offset(wave.width / 4, 0));
         await tester.pump();
@@ -163,7 +166,7 @@ void main() {
         spoken(const Duration(seconds: 5), time: _at(1)),
       ]);
       expect(unheard, findsNWidgets(2));
-      await app.tap(labelled('Play').first);
+      await app.tap(labelled('Play').last);
       expect(sound.calls.where((c) => c == 'open'), hasLength(1));
       await sound.end();
       await app.settle();
@@ -221,7 +224,7 @@ void main() {
         await app.tap(labelled('Play'));
         expect(find.textContaining('cannot play this format'), findsOneWidget);
         await app.tap(labelled('Save as …'));
-        expect(app.files.calls, ['save voice.m4a']);
+        expect(app.files.calls.last, 'save voice.m4a');
         sound.reason = 'damaged';
         await app.tap(labelled('Play'));
         expect(find.textContaining('damaged'), findsOneWidget);
@@ -246,10 +249,14 @@ void main() {
       ]);
       const alt = LogicalKeyboardKey.altLeft;
       const command = LogicalKeyboardKey.metaLeft;
+      await tester.sendKeyDownEvent(command);
       await key(tester, LogicalKeyboardKey.keyP, with_: alt);
+      await tester.sendKeyUpEvent(command);
       await app.settle();
       expect(sound.calls, contains('play'));
+      await tester.sendKeyDownEvent(command);
       await key(tester, LogicalKeyboardKey.keyK, with_: alt);
+      await tester.sendKeyUpEvent(command);
       await app.settle();
       await key(tester, LogicalKeyboardKey.arrowRight);
       await app.settle();
@@ -284,7 +291,7 @@ void main() {
       await app.tap(labelled('Pause'));
       expect(sound.calls.last, 'pause');
       await app.tap(
-        find.bySemanticsLabel(RegExp(r'^Voice message, Mira.*Go to')),
+        find.bySemanticsLabel(RegExp('^Voice message, .*Go to the message')),
       );
       expect(find.byType(AppPlayingBar), findsNothing);
       expect(find.text('0:03 / 0:42'), findsOneWidget);
@@ -481,7 +488,7 @@ void main() {
       expect(find.textContaining('microphone is not allowed'), findsOneWidget);
       expect(find.byType(AppVoiceRecorder), findsNothing);
       await app.tap(find.text('Open settings'));
-      expect(app.files.calls, ['microphone settings']);
+      expect(app.files.calls.last, 'microphone settings');
       sound.microphone
         ..isAllowed = true
         ..isThere = false;

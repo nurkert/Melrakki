@@ -187,29 +187,40 @@ final class Recording extends Notifier<RecordingView> {
     await player.play();
   }
 
-  /// Ends the recording and takes it out of here. The caller sends it, or
-  /// gives it back with [keep].
+  /// What is being finished. The lock waits for it.
+  Future<void> _ending = Future.value();
+
+  /// Ends the recording and takes it out of the chat. It stays in the vault
+  /// until the caller says that it is [settled], or gives it back with [keep]:
+  /// the lock can come at any time.
   Future<VoiceRecording?> take(String chatId) async {
     _closePreview();
     final live = state.live;
     if (live?.chatId == chatId) {
-      final isAsking = live!.recorder.phase == RecorderPhase.starting;
       _set(live: () => null);
       // It would begin only to end.
-      if (isAsking) {
+      if (live!.recorder.phase == RecorderPhase.starting) {
         await live.recorder.cancel();
         return null;
       }
-      final recording = await _player.finishRecording();
-      return recording == null || recording.duration < least ? null : recording;
+      final ending = _end(chatId);
+      _ending = ending;
+      return ending;
     }
     final kept = state.kept[chatId];
-    if (kept != null) {
-      _write(chatId, null);
-      _set(kept: {...state.kept}..remove(chatId));
-    }
+    if (kept != null) _set(kept: {...state.kept}..remove(chatId));
     return kept;
   }
+
+  Future<VoiceRecording?> _end(String chatId) async {
+    final recording = await _player.finishRecording();
+    if (recording == null || recording.duration < least) return null;
+    _write(chatId, recording);
+    return recording;
+  }
+
+  /// What was taken is sent, or not wanted any more.
+  void settled(String chatId) => _write(chatId, null);
 
   /// Puts a recording into its chat, not sent yet.
   void keep(String chatId, VoiceRecording recording) {
@@ -229,10 +240,6 @@ final class Recording extends Notifier<RecordingView> {
   /// the vault: the state is of no use any more.
   Future<void> finish() async {
     final chatId = state.live?.chatId;
-    if (chatId == null) return;
-    final recording = await _player.finishRecording();
-    if (recording != null && recording.duration >= least) {
-      _write(chatId, recording);
-    }
+    chatId == null ? await _ending : await _end(chatId);
   }
 }

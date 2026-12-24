@@ -114,10 +114,8 @@ class _AppScrubState extends State<AppScrub> {
       excludeFromSemantics: true,
       gestures: {
         if (canMove) ...{
-          HorizontalDragGestureRecognizer:
-              GestureRecognizerFactoryWithHandlers<
-                HorizontalDragGestureRecognizer
-              >(
+          _ScrubRecognizer:
+              GestureRecognizerFactoryWithHandlers<_ScrubRecognizer>(
                 () => _ScrubRecognizer(debugOwner: this),
                 (drag) => drag
                   ..dragStartBehavior = DragStartBehavior.down

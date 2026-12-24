@@ -9,7 +9,9 @@ import '../chats/emoji.dart';
 import '../chats/timeline_rows.dart';
 import '../media/attachment_status.dart';
 import '../media/attachment_texts.dart';
+import '../media/heard_voices.dart';
 import '../media/message_media.dart';
+import '../media/sound_views.dart';
 import '../shared/chat_texts.dart';
 import '../shared/links.dart';
 
@@ -202,7 +204,17 @@ class MessageView extends ConsumerWidget {
               texts.album(messages)
             else if (file.kind == AttachmentKind.file)
               texts.fileName(file),
-            if (!isAlbum) texts.fileFacts(file),
+            if (file.kind == AttachmentKind.voice)
+              [
+                texts.attachmentVoice,
+                if (file.duration case final time?) texts.spokenLength(time),
+                if (ref.watch(
+                  heardVoicesProvider.select((h) => h.isUnheard(message)),
+                ))
+                  texts.playUnheard,
+              ].join(', ')
+            else if (!isAlbum)
+              texts.fileFacts(file),
             if (text.isNotEmpty) text,
             if (messages.any(_cameUnencrypted)) texts.attachmentUnencrypted,
           ].join('. ');

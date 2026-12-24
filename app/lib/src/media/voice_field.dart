@@ -149,9 +149,10 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
     if (_isBusy) return;
     final texts = AppLocalizations.of(context);
     final recording = _recording;
-    final timeline = ref.read(timelineProvider(_chatId).notifier);
+    final chatId = _chatId;
+    final timeline = ref.read(timelineProvider(chatId).notifier);
     setState(() => _isBusy = true);
-    final voice = await recording.take(_chatId);
+    final voice = await recording.take(chatId);
     var isStored = false;
     if (voice != null) {
       isStored = await timeline.sendVoice(
@@ -164,7 +165,7 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
           waveform: voice.waveform,
         ),
       );
-      if (!isStored) recording.keep(_chatId, voice);
+      isStored ? recording.settled(chatId) : recording.keep(chatId, voice);
     }
     if (!mounted) return;
     setState(() => _isBusy = false);
@@ -178,6 +179,7 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
     final recording = _recording;
     final chatId = _chatId;
     final voice = await recording.take(chatId);
+    recording.settled(chatId);
     if (!mounted) return;
     widget.onDone();
     if (voice == null) return;

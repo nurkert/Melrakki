@@ -210,6 +210,9 @@ class AppSpeedButton extends StatelessWidget {
     this.touch = false,
   });
 
+  /// The same for every speed.
+  static const width = 42.0;
+
   /// Such as "1.5x".
   final String text;
   final String label;
@@ -228,7 +231,7 @@ class AppSpeedButton extends StatelessWidget {
       builder: (context, state) => Container(
         // The same width for every speed.
         constraints: BoxConstraints(
-          minWidth: MediaQuery.textScalerOf(context).scale(40),
+          minWidth: MediaQuery.textScalerOf(context).scale(width),
         ),
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
@@ -310,7 +313,8 @@ class AppVoiceMessage extends StatelessWidget {
   final bool onAccent;
   final bool touch;
 
-  /// A control at its end, such as sending it again.
+  /// A control at its end, such as sending it again. It has the place of
+  /// [speed].
   final Widget? end;
 
   /// Below it in the same bubble, such as its words.
@@ -387,18 +391,32 @@ class AppVoiceMessage extends StatelessWidget {
                 ],
               ),
             ),
-            if (speed case (:final text, :final label, :final onPressed)) ...[
-              SizedBox(width: touch ? 5 : 8),
-              AppSpeedButton(
-                text: text,
-                label: label,
-                onPressed: onPressed,
-                color: color,
-                ground: ground,
-                touch: touch,
+            SizedBox(width: touch ? 4 : 8),
+            // Always there, so that the waveform keeps its width.
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: math.max(
+                  touch ? AppControlSizes.touch : AppControlSizes.regular,
+                  MediaQuery.textScalerOf(context).scale(AppSpeedButton.width),
+                ),
               ),
-            ],
-            if (end case final end?) ...[const SizedBox(width: 5), end],
+              child: Center(
+                widthFactor: 1,
+                child: switch ((end, speed)) {
+                  (final end?, _) => end,
+                  (_, (:final text, :final label, :final onPressed)) =>
+                    AppSpeedButton(
+                      text: text,
+                      label: label,
+                      onPressed: onPressed,
+                      color: color,
+                      ground: ground,
+                      touch: touch,
+                    ),
+                  _ => AppIcon(AppIcons.mic, color: muted),
+                },
+              ),
+            ),
           ],
         ),
         if (warning case final warning?)

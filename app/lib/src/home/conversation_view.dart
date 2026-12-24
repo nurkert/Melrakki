@@ -625,11 +625,25 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     final rows = view.rows.rows;
     final ownId = ref.read(accountProvider).identity?.userId;
     if (rows.isEmpty && !view.hasOlder) {
-      return Center(
-        child: Text(
-          texts.conversationEmpty,
-          style: theme.text(AppTextSizes.small, color: theme.colors.textMuted),
-        ),
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Center(
+            child: Text(
+              texts.conversationEmpty,
+              style: theme.text(
+                AppTextSizes.small,
+                color: theme.colors.textMuted,
+              ),
+            ),
+          ),
+          Positioned(
+            left: 14,
+            right: 14,
+            bottom: bottom - 12,
+            child: Center(child: _toast(texts, view)),
+          ),
+        ],
       );
     }
     final now = DateTime.now();
@@ -869,7 +883,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
 
   void _handOut(Message message, WayOut way) {
     // What needs a warning or a word about it has its dialog.
-    if (!isVisual(message)) return openAttachment(message);
+    if (!isVisual(message) && !isAudible(message)) {
+      return openAttachment(message);
+    }
     final item = _scroll.contextOf(_rowOf(message.key));
     unawaited(
       handOut(
