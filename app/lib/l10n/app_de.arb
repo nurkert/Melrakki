@@ -671,7 +671,7 @@
   "noticesFullText": "Wer deinen Bildschirm sieht, kann mitlesen.",
   "noticesFullWarning": "Dein System kann diese Benachrichtigungen in seinem eigenen Verlauf behalten. {appName} kann ihn weder verschlüsseln noch löschen.",
   "noticesWhen": "{appName} benachrichtigt dich, solange es offen und entsperrt ist. Beim Sperren verschwinden die Benachrichtigungen.",
-  "noticesWhenPhone": "{appName} benachrichtigt dich, solange es offen ist, außer über die Unterhaltung, die du gerade ansiehst. Sobald du es verlässt, geht das noch nicht.",
+  "noticesWhenPhone": "{appName} benachrichtigt dich, solange es offen ist, außer über die Unterhaltung, die du gerade ansiehst. Sobald du die App verlässt, geht das noch nicht.",
   "noticesAskTitle": "Von neuen Nachrichten erfahren?",
   "noticesAskText": "{appName} kann dich benachrichtigen, zuerst ohne Name und Text. Als Nächstes fragt dich dein System.",
   "noticesOpenText": "Dein System erlaubt Benachrichtigungen noch nicht. Als Nächstes fragt es dich.",
