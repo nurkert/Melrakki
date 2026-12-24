@@ -14,6 +14,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../brand.g.dart';
+import '../browser/browser_trips.dart';
 import '../media/file_drops.dart';
 import '../media/system_files.dart';
 import '../notices/system_notices.dart';
@@ -31,6 +32,7 @@ final class AppEnvironment {
     this.pickPicture = _pickPicture,
     this.openPlayer = AppPlayer.new,
     this.links,
+    this.browserGate,
     this.files = const SystemFiles(),
     this.drops,
     this.notices,
@@ -61,6 +63,9 @@ final class AppEnvironment {
   /// Null listens to the system.
   final FileDrops? drops;
   final SystemNotices? notices;
+
+  /// Null is the way of the system.
+  final BrowserGate? browserGate;
   final Duration Function() uptime;
   final LockPolicy policy;
 

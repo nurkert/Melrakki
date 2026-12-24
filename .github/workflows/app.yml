@@ -24,7 +24,7 @@ jobs:
         uses: ./.github/actions/flutter
       # The tests of app_player compile the Opus libraries.
       - run: sudo apt-get update -qq && sudo apt-get install -qq --no-install-recommends clang
-      - run: sh tool/with_homeserver.sh sh tool/check_app.sh
+      - run: sh tool/with_homeserver.sh sh tool/with_sign_in_server.sh sh tool/check_app.sh
 
   real-app:
     # The whole app on a virtual screen: set-up, sign-in, messages, lock, restart.

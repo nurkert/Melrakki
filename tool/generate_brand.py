@@ -45,6 +45,8 @@ def validate(brand, ids):
             errors.append(f"{key} contains the product name")
         if key not in ("status", "domain") and not REVERSE_DNS.fullmatch(value):
             errors.append(f"{key} must be a lower-case reverse domain name")
+    if ids["redirect_scheme"] != ".".join(reversed(ids["domain"].split("."))):
+        errors.append("redirect_scheme must be the domain backwards, or servers refuse it")
     if errors:
         sys.exit("\n".join(errors))
 
@@ -65,7 +67,7 @@ def outputs(brand, ids):
             {"name": name, "shortName": short, "website": brand["website"], "repository": brand["repository"]}),
         "packages/app_core/lib/src/ids.g.dart": dart(
             "Permanent IDs. They never contain the product name.", "PermanentIds",
-            {"appId": app_id, "dataDirectory": ids["data_directory"], "keychainGroup": ids["keychain_group"],
+            {"appId": app_id, "domain": ids["domain"], "dataDirectory": ids["data_directory"], "keychainGroup": ids["keychain_group"],
              "redirectScheme": ids["redirect_scheme"], "matrixTypePrefix": ids["matrix_type_prefix"],
              "pushAppId": ids["push_app_id"]}),
         "app/ios/Flutter/Brand.xcconfig": xcconfig,
@@ -78,7 +80,8 @@ def outputs(brand, ids):
             f'#define APP_DISPLAY_NAME "{name}"\n#define APP_DISPLAY_NAME_W L"{name}"\n'
             f'#define APPLICATION_ID_W L"{app_id}"\n'
             f'#define APP_PUBLISHER "{brand["publisher"]}"\n\n#endif  // RUNNER_BRAND_H_\n',
-        "app/android/brand.properties": f"# {NOTE}\nappName={short}\nappId={app_id}\n",
+        "app/android/brand.properties": f"# {NOTE}\nappName={short}\nappId={app_id}\n"
+            f"redirectScheme={ids['redirect_scheme']}\n",
     }
 
 

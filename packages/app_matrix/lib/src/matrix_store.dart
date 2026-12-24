@@ -65,6 +65,56 @@ final class MatrixStore extends MatrixSdkDatabase {
   @override
   Future<void> close() => transaction(() async => _access.isClosed = true);
 
+  /// The access of the session that is here. The two last are null for one that
+  /// was begun with a password.
+  Future<({String? refresh, String? clientId})> sessionAccess() async {
+    final rows = await _access.query(
+      'box_client',
+      where: "k IN ('refresh_token', 'oidc_client_id')",
+    );
+    final values = {for (final row in rows) row['k']: row['v'] as String?};
+    return (
+      refresh: values['refresh_token'],
+      clientId: values['oidc_client_id'],
+    );
+  }
+
+  /// Gives the session new tokens, all or none, and leaves alone what a sync
+  /// may be writing meanwhile. Unless [replaces] is still the refresh token:
+  /// then somebody has signed in again, and it returns false.
+  Future<bool> renewAccess({
+    required String token,
+    DateTime? expiresAt,
+    String? refresh,
+    String? clientId,
+    String? replaces,
+  }) => _access.require().transaction((t) async {
+    if (replaces != null) {
+      final now = await t.query(
+        'box_client',
+        where: "k = 'refresh_token' AND v = ?",
+        whereArgs: [replaces],
+      );
+      if (now.isEmpty) return false;
+    }
+    for (final MapEntry(:key, :value) in {
+      'token': token,
+      'token_expires_at': expiresAt?.millisecondsSinceEpoch.toString(),
+      'refresh_token': refresh,
+      'oidc_client_id': clientId,
+    }.entries) {
+      if (value == null) {
+        await t.delete('box_client', where: 'k = ?', whereArgs: [key]);
+      } else {
+        await t.insert('box_client', {
+          'k': key,
+          'v': value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    }
+    return true;
+  });
+
   /// Every state of a chat the SDK learns about passes here.
   @override
   Future<void> storeEventUpdate(

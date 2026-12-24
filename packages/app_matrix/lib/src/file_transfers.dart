@@ -15,7 +15,6 @@ import 'file_store.dart';
 import 'links.dart';
 import 'matrix_client.dart';
 import 'quiet.dart';
-import 'secure_http.dart';
 
 /// Ends a transfer for a reason the user is told.
 final class _Problem implements Exception {
@@ -121,7 +120,7 @@ final class FileTransfers {
   final FileStore store;
 
   /// Not the one of the SDK, which ends every request after a while.
-  final SecureHttpClient _http;
+  final http.Client _http;
   final FileCrypto _crypto;
 
   /// So long a transfer may stand still.
