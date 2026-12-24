@@ -85,6 +85,12 @@ def check_dart(path, text):
         for m in re.finditer(
                 r"package:matrix/|\b(?:createRoom|createGroupChat|createSpace|startDirectChat|upgradeRoom)\(", text):
             fail(path, line_of(text, m.start()), f"{m[0].rstrip('(')} outside app_matrix; use ChatAccount")
+    if re.match(r"(app|packages/\w+)/lib/", path):
+        # Flutter 3.50.2 for desktops gives up on the tree for screen readers, or crashes, when a control
+        # leaves it before its overlay (flutter/flutter#197102), and when the tree was kept before a
+        # screen reader asked for it.
+        for m in re.finditer(r"\b(?:OverlayPortal|RawTooltip|RawMenuAnchor|RawAutocomplete|ensureSemantics)\b(?=[.(<])", text):
+            fail(path, line_of(text, m.start()), f"{m[0]} breaks screen readers on desktops; see AppTooltip")
     if "/app_ui/" in f"/{path}" or path.startswith("prototypes/"):
         return
     for pattern, what in (
