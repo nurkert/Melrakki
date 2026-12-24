@@ -219,6 +219,38 @@ void main() {
     await ready(source('video/mp4'));
   });
 
+  test('refuses sound at a rate that makes no sense', () async {
+    // Apple's player has limits of its own.
+    if (isApple) return;
+    Uint8List sound(int rate) {
+      final data = ByteData(44 + 12000)
+        ..setUint32(4, 36 + 12000, Endian.little)
+        ..setUint32(16, 16, Endian.little)
+        ..setUint16(20, 1, Endian.little)
+        ..setUint16(22, 1, Endian.little)
+        ..setUint32(24, rate, Endian.little)
+        ..setUint32(28, rate * 2, Endian.little)
+        ..setUint16(32, 2, Endian.little)
+        ..setUint16(34, 16, Endian.little)
+        ..setUint32(40, 12000, Endian.little);
+      return data.buffer.asUint8List()
+        ..setAll(0, 'RIFF'.codeUnits)
+        ..setAll(8, 'WAVEfmt '.codeUnits)
+        ..setAll(36, 'data'.codeUnits);
+    }
+
+    final usual = await ready(source('audio/wav', sound(8000)));
+    expect(usual.duration, const Duration(milliseconds: 750));
+    for (final rate in [1, 20, 1000000]) {
+      final player = app.open(source('audio/wav', sound(rate)), isMuted: true);
+      await player.setSpeed(1.5);
+      await player.opened;
+      await until(() => player.problem != null, reason: '$rate');
+      expect(player.problem, PlayerProblem.unsupported, reason: '$rate');
+      await player.close();
+    }
+  });
+
   test('a file cannot lead to another place', () async {
     final asked = <String>[];
     // Not any free one: tool/check_writes.py has to know it.

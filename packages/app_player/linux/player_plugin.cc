@@ -139,7 +139,7 @@ struct Player : std::enable_shared_from_this<Player> {
   guint64 length = 0;
   // How large a picture may be, and the longest side of a small one or 0.
   int64_t largest_side = 0, most_pixels = 0, longest = 0;
-  std::atomic<bool> too_large{false};
+  std::atomic<bool> too_large{false}, odd_sound{false};
   GstElement* playbin = nullptr;
   PlayerTexture* texture = nullptr;
   guint watch = 0;
@@ -344,6 +344,9 @@ struct Player : std::enable_shared_from_this<Player> {
       return false;
     }
 
+    g_autoptr(GstPad) sound = gst_element_get_static_pad(pitch, "sink");
+    gst_pad_add_probe(sound, GST_PAD_PROBE_TYPE_DATA_DOWNSTREAM, check_sound, this, nullptr);
+
     g_autoptr(GstCaps) caps =
         gst_caps_from_string("video/x-raw,format=RGBA,pixel-aspect-ratio=1/1");
     // GStreamer then makes it small and keeps its shape.
@@ -450,6 +453,36 @@ struct Player : std::enable_shared_from_this<Player> {
     on_main([weak] {
       if (auto player = weak.lock()) player->fail("unsupported");
     });
+    return GST_PAD_PROBE_DROP;
+  }
+
+  // On GStreamer's threads. A file can name any rate and any number of channels.
+  // What keeps the pitch gets only usual ones, and no sound before the segment,
+  // which says the speed.
+  static GstPadProbeReturn check_sound(GstPad* pad, GstPadProbeInfo* info, gpointer data) {
+    const char* reason = nullptr;
+    if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) {
+      GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
+      if (GST_EVENT_TYPE(event) != GST_EVENT_CAPS) return GST_PAD_PROBE_OK;
+      GstCaps* caps = nullptr;
+      gst_event_parse_caps(event, &caps);
+      const GstStructure* format = gst_caps_get_structure(caps, 0);
+      int rate = 0, channels = 0;
+      gst_structure_get_int(format, "rate", &rate);
+      gst_structure_get_int(format, "channels", &channels);
+      if (rate < 4000 || rate > 384000 || channels < 1 || channels > 8) reason = "unsupported";
+    } else {
+      g_autoptr(GstEvent) segment = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0);
+      if (!segment) reason = "damaged";
+    }
+    if (!reason) return GST_PAD_PROBE_OK;
+    auto* self = static_cast<Player*>(data);
+    if (!self->odd_sound.exchange(true)) {
+      std::weak_ptr<Player> weak = self->weak_from_this();
+      on_main([weak, reason] {
+        if (auto player = weak.lock()) player->fail(reason);
+      });
+    }
     return GST_PAD_PROBE_DROP;
   }
 
