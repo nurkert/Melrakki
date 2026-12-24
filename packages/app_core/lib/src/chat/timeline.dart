@@ -208,6 +208,11 @@ abstract interface class ChatTimeline {
 
   Future<void> loadOlder();
 
+  /// Loads what is stored here up to [messageId] and shows it at once. No
+  /// server is asked. False if the message is not here in one piece with now,
+  /// or once [isStopped] says so; what was loaded stays.
+  Future<bool> loadUntil(String messageId, {bool Function()? isStopped});
+
   /// Completes once [text] is stored; its delivery shows in [states].
   Future<void> send(String text, {String? replyTo});
 

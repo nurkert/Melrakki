@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:math';
 
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
@@ -340,28 +341,17 @@ final class MatrixTimeline implements ChatTimeline {
     _publish();
   }
 
-  /// The SDK keeps only a few members in memory.
   Future<void> _loadPeople() async {
     final unknown = _index.unknownPeople.difference(_askedPeople);
     if (unknown.isEmpty) return;
     _askedPeople.addAll(unknown);
     try {
-      await _loadMembers(unknown);
+      await _client.loadMembers(_room, unknown);
     } catch (_) {
       return; // closed meanwhile
     }
     _index.refreshNames();
     _publish();
-  }
-
-  Future<void> _loadMembers(Set<String> ids) async {
-    for (final id in ids) {
-      if (_room.getState(EventTypes.RoomMember, id) != null) continue;
-      if (await _client.store.getUser(UserId(id), _room) case final user?) {
-        // ignore: invalid_use_of_internal_member, as the SDK's own paging
-        _room.setState(user);
-      }
-    }
   }
 
   List<RecipientIssue> _findIssues() => [
@@ -432,13 +422,70 @@ final class MatrixTimeline implements ChatTimeline {
         start: events.where((e) => e.status.isSent).length,
         limit: Room.defaultHistoryCount,
       );
-      await _loadMembers({for (final event in older) event.senderId});
+      await _client.loadMembers(_room, {
+        for (final event in older) event.senderId,
+      });
       _hasStored = older.isNotEmpty;
       events.addAll(older);
     });
     if (!_hasStored) await _client.loadHistory(_room);
     _index.refreshNames();
     _publish();
+  }
+
+  /// Events of one step of [loadUntil].
+  static const _step = 200;
+
+  @override
+  Future<bool> loadUntil(String messageId, {bool Function()? isStopped}) =>
+      quietly(() async {
+        while (_loading != null) {
+          await _loading!.onError((_, _) {});
+        }
+        final loading = _loadUntil(messageId, isStopped ?? () => false);
+        _loading = loading.then<void>((_) {});
+        // Whoever loads older ones meanwhile hears of a failure, too.
+        _loading!.ignore();
+        try {
+          return await loading;
+        } finally {
+          _loading = null;
+        }
+      });
+
+  Future<bool> _loadUntil(String id, bool Function() isStopped) async {
+    final store = _client.store;
+    final events = _timeline.events;
+    bool isHere() => _index.messageEvent(id) != null;
+    try {
+      while (!isHere()) {
+        if (_states.isClosed || isStopped()) return false;
+        var hasMore = false;
+        await store.transaction(() async {
+          final start = events.where((e) => e.status.isSent).length;
+          final place = (await store.eventIds(_room)).indexOf(id);
+          if (place < start) return;
+          hasMore = true;
+          final older = await store.getEventList(
+            _room,
+            start: start,
+            limit: min(_step, place + 1 - start),
+          );
+          await _client.loadMembers(_room, {
+            for (final event in older) event.senderId,
+          });
+          events.addAll(older);
+        });
+        if (!hasMore) return false;
+        // A part of the work after each step, instead of all at the end.
+        _index.update(events);
+        await Future<void>.delayed(Duration.zero);
+      }
+      return true;
+    } finally {
+      _index.refreshNames();
+      _publish();
+    }
   }
 
   @override
