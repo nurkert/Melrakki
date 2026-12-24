@@ -180,6 +180,7 @@ void main() {
     await tester.enterText(find.byType(EditableText).last, 'a half draft');
     final content = (app.phase as Unlocked).content;
     final account = app.account;
+    final player = content.read(playerProvider);
 
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -194,6 +195,8 @@ void main() {
       expect(find.bySemanticsLabel(RegExp(text)), findsNothing);
     }
     expect(() => content.read(chatsProvider), throwsStateError);
+    // Nothing plays or records any more, and nothing can begin.
+    expect(player.record, throwsStateError);
     await app.until(() => account.isClosed);
 
     // The draft and the open chat were stored first.

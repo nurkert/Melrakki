@@ -6,6 +6,7 @@ import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:app_matrix/native_library.dart';
 import 'package:app_matrix/pictures.dart';
+import 'package:app_player/app_player.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,6 +26,7 @@ final class AppEnvironment {
     this.brightnessFile = _brightnessFile,
     this.openLink = _openLink,
     this.pickPicture = _pickPicture,
+    this.openPlayer = AppPlayer.new,
     this.links,
     this.uptime = timeSinceBoot,
     this.policy = LockPolicy.personal,
@@ -38,6 +40,9 @@ final class AppEnvironment {
   final Future<File> Function() brightnessFile;
   final Future<bool> Function(Uri address) openLink;
   final Future<Uint8List?> Function() pickPicture;
+
+  /// Called once for each time the vault is open.
+  final AppPlayer Function() openPlayer;
 
   /// Null listens to the system.
   final SystemLinks? links;

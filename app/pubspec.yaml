@@ -14,6 +14,7 @@ dependencies:
   app_core: any
   app_mail: any
   app_matrix: any
+  app_player: any
   app_streams: any
   app_ui: any
   app_vault: any
@@ -38,6 +39,8 @@ dependencies:
 
 dev_dependencies:
   fake_async: 1.3.3
+  # Tests look at what the process has open.
+  ffi: 2.2.0
   flutter_test:
     sdk: flutter
   http: 1.6.0
