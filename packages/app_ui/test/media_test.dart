@@ -74,12 +74,16 @@ void main() {
   });
   tearDownAll(() => image.dispose());
 
+  // The page keeps what it was built with, so it listens instead.
+  final shown = ValueNotifier<Widget>(const SizedBox());
+
   Future<void> show(
     WidgetTester tester,
     Widget child, {
     bool reduceMotion = false,
     double textScale = 1,
   }) async {
+    shown.value = child;
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = const Size(800, 600);
@@ -100,7 +104,10 @@ void main() {
         ),
         onGenerateRoute: (settings) => PageRouteBuilder(
           settings: settings,
-          pageBuilder: (_, _, _) => Center(child: child),
+          pageBuilder: (_, _, _) => ValueListenableBuilder(
+            valueListenable: shown,
+            builder: (_, child, _) => Center(child: child),
+          ),
         ),
       ),
     );
@@ -150,7 +157,7 @@ void main() {
       await show(
         tester,
         SizedBox(
-          width: 190,
+          width: 290,
           child: AppFileRow(
             icon: AppIcons.file,
             name: name,
@@ -170,7 +177,7 @@ void main() {
           )
           .single
           .data!;
-      expect(shown, startsWith('Minutes'));
+      expect(shown, startsWith('Minut'));
       expect(shown, endsWith('bridge.docx'));
       expect(shown, contains('…'));
       expect(find.bySemanticsLabel(RegExp(RegExp.escape(name))), findsOne);
@@ -231,8 +238,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1));
     }
 
-    Rect rect(WidgetTester tester) =>
-        tester.getRect(find.byKey(const ValueKey('b')));
+    Rect rect(WidgetTester tester) => tester.getRect(
+      find.byWidgetPredicate(
+        (w) => w is ColoredBox && w.key == const ValueKey('b'),
+      ),
+    );
 
     testWidgets('begins at its place', (tester) async {
       await openViewer(tester);

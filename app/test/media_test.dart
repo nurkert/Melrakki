@@ -394,7 +394,7 @@ void main() {
   group('a file', () {
     test('has its dialog, and gets the ending of what it is', (tester) async {
       final app = await open(tester, () async => [filed('a.pdf', time: at(0))]);
-      await app.tap(find.byType(AppFileRow));
+      await app.tap(find.byType(AppFileName));
       expect(find.byType(AttachmentDialog), findsOneWidget);
       expect(chat.files.calls, isEmpty);
       await app.press('Open in another app');
@@ -409,7 +409,7 @@ void main() {
         tester,
         () async => [filed('plan.pdf', time: at(0), start: 'MZ, a program')],
       );
-      await app.tap(find.byType(AppFileRow));
+      await app.tap(find.byType(AppFileName));
       // Its name does not say it, so it shows with the first bytes.
       await app.press('Open in another app');
       expect(app.files.calls.where((c) => c.startsWith('open')), isEmpty);

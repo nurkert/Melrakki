@@ -166,7 +166,7 @@ void _paint(Canvas canvas, Size size, Scene scene) {
   for (final (i, color) in hills.indexed) {
     final base = size.height * (0.5 + i * 0.16);
     final path = Path()..moveTo(0, size.height);
-    for (var x = 0.0; x <= size.width; x += size.width / 60) {
+    for (var x = 0.0; x <= size.width * 1.02; x += size.width / 60) {
       final wave =
           math.sin(x / size.width * (3 + i * 2) + scene.index * 1.3 + i * 2) *
               size.height *
