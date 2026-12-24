@@ -17,7 +17,10 @@ import '../identity/devices_dialog.dart';
 import '../identity/identity_providers.dart';
 import '../identity/identity_texts.dart';
 import '../shared/failure_text.dart';
+import '../sign_in/browser_sign_in_controller.dart';
+import '../sign_in/browser_steps.dart';
 import '../sign_in/sign_in_controller.dart';
+import 'account_page_dialog.dart';
 import 'identity_dialog.dart' show inGroups;
 
 /// Who is signed in, and the way out.
@@ -98,6 +101,18 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
                 value: texts.backup(ref.watch(identityStatusProvider)),
               ),
               const SizedBox(height: 14),
+              if (ref.read(accountProvider).hasAccountPage)
+                AppRow(
+                  icon: AppIcons.shield,
+                  title: texts.accountPage,
+                  onPressed: () => unawaited(
+                    showAppDialog<void>(
+                      context,
+                      closeLabel: texts.close,
+                      builder: (_) => const AccountPageDialog(),
+                    ),
+                  ),
+                ),
               // The only way to them without a keyboard.
               AppRow(
                 icon: AppIcons.search,
@@ -173,7 +188,8 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
   }
 }
 
-/// Asks for the password again. The session and its messages stay.
+/// Signs in again in the way the server offers now. The session and its messages
+/// stay.
 class RenewDialog extends ConsumerStatefulWidget {
   const RenewDialog({super.key});
 
@@ -183,6 +199,14 @@ class RenewDialog extends ConsumerStatefulWidget {
 
 class _RenewDialogState extends ConsumerState<RenewDialog> {
   final _password = TextEditingController();
+  ServerInfo? _server;
+  AccountFailure? _failure;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_ask());
+  }
 
   @override
   void dispose() {
@@ -192,31 +216,86 @@ class _RenewDialogState extends ConsumerState<RenewDialog> {
     super.dispose();
   }
 
+  /// It can have changed since the last sign-in.
+  Future<void> _ask() async {
+    ServerInfo? server;
+    final failure = await failureIn(
+      () async => server = await ref.read(accountProvider).ownServer(),
+    );
+    if (!mounted) return;
+    setState(() {
+      _server = server;
+      _failure = failure;
+    });
+  }
+
   Future<void> _renew() async {
     if (_password.text.isEmpty) return;
-    final isDone = await ref
-        .read(sessionRenewalProvider.notifier)
-        .renew(_password.text);
-    if (isDone && mounted) Navigator.pop(context);
+    await ref.read(sessionRenewalProvider.notifier).renew(_password.text);
+  }
+
+  void _close() {
+    // Otherwise a page would still open that nobody wants any more.
+    if (ref.read(browserSignInProvider).isBusy) {
+      unawaited(ref.read(browserSignInProvider.notifier).cancel());
+    }
+    Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
+    // Whichever way it went, also from the browser.
+    ref.listen(accountStateProvider, (_, state) {
+      if (state != AccountState.passwordNeeded) {
+        Navigator.of(context).removeRoute(ModalRoute.of(context)!);
+      }
+    });
     final theme = AppTheme.of(context);
     final (:isBusy, :failure) = ref.watch(sessionRenewalProvider);
+    final browser = ref.watch(browserSignInProvider);
     final user = ref.read(accountProvider).identity?.userId ?? '';
+    final methods = _server?.methods ?? const <SignInMethod>{};
+    final offersPassword = methods.contains(SignInMethod.password);
+    final offersBrowser = methods.contains(SignInMethod.browser);
+    final waiting = browser.waiting;
     return AppDialog(
-      title: texts.renewTitle,
+      title: waiting == null ? texts.renewTitle : texts.browserTitle,
       closeLabel: texts.close,
       actions: [
-        AppButton(label: texts.cancel, onPressed: () => Navigator.pop(context)),
-        AppButton(
-          label: texts.next,
-          kind: AppButtonKind.primary,
-          busy: isBusy,
-          onPressed: () => unawaited(_renew()),
-        ),
+        if (waiting == null) ...[
+          AppButton(label: texts.cancel, onPressed: _close),
+          if (_failure != null)
+            AppButton(
+              label: texts.tryAgain,
+              kind: AppButtonKind.primary,
+              onPressed: () {
+                setState(() => _failure = null);
+                unawaited(_ask());
+              },
+            ),
+          if (offersBrowser)
+            AppButton(
+              label: texts.signInBrowser,
+              kind: offersPassword
+                  ? AppButtonKind.secondary
+                  : AppButtonKind.primary,
+              autofocus: !offersPassword,
+              busy: browser.isBusy,
+              onPressed: () => unawaited(
+                ref
+                    .read(browserSignInProvider.notifier)
+                    .begin(_server!, returnPage(texts)),
+              ),
+            ),
+          if (offersPassword)
+            AppButton(
+              label: texts.next,
+              kind: AppButtonKind.primary,
+              busy: isBusy,
+              onPressed: () => unawaited(_renew()),
+            ),
+        ],
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -224,22 +303,45 @@ class _RenewDialogState extends ConsumerState<RenewDialog> {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 18),
             child: Text(
-              texts.renewText(foreignId(user)),
+              waiting == null
+                  ? texts.renewText(foreignId(user))
+                  : texts.browserText(foreignName(waiting.page.host)),
               style: theme.text(AppTextSizes.body),
             ),
           ),
-          AppTextField(
-            label: texts.password,
-            controller: _password,
-            hint: texts.signInPasswordHint(Brand.shortName),
-            error: failure == null ? null : texts.failure(failure),
-            revealLabel: texts.reveal,
-            concealLabel: texts.conceal,
-            autofocus: true,
-            action: TextInputAction.done,
-            autofillHints: const [AutofillHints.password],
-            onSubmitted: (_) => unawaited(_renew()),
-          ),
+          if (waiting != null)
+            const BrowserWait()
+          else ...[
+            const BrowserProblem(),
+            if (_failure case final failure?)
+              AppNotice(
+                icon: AppIcon(AppIcons.warning),
+                tone: AppNoticeTone.warning,
+                text: texts.failure(failure),
+              )
+            else if (_server == null)
+              const Center(child: AppSpinner())
+            else if (offersPassword)
+              AppTextField(
+                label: texts.password,
+                controller: _password,
+                hint: texts.signInPasswordHint(Brand.shortName),
+                error: failure == null ? null : texts.failure(failure),
+                revealLabel: texts.reveal,
+                concealLabel: texts.conceal,
+                autofocus: true,
+                action: TextInputAction.done,
+                autofillHints: const [AutofillHints.password],
+                onSubmitted: (_) => unawaited(_renew()),
+              )
+            else
+              AppNotice(
+                icon: AppIcon(AppIcons.info),
+                text: (offersBrowser
+                    ? texts.signInBrowserText
+                    : texts.signInNoWay)(Brand.shortName),
+              ),
+          ],
         ],
       ),
     );

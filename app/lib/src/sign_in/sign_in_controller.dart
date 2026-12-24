@@ -12,6 +12,7 @@ final class SignInState {
     this.address = '',
     this.user = '',
     this.server,
+    this.wantsPassword = false,
     this.isBusy = false,
     this.failure,
   });
@@ -24,9 +25,14 @@ final class SignInState {
 
   /// Null until a server has answered.
   final ServerInfo? server;
+
+  /// Chosen where the server also offers the browser.
+  final bool wantsPassword;
   final bool isBusy;
   final AccountFailure? failure;
 
+  bool get offersBrowser =>
+      server?.methods.contains(SignInMethod.browser) ?? false;
   bool get offersPassword =>
       server?.methods.contains(SignInMethod.password) ?? false;
 }
@@ -63,13 +69,14 @@ final class SignInController extends Notifier<SignInState> {
   }
 
   Future<void> signIn({required String user, required String password}) async {
-    final SignInState(:server, :address, :isBusy) = state;
+    final SignInState(:server, :address, :wantsPassword, :isBusy) = state;
     if (server == null || isBusy) return;
     SignInState next({bool isBusy = false, AccountFailure? failure}) =>
         SignInState(
           address: address,
           user: user,
           server: server,
+          wantsPassword: wantsPassword,
           isBusy: isBusy,
           failure: failure,
         );
@@ -87,7 +94,19 @@ final class SignInController extends Notifier<SignInState> {
     if (ref.mounted) state = next(failure: failure);
   }
 
-  void back() => state = SignInState(address: state.address);
+  void usePassword() => _showWays(wantsPassword: true);
+
+  /// From the password to the choice, and from there to the server.
+  void back() => state.wantsPassword
+      ? _showWays(wantsPassword: false)
+      : state = SignInState(address: state.address);
+
+  void _showWays({required bool wantsPassword}) => state = SignInState(
+    address: state.address,
+    user: state.user,
+    server: state.server,
+    wantsPassword: wantsPassword,
+  );
 }
 
 /// The server and the user in what somebody typed: `example.org`,
@@ -108,7 +127,7 @@ final class SignInController extends Notifier<SignInState> {
       : (address, '');
 }
 
-/// Continues a session for which the server wants the password again.
+/// Continues a session for which the server wants a new sign-in.
 final sessionRenewalProvider =
     NotifierProvider.autoDispose<
       SessionRenewal,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import '../search/message_search.dart';
+import 'browser_sign_in.dart';
 import 'chat.dart';
 import 'chat_settings.dart';
 import 'directory.dart';
@@ -34,7 +35,8 @@ enum AccountState {
   online,
   offline,
 
-  /// The server wants the password again. Nothing is lost.
+  /// The server wants the user to sign in again, with the password or in the
+  /// browser. Nothing is lost.
   passwordNeeded,
 
   /// The server ended the session. Keys are gone and the messages hidden;
@@ -77,6 +79,9 @@ enum AccountFailure {
 
   /// The user did not approve it.
   cancelled,
+
+  /// The answer of the browser came too late, or belongs to nothing here.
+  signInExpired,
   refused,
   unexpected,
 }
@@ -145,8 +150,36 @@ abstract interface class ChatAccount {
     required String deviceName,
   });
 
+  /// How the session can be continued in [AccountState.passwordNeeded].
+  Future<ServerInfo> ownServer();
+
   /// Continues the session in [AccountState.passwordNeeded].
   Future<void> continueSession(String password);
+
+  /// Begins a sign-in on a page of [server], which leads back to [returnTo].
+  /// While somebody is signed in it continues their session, and [server] has
+  /// to be the own one. It takes the place of an earlier one.
+  Future<BrowserSignIn> beginInBrowser(
+    ServerInfo server, {
+    required Uri returnTo,
+    required AppIntroduction app,
+  });
+
+  /// The one that waits for its answer, also after a restart.
+  BrowserSignIn? get browserSignIn;
+
+  /// Signs in with the address that the page led back to. It works once,
+  /// whatever comes of it.
+  Future<void> finishInBrowser(Uri answer);
+
+  Future<void> cancelInBrowser();
+
+  /// Whether the server has a page for devices, password and identity, because
+  /// the user has signed in in the browser.
+  bool get hasAccountPage;
+
+  /// The address of that page, as the server names it now.
+  Future<Uri> accountPage();
 
   /// Ends the session on the server, then deletes everything of this account
   /// here. Fails with [AccountFailure.keysNotBackedUp] unless [loseKeys].

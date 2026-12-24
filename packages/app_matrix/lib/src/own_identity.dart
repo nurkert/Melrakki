@@ -150,6 +150,12 @@ final class MatrixIdentity implements OwnIdentity {
     return done;
   }
 
+  /// This device was given to the server anew, without its signature.
+  Future<void> signThisAgain() async {
+    _hasSignedItself = false;
+    _lookAgain();
+  }
+
   void _lookAgain() {
     _isAsked = false;
     _lookSoon();
@@ -848,14 +854,25 @@ final class MatrixIdentity implements OwnIdentity {
           throw const AccountException(AccountFailure.wrongState);
         }
         await _trust.removeFullDevice(id);
-        await withApproval(
-          client,
-          approve,
-          accepts: _accepts,
-          () => client.uiaRequestBackground(
-            (auth) => client.deleteDevices([id], auth: auth),
-          ),
-        );
+        if (client.isFromBrowser) {
+          // The server takes it from nowhere else.
+          await onAccountPage(
+            await client.accountPage('org.matrix.device_delete', id),
+            approve,
+            () async => !(await client.getDevices() ?? const <Device>[]).any(
+              (device) => device.deviceId == id,
+            ),
+          );
+        } else {
+          await withApproval(
+            client,
+            approve,
+            accepts: _accepts,
+            () => client.uiaRequestBackground(
+              (auth) => client.deleteDevices([id], auth: auth),
+            ),
+          );
+        }
         await client.updateUserDeviceKeys(additionalUsers: {client.userID!});
         _lookAgain();
       });

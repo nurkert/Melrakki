@@ -11,10 +11,12 @@ import 'package:matrix/matrix.dart';
 
 import 'careful_encryption.dart';
 import 'file_transfers.dart';
+import 'fresh_tokens.dart';
 import 'identity_guard.dart';
 import 'links.dart';
 import 'matrix_store.dart';
 import 'message_index.dart' show shownTypes;
+import 'oauth.dart';
 import 'secure_http.dart';
 import 'trust_store.dart';
 import 'untrusted.dart';
@@ -104,24 +106,23 @@ final class MatrixClient extends Client with IdentityGuard {
     required this.store,
     required this.trust,
     required this.files,
-    required SecureHttpClient httpClient,
-    required Future<void> Function() waitForPassword,
+    required this._network,
+    required FreshTokens line,
+    required this._waitForSignIn,
     required this.onEnded,
     required this.beforeSync,
   }) : super(
          'account',
          database: store,
-         httpClient: httpClient,
+         httpClient: line,
          shareKeysWith: ShareKeysWith.crossVerified,
          roomPreviewLastEvents: {...shownTypes},
-         onSoftLogout: (client) {
-           (client as MatrixClient)._refusedToken = client.accessToken;
-           return waitForPassword();
-         },
+         onSoftLogout: (client) => (client as MatrixClient)._renew(),
          // Until then a message counts as being sent and is tried again.
          sendTimelineEventTimeout: const Duration(days: 1),
        ) {
     files.attach(this);
+    line.token = _usableToken;
   }
 
   static const _requestTimeout = Duration(seconds: 35);
@@ -134,6 +135,11 @@ final class MatrixClient extends Client with IdentityGuard {
   @override
   final TrustStore trust;
   final FileTransfers files;
+
+  final SecureHttpClient _network;
+
+  /// Completes when the user has signed in again.
+  final Future<void> Function() _waitForSignIn;
 
   /// The server ended the session for good.
   final Future<void> Function(MatrixClient client) onEnded;
@@ -179,13 +185,185 @@ final class MatrixClient extends Client with IdentityGuard {
   @override
   String? get accessToken => super.bearerToken;
 
-  /// Every request asks here. While the password is needed they would all be
+  /// Every request asks here. While a new sign-in is needed they would all be
   /// refused, and the SDK repeats those of a waiting message each second.
   @override
   String? get bearerToken =>
       _refusedToken != null && _refusedToken == accessToken
       ? throw const AccountException(AccountFailure.unreachable)
       : super.bearerToken;
+
+  /// Set once the tokens are not those of `init` any more.
+  ({DateTime? end})? _renewed;
+  String? _clientId;
+  Future<void>? _refreshing;
+
+  /// Refused by the server before its time, and there is no new one yet.
+  String? _deadToken;
+
+  /// Whether the session is about to be ended here.
+  var isLeaving = false;
+
+  /// Whether the session was begun in the browser: its tokens are renewed, and
+  /// what the server wants confirmed happens on its own page.
+  bool get isFromBrowser => _clientId != null;
+
+  @override
+  DateTime? get accessTokenExpiresAt =>
+      _renewed == null ? super.accessTokenExpiresAt : _renewed!.end;
+
+  bool _endsWithin(Duration time) =>
+      accessTokenExpiresAt?.isBefore(DateTime.now().add(time)) ?? false;
+
+  /// `init` does not tell it.
+  Future<void> readAccess() async =>
+      _clientId = (await store.sessionAccess()).clientId;
+
+  /// The session goes on with what a new sign-in brought.
+  Future<void> continueWith(
+    String token, {
+    DateTime? expiresAt,
+    String? refresh,
+    String? clientId,
+  }) async {
+    // Its answer would belong to the tokens from before.
+    await _refreshing?.then((_) {}, onError: (_) {});
+    await store.renewAccess(
+      token: token,
+      expiresAt: expiresAt,
+      refresh: refresh,
+      clientId: clientId,
+    );
+    _clientId = clientId;
+    _use(token, expiresAt);
+  }
+
+  void _use(String token, DateTime? expiresAt) {
+    accessToken = token;
+    _renewed = (end: expiresAt);
+    _refusedToken = _deadToken = null;
+  }
+
+  /// The SDK calls this when the token ends or the server refuses it. If it
+  /// throws, the SDK tries again later.
+  Future<void> _renew() async {
+    final before = accessToken;
+    // The first sync can be faster than what follows on `init`.
+    await readAccess();
+    if (isFromBrowser) {
+      try {
+        return await refreshAccessToken();
+      } on OAuthRefusal {
+        if (isLeaving) rethrow;
+        // Somebody has signed in again meanwhile.
+        if (accessToken != before) return;
+      } catch (_) {
+        // The SDK also calls this a minute before the end.
+        if (!_endsWithin(const Duration(minutes: 2))) _deadToken = before;
+        rethrow;
+      }
+    }
+    _refusedToken = before;
+    await _waitForSignIn();
+  }
+
+  /// All who need a new token at the same time get the same one: the server
+  /// takes a second use of the old refresh token for a theft.
+  ///
+  /// Unlike in the SDK the new tokens are stored before they are used. As long
+  /// as nobody has used them the server also accepts the old one again, so the
+  /// session survives an end of the program at any point.
+  @override
+  Future<void> refreshAccessToken({Duration? customRefreshTokenLifetime}) =>
+      _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
+
+  Future<void> _refresh() async {
+    final (:refresh, :clientId) = await store.sessionAccess();
+    if (refresh == null || clientId == null) throw const OAuthRefusal();
+    final server = await _authServer();
+    final tokens = await server.refresh(clientId, refresh);
+    final isStored = await store.renewAccess(
+      token: tokens.access,
+      expiresAt: tokens.expiresAt,
+      // Without a new one the old one stays valid.
+      refresh: tokens.refresh ?? refresh,
+      clientId: clientId,
+      replaces: refresh,
+    );
+    if (isStored) _use(tokens.access, tokens.expiresAt);
+  }
+
+  Future<OAuthServer> _authServer() async =>
+      await OAuthServer.find(_network, homeserver!) ??
+      (throw const AccountException(AccountFailure.unreachable));
+
+  /// Requests that would be refused do not go out.
+  Future<String> _usableToken() async {
+    if (_endsWithin(const Duration(seconds: 5)) ||
+        _deadToken != null && _deadToken == accessToken) {
+      try {
+        await refreshAccessToken();
+      } on OAuthRefusal {
+        // The sync finds out too and asks the user.
+        throw const AccountException(AccountFailure.unreachable);
+      }
+    }
+    return bearerToken!;
+  }
+
+  /// Ends the session on the server. With tokens that are new for sure: for one
+  /// that has run out or was replaced the server says yes and does nothing.
+  Future<void> revoke() async {
+    try {
+      await refreshAccessToken();
+    } on OAuthRefusal {
+      return; // it has ended already
+    }
+    final (:refresh, :clientId) = await store.sessionAccess();
+    await (await _authServer()).revoke(clientId!, refresh!);
+  }
+
+  /// The server's page for [action], from its own description of itself.
+  Future<Uri> accountPage([String? action, String? deviceId]) async =>
+      (await OAuthServer.find(
+        _network,
+        homeserver!,
+      ))?.accountPage(action, deviceId) ??
+      (throw const AccountException.refused(RefusalReason.notSupported));
+
+  Future<void>? _listing;
+
+  /// Gives the server the keys of this device again if it has dropped them.
+  /// With a session it also deletes the device, and without its keys nobody
+  /// could write to it. True if it did.
+  Future<bool> listAgain() async {
+    if (trust.own(OwnNote.unlisted) == null || _listing != null) return false;
+    final done = Completer<void>();
+    _listing = done.future;
+    try {
+      final id = deviceID!;
+      final answer = await queryKeys({
+        userID!: [id],
+      });
+      final isListed =
+          answer.deviceKeys?[userID]?[id]?.keys['ed25519:$id'] ==
+          fingerprintKey;
+      if (!isListed) {
+        final isSent = await encryption!.olmManager.uploadKeys(
+          uploadDeviceKeys: true,
+          // The sync tells how many of the others are missing.
+          oldKeyCount: null,
+          unusedFallbackKey: true,
+        );
+        if (!isSent) return false;
+      }
+      await trust.noteOwn(OwnNote.unlisted, null);
+      return !isListed;
+    } finally {
+      _listing = null;
+      done.complete();
+    }
+  }
 
   /// The SDK takes a [MatrixException] as the final answer to a message, also
   /// if it came while the keys were shared, and tries again after anything
@@ -218,6 +396,10 @@ final class MatrixClient extends Client with IdentityGuard {
   /// Ends all work, but deletes nothing and leaves the database open.
   Future<void> stop() async {
     _stopped = true;
+    // New tokens are kept if they come soon. If not, the old ones are good.
+    await _refreshing
+        ?.timeout(const Duration(seconds: 1))
+        .then((_) {}, onError: (_) {});
     files.stop();
     await dispose(closeDatabase: false);
     await store.close();

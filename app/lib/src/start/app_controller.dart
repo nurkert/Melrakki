@@ -8,8 +8,11 @@ import 'package:app_vault/app_vault.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../browser/browser_trips.dart';
+import '../browser/system_gate.dart';
 import '../chats/session_providers.dart';
 import '../commands/shortcuts.dart';
+import '../sign_in/browser_sign_in_controller.dart';
 import 'appearance.dart';
 import 'environment.dart';
 import 'local_store.dart';
@@ -88,6 +91,7 @@ final class AppController extends Notifier<AppPhase> {
   /// a passphrase is checked there is no session yet that could listen.
   StreamSubscription<void>? _computerLocks;
   SystemLinks? _links;
+  BrowserTrips? _trips;
   final _picture = WaitingPicture();
   final _lockSignals = StreamController<void>.broadcast(sync: true);
   int _signals = 0;
@@ -101,6 +105,7 @@ final class AppController extends Notifier<AppPhase> {
       unawaited(_computerLocks?.cancel());
       unawaited(_lockSignals.close());
       _picture.dispose();
+      _trips?.dispose();
     });
     return const Starting();
   }
@@ -175,6 +180,7 @@ final class AppController extends Notifier<AppPhase> {
   Future<void> erase() async {
     await _locking;
     await vault.erase();
+    await _trips?.cancel();
     await ref.read(appearanceProvider.notifier).reset();
     state = const FirstStart();
   }
@@ -267,10 +273,19 @@ final class AppController extends Notifier<AppPhase> {
       openLink: ref.read(environmentProvider).openLink,
       pickPicture: ref.read(environmentProvider).pickPicture,
       links: _links ??= ref.read(environmentProvider).links ?? SystemLinks(),
+      trips: _trips ??= _newTrips(),
       picture: _picture,
       closesWhenLeft: _closesWhenLeft,
     );
     state = Unlocked(content.container);
+  }
+
+  BrowserTrips _newTrips() {
+    final environment = ref.read(environmentProvider);
+    return BrowserTrips(
+      environment.browserGate ??
+          browserGateFor(Platform.operatingSystem, environment.openLink),
+    );
   }
 
   /// The vault calls this before it closes its files. Together with everything
@@ -351,6 +366,7 @@ final class _Content {
     required Future<bool> Function(Uri) openLink,
     required Future<Uint8List?> Function() pickPicture,
     required SystemLinks links,
+    required BrowserTrips trips,
     required WaitingPicture picture,
     required bool closesWhenLeft,
   }) : container = ProviderContainer(
@@ -361,6 +377,7 @@ final class _Content {
            openLinkProvider.overrideWithValue(openLink),
            pickPictureProvider.overrideWithValue(pickPicture),
            systemLinksProvider.overrideWithValue(links),
+           browserTripsProvider.overrideWithValue(trips),
            waitingPictureProvider.overrideWithValue(picture),
            closesWhenLeftProvider.overrideWithValue(closesWhenLeft),
          ],
@@ -370,6 +387,8 @@ final class _Content {
     _states = _account.states.listen(
       (_) => _store.belongTo(_account.identity?.userId),
     );
+    // An answer from the browser counts whatever is on the screen.
+    container.listen(browserSignInProvider, (_, _) {});
   }
 
   final ChatAccount _account;

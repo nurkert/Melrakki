@@ -214,6 +214,59 @@ final class FakeAccount with FakeCalls implements ChatAccount {
   }
 
   @override
+  Future<ServerInfo> ownServer() async {
+    await call('ownServer');
+    return ServerInfo(identity!.server, methods);
+  }
+
+  @override
+  BrowserSignIn? browserSignIn;
+
+  /// Each sign-in in the browser has a state of its own.
+  var _attempts = 0;
+
+  @override
+  Future<BrowserSignIn> beginInBrowser(
+    ServerInfo server, {
+    required Uri returnTo,
+    required AppIntroduction app,
+  }) async {
+    await call('beginInBrowser ${server.address.host} $returnTo');
+    final state = 'state${++_attempts}';
+    return browserSignIn = BrowserSignIn(
+      server: server.address,
+      page: Uri.https('login.example.org', '/authorize', {'state': state}),
+      state: state,
+      until: DateTime.now().add(const Duration(minutes: 10)),
+      isRenewal: _isSignedIn,
+    );
+  }
+
+  @override
+  Future<void> finishInBrowser(Uri answer) async {
+    browserSignIn = null;
+    await call('finishInBrowser $answer');
+    state = AccountState.online;
+  }
+
+  @override
+  Future<void> cancelInBrowser() async {
+    await call('cancelInBrowser');
+    browserSignIn = null;
+  }
+
+  @override
+  bool hasAccountPage = false;
+
+  @override
+  Future<Uri> accountPage() async {
+    await call('accountPage');
+    return Uri.https('login.example.org', '/account/', {
+      'action': 'org.matrix.profile',
+    });
+  }
+
+  @override
   Future<void> signOut({bool loseKeys = false}) async {
     await call('signOut $loseKeys');
     state = AccountState.signedOut;
