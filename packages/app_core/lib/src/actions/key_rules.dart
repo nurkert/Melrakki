@@ -68,6 +68,9 @@ bool _edits(KeyCombo combo, KeySystem system) {
           !isShifted && const {'A', 'C', 'V', 'X'}.contains(key) ||
           !isShifted && !system.isApple && key == 'Y' ||
           system.isApple && upAndDown.contains(key),
+    // From Emacs, in every text field of Apple systems: to the start or the
+    // end of a line, one character on or back, and deleting.
+    KeyModifier.control => 'ABDEFHKNPT'.split('').contains(key),
     // Jumps over a word on Apple systems.
     KeyModifier.alt =>
       system.isApple && (sideways.contains(key) || deleting.contains(key)),

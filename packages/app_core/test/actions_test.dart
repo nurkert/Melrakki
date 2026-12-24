@@ -213,7 +213,11 @@ void main() {
           'alt+shift+7': types,
           'alt+Space': types,
           'primary+alt+K': null,
-          'control+K': null,
+          // Text fields of a Mac use these, such as for the end of a line.
+          'control+K': edits,
+          'control+E': edits,
+          'control+shift+A': edits,
+          'control+J': null,
           'control+alt+K': null,
           'alt+ArrowLeft': edits,
           'alt+ArrowUp': null,
