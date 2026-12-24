@@ -13,6 +13,7 @@ import '../chats/session_providers.dart';
 import '../identity/devices_dialog.dart';
 import '../identity/identity_providers.dart';
 import '../identity/identity_texts.dart';
+import '../notices/notices_dialog.dart';
 import '../shared/failure_text.dart';
 import '../sign_in/sign_in_controller.dart';
 import 'identity_dialog.dart' show inGroups;
@@ -94,6 +95,8 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
                 label: texts.backupTitle,
                 value: texts.backup(ref.watch(identityStatusProvider)),
               ),
+              const SizedBox(height: 14),
+              const NoticesRow(),
             ],
           ),
         ),

@@ -9,6 +9,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../chats/session_providers.dart';
+import '../notices/notice_center.dart';
+import '../notices/system_notices.dart';
 import 'appearance.dart';
 import 'environment.dart';
 import 'local_store.dart';
@@ -87,6 +89,7 @@ final class AppController extends Notifier<AppPhase> {
   /// a passphrase is checked there is no session yet that could listen.
   StreamSubscription<void>? _computerLocks;
   SystemLinks? _links;
+  SystemNotices? _notices;
   final _picture = WaitingPicture();
   final _lockSignals = StreamController<void>.broadcast(sync: true);
   int _signals = 0;
@@ -124,6 +127,11 @@ final class AppController extends Notifier<AppPhase> {
               _lockSignals.add(null);
               // Without the signal the time limit still holds.
             }, onError: (_) {});
+    // What a crash has left. Nothing may be there that the lock should hide.
+    unawaited(
+      (_notices ??= environment.notices ?? SystemNotices.ofThisSystem())
+          .withdrawAll(),
+    );
     await ref.read(appearanceProvider.notifier).restore();
     try {
       // First, so that a broken build is noticed before there is a vault.
@@ -262,6 +270,7 @@ final class AppController extends Notifier<AppPhase> {
       openLink: ref.read(environmentProvider).openLink,
       pickPicture: ref.read(environmentProvider).pickPicture,
       links: _links ??= ref.read(environmentProvider).links ?? SystemLinks(),
+      notices: _notices!,
       picture: _picture,
       closesWhenLeft: _closesWhenLeft,
     );
@@ -286,6 +295,12 @@ final class AppController extends Notifier<AppPhase> {
     _signals++;
     await _autoLock?.lock();
     await _locking;
+    // Withdrawn already, but the program may end after this. A service that
+    // does not answer keeps nobody waiting.
+    await _notices?.withdrawAll().timeout(
+      const Duration(seconds: 1),
+      onTimeout: () {},
+    );
   }
 
   /// Called before the vault begins to lock, so that the screen is empty even
@@ -343,6 +358,7 @@ final class _Content {
     required Future<bool> Function(Uri) openLink,
     required Future<Uint8List?> Function() pickPicture,
     required SystemLinks links,
+    required SystemNotices notices,
     required WaitingPicture picture,
     required bool closesWhenLeft,
   }) : container = ProviderContainer(
@@ -352,6 +368,7 @@ final class _Content {
            openLinkProvider.overrideWithValue(openLink),
            pickPictureProvider.overrideWithValue(pickPicture),
            systemLinksProvider.overrideWithValue(links),
+           systemNoticesProvider.overrideWithValue(notices),
            waitingPictureProvider.overrideWithValue(picture),
            closesWhenLeftProvider.overrideWithValue(closesWhenLeft),
          ],
