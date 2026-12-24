@@ -405,8 +405,12 @@ void main() {
       for (final file in storage.directory.listSync().whereType<File>()) {
         if (file.path.contains('matrix_search')) file.deleteSync();
       }
+      server.overrides['/room_keys/version'] = (_) =>
+          (404, {'errcode': 'M_NOT_FOUND'});
       await open();
       await account!.reaches(AccountState.online);
+      // It asks whether there is a backup, which is not the search.
+      await account!.ownIdentity.reaches(IdentityState.missing);
       final before = server.calls.length;
       await settled();
       bool isRequest(Call call) =>
