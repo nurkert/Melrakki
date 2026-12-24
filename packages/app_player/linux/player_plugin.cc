@@ -39,20 +39,18 @@ struct _PlayerTexture {
 
 G_DEFINE_TYPE(PlayerTexture, player_texture, fl_pixel_buffer_texture_get_type())
 
-// Under the lock.
-static void take_fresh(PlayerTexture* self) {
-  if (!self->fresh) return;
-  std::swap(self->next, self->shown);
-  self->shown_width = self->width;
-  self->shown_height = self->height;
-  self->fresh = false;
-}
-
+// On the raster thread. Flutter goes on reading `shown` after the return, up to
+// the next call, so nothing else may swap or change it.
 static gboolean copy_pixels(FlPixelBufferTexture* base, const uint8_t** out, uint32_t* width,
                             uint32_t* height, GError**) {
   auto* self = PLAYER_TEXTURE(base);
   std::lock_guard<std::mutex> guard(*self->lock);
-  take_fresh(self);
+  if (self->fresh) {
+    std::swap(self->next, self->shown);
+    self->shown_width = self->width;
+    self->shown_height = self->height;
+    self->fresh = false;
+  }
   static const uint8_t nothing[4] = {0, 0, 0, 0};
   bool empty = self->shown->empty();
   *out = empty ? nothing : self->shown->data();
@@ -333,7 +331,9 @@ struct Player : std::enable_shared_from_this<Player> {
     texture = PLAYER_TEXTURE(g_object_new(player_texture_get_type(), nullptr));
     fl_texture_registrar_register_texture(textures, FL_TEXTURE(texture));
     worker = g_thread_pool_new(run_job, nullptr, 1, FALSE, nullptr);
-    playbin = gst_element_factory_make("playbin3", nullptr);
+    // Not playbin3: with damaged files this one is far more reliable in the
+    // versions we support. player_test.dart tries many of them.
+    playbin = gst_element_factory_make("playbin", nullptr);
     GstElement* video = gst_element_factory_make("appsink", nullptr);
     // Keeps the pitch when the speed changes.
     GstElement* pitch = gst_element_factory_make("scaletempo", nullptr);
@@ -552,18 +552,21 @@ struct Player : std::enable_shared_from_this<Player> {
                      GST_SEEK_TYPE_SET, milliseconds * GST_MSECOND, GST_SEEK_TYPE_NONE, 0);
   }
 
-  // The picture that is shown, not turned.
+  // The newest picture, not turned.
   FlValue* pixels() {
     std::lock_guard<std::mutex> guard(*texture->lock);
-    take_fresh(texture);
-    if (texture->shown->empty()) return fl_value_new_null();
+    // Only the raster thread may swap: it reads `shown` without the lock.
+    bool fresh = texture->fresh;
+    const std::vector<uint8_t>& newest = fresh ? *texture->next : *texture->shown;
+    if (newest.empty()) return fl_value_new_null();
+    uint32_t width = fresh ? texture->width : texture->shown_width;
+    uint32_t height = fresh ? texture->height : texture->shown_height;
     FlValue* map = fl_value_new_map();
-    fl_value_set_string_take(map, "width", fl_value_new_int(texture->shown_width));
-    fl_value_set_string_take(map, "height", fl_value_new_int(texture->shown_height));
-    fl_value_set_string_take(map, "row", fl_value_new_int(4 * texture->shown_width));
+    fl_value_set_string_take(map, "width", fl_value_new_int(width));
+    fl_value_set_string_take(map, "height", fl_value_new_int(height));
+    fl_value_set_string_take(map, "row", fl_value_new_int(4 * width));
     fl_value_set_string_take(map, "isBgra", fl_value_new_bool(FALSE));
-    fl_value_set_string_take(
-        map, "pixels", fl_value_new_uint8_list(texture->shown->data(), texture->shown->size()));
+    fl_value_set_string_take(map, "pixels", fl_value_new_uint8_list(newest.data(), newest.size()));
     return map;
   }
 
@@ -703,7 +706,12 @@ void on_call(FlMethodChannel*, FlMethodCall* call, gpointer) {
           g_log_set_handler(
               part,
               static_cast<GLogLevelFlags>(G_LOG_LEVEL_MASK | G_LOG_FLAG_FATAL | G_LOG_FLAG_RECURSION),
-              [](const gchar*, GLogLevelFlags, const gchar*, gpointer) {}, nullptr);
+              [](const gchar* domain, GLogLevelFlags level, const gchar*, gpointer) {
+                // GLib ends the process after this one, which must not look
+                // like a crash without a reason.
+                if (level & G_LOG_FLAG_FATAL) g_printerr("%s gave up\n", domain);
+              },
+              nullptr);
         }
         on_main([] {
           start = Start::kDone;

@@ -41,7 +41,7 @@ Test media are made with `ffmpeg` from generated tones and pictures. No sound is
 | Platform | Video | Sound | Own code reads the bytes through |
 |---|---|---|---|
 | macOS, iOS | AVPlayer | AVPlayer; Ogg/Opus from macOS 15.4 and iOS 18.4, before that through the Opus library | `AVAssetResourceLoader` |
-| Linux | GStreamer, `playbin3` | the same | `appsrc`, random access |
+| Linux | GStreamer, `playbin` | the same | `appsrc`, random access |
 | Android | Media3 ExoPlayer | the same | a `DataSource` |
 | Windows (not built) | Media Foundation, `IMFMediaEngineEx` | the same; Ogg/Opus through the Opus library | `IMFByteStream` |
 
@@ -150,6 +150,7 @@ In the position test, the first 0.1 s after a jump into MP3 (macOS) and M4A (Lin
 - **Linux, exact amounts:** the MP4 reader hangs or fails unless `appsrc` gets exactly as many bytes as it asked for.
 - **Linux, a hang with a damaged WebM:** GStreamer reads the file inside a seek. On the main thread that waits for itself, because the bytes come from there. All such calls now run on a thread of their own.
 - **Files that never load:** some damaged WebM files leave GStreamer waiting for ever. A file now counts as failed when the player is neither ready nor reading for 4 s, on every platform.
+- **Linux, `playbin` instead of `playbin3`:** the check was made with `playbin3`. Tens of thousands of damaged files showed `playbin` to be far more reliable in the versions of GStreamer that we support, so the app uses that one. 270 damaged files, as in the table above, were too few to see the difference.
 
 ## What the next stage must know
 
