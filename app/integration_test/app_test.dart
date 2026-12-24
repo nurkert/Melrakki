@@ -37,6 +37,9 @@ const marker = 'zebrafinch';
 const passphrase = 'invented words for a test';
 const password = 'invented-password-of-a-test';
 
+/// The name of a field that tells tool/check_accessibility.swift to stop.
+const readUntil = 'The test is over';
+
 final folder = Directory('${Directory.systemTemp.path}/app-test-$run');
 final vaultFolder = Directory('${folder.path}/vault');
 final note = File('${folder.path}/recovery');
@@ -521,14 +524,40 @@ final class _App {
   Future<void> end() async {
     unawaited(_controller.lock());
     await closed();
-    await tester.pumpWidget(const SizedBox());
+    await _stopReading();
     await _controller.vault.release();
     container.dispose();
-    // tool/check_accessibility.swift switches the screen reader's tree on at
-    // any moment, and a test may not leave it on.
-    if (tester.platformDispatcher.semanticsEnabled) {
-      tester.platformDispatcher.semanticsEnabledTestValue = false;
-      addTearDown(tester.platformDispatcher.clearSemanticsEnabledTestValue);
+  }
+
+  /// A test may not leave the tree for screen readers on, and only
+  /// tool/check_accessibility.swift, which reads it, can switch it off. Until
+  /// then something must be in it: Flutter 3.50.2 crashes if somebody reads a
+  /// tree that has become empty (flutter/flutter#195399). The app always has
+  /// something in it, but an empty widget has not.
+  Future<void> _stopReading() async {
+    final controller = TextEditingController();
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: AppColors.light.window,
+        builder: (_, _) => AppTheme(
+          settings: const AppearanceSettings(),
+          child: Overlay.wrap(
+            child: AppTextField(label: readUntil, controller: controller),
+          ),
+        ),
+      ),
+    );
+    final end = DateTime.now().add(const Duration(seconds: 10));
+    while (tester.platformDispatcher.semanticsEnabled) {
+      if (DateTime.now().isAfter(end)) {
+        // Somebody else reads, or the screen is locked and shows no window.
+        tester.platformDispatcher.semanticsEnabledTestValue = false;
+        addTearDown(tester.platformDispatcher.clearSemanticsEnabledTestValue);
+        break;
+      }
+      await tester.pump(const Duration(milliseconds: 50));
     }
+    await tester.pumpWidget(const SizedBox());
+    controller.dispose();
   }
 }

@@ -6,6 +6,9 @@
 // all have been seen before a file appears that says the test is over:
 //   check_accessibility <folder of the app> <file> <name>...
 //
+// A field with the name below says that the test is done with the app. Whoever
+// reads has to switch the tree off then, see app/integration_test/app_test.dart.
+//
 // Widget tests cannot find this: the framework names the fields, and the part
 // of Flutter for macOS drops it.
 import ApplicationServices
@@ -13,7 +16,15 @@ import Cocoa
 
 let folder = CommandLine.arguments[1]
 let over = CommandLine.arguments[2]
+let last = "The test is over"
 var missing = Set(CommandLine.arguments.dropFirst(3))
+
+/// Switches the tree on or off, for this one app and not in the system.
+func read(_ pid: pid_t, _ on: Bool) -> AXUIElement {
+  let app = AXUIElementCreateApplication(pid)
+  AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, on as CFBoolean)
+  return app
+}
 
 func value(_ element: AXUIElement, _ name: String) -> AnyObject? {
   var value: AnyObject?
@@ -55,12 +66,14 @@ var unnamed = 0
 while !FileManager.default.fileExists(atPath: over) {
   var names: [String?] = []
   for pid in running() {
-    let app = AXUIElementCreateApplication(pid)
-    AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-    let windows = value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
+    let windows = value(read(pid, true), kAXWindowsAttribute) as? [AXUIElement] ?? []
     names += windows.flatMap { fields($0, group: nil) }
   }
   missing.subtract(names.compactMap { $0 })
+  if names.contains(last) {
+    for pid in running() { _ = read(pid, false) }
+    break
+  }
   // Once can be a moment in which the screen changes.
   unnamed = names.contains(nil) ? unnamed + 1 : 0
   if unnamed == 3 {
