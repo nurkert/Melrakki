@@ -328,11 +328,7 @@ Uint8List _file(String words) => utf8.encode('$marker $words ' * 100000);
 
 Future<Uint8List> _drawing() async {
   final recorder = PictureRecorder();
-  Canvas(recorder).drawCircle(
-    const Offset(300, 200),
-    150,
-    Paint()..color = const Color(0xFF208040),
-  );
+  Canvas(recorder).drawCircle(const Offset(300, 200), 150, Paint());
   final picture = recorder.endRecording();
   final image = await picture.toImage(600, 400);
   final data = await image.toByteData(format: ImageByteFormat.png);
