@@ -305,7 +305,7 @@ class _SendDialogState extends ConsumerState<SendDialog> {
     // Otherwise what stays at the lower edge leaves no room for the files.
     final isLow =
         media.size.height - media.viewInsets.bottom <
-        media.textScaler.scale(460);
+        media.textScaler.scale(600);
     final foot = _foot(texts, isBlocked: isBlocked);
     final size = pictures == 0 ? null : _size(texts, isBusy: isBusy);
     return AppDialog(
