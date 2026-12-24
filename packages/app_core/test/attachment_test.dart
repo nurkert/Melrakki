@@ -14,6 +14,34 @@ void main() {
       expect(long, contains('…'));
     });
 
+    test('has no gap that pushes the extension out of sight', () {
+      for (final blank in [' ', '\u3164', '\u2800', '\u115F', '\uFFA0']) {
+        expect(
+          cleanFileName('invoice.pdf${blank * 60}.exe'),
+          'invoice.pdf.exe',
+          reason: blank.runes.single.toRadixString(16),
+        );
+        expect(cleanFileName('a${blank * 60}b.pdf'), 'a b.pdf');
+        expect(cleanFileName('a${'$blank\u200D' * 30}b.pdf'), 'a b.pdf');
+      }
+      for (final hidden in ['\u034F', '\u{E0101}', '\u200D', '\uFE0F']) {
+        expect(cleanFileName('a${hidden * 60}.exe'), 'a.exe');
+      }
+    });
+
+    test('keeps emoji and scripts whole', () {
+      const flag =
+          '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
+      for (final name in [
+        '\u2764\uFE0F\u200D\u{1F525} \u2764\uFE0F.jpg',
+        '$flag.png',
+        '\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645.txt',
+        '\u845B\u{E0100}.txt',
+      ]) {
+        expect(cleanFileName(name), name);
+      }
+    });
+
     test('has nothing that a file system or a reader stumbles over', () {
       expect(cleanFileName('a:b*c?.txt'), 'a_b_c_.txt');
       expect(cleanFileName('.hidden'), 'hidden');

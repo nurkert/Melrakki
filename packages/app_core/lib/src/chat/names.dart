@@ -51,16 +51,32 @@ String cleanName(String name, {int longest = 100}) {
 
 final _notInFileNames = RegExp('[<>:"|?*]');
 
+/// Blank characters that take room, with every other blank one after them.
+final _gap = RegExp(
+  '[\\s\\u115F\\u1160\\u2800\\u3164\\uFFA0](?:${_blank.pattern})*',
+  unicode: true,
+);
+
+/// Emoji need two that take no room in a row, and no script more.
+final _hiddenRun = RegExp(
+  '(?:(?![\\u{E0000}-\\u{E007F}])${_blank.pattern}){3,}',
+  unicode: true,
+);
+final _gapBeforeExtension = RegExp(r' (?=\.[^. ]+$)');
+
 /// A file name that somebody else chose, as [cleanName] and without a path.
-/// What is too long is cut in the middle, so that the extension stays visible.
+/// What is too long is cut in the middle, and no gap stands before the
+/// extension, so that it stays visible.
 String cleanFileName(String name) {
   // Cut before the search as well, at the front: the end says what it is.
   final end = name.length > 1000 ? name.substring(name.length - 1000) : name;
   final last = end.substring(end.lastIndexOf(RegExp(r'[/\\]')) + 1);
-  final clean = cleanName(
-    last.replaceAll(_notInFileNames, '_'),
-    longest: 1000,
-  ).replaceFirst(RegExp(r'^[. ]+'), '').replaceFirst(RegExp(r'[. ]+$'), '');
+  final clean = cleanName(last.replaceAll(_notInFileNames, '_'), longest: 1000)
+      .replaceAll(_gap, ' ')
+      .replaceAll(_hiddenRun, '')
+      .replaceFirst(_gapBeforeExtension, '')
+      .replaceFirst(RegExp(r'^[. ]+'), '')
+      .replaceFirst(RegExp(r'[. ]+$'), '');
   final runes = clean.runes.toList();
   if (runes.length <= 100) return clean;
   return '${String.fromCharCodes(runes.take(79))}…'
