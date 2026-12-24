@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
 import 'package:http/http.dart';
@@ -17,6 +18,7 @@ typedef Call = ({
   String path,
   Uri url,
   Map<String, Object?> body,
+  Map<String, String> headers,
 });
 typedef Answer = FutureOr<(int, Object)> Function(Call call);
 
@@ -25,12 +27,23 @@ typedef Answer = FutureOr<(int, Object)> Function(Call call);
 final class FakeServer extends BaseClient {
   final calls = <Call>[];
 
+  /// What was uploaded, by its address.
+  final files = <String, List<int>>{};
+
   /// Answers by the start of the path, before the usual ones.
   final overrides = <String, Answer>{};
   final _syncs = StreamController<void>.broadcast();
   final _pending = <Map<String, Object?>>[];
   final _members = <Map<String, Object?>>[];
   var isOnline = true;
+
+  /// Whether it takes the bytes of an upload.
+  var readsUploads = true;
+
+  /// How long it takes for each piece of them.
+  var uploadPause = Duration.zero;
+  var stoppedUploads = 0;
+  var _uploaded = const <int>[];
   var _logins = 0;
   var _batch = 0;
 
@@ -181,7 +194,17 @@ final class FakeServer extends BaseClient {
   @override
   Future<StreamedResponse> send(BaseRequest request) async {
     if (!isOnline) throw const SocketException('offline');
-    final bytes = await request.finalize().toBytes();
+    final isUpload = request.url.path.endsWith('/media/v3/upload');
+    if (isUpload && !readsUploads) {
+      stoppedUploads++;
+      await (request as Abortable).abortTrigger;
+      throw RequestAbortedException(request.url);
+    }
+    var sent = request.finalize() as Stream<List<int>>;
+    if (isUpload && uploadPause > Duration.zero) {
+      sent = sent.asyncMap((piece) => Future.delayed(uploadPause, () => piece));
+    }
+    final bytes = await ByteStream(sent).toBytes();
     final Call call = (
       method: request.method,
       path: request.url.path.replaceFirst(
@@ -189,28 +212,56 @@ final class FakeServer extends BaseClient {
         '',
       ),
       url: request.url,
-      body: bytes.isEmpty
+      body: bytes.isEmpty || isUpload
           ? {}
           : jsonDecode(utf8.decode(bytes)) as Map<String, Object?>,
+      headers: {...request.headers},
     );
     calls.add(call);
+    if (isUpload) _uploaded = bytes;
     final override = overrides.entries
         .where((e) => call.path.startsWith(e.key))
         .firstOrNull;
-    final (status, body) =
-        await override?.value(call) ??
-        (_needsToken(call) && !_hasToken(request)
-            ? _unknownToken
-            : await _answer(call, request));
+    final aborted = request is Abortable
+        ? request.abortTrigger?.then<Never>(
+            (_) => throw RequestAbortedException(request.url),
+          )
+        : null;
+    aborted?.ignore();
+    final answer = Future(
+      () async =>
+          await override?.value(call) ??
+          (_needsToken(call) && !_hasToken(request)
+              ? _unknownToken
+              : await _answer(call, request)),
+    );
+    final (status, body) = await Future.any([answer, ?aborted]);
     return StreamedResponse(
-      ByteStream.fromBytes(
-        utf8.encode(body is String ? body : jsonEncode(body)),
-      ),
+      switch (body) {
+        final Stream<List<int>> stream => ByteStream(_until(aborted, stream)),
+        final Uint8List bytes => ByteStream.fromBytes(bytes),
+        final String text => ByteStream.fromBytes(utf8.encode(text)),
+        _ => ByteStream.fromBytes(utf8.encode(jsonEncode(body))),
+      },
       status,
       request: request,
       isRedirect: status ~/ 100 == 3,
       headers: {if (status ~/ 100 == 3) 'location': body as String},
     );
+  }
+
+  static Stream<List<int>> _until(
+    Future<Never>? aborted,
+    Stream<List<int>> stream,
+  ) async* {
+    final chunks = StreamIterator(stream);
+    try {
+      while (await Future.any([chunks.moveNext(), ?aborted])) {
+        yield chunks.current;
+      }
+    } finally {
+      unawaited(chunks.cancel());
+    }
   }
 
   bool _needsToken(Call call) =>
@@ -282,6 +333,17 @@ final class FakeServer extends BaseClient {
     }
     if (path == '/sync') return _sync(request);
     if (path.endsWith('/filter')) return (200, {'filter_id': 'filter'});
+    if (path == '/_matrix/media/v3/upload') {
+      final address = 'mxc://example.test/file${files.length}';
+      files[address] = _uploaded;
+      return (200, {'content_uri': address});
+    }
+    if (path.startsWith('/media/download/')) {
+      final file = files['mxc://${path.split('/').skip(3).join('/')}'];
+      return file == null
+          ? (404, {'errcode': 'M_NOT_FOUND'})
+          : (200, Uint8List.fromList(file));
+    }
     if (path == '/createRoom') return (200, {'room_id': roomId});
     if (path.endsWith('/members')) return (200, {'chunk': _members});
     if (path.contains('/relations/')) {

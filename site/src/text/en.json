@@ -64,7 +64,7 @@
   },
   "server": {
     "title": "Your chats come together on your own server",
-    "text": "{short} builds on Matrix, an open standard for messaging. For WhatsApp, Signal, Telegram, Instagram and Messenger you need your own Matrix server with bridges, small programs that connect these services. A guide is planned.",
+    "text": "{short} builds on Matrix, an open standard for messaging. For WhatsApp, Telegram, Signal, Instagram, Discord, LinkedIn and Messenger you need your own Matrix server with bridges, small programs that connect these services. A guide is planned.",
     "bridges": "Bridges are unofficial, so a service may block your account. {short} warns you about this but cannot prevent it. Email comes straight from your mailbox to the app."
   },
   "security": {

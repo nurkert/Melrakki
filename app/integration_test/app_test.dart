@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show ImageByteFormat, PictureRecorder;
 
 import 'package:app/src/app.dart';
 import 'package:app/src/chats/session_providers.dart';
@@ -13,7 +14,9 @@ import 'package:app/src/home/chat_list.dart';
 import 'package:app/src/shared/action_button.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
+import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
+import 'package:app_matrix/native_library.dart';
 import 'package:app_matrix/pictures.dart';
 import 'package:app_matrix/testing.dart';
 import 'package:app_ui/app_ui.dart';
@@ -117,6 +120,7 @@ void main() {
       password: password,
       openDatabase: (name) =>
           EncryptedDatabase.open('${folder.path}/other-$name.db', benKey),
+      loadLibrary: loadEncryptionLibrary,
     );
 
     // A new chat and a message in each direction.
@@ -175,6 +179,48 @@ void main() {
     );
     await app.waitFor(find.text('Waiting to be sent'), isGone: true);
     expect(find.text('Not sent'), findsNothing);
+
+    // A picture and a file there, a file back. The library that encrypts them
+    // is loaded once more in a helper, from where this app has it. There is no
+    // screen for it yet, only the names.
+    final timeline = await app.openChat();
+    final picture = await preparedPicture(
+      await _drawing(),
+      name: '$marker.png',
+      caption: '$marker caption',
+    );
+    final drawn = await picture.bytes.first;
+    await timeline.attachments.send([
+      NewAttachment(
+        kind: picture.kind,
+        name: picture.name,
+        bytes: Stream.value(drawn),
+        caption: picture.caption,
+        width: picture.width,
+        height: picture.height,
+      ),
+      NewAttachment(
+        kind: AttachmentKind.file,
+        name: '$marker.txt',
+        bytes: Stream.value(_file('there')),
+      ),
+    ]);
+    await app.waitFor(find.textContaining('$marker.txt'));
+    expect(
+      await app.waitForFile(() => ben.loadFile('$marker.txt')),
+      _file('there'),
+    );
+    expect(await app.waitForFile(() => ben.loadFile('$marker.png')), drawn);
+    await app.waitFor(find.text('Waiting to be sent'), isGone: true);
+    expect(find.text('Not sent'), findsNothing);
+    await ben.sendFile('$marker back.txt', _file('back'));
+    expect(
+      await app.waitForFile(
+        () => TestPerson.loadFrom(timeline, '$marker back.txt'),
+      ),
+      _file('back'),
+    );
+    await timeline.close();
 
     // An invitation. Where the window is narrow, the list is a step back.
     final anna = (app.phase as Unlocked).content
@@ -241,6 +287,16 @@ void main() {
     await app.waitFor(find.text('$marker one'));
     await app.waitFor(find.text('$marker two'));
     expect(find.text('$marker draft'), findsOneWidget);
+    final timeline = await app.openChat();
+    for (final (name, words) in [('', 'there'), (' back', 'back')]) {
+      expect(
+        await app.waitForFile(
+          () => TestPerson.loadFrom(timeline, '$marker$name.txt'),
+        ),
+        _file(words),
+      );
+    }
+    await timeline.close();
     // Long enough for tool/check_accessibility.swift to read this screen.
     await tester.pump(const Duration(seconds: 2));
     await app.send('$marker three');
@@ -265,6 +321,20 @@ void main() {
     await app.end();
     folder.deleteSync(recursive: true);
   });
+}
+
+/// More than one piece of the store, with the marker all over it.
+Uint8List _file(String words) => utf8.encode('$marker $words ' * 100000);
+
+Future<Uint8List> _drawing() async {
+  final recorder = PictureRecorder();
+  Canvas(recorder).drawCircle(const Offset(300, 200), 150, Paint());
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(600, 400);
+  final data = await image.toByteData(format: ImageByteFormat.png);
+  image.dispose();
+  picture.dispose();
+  return data!.buffer.asUint8List();
 }
 
 final _primary = Platform.isMacOS
@@ -314,6 +384,7 @@ final class _App {
           openAccount: (openDatabase) => MatrixAccount.open(
             openDatabase: openDatabase,
             preparePicture: redrawnPicture,
+            loadLibrary: loadEncryptionLibrary,
             // Only the throwaway server on this computer has no certificate.
             allowLoopbackHttp: true,
           ),
@@ -356,6 +427,22 @@ final class _App {
       }
       await tester.pump(const Duration(milliseconds: 50));
     }
+  }
+
+  /// The chat of the two, beside the one on the screen.
+  Future<ChatTimeline> openChat() {
+    final account = (phase as Unlocked).content.read(accountProvider);
+    final chat = account.chats.firstWhere((c) => c.name != '$marker group');
+    return account.openTimeline(chat.id);
+  }
+
+  Future<Uint8List> waitForFile(Future<Uint8List?> Function() load) async {
+    final end = DateTime.now().add(const Duration(seconds: 60));
+    while (DateTime.now().isBefore(end)) {
+      if (await load() case final file?) return file;
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    fail('the message with the file did not come');
   }
 
   Future<void> waitFor(Finder finder, {bool isGone = false}) =>

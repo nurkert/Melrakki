@@ -90,6 +90,7 @@ final class AppEnvironment {
       MatrixAccount.open(
         openDatabase: openDatabase,
         preparePicture: redrawnPicture,
+        loadLibrary: loadEncryptionLibrary,
       );
 }
 

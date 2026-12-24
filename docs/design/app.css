@@ -344,7 +344,8 @@ kbd{display:none}
 .vo{grid-template-columns:48px minmax(0,1fr) 36px 48px}
 .pl{width:48px;height:48px}
 #pins .av{--z:78px!important}
-#toast button{height:36px}
+#toast{white-space:normal;width:max-content;max-width:calc(100% - 24px);height:auto;min-height:52px;padding:7px 7px 7px 18px;border-radius:var(--r-xl);line-height:1.35}
+#toast button{height:auto;min-height:44px;flex:none;max-width:45%}
 }
 .mail::before,.order::before,.tip::before,.poll::before,#cw::before,#sbj::before{display:none!important}
 #side{width:308px;margin:10px 0 10px 10px;border-radius:var(--r-xl);background:var(--pane)}

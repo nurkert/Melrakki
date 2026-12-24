@@ -2,6 +2,8 @@
 import 'names.dart';
 import 'values.dart';
 
+part 'attachment_content.dart';
+
 enum Delivery {
   /// Stored here and on its way. Also while offline and after a restart.
   sending,

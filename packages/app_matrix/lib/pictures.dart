@@ -1,36 +1,60 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-/// Prepares pictures with Flutter's own decoder. Apart from the account,
-/// because it only runs inside an app.
+/// Prepares and opens pictures with Flutter's own decoder. Apart from the
+/// account, because it only runs inside an app.
 library;
 
+import 'dart:async';
+import 'dart:isolate';
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:app_core/app_core.dart';
 
+import 'src/blurhash.dart';
+import 'src/media_types.dart';
+import 'src/picture_encoder.dart';
+
 const _refused = AccountException.refused(RefusalReason.invalidInput);
+const _maxBytes = 50 * 1000 * 1000;
+
+/// A small file can claim to be a huge picture.
+const _maxPixels = 100 * 1000 * 1000;
+
+/// For pictures that others sent. Each pixel takes four bytes, for a JPEG only
+/// after it was made smaller.
+const _maxReceivedJpeg = 50 * 1000 * 1000;
+const _maxReceived = 25 * 1000 * 1000;
+
+/// Flutter keeps a whole frame of an animation, and never makes it smaller.
+const _maxReceivedFrame = 4 * 1000 * 1000;
+
+/// Four bytes for each are in memory while one is prepared.
+const _maxDrawnPixels = 50 * 1000 * 1000;
+
+/// How much of a picture is sent.
+enum PictureSize {
+  small(1280, 75),
+  normal(2560, 85),
+
+  /// All of its pixels, but drawn again as well: not the same file.
+  original(1 << 20, 95);
+
+  const PictureSize(this._longest, this._quality);
+
+  final int _longest;
+  final int _quality;
+}
 
 /// Draws the picture in [file] again, at most [longest] pixels on a side. The
 /// result has nothing of the file but what can be seen: no place, no device,
 /// no smaller version of an earlier picture.
 Future<Uint8List> redrawnPicture(Uint8List file, {int longest = 640}) async {
-  ImmutableBuffer? buffer;
-  ImageDescriptor? descriptor;
   Codec? codec;
   Image? image;
   try {
-    if (file.length > 50 * 1000 * 1000) throw _refused;
-    buffer = await ImmutableBuffer.fromUint8List(file);
-    descriptor = await ImageDescriptor.encoded(buffer);
-    final ImageDescriptor(:width, :height) = descriptor;
-    // A small file can claim to be a huge picture.
-    if (width * height > 100 * 1000 * 1000) throw _refused;
-    final scale = longest / (width > height ? width : height);
-    codec = await descriptor.instantiateCodec(
-      targetWidth: scale < 1 ? (width * scale).ceil() : width,
-      targetHeight: scale < 1 ? (height * scale).ceil() : height,
-    );
+    codec = await _open(file, longest);
     image = (await codec.getNextFrame()).image;
     final data = await image.toByteData(format: ImageByteFormat.png);
     return data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
@@ -39,7 +63,200 @@ Future<Uint8List> redrawnPicture(Uint8List file, {int longest = 640}) async {
   } finally {
     image?.dispose();
     codec?.dispose();
-    descriptor?.dispose();
-    buffer?.dispose();
   }
+}
+
+/// Makes a picture ready to be sent: drawn again as in [redrawnPicture], with a
+/// preview. Animated GIF and WebP pictures keep all frames, and their size
+/// whatever [size] says.
+///
+/// Fails, and never lets anything through that was not cleaned, with
+/// - [RefusalReason.invalidInput] if [file] is not a picture,
+/// - [RefusalReason.tooLong] if it has too many bytes or pixels,
+/// - [RefusalReason.notSupported] if this system or this version cannot read
+///   it, such as HEIC on Linux. It can still be sent as a file, unchanged.
+Future<NewAttachment> preparedPicture(
+  Uint8List file, {
+  required String name,
+  String caption = '',
+  PictureSize size = PictureSize.normal,
+}) async {
+  final (:kind, :type) = typeOf(file, AttachmentKind.picture);
+  if (kind != AttachmentKind.picture) throw _refused;
+  final result = await _encode(file, type!, size);
+  return NewAttachment(
+    kind: AttachmentKind.picture,
+    name: _withExtension(cleanFileName(name), result.type),
+    bytes: Stream.value(result.bytes),
+    caption: caption,
+    width: result.width,
+    height: result.height,
+    blurhash: result.blurhash,
+    preview: result.preview,
+    isCleaned: true,
+  );
+}
+
+Future<EncodedPicture> _encode(
+  Uint8List file,
+  String type,
+  PictureSize size,
+) async {
+  Codec? codec;
+  Image? image;
+  try {
+    codec = await _open(file, size._longest, maxDrawn: _maxDrawnPixels);
+    if (codec.frameCount > 1) {
+      final sent = TransferableTypedData.fromList([file]);
+      final encoded = await Isolate.run(() => encodeAnimation(sent, type));
+      return encoded ?? (throw const FormatException());
+    }
+    image = (await codec.getNextFrame()).image;
+    final data = await image.toByteData(
+      format: ImageByteFormat.rawStraightRgba,
+    );
+    final pixels = (
+      bytes: TransferableTypedData.fromList([data!]),
+      width: image.width,
+      height: image.height,
+    );
+    final quality = size._quality;
+    // Drawings and pictures of a screen, which JPEG blurs.
+    final isDrawn = type == 'image/png' && size != PictureSize.small;
+    return await Isolate.run(
+      () => encodeStill(pixels, quality: quality, isDrawn: isDrawn),
+    );
+  } on AccountException {
+    rethrow;
+  } catch (_) {
+    throw const AccountException.refused(RefusalReason.notSupported);
+  } finally {
+    image?.dispose();
+    codec?.dispose();
+  }
+}
+
+String _withExtension(String name, String type) {
+  final extensions = switch (type) {
+    'image/jpeg' => const ['.jpg', '.jpeg'],
+    'image/png' => const ['.png'],
+    'image/gif' => const ['.gif'],
+    _ => const ['.webp'],
+  };
+  if (extensions.any(name.toLowerCase().endsWith)) return name;
+  final dot = name.lastIndexOf('.');
+  final start = dot > 0 ? name.substring(0, dot) : name;
+  return '${start.isEmpty ? 'picture' : start}${extensions.first}';
+}
+
+/// Opens a picture that was received, at most [longest] pixels on a side. The
+/// frames of an animation keep their size. The caller has to dispose the result.
+/// Fails if [file] is not a picture, or one that is too large to be drawn.
+///
+/// Whatever is on the screen, only one picture is opened or decoded at a time.
+Future<Codec> openPicture(AttachmentFile file, {required int longest}) async {
+  if (file.kind != AttachmentKind.picture || file.size > _maxBytes) {
+    throw _refused;
+  }
+  return _inTurn(() async {
+    final bytes = await file.readAll();
+    final (:type, kind: _) = typeOf(bytes, AttachmentKind.picture);
+    final maxPixels = type == 'image/jpeg' ? _maxReceivedJpeg : _maxReceived;
+    var pixels = 0;
+    try {
+      final codec = await _open(
+        bytes,
+        longest,
+        maxPixels: maxPixels,
+        onSize: (width, height) => pixels = width * height,
+      );
+      if (codec.frameCount > 1 && pixels > _maxReceivedFrame) {
+        codec.dispose();
+        throw _refused;
+      }
+      return _CodecInTurn(codec);
+    } catch (_) {
+      throw _refused;
+    }
+  });
+}
+
+Future<void> _turn = Future.value();
+
+Future<T> _inTurn<T>(Future<T> Function() work) {
+  final result = _turn.then((_) => work());
+  _turn = result.then<void>((_) {}, onError: (_) {});
+  return result;
+}
+
+/// Flutter decodes a picture only when its frame is asked for.
+final class _CodecInTurn implements Codec {
+  _CodecInTurn(this._codec);
+
+  final Codec _codec;
+  var _isDisposed = false;
+
+  @override
+  int get frameCount => _codec.frameCount;
+
+  @override
+  int get repetitionCount => _codec.repetitionCount;
+
+  @override
+  Future<FrameInfo> getNextFrame() => _inTurn(() async {
+    if (_isDisposed) throw StateError('Disposed');
+    return _codec.getNextFrame();
+  });
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    _codec.dispose();
+  }
+}
+
+/// The colours of [AttachmentContent.blurhash] as a small square, to be
+/// stretched over the place of the picture. The caller has to dispose it. Fails
+/// if it is none.
+Future<Image> blurhashPicture(String blurhash) async {
+  const side = 32;
+  if (!isBlurhash(blurhash)) throw _refused;
+  final result = Completer<Image>();
+  decodeImageFromPixels(
+    decodeBlurhash(blurhash, side),
+    side,
+    side,
+    PixelFormat.rgba8888,
+    result.complete,
+  );
+  return result.future;
+}
+
+/// Looks at the size before anything is decoded.
+Future<Codec> _open(
+  Uint8List file,
+  int longest, {
+  int maxPixels = _maxPixels,
+  int maxDrawn = _maxPixels,
+  void Function(int width, int height)? onSize,
+}) async {
+  const tooLarge = AccountException.refused(RefusalReason.tooLong);
+  if (file.length > _maxBytes) throw tooLarge;
+  return instantiateImageCodecWithSize(
+    await ImmutableBuffer.fromUint8List(file),
+    getTargetSize: (width, height) {
+      if (width * height > maxPixels) throw tooLarge;
+      onSize?.call(width, height);
+      final scale = min(
+        longest / max(width, height),
+        sqrt(maxDrawn / (width * height)),
+      );
+      return scale < 1
+          ? TargetImageSize(
+              width: (width * scale).ceil(),
+              height: (height * scale).ceil(),
+            )
+          : const TargetImageSize();
+    },
+  );
 }
