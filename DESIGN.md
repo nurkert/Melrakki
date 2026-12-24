@@ -48,7 +48,7 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - A chat counts as read when its newest message is on the screen and the app is in front. The badge in the list goes at once. Others are not told. A chat that was marked as unread by hand stays open and unread until somebody comes back to it or writes.
 - A line stands above the first new message, and the chat opens there if the new ones do not fit on the screen. It goes when somebody writes.
 - An answer shows its message small above its own text. A press goes there and loads older messages if it has to; the message glows for a moment. What is missing, deleted or unreadable is said in words.
-- What a text answers or changes stands in a pill above the field. Arrow up in an empty field takes the last own message, Esc lets go, and the text from before comes back. The draft remembers all of it. If an answer takes the place of a changed text, "Undo" brings the change back until somebody types on. The list shows an unsent text as "Draft".
+- What a text answers or changes stands in a pill above the field. Arrow up in an empty field takes the last own message, Esc lets go, and the text from before comes back. The draft remembers all of it. If an answer takes the place of a changed text, "Undo" brings the change back until somebody types on. The list shows an unsent text as "Draft". If the message cannot be loaded, the pill says so and offers to try again or to go on without it; the text is never held back without a word.
 - An edited message says so after its text. A press shows every version. If a newer one is hidden, that is a warning.
 - An own message is deleted at once and can be brought back for five seconds. Leaving the chat ends that time. The words say "will be deleted", because the server has not answered yet, and a refusal is said wherever the user is. For a message of somebody else a dialog asks first and says that the reason is not encrypted.
 - What waits is said about what waits: a message, a reaction, an edit or a deletion each in its own words. A change that waits is dimmed or has a clock. One that failed stands below the message with "Send again" and "Leave it".
@@ -87,6 +87,7 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - The two recovery keys are never called just "recovery key" on the same page: one is for this device, the other for the Matrix account.
 - Creating a new identity over an old one is the least visible way and lists its consequences. The keyboard is on "Cancel".
 - The identity of the other person is a line in the details of the chat: compared or not. A changed one is a warning there too, and is accepted before it can be compared.
+- A check mark stands only on what is confirmed: an identity that was compared, a device or a backup that is in order. Everything else gets the shield without one, and what has changed the warning sign.
 - A comparison shows every picture with its name. Requests from others are never accepted by Enter.
 
 ## Lanes

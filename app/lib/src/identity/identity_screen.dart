@@ -266,7 +266,13 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
           _hint(texts.identityNoWay),
         if (isReady) ...[
           AppNotice(
-            icon: AppIcon(hasNoBackup ? AppIcons.warning : AppIcons.shield),
+            icon: AppIcon(
+              hasNoBackup
+                  ? AppIcons.warning
+                  : status.backup == BackupState.unknown
+                  ? AppIcons.shieldOpen
+                  : AppIcons.shield,
+            ),
             title: texts.backupTitle,
             text: texts.backup(status),
             tone: hasNoBackup ? AppNoticeTone.warning : AppNoticeTone.info,

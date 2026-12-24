@@ -13,6 +13,12 @@ import 'support/app_tester.dart';
 import 'support/fake_account.dart';
 import 'support/fake_identity.dart';
 
+/// The signs of all notices.
+List<AppIconData> signs(WidgetTester tester) => [
+  for (final notice in tester.widgetList<AppNotice>(find.byType(AppNotice)))
+    (notice.icon as AppIcon).icon,
+];
+
 void main() {
   Future<(AppTester, FakeIdentity)> open(
     WidgetTester tester,
@@ -98,6 +104,14 @@ void main() {
     expect(identity.calls, isNot(contains('cancel')));
     await app.press('Set up');
     expect(find.text('This device is confirmed'), findsOneWidget);
+
+    // The backup has a check mark only when it is in order.
+    identity.status = allDone.copyWith(backup: BackupState.unknown);
+    await app.settle();
+    expect(signs(tester), [AppIcons.shieldOpen]);
+    identity.status = allDone;
+    await app.settle();
+    expect(signs(tester), [AppIcons.shield]);
   });
 
   testWidgets('an interruption says what the key on the paper is worth', (
@@ -285,6 +299,8 @@ void main() {
     await app.press('Later');
     expect(page, findsNothing);
     expect(find.text('This device is not confirmed yet.'), findsOneWidget);
+    expect(signs(tester), contains(AppIcons.shieldOpen));
+    expect(signs(tester), isNot(contains(AppIcons.shield)));
     // The same again is no news.
     identity.status = missing;
     await app.settle();
@@ -619,7 +635,10 @@ void main() {
     );
     await app.tap(find.text('Ben'));
     await app.tap(find.byType(AppTitlePill));
-    await app.tap(find.widgetWithText(AppRow, 'Not compared yet'));
+    final row = find.widgetWithText(AppRow, 'Not compared yet');
+    // A check mark would say that it was.
+    expect(tester.widget<AppRow>(row).icon, AppIcons.shieldOpen);
+    await app.tap(row);
     expect(find.textContaining('is certain only once'), findsOneWidget);
     expect(
       tester.widget<AppKeySheet>(find.byType(AppKeySheet)).text,
@@ -647,7 +666,10 @@ void main() {
     // Back in the details, which know it too.
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await app.settle();
-    expect(find.widgetWithText(AppRow, 'Compared'), findsOneWidget);
+    expect(
+      tester.widget<AppRow>(find.widgetWithText(AppRow, 'Compared')).icon,
+      AppIcons.shield,
+    );
   });
 
   testWidgets('a new identity of somebody is accepted before it is compared', (
