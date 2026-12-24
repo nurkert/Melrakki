@@ -13,7 +13,8 @@ import '../tokens.g.dart';
 import 'app_text_input.dart' show isTouchPlatform;
 
 /// Above the field: which message is answered or changed. It rises when it
-/// comes.
+/// comes. With [actions] something is wrong with that message, and [text] says
+/// what.
 class AppReplyBar extends StatefulWidget {
   const AppReplyBar({
     super.key,
@@ -23,6 +24,7 @@ class AppReplyBar extends StatefulWidget {
     required this.closeLabel,
     required this.onClose,
     this.onPressed,
+    this.actions = const [],
   });
 
   final AppIconData icon;
@@ -33,6 +35,9 @@ class AppReplyBar extends StatefulWidget {
 
   /// Leads to the message.
   final VoidCallback? onPressed;
+
+  /// What can be done now.
+  final List<Widget> actions;
 
   @override
   State<AppReplyBar> createState() => _AppReplyBarState();
@@ -64,6 +69,7 @@ class _AppReplyBarState extends State<AppReplyBar>
   Widget build(BuildContext context) {
     final theme = AppTheme.of(context);
     final colors = theme.colors;
+    final warns = widget.actions.isNotEmpty;
     return AnimatedBuilder(
       animation: _rise,
       builder: (context, child) {
@@ -85,47 +91,62 @@ class _AppReplyBarState extends State<AppReplyBar>
           child: Row(
             children: [
               AppIcon(
-                widget.icon,
+                warns ? AppIcons.warning : widget.icon,
                 size: AppTextSizes.title,
-                color: colors.textMuted,
+                color: warns ? colors.warning : colors.textMuted,
               ),
               const SizedBox(width: 11),
               Expanded(
-                child: MouseRegion(
-                  cursor: widget.onPressed == null
-                      ? MouseCursor.defer
-                      : SystemMouseCursors.click,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    excludeFromSemantics: true,
-                    onTap: widget.onPressed,
-                    child: MergeSemantics(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            widget.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.text(
-                              AppTextSizes.small,
-                              weight: FontWeight.w600,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    MouseRegion(
+                      cursor: widget.onPressed == null
+                          ? MouseCursor.defer
+                          : SystemMouseCursors.click,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
+                        onTap: widget.onPressed,
+                        child: Semantics(
+                          liveRegion: warns,
+                          child: MergeSemantics(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  widget.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.text(
+                                    AppTextSizes.small,
+                                    weight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  widget.text,
+                                  maxLines: warns ? 3 : 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.text(
+                                    AppTextSizes.small,
+                                    color: colors.textMuted,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          Text(
-                            widget.text,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.text(
-                              AppTextSizes.small,
-                              color: colors.textMuted,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
+                    if (warns)
+                      // The room around the words of a link starts earlier.
+                      Transform.translate(
+                        offset: const Offset(-6, 0),
+                        child: Wrap(spacing: 14, children: widget.actions),
+                      ),
+                  ],
                 ),
               ),
               AppIconButton(

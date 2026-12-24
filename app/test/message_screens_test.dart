@@ -2,6 +2,8 @@
 //
 // Everything around one message, in the looks of screens_test.dart, which also
 // says how to see the pictures. PICTURE_EMOJI_FONT adds a font for the emoji.
+import 'package:app/src/chats/session_providers.dart';
+import 'package:app/src/start/app_controller.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:flutter/gestures.dart';
@@ -132,6 +134,7 @@ void _pictures(Look look) {
     WidgetTester tester, {
     void Function(FakeAccount account)? prepare,
     String chat = 'Harz in January',
+    String? answered,
   }) async {
     final app = await AppTester.create(tester);
     await app.createVault();
@@ -144,6 +147,11 @@ void _pictures(Look look) {
       brightness: look.brightness,
     );
     await app.unlock();
+    if (answered != null) {
+      (app.phase as Unlocked).content.read(draftsProvider)
+        ..reply('g', answered)
+        ..keep('g', t('I can do that', 'Das kann ich machen'));
+    }
     await app.tap(find.text(chat));
     return app;
   }
@@ -243,6 +251,19 @@ void _pictures(Look look) {
         find.text(t('Delete for everybody …', 'Für alle löschen …')),
       );
       await app.picture('12-delete-other-${look.name}');
+    });
+
+    testWidgets('a reply whose message is away', variant: platform, (
+      tester,
+    ) async {
+      final app = await open(
+        tester,
+        prepare: (account) => account.timelines['g']!
+          ..older = [message('long ago')]
+          ..failure = AccountFailure.unreachable,
+        answered: r'$away',
+      );
+      await app.picture('19-away-${look.name}');
     });
 
     testWidgets('details and pins', variant: platform, (tester) async {

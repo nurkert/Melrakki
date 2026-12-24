@@ -256,7 +256,7 @@ class _MemberViewState extends State<MemberView> {
           AppRow(icon: AppIcons.info, title: texts.memberState(member.state))
         else if (member.roles.isEmpty)
           AppRow(
-            icon: AppIcons.shield,
+            icon: AppIcons.shieldOpen,
             title: texts.roleTitle,
             value: texts.role(now),
           )

@@ -584,7 +584,7 @@ void main() {
         app.account.settings[id]!;
 
     testApp('shows only what one may do', (tester) async {
-      await openDetails(
+      final app = await openDetails(
         tester,
         prepare: (s) => s.state = ChatSettingsState(
           name: 'Harz',
@@ -606,6 +606,16 @@ void main() {
         isNull,
       );
       expect(find.text('Leave'), findsOneWidget);
+      // A role does not say that somebody is who they claim to be.
+      final others = [FakeSettings.member(mira, role: ChatRole.admin)];
+      settingsOf(app, 'g').others = others;
+      await app.settle();
+      await app.tap(find.text('People'));
+      await app.tap(inDialog(find.text('Mira')));
+      expect(
+        tester.widget<AppRow>(find.widgetWithText(AppRow, 'Role')).icon,
+        AppIcons.shieldOpen,
+      );
     });
 
     testApp('people: a role, a removal, a ban and a request', (tester) async {
