@@ -18,7 +18,7 @@
 |---|---|
 | Type | caption 12, small 13, body 15, title 17, heading 20, large 24, display 28, hero 34 |
 | Radii | xs 6, s 10, m 14, l 18, xl 22, xxl 28, full |
-| Durations | press 80 ms, fast 160 ms, base 300 ms, slow 450 ms, grow 520 ms, late 400 ms, hint 500 ms, spin 900 ms, glow 1600 ms, undo 5000 ms |
+| Durations | press 80 ms, fast 160 ms, base 300 ms, slow 450 ms, grow 520 ms, late 400 ms, hint 500 ms, spin 900 ms, glow 1600 ms, undo 5000 ms, typing 80 ms, wait 8000 ms |
 | Springs | soft (damping 1, response 0.38 s) for everything; pop (0.78 / 0.36 s) only for momentum or delight |
 
 ## Global controls
@@ -30,12 +30,12 @@ Text size, roundness, density, glass and motion are factors on top of all tokens
 Names in this list leave out the `App` prefix that the classes carry, such as `AppButton`.
 
 - **Surface:** `Glass` (frosted, solid; refracting follows; solid where text has to be read on it), `ScrollEdge`, `Split` (list beside or before what is open)
-- **Controls:** `Button` (primary, secondary, danger, quiet, icon), `TextLink`, `Segmented`, `SwitchRow`, `Spinner` (`LateSpinner` where it is usually fast), `Tooltip` with the shortcut, `CountButton`, `Row` (something to open or do in a dialog, with what is set now), `Choices` (a few choices with what follows from each); later `Slider`
-- **People:** `Avatar`, `ServiceBadge`, `ConversationTile`, `TitlePill` (opens everything about the chat), `ComparedPictures`, `Readers`, `PersonRow` and `SectionLabel` for dialogs, `PersonChip` (somebody who was chosen), `Request` (somebody waits for an answer); later `PinnedTile`
+- **Controls:** `Button` (primary, secondary, danger, quiet, icon), `TextLink`, `Segmented`, `SwitchRow`, `Spinner` (`LateSpinner` where it is usually fast), `Tooltip` with the shortcut, `CountButton`, `KeyRecorder` (shows the keys of a command and records other ones), `Row` (something to open or do in a dialog, with what is set now), `Choices` (a few choices with what follows from each); later `Slider`
+- **People:** `Avatar`, `ServiceBadge`, `ConversationTile`, `SearchHit` (a found message in the list), `TitlePill` (opens everything about the chat), `ComparedPictures`, `Readers`, `PersonRow` and `SectionLabel` for dialogs, `PersonChip` (somebody who was chosen), `Request` (somebody waits for an answer); later `PinnedTile`
 - **Timeline:** `TimelineView`, `Bubble`, `Quote`, `MessageNote`, `DayLabel`, `NewLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Album`, `Poll`, `LaneGutter`, `LaneHead`
 - **Reactions:** `Reactions`, `MessageMenu` with the row of symbols, `EmojiPicker`
 - **Input:** `TextField`, `SearchField`, `Composer`, `ReplyBar`, `TextMenu`; later `ChannelButton`
-- **Layers:** `Page` (one question on an empty screen, with a place for a picture), `Dialog`, `ContextMenu` (beside a row or the pointer), `Notice` and its short form `NoticeLine`, `Toast` with one action such as undo, `KeySheet`, `Fact`, `PageStack` (screens lying on one another, with every way back), `Stage` (one part of the app at a time, such as set-up or lock); later `Panel`, `Assistant`
+- **Layers:** `Page` (one question on an empty screen, with a place for a picture), `Dialog`, `ContextMenu` (beside a row or the pointer), `Notice` and its short form `NoticeLine`, `Toast` with one action such as undo, `KeySheet`, `Fact`, `PageStack` (screens lying on one another, with every way back), `Palette`, `FindBar`, `Stage` (one part of the app at a time, such as set-up or lock); later `Panel`, `Assistant`
 - **Touch:** `SwipeRecognizer`, `SwipeToReply`, `SwipeActions`, `KeyboardSpace` with `KeyboardHandle`, `Haptics`
 - **Window:** `WindowFrame`, `WindowColumn`, `WindowRow`, `WindowSpace`
 
@@ -78,6 +78,15 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - Roles are Owner, Administration, Moderation and Member, each with one sentence. What cannot be taken back is said before it is saved.
 - A name that looks like a Matrix ID is not shown as a name, unless it is the own ID of that person. Two chats or people with the same name show their ID, in the list, in the title, among the members, and where names stand together. Letters that only look alike are not recognised.
 - Swipe, right click, long press and keys do the same with a chat in the list: read or unread, and mute. Undo stays for five seconds. A chat that was silent goes back to what it was before, such as mentions only. The keys mean the chat with the keyboard focus, otherwise the open one.
+
+## Finding
+
+- **In the list:** one field finds chats by their name at once and messages a moment after the last key. Chats come first, five of them until somebody asks for all. Old hits stay until the new ones are here, so nothing flickers.
+- What was found is bold on the ground `mark`, so the colour is not the only sign. A hit begins a little before it and takes two lines.
+- Opening a hit keeps the search; opening a chat ends it. Arrow down leads from the field into the results, and arrow up from the first one back.
+- **In a chat:** the bar takes the place of the title, on solid ground. The newest hit comes first and Enter goes up to older ones; the arrows point the way the view moves. It does not begin again from the other end. The keyboard stays in the field, and Esc gives it back to the composer. The view stays where it is. How far back was searched stands in the bar itself, once there is no older hit, and the timeline makes room for it.
+- **Honest about its limits:** only what this device has can be found, and the search says so where somebody would otherwise think that there is nothing. Older messages come from the server only after a press, ten pages at a time, and that can be stopped.
+- **Palette:** near the top, on a phone a sheet with the field at its top. It holds only what can be done now. Without a text the last chats come first, then the last commands, then all others. The keyboard stays in the field, and pointing at a row marks it. A command runs once the palette is closed and means what had the keyboard before, or says that it is not possible any more.
 
 ## Identity
 
@@ -136,7 +145,12 @@ There is no title bar. Content reaches the top edge and the window's controls fl
 
 ## Keyboard
 
-`CommandPalette`, `ShortcutEditor` and `KeyCap` read from the action registry. No component binds keys itself.
+The palette, the shortcut editor, tooltips, `KeyCap` and the menu bar of the Mac read from the action registry. No component binds keys itself, and a change holds everywhere at once.
+
+- The shortcut editor has one line that says what was just done. Two commands never share a combination: they swap, and the line says it. Keys that write a character, that text fields need or that the system keeps are refused with a reason. "Reset all" can be undone for five seconds.
+- It records with a press on the keys: Esc ends it, Backspace alone removes the shortcut. No command runs meanwhile.
+- Letters mean what is printed on the key. On a keyboard without Latin letters they mean the place of the key. AltGr writes and is never a shortcut.
+- On a phone the editor appears in the account dialog once a real keyboard was used. "Commands" stands there always, because a palette without keys needs a way in.
 
 - On a Mac, Option writes characters. A key with a letter needs Command and Option there, elsewhere Alt alone. Moving with the arrows keeps Alt on both, except between lanes.
 - "Undo" means what the visible toast offers, and nothing once it is gone. Taking back a message that was not sent has its own key and needs that message in focus.
