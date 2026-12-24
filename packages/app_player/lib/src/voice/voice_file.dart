@@ -67,12 +67,18 @@ final class VoiceFile {
       }
       // The isolate has ended.
       port.close();
-      for (final waiting in voice._waiting.values) {
-        waiting.completeError(const SourceFailed());
-      }
-      voice._waiting.clear();
+      voice._giveUp();
     });
     return voice;
+  }
+
+  /// Everything still asked for fails.
+  void _giveUp() {
+    final waiting = [..._waiting.values];
+    _waiting.clear();
+    for (final answer in waiting) {
+      answer.completeError(const SourceFailed());
+    }
   }
 
   /// [bars] values from 0 to [loudest], each for the same part of the time.
@@ -130,8 +136,9 @@ final class VoiceFile {
     return answer.future;
   }
 
-  /// Everything still asked for fails. Completes when the memory is free. If
-  /// the work does not end within [patience], it is cut off.
+  /// Everything still asked for fails at once, also what would be ready a
+  /// moment later. Completes when the memory is free. If the work does not end
+  /// within [patience], it is cut off.
   Future<void> close({Duration patience = const Duration(milliseconds: 800)}) =>
       _closing ??= () async {
         final ended = _messages.firstWhere(
@@ -139,6 +146,7 @@ final class VoiceFile {
           orElse: () => null,
         );
         _worker.send(null);
+        _giveUp();
         final timer = Timer(
           patience,
           () => _isolate.kill(priority: Isolate.immediate),

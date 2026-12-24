@@ -238,6 +238,19 @@ void main() {
     });
   });
 
+  test('no answer comes after closing, even if it is ready in time', () async {
+    final voice = await VoiceFile.open(source(file));
+    final answers = [
+      for (var i = 0; i < 20; i++)
+        expectLater(
+          voice.samples(Duration.zero, const Duration(milliseconds: 100)),
+          throwsA(isA<SourceFailed>()),
+        ),
+    ];
+    await voice.close();
+    await Future.wait(answers);
+  });
+
   test('opening can be called off', () async {
     final cancelled = Completer<void>();
     final opening = VoiceFile.open(source(file), cancelled: cancelled.future);
