@@ -62,14 +62,31 @@ func running() -> [pid_t] {
     .filter { $0.executableURL?.path.hasPrefix(folder) == true }.map(\.processIdentifier)
 }
 
+/// Whether the app has a window on another space, as when somebody works with an
+/// app in full screen. The system does not tell of such a window.
+func isElsewhere(_ pid: pid_t) -> Bool {
+  let all = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
+  let own = all.filter {
+    let bounds = $0[kCGWindowBounds as String] as? [String: Double]
+    // Bars of the system belong to the app as well.
+    return $0[kCGWindowOwnerPID as String] as? pid_t == pid && bounds?["Height"] ?? 0 > 200
+  }
+  return !own.isEmpty && !own.contains { $0[kCGWindowIsOnscreen as String] as? Bool == true }
+}
+
 var unnamed = 0
+var elsewhere = 0
 while !FileManager.default.fileExists(atPath: over) {
   var names: [String?] = []
+  var isAway = false
   for pid in running() {
     let windows = value(read(pid, true), kAXWindowsAttribute) as? [AXUIElement] ?? []
+    if windows.isEmpty, isElsewhere(pid) { isAway = true }
     names += windows.flatMap { fields($0, group: nil) }
   }
   missing.subtract(names.compactMap { $0 })
+  // Not only while the window opens or closes. Stays once it was so.
+  if elsewhere < 3 { elsewhere = isAway ? elsewhere + 1 : 0 }
   if names.contains(last) {
     for pid in running() { _ = read(pid, false) }
     break
@@ -84,6 +101,10 @@ while !FileManager.default.fileExists(atPath: over) {
 let session = CGSessionCopyCurrentDictionary() as? [String: Any]
 if !missing.isEmpty, session?["CGSSessionScreenIsLocked"] as? Bool == true {
   print("accessibility tree: NOT CHECKED, the screen is locked and shows no windows")
+  exit(0)
+}
+if !missing.isEmpty, elsewhere == 3 {
+  print("accessibility tree: NOT CHECKED, the window was on another space; not seen: \(missing.sorted())")
   exit(0)
 }
 if !missing.isEmpty {
