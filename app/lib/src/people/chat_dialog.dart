@@ -196,7 +196,11 @@ class _ChatDialogState extends ConsumerState<ChatDialog> {
         ref.watch(contactsProvider)[id] ??
         state.members.where((m) => m.person.id == id).firstOrNull?.person;
     return AppRow(
-      icon: isNew ? AppIcons.warning : AppIcons.shield,
+      icon: isNew
+          ? AppIcons.warning
+          : person.isCompared
+          ? AppIcons.shield
+          : AppIcons.shieldOpen,
       title: texts.personKey,
       text: isNew ? texts.identityNew : null,
       value: isNew
