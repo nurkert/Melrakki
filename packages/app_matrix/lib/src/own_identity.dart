@@ -859,9 +859,19 @@ final class MatrixIdentity implements OwnIdentity {
           await onAccountPage(
             await client.accountPage('org.matrix.device_delete', id),
             approve,
-            () async => !(await client.getDevices() ?? const <Device>[]).any(
-              (device) => device.deviceId == id,
-            ),
+            () async {
+              // The page tells the server a moment after the person.
+              for (var tries = 0; tries < 4; tries++) {
+                if (tries > 0) {
+                  await Future<void>.delayed(const Duration(seconds: 1));
+                }
+                final devices = await client.getDevices() ?? const <Device>[];
+                if (!devices.any((device) => device.deviceId == id)) {
+                  return true;
+                }
+              }
+              return false;
+            },
           );
         } else {
           await withApproval(
