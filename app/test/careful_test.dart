@@ -649,6 +649,40 @@ void main() {
     expect(find.textContaining('Being deleted'), findsOneWidget);
   });
 
+  for (final (name, page) in [
+    ('new messages', () => [message('old')]),
+    ('empty pages', () => <Message>[]),
+  ]) {
+    testApp('the message of a draft is not searched without end: $name', (
+      tester,
+    ) async {
+      final timeline = FakeTimeline([message('hello')])..endless = page;
+      final app = await open(tester, standard()..timelines['b'] = timeline);
+      (app.phase as Unlocked).content.read(draftsProvider)
+        ..reply('b', r'$gone')
+        ..keep('b', 'half a thought');
+      await app.tap(tile('Ben'));
+      Future<int> loads() async {
+        for (var i = 0; i < 60; i++) {
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+        return timeline.calls.where((c) => c == 'loadOlder').length;
+      }
+
+      // The list itself loads a few, until the screen is full.
+      final first = await loads();
+      expect(first, inInclusiveRange(20, 30));
+      expect(await loads(), first);
+      // What was typed stays and can be sent.
+      expect(find.byType(AppReplyBar), findsNothing);
+      expect(find.text('half a thought'), findsOneWidget);
+      await app.tap(composer);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await app.settle();
+      expect(timeline.calls, contains(contains('half a thought')));
+    });
+  }
+
   testApp('nothing waits in a chat that has ended', (tester) async {
     final app = await open(
       tester,

@@ -133,6 +133,9 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
   /// As the server has them, and own ones that it does not have yet.
   List<Message> _messages;
   List<Message> _older;
+
+  /// A server that always has one more page, and what is on it.
+  List<Message> Function()? endless;
   final _changes = <_Change>[];
   final _versions = <String, List<MessageVersion>>{};
   final _pins = <String>[];
@@ -320,7 +323,7 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     ];
     final next = state.next(
       messages: sameItems(messages, state.messages) ? null : messages,
-      hasOlder: _older.isNotEmpty,
+      hasOlder: _older.isNotEmpty || endless != null,
       issues: _issues,
       typing: _typing,
       pins: _pinned(),
@@ -474,7 +477,7 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
   Future<void> loadOlder() async {
     await call('loadOlder');
     _set(() {
-      _messages = [..._messages, ..._older];
+      _messages = [..._messages, ..._older, ...?endless?.call()];
       _older = [];
     });
   }

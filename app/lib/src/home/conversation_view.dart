@@ -236,10 +236,16 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     _newestKey = keys.firstOrNull;
   }
 
+  /// Nobody sees this search, so it ends on its own.
+  static const _pagesForDraft = 20;
+
   Future<void> _findTarget(DraftTarget target) async {
-    final found = await _timeline.search(target.messageId);
+    final found = await _timeline.search(
+      target.messageId,
+      pages: _pagesForDraft,
+    );
     if (mounted &&
-        found == Search.missing &&
+        (found == Search.missing || found == Search.tooFar) &&
         _drafts.targetOf(widget.chatId) == target) {
       _drafts.loseTarget(widget.chatId);
     }
@@ -756,7 +762,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       final result = await _timeline.search(id);
       if (!mounted) return;
       _say(switch (result) {
-        Search.missing => texts.jumpMissing,
+        Search.missing || Search.tooFar => texts.jumpMissing,
         Search.failed => texts.jumpFailed,
         Search.found || Search.stopped => null,
       });

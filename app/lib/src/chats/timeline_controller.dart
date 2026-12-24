@@ -113,7 +113,7 @@ final class TimelineView {
 }
 
 /// How the search for a message that is not loaded ended.
-enum Search { found, missing, failed, stopped }
+enum Search { found, missing, failed, stopped, tooFar }
 
 /// The messages of one chat, as long as somebody looks at it.
 final timelineProvider = NotifierProvider.autoDispose
@@ -198,9 +198,12 @@ final class TimelineController extends Notifier<TimelineView> {
     state = state.copyWith(isLoadingOlder: false, loadFailure: () => failure);
   }
 
-  /// Loads older messages until [messageId] is among them.
-  Future<Search> search(String messageId) async {
+  /// Loads older messages until [messageId] is among them. Only the server says
+  /// when there are none left, so a search that nobody watches and can stop
+  /// needs a limit of [pages].
+  Future<Search> search(String messageId, {int? pages}) async {
     final search = ++_search;
+    var loaded = 0;
     while (state.find(messageId) == null) {
       if (!state.hasOlder) return Search.missing;
       final count = state.messages.length;
@@ -208,6 +211,7 @@ final class TimelineController extends Notifier<TimelineView> {
         // The page that somebody scrolled to comes first.
         await Future<void>.delayed(AppDurations.fast);
       } else {
+        if (loaded++ == pages) return Search.tooFar;
         await loadOlder();
         if (search == _search && state.loadFailure != null) {
           return Search.failed;
