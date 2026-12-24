@@ -8,6 +8,7 @@ library;
 // ignore_for_file: invalid_use_of_visible_for_testing_member
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
 
@@ -69,6 +70,30 @@ final class TestPerson {
   }
 
   Future<void> send(String text) => _timeline!.send(text);
+
+  Future<void> sendFile(String name, Uint8List bytes) =>
+      _timeline!.attachments.send([
+        NewAttachment(
+          kind: AttachmentKind.file,
+          name: name,
+          bytes: Stream.value(bytes),
+        ),
+      ]);
+
+  /// The attachment called [name], or null while its message is not here. It
+  /// fails if the file did not leave its sender encrypted.
+  Future<Uint8List?> loadFile(String name) => loadFrom(_timeline!, name);
+
+  /// The same for any chat.
+  static Future<Uint8List?> loadFrom(ChatTimeline timeline, String name) async {
+    for (final Message(:id, :content) in timeline.state.messages) {
+      if (content is! AttachmentContent || content.name != name) continue;
+      if (content.cameUnencrypted) throw StateError('not encrypted');
+      final file = await timeline.attachments.load(id, AttachmentPart.full);
+      return file!.readAll();
+    }
+    return null;
+  }
 
   /// Everything that could be decrypted, newest first.
   List<String> get texts => [

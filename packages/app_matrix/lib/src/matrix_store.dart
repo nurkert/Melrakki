@@ -90,6 +90,16 @@ final class MatrixStore extends MatrixSdkDatabase {
     for (final id in [?deleted, if (isDeleted) event.eventId]) {
       await _files.forget(roomId, id);
     }
+    // An own message can come back before the answer to it does, or without one.
+    // Its files go with it at once, or a second try would not find them.
+    if (event is MatrixEvent &&
+        event.senderId == client.userID &&
+        isEventId(event.eventId)) {
+      final sentAs = event.unsigned?['transaction_id'];
+      if (sentAs is String) {
+        await _files.markSent(roomId, sentAs, event.eventId);
+      }
+    }
     if (before != null && isEdit(before)) {
       final edit = (await getEventById(deleted!, room!))!;
       edit.unsigned = {...?edit.unsigned, deletedEdit: true};

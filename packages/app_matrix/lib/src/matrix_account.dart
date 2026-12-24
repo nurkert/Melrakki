@@ -47,6 +47,7 @@ final class MatrixAccount implements ChatAccount {
     this._now,
     this._preparePicture,
     this._crypto,
+    this._filePatience,
   );
 
   static const _keepEndedData = Duration(days: 7);
@@ -62,6 +63,7 @@ final class MatrixAccount implements ChatAccount {
   final DateTime Function() _now;
   final PreparePicture? _preparePicture;
   final FileCrypto _crypto;
+  final Duration _filePatience;
 
   @override
   late final MatrixDirectory directory = MatrixDirectory(
@@ -112,6 +114,7 @@ final class MatrixAccount implements ChatAccount {
     PreparePicture? preparePicture,
     required LoadLibrary loadLibrary,
     @visibleForTesting int fileBudget = FileStore.standardBudget,
+    @visibleForTesting Duration filePatience = FileTransfers.standardPatience,
     @visibleForTesting bool allowLoopbackHttp = false,
     DateTime Function() now = DateTime.now,
   }) => quietly(() async {
@@ -142,6 +145,7 @@ final class MatrixAccount implements ChatAccount {
         now,
         preparePicture,
         FileCrypto(loadLibrary),
+        filePatience,
       );
       await account._inTurn(account._resume);
       return account;
@@ -176,7 +180,12 @@ final class MatrixAccount implements ChatAccount {
   }
 
   Future<MatrixClient> _newClient() async {
-    final files = FileTransfers(_files, _http, _crypto);
+    final files = FileTransfers(
+      _files,
+      _http,
+      _crypto,
+      patience: _filePatience,
+    );
     return MatrixClient(
       store: await MatrixStore.init(_messages, _trust, files),
       trust: _trust,

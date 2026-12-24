@@ -37,6 +37,7 @@ final class Storage {
     PreparePicture? preparePicture,
     DateTime Function() now = DateTime.now,
     int fileBudget = 1000 * 1000 * 1000,
+    Duration filePatience = const Duration(seconds: 60),
     Future<void> Function() load = loadLibrary,
   }) => MatrixAccount.open(
     openDatabase: open,
@@ -45,6 +46,7 @@ final class Storage {
     allowLoopbackHttp: true,
     now: now,
     fileBudget: fileBudget,
+    filePatience: filePatience,
     loadLibrary: load,
   );
 

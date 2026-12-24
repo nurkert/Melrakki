@@ -38,7 +38,8 @@ final class AttachmentContent extends MessageContent {
   final AttachmentKind kind;
 
   /// On one line, without a path and with its extension. Empty if the sender
-  /// gave none that can be shown.
+  /// gave none that can be shown. The extension can say something else than
+  /// [AttachmentFile.type], which decides how a file may be saved.
   final String name;
 
   /// What the sender wrote about it. Empty without one.

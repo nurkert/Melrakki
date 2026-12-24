@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
@@ -34,10 +36,12 @@ void main() {
   late FakeServer server;
   late Storage storage;
   MatrixAccount? account;
+  late Duration patience;
 
   setUpAll(loadLibrary);
   setUp(() async {
     server = FakeServer();
+    patience = const Duration(seconds: 60);
     storage = await Storage.temporary();
   });
   tearDown(() async {
@@ -46,8 +50,10 @@ void main() {
     storage.delete();
   });
 
-  Future<MatrixAccount> open() async =>
-      account = await storage.openAccount(httpClient: server);
+  Future<MatrixAccount> open() async => account = await storage.openAccount(
+    httpClient: server,
+    filePatience: patience,
+  );
 
   Future<ChatTimeline> chat(
     List<Map<String, Object?>> timeline, {
@@ -122,6 +128,20 @@ void main() {
     await account!.close();
     account = null;
     return storage.inspect('matrix_files', (db) => db.query('files'));
+  }
+
+  /// Has every write that [when] names fail, as on a full disk.
+  Future<ChatTimeline> withFullDisk(String when) async {
+    await account!.close();
+    account = null;
+    await storage.inspect(
+      'matrix_files',
+      (db) => db.execute(
+        'CREATE TRIGGER full BEFORE $when BEGIN '
+        "SELECT RAISE(ABORT, 'database or disk is full'); END",
+      ),
+    );
+    return (await open()).openTimeline(roomId);
   }
 
   Iterable<Call> sent() =>
@@ -259,7 +279,11 @@ void main() {
       given = 0;
       expect(await timeline.attachments.load(id, full), isNull);
       expect(await problem(timeline, id), AttachmentProblem.tooLarge);
-      expect(given, lessThan(ChatAttachments.largest + 5 * 1024 * 1024));
+      // First as a small one, then as one that is larger than it says.
+      expect(
+        given,
+        lessThan(largestUnasked + ChatAttachments.largest + 5 * 1024 * 1024),
+      );
       expect(await stored(), isEmpty);
     });
 
@@ -286,28 +310,192 @@ void main() {
       );
     });
 
-    test(
-      'elsewhere the token is not told, and plain HTTP is refused',
-      () async {
-        final message = picture(jpeg(10));
+    test('the server cannot send us elsewhere', () async {
+      final message = picture(jpeg(10));
+      final timeline = await chat([message]);
+      final id = idOf(message);
+      for (final target in ['https://files.test/a', 'https://192.168.0.1/a']) {
+        server.overrides[download] = (_) => (307, target);
+        server.overrides['/a'] = (_) => (200, jpeg(10));
+        expect(await timeline.attachments.load(id, full), isNull);
+        expect(await problem(timeline, id), AttachmentProblem.missing);
+      }
+      expect(server.calls.map((c) => c.url.host).toSet(), {'example.test'});
+    });
+
+    group('a server that hardly gives anything', () {
+      /// One byte after the other.
+      Answer drip(void Function() onEnd) => (_) {
+        Stream<List<int>> bytes() async* {
+          try {
+            while (true) {
+              yield const [0xFF];
+              await Future<void>.delayed(const Duration(milliseconds: 20));
+            }
+          } finally {
+            onEnd();
+          }
+        }
+
+        return (200, bytes());
+      };
+
+      test('does not hold up what the user asks for', () async {
+        final slow = [for (var i = 0; i < 6; i++) picture(jpeg(5000))];
+        final wanted = picture(jpeg(10));
+        final timeline = await chat([...slow, wanted]);
+        for (var i = 0; i < slow.length; i++) {
+          server.overrides['${download}example.test/file$i'] = drip(() {});
+        }
+        for (final message in slow) {
+          unawaited(timeline.attachments.loadUnasked(idOf(message), full));
+        }
+        // In the line behind them, until it is clicked.
+        unawaited(timeline.attachments.loadUnasked(idOf(wanted), full));
+        await eventually(() async => server.called(download).length == 4);
+        final file = await timeline.attachments
+            .load(idOf(wanted), full)
+            .timeout(const Duration(seconds: 10));
+        expect(await file!.readAll(), jpeg(10));
+      });
+
+      test('is given up, and the reason is told', () async {
+        patience = const Duration(milliseconds: 500);
+        final message = picture(jpeg(5000));
         final timeline = await chat([message]);
         final id = idOf(message);
-        server.overrides[download] = (_) => (307, 'http://files.test/a');
+        var ended = 0;
+        server.overrides[download] = drip(() => ended++);
+        await timeline.attachments.loadUnasked(id, full);
+        expect(await problem(timeline, id), AttachmentProblem.unreachable);
         expect(await timeline.attachments.load(id, full), isNull);
-        expect(server.calls.where((c) => c.url.host == 'files.test'), isEmpty);
-        server.overrides[download] = (_) => (307, 'https://files.test/a');
-        server.overrides['/a'] = (_) => (200, jpeg(10));
-        expect(await timeline.attachments.load(id, full), isNotNull);
-        final elsewhere = server.calls.singleWhere(
-          (c) => c.url.host == 'files.test',
+        expect(await problem(timeline, id), AttachmentProblem.unreachable);
+        await eventually(() async => ended == 2);
+      });
+
+      test('only what was asked for may take long', () async {
+        patience = const Duration(milliseconds: 500);
+        final message = picture(jpeg(4000000));
+        final timeline = await chat([message]);
+        final id = idOf(message);
+        // Fast enough for the pace, 40 pieces of 100 KB in two seconds.
+        server.overrides[download] = (_) => (
+          200,
+          Stream.periodic(
+            const Duration(milliseconds: 50),
+            (i) => jpeg(4000000).sublist(i * 100000, (i + 1) * 100000),
+          ).take(40),
         );
-        expect(elsewhere.headers, isNot(contains('authorization')));
-        expect(
-          server.called(download).first.headers,
-          contains('authorization'),
-        );
-      },
-    );
+        await timeline.attachments.loadUnasked(id, full);
+        expect(await problem(timeline, id), AttachmentProblem.unreachable);
+        expect((await timeline.attachments.load(id, full))!.size, 4000000);
+      });
+    });
+
+    test('of large files one after the other', () async {
+      final messages = [
+        for (var i = 0; i < 3; i++) picture(jpeg(10), claimedSize: 20000000),
+      ];
+      final timeline = await chat(messages);
+      var running = 0;
+      var most = 0;
+      server.overrides[download] = (_) async {
+        most = max(most, ++running);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        running--;
+        return (200, jpeg(10));
+      };
+      final files = await Future.wait([
+        for (final message in messages)
+          timeline.attachments.load(idOf(message), full),
+      ]);
+      expect(files, everyElement(isNotNull));
+      expect(most, 1);
+    });
+
+    test('one that is larger than it says waits for its turn', () async {
+      final large = picture(jpeg(10), claimedSize: 20000000);
+      final liar = picture(jpeg(6000000), claimedSize: 10);
+      final timeline = await chat([large, liar]);
+      final held = Completer<void>();
+      server.overrides['${download}example.test/file0'] = (_) async {
+        await held.future;
+        return (200, jpeg(10));
+      };
+      final first = timeline.attachments.load(idOf(large), full);
+      await eventually(() async => server.called(download).length == 1);
+      final second = timeline.attachments.load(idOf(liar), full);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(server.called(download), hasLength(2));
+      held.complete();
+      expect(await first, isNotNull);
+      expect((await second)!.size, 6000000);
+    });
+
+    test('one that is cancelled while it waits is free at once', () async {
+      final messages = [
+        for (var i = 0; i < 2; i++) picture(jpeg(10), claimedSize: 20000000),
+      ];
+      final timeline = await chat(messages);
+      final [first, second] = [for (final m in messages) idOf(m)];
+      final held = Completer<void>();
+      server.overrides['${download}example.test/file0'] = (_) async {
+        await held.future;
+        return (200, jpeg(10));
+      };
+      final loading = timeline.attachments.load(first, full);
+      await eventually(() async => server.called(download).length == 1);
+      final waiting = timeline.attachments.load(second, full);
+      await status(timeline, second, (s) => s.progress != null);
+      timeline.attachments.cancelLoading(second, full);
+      expect(await waiting.timeout(const Duration(seconds: 5)), isNull);
+      final after = await status(timeline, second, (_) => true);
+      expect((after.progress, after.problem), (null, null));
+      final again = timeline.attachments.load(second, full);
+      held.complete();
+      expect(await loading, isNotNull);
+      expect(await again, isNotNull);
+    });
+
+    test('a click right after a cancel begins again', () async {
+      final message = picture(jpeg(10));
+      final timeline = await chat([message]);
+      final id = idOf(message);
+      server.overrides[download] = (_) => Completer<(int, Object)>().future;
+      final first = timeline.attachments.load(id, full);
+      await eventually(() async => server.called(download).isNotEmpty);
+      server.overrides.clear();
+      timeline.attachments.cancelLoading(id, full);
+      expect(await timeline.attachments.load(id, full), isNotNull);
+      expect(await first, isNull);
+    });
+
+    test('on a full disk what is here opens, and the rest is told', () async {
+      final here = picture(jpeg(10));
+      final missing = picture(jpeg(20));
+      var timeline = await chat([here, missing]);
+      await timeline.attachments.load(idOf(here), full);
+      await withFullDisk('INSERT ON pieces');
+      await account!.close();
+      await storage.inspect(
+        'matrix_files',
+        (db) => db.update('files', {'used_at': 1}),
+      );
+      await storage.inspect(
+        'matrix_files',
+        (db) => db.execute(
+          'CREATE TRIGGER full2 BEFORE UPDATE ON files BEGIN '
+          "SELECT RAISE(ABORT, 'database or disk is full'); END",
+        ),
+      );
+      timeline = await (await open()).openTimeline(roomId);
+      final shown = await status(timeline, idOf(here), (_) => true);
+      expect(await shown.file!.readAll(), jpeg(10));
+      expect(await timeline.attachments.load(idOf(here), full), isNotNull);
+      final id = idOf(missing);
+      expect(await timeline.attachments.load(id, full), isNull);
+      expect(await problem(timeline, id), AttachmentProblem.deviceFailed);
+    });
 
     test('a page that calls itself a picture is only a file', () async {
       final message = picture(utf8.encode('<svg onload="x()"></svg>'));
@@ -597,6 +785,64 @@ void main() {
       expect(continuesAlbum(messages[1], messages[2]), isTrue);
     });
 
+    for (final isEncrypted in [false, true]) {
+      final kind = isEncrypted ? 'an encrypted' : 'a plain';
+      test('in $kind chat it arrives although the answer is lost', () async {
+        final timeline = await chat(
+          [text('first')],
+          state: [if (isEncrypted) encryption()],
+        );
+        final path = '/rooms/${Uri.encodeComponent(roomId)}/send/';
+        server.overrides[path] = (call) {
+          final first = call.path.split('/').last;
+          // The second time the server knows what it has.
+          server.overrides[path] = (call) => (
+            200,
+            {
+              'event_id': call.path.endsWith(first)
+                  ? r'$arrived'
+                  : '\$${call.path.split('/').last}',
+            },
+          );
+          server.pushRoom(
+            timeline: [
+              {
+                ...event(
+                  call.path.split('/')[4],
+                  call.body,
+                  unsigned: {'transaction_id': first},
+                ),
+                'event_id': r'$arrived',
+              },
+            ],
+          );
+          throw const SocketException('invented');
+        };
+        await timeline.attachments.send([file(jpeg(10))]);
+        await eventually(() async => sent().isNotEmpty);
+        await attachment(timeline, 'x.jpg', Delivery.sent);
+        final seen = await status(timeline, r'$arrived', (_) => true);
+        expect(await seen.file!.readAll(), jpeg(10));
+        server.push({}); // The SDK tries again after a sync.
+        await eventually(() async => sent().length == 2);
+        await timeline.send('after');
+        await timeline.message('after', Delivery.sent);
+        void isOnce(ChatTimeline timeline) => expect(
+          [
+            for (final m in timeline.state.messages)
+              if (m.content is AttachmentContent) (m.id, m.delivery),
+          ],
+          [(r'$arrived', Delivery.sent)],
+        );
+        isOnce(timeline);
+        expect(server.called(upload), hasLength(1));
+        final again = await restart();
+        isOnce(again);
+        final file0 = await status(again, r'$arrived', (_) => true);
+        expect(await file0.file!.readAll(), jpeg(10));
+      });
+    }
+
     test('waits offline and through a restart, and goes out once', () async {
       final timeline = await chat([text('first')]);
       server.goOffline();
@@ -663,6 +909,179 @@ void main() {
       expect(server.called(upload), isEmpty);
       await timeline.cancel(failed.id);
       expect(await stored(), isEmpty);
+    });
+
+    test('a higher limit is noticed at once, also after a restart', () async {
+      var limit = 100;
+      server.overrides['/media/config'] = (_) =>
+          (200, {'m.upload.size': limit});
+      var timeline = await chat([text('first')]);
+      expect(await timeline.attachments.uploadLimit(), 100);
+      limit = 1000;
+      await timeline.attachments.send([file(jpeg(500))]);
+      await attachment(timeline, 'x.jpg', Delivery.sent);
+      expect(await timeline.attachments.uploadLimit(), 1000);
+      limit = 2000;
+      timeline = await restart();
+      expect(await timeline.attachments.uploadLimit(), 2000);
+    });
+
+    for (final reads in [true, false]) {
+      final what = reads ? 'answers' : 'takes';
+      test('a server that no longer $what is asked again', () async {
+        patience = const Duration(milliseconds: 500);
+        final timeline = await chat([text('first')]);
+        server.readsUploads = reads;
+        server.overrides[upload] = (_) => Completer<(int, Object)>().future;
+        await timeline.attachments.send([file(jpeg(10))]);
+        await eventually(
+          () async => server.stoppedUploads + server.called(upload).length == 1,
+        );
+        server
+          ..readsUploads = true
+          ..overrides.clear();
+        // The next sync ends the pause before the second try.
+        final pushing = Timer.periodic(
+          const Duration(milliseconds: 200),
+          (_) => server.push({}),
+        );
+        addTearDown(pushing.cancel);
+        await attachment(timeline, 'x.jpg', Delivery.sent);
+        expect(server.files.values.single, jpeg(10));
+      });
+    }
+
+    test('large encrypted files go one after the other', () async {
+      final timeline = await chat([text('first')], state: [encryption()]);
+      const other = '!other:example.test';
+      server.pushOther('join', other, {
+        'state': {
+          'events': [
+            event('m.room.create', {}, stateKey: ''),
+            member(userId, name: 'Alice'),
+            encryption(),
+          ],
+        },
+      });
+      await until(
+        account!.chatUpdates,
+        () => account!.chats,
+        (chats) => chats.length == 2,
+      );
+      final second = await account!.openTimeline(other);
+      var running = 0;
+      var most = 0;
+      server.overrides[upload] = (_) async {
+        most = max(most, ++running);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        running--;
+        return (200, {'content_uri': 'mxc://example.test/up$most'});
+      };
+      for (final chat in [timeline, second]) {
+        await chat.attachments.send([file(jpeg(6000000))]);
+      }
+      for (final chat in [timeline, second]) {
+        await attachment(chat, 'x.jpg', Delivery.sent);
+      }
+      expect(server.called(upload), hasLength(2));
+      expect(most, 1);
+    });
+
+    test('on a full disk an uploaded file still goes out', () async {
+      await chat([text('first')]);
+      final timeline = await withFullDisk('UPDATE OF source ON files');
+      await timeline.attachments.send([file(jpeg(10))]);
+      await attachment(timeline, 'x.jpg', Delivery.sent);
+      expect(server.called(upload), hasLength(1));
+    });
+
+    test('signing out while a file is read leaves nothing of it', () async {
+      final timeline = await chat([text('first')]);
+      final source = StreamController<List<int>>();
+      final sending = timeline.attachments.send([
+        NewAttachment(
+          kind: AttachmentKind.file,
+          name: 'x',
+          bytes: source.stream,
+        ),
+      ]);
+      final failed = expectLater(sending, throwsA(isA<AccountException>()));
+      source.add(jpeg(2 * 1024 * 1024));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await account!.signOut(loseKeys: true);
+      source.add(jpeg(10 * 1024 * 1024));
+      await source.close();
+      await failed;
+      await account!.close();
+      account = null;
+      await storage.inspect('matrix_files', (db) async {
+        for (final table in ['files', 'pieces', 'unfinished']) {
+          expect(await db.query(table), isEmpty, reason: table);
+        }
+      });
+    });
+
+    test('nothing leaves in plain once the chat is encrypted', () async {
+      final timeline = await chat([text('first')]);
+      final held = Completer<void>();
+      server.overrides[upload] = (_) async {
+        await held.future;
+        return (200, {'content_uri': 'mxc://example.test/plain'});
+      };
+      await timeline.attachments.send([file(jpeg(1000))]);
+      await eventually(() async => server.called(upload).isNotEmpty);
+      server.pushRoom(timeline: [encryption(), text('later')]);
+      await timeline.message('later', Delivery.sent);
+      held.complete();
+      final failed = await attachment(timeline, 'x.jpg', Delivery.failed);
+      expect(sent(), isEmpty);
+
+      // The plain file on the server is not used either.
+      server.overrides.clear();
+      await timeline.retry(failed.id);
+      await attachment(timeline, 'x.jpg', Delivery.sent);
+      expect(server.called(upload), hasLength(2));
+      expect(server.files.values.single, isNot(jpeg(1000)));
+      expect(sent().single.path, contains('m.room.encrypted'));
+    });
+
+    test('nothing is uploaded once an identity has changed', () async {
+      void setIdentity(String key) => server.overrides['/keys/query'] = (_) => (
+        200,
+        {
+          'device_keys': {bob: <String, Object?>{}},
+          'master_keys': {
+            bob: {
+              'user_id': bob,
+              'usage': ['master'],
+              'keys': {'ed25519:$key': key},
+            },
+          },
+        },
+      );
+      setIdentity('A' * 43);
+      final timeline = await chat([text('first')], state: [encryption()]);
+      await timeline.shows(
+        (s) => s.issues.any((i) => i.problem == RecipientProblem.noKeys),
+      );
+      final held = Completer<void>();
+      final path = '/rooms/${Uri.encodeComponent(roomId)}/send/';
+      server.overrides[path] = (_) async {
+        await held.future;
+        return (200, {'event_id': r'$before'});
+      };
+      await timeline.send('before');
+      await eventually(() async => sent().isNotEmpty);
+      await timeline.attachments.send([file(jpeg(10))]);
+      setIdentity('${'B' * 42}A');
+      server.pushDevicesChanged(bob);
+      await timeline.shows(
+        (s) =>
+            s.issues.any((i) => i.problem == RecipientProblem.identityChanged),
+      );
+      held.complete();
+      await attachment(timeline, 'x.jpg', Delivery.failed);
+      expect(server.called(upload), isEmpty);
     });
 
     test('a server that takes nothing is named', () async {
@@ -778,6 +1197,26 @@ void main() {
       final edit = sent().last.body;
       expect((edit['m.new_content']! as Map)['url'], 'mxc://example.test/up');
       expect(jsonEncode(edit), isNot(contains('waiting_files')));
+    });
+
+    test('of a file that was refused uploads nothing', () async {
+      final timeline = await chat([text('first')]);
+      final held = Completer<void>();
+      server.overrides[upload] = (_) async {
+        await held.future;
+        return (403, {'errcode': 'M_FORBIDDEN'});
+      };
+      await timeline.attachments.send([file(jpeg(10), caption: 'a')]);
+      final id = (await attachment(timeline, 'x.jpg', Delivery.sending)).id;
+      await timeline.edit(id, 'b');
+      held.complete();
+      await timeline.shows(
+        (s) => s.messages.any(
+          (m) => m.pending.any((p) => p.delivery == Delivery.failed),
+        ),
+      );
+      expect(server.called(upload), hasLength(1));
+      expect(sent(), isEmpty);
     });
 
     test('never brings another file', () async {

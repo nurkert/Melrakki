@@ -46,6 +46,10 @@ enum AttachmentProblem {
 
   /// The server refused to take the file.
   refused,
+
+  /// This device could not do its part, for example because the disk is full.
+  /// Can be tried again.
+  deviceFailed,
 }
 
 /// How far loading or sending has come.

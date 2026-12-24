@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:app_core/app_core.dart';
 import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
+import 'package:sqflite_common/sqlite_api.dart';
 
 import 'attachment_event.dart';
 import 'file_crypto.dart';
@@ -24,15 +25,30 @@ final class _Problem implements Exception {
 }
 
 final class _Transfer {
-  _Transfer(int? total) : progress = AttachmentProgress(0, total);
+  _Transfer(int? total, {this.isAsked = true})
+    : progress = AttachmentProgress(0, total);
 
+  final bool isAsked;
+
+  /// For its turn.
+  var isWaiting = false;
+
+  /// Ends the request, whatever the reason is.
   final aborted = Completer<void>();
+
+  /// Nobody wants it any more.
+  var isCancelled = false;
   final _lastNews = Stopwatch()..start();
   AttachmentProgress progress;
   Future<StoredFile?>? result;
 
   void abort() {
     if (!aborted.isCompleted) aborted.complete();
+  }
+
+  void cancel() {
+    isCancelled = true;
+    abort();
   }
 
   /// Whether it is time to show the progress again.
@@ -51,20 +67,31 @@ final class _Lanes {
   _Lanes(this._free);
 
   int _free;
-  final _waiting = <Completer<void>>[];
+  final _waiting = <Completer<bool>>[];
 
-  Future<T> run<T>(Future<T> Function() work) async {
+  /// Null if [transfer] was cancelled before its turn, which it then does not
+  /// wait for.
+  Future<T?> run<T>(_Transfer transfer, Future<T?> Function() work) async {
+    if (transfer.isCancelled) return null;
     if (_free == 0) {
-      final turn = Completer<void>();
+      final turn = Completer<bool>();
       _waiting.add(turn);
-      await turn.future;
+      unawaited(
+        transfer.aborted.future.then((_) {
+          if (_waiting.remove(turn)) turn.complete(false);
+        }),
+      );
+      transfer.isWaiting = true;
+      final hasTurn = await turn.future;
+      transfer.isWaiting = false;
+      if (!hasTurn) return null;
     } else {
       _free--;
     }
     try {
       return await work();
     } finally {
-      _waiting.isEmpty ? _free++ : _waiting.removeAt(0).complete();
+      _waiting.isEmpty ? _free++ : _waiting.removeAt(0).complete(true);
     }
   }
 }
@@ -73,15 +100,19 @@ final class _Lanes {
 ///
 /// Matrix cannot go on with half a file, so what is interrupted begins again.
 final class FileTransfers {
-  FileTransfers(this.store, this._http, this._crypto);
+  FileTransfers(
+    this.store,
+    this._http,
+    this._crypto, {
+    this._patience = standardPatience,
+  });
 
   /// Largest small picture. Senders make them of a few hundred KB at most.
   static const _largestPreview = 5 * 1000 * 1000;
-  static const _patience = Duration(seconds: 60);
+  static const standardPatience = Duration(seconds: 60);
 
-  /// The server may work on a file before it answers.
-  static const _answerPatience = Duration(minutes: 5);
-  static const _maxHops = 3;
+  /// So much has to come while [_patience] lasts.
+  static const _leastBytes = 64 * 1024;
   static const _maxError = 64 * 1024;
 
   /// So often is a file sent to a server that does answer other questions.
@@ -93,6 +124,15 @@ final class FileTransfers {
   final SecureHttpClient _http;
   final FileCrypto _crypto;
 
+  /// So long a transfer may stand still.
+  final Duration _patience;
+
+  /// What nobody asked for makes room for others after this time.
+  Duration get _unaskedPatience => _patience * 2;
+
+  /// The server may work on a file before it answers.
+  Duration get _answerPatience => _patience * 5;
+
   late final MatrixClient client;
 
   void attach(MatrixClient client) {
@@ -103,10 +143,14 @@ final class FileTransfers {
   final _running = <FileKey, _Transfer>{};
   final _problems = <FileKey, (AttachmentProblem, DateTime)>{};
   final _changes = StreamController<FileKey>.broadcast();
-  final _small = _Lanes(4);
+
+  /// A click does not wait for what is loaded without one.
+  final _unasked = _Lanes(4);
+  final _asked = _Lanes(4);
 
   /// A large file fills the memory several times.
   final _large = _Lanes(1);
+  final _largeUploads = _Lanes(1);
   final _stopped = Completer<void>();
 
   /// What has begun, gone on, ended, or was deleted.
@@ -137,11 +181,21 @@ final class FileTransfers {
   }) async {
     if (_stopped.isCompleted) return null;
     if (_running[key] case final running?) {
+      // A click does not wait in the longer line.
+      if (isAsked && !running.isAsked && running.isWaiting) running.cancel();
+      final wasCancelled = running.isCancelled;
       final file = await running.result;
-      if (file != null || !isAsked || running.aborted.isCompleted) return file;
+      if (file != null ||
+          !isAsked ||
+          running.isCancelled && !wasCancelled ||
+          _stopped.isCompleted) {
+        return file;
+      }
     }
     if (_problems[key] case (final problem, final time) when !isAsked) {
-      final canChange = problem == AttachmentProblem.unreachable;
+      final canChange =
+          problem == AttachmentProblem.unreachable ||
+          problem == AttachmentProblem.deviceFailed;
       if (!canChange || DateTime.now().difference(time) < _patience) {
         return null;
       }
@@ -151,7 +205,7 @@ final class FileTransfers {
       _setProblem(key, AttachmentProblem.missing);
       return null;
     }
-    final transfer = _running[key] = _Transfer(remote.size);
+    final transfer = _running[key] = _Transfer(remote.size, isAsked: isAsked);
     _setProblem(key, null);
     return transfer.result = _load(key, remote, transfer, isAsked: isAsked);
   }
@@ -162,48 +216,65 @@ final class FileTransfers {
     _Transfer transfer, {
     required bool isAsked,
   }) async {
-    final largest = key.part == AttachmentPart.preview
-        ? _largestPreview
-        : ChatAttachments.largest;
-    final size = remote.size ?? largest;
+    final isPreview = key.part == AttachmentPart.preview;
+    final size = remote.size ?? ChatAttachments.largest;
+    Future<StoredFile?> fetch(int limit) =>
+        _fetch(key, remote, transfer, limit, isAsked: isAsked);
     AttachmentProblem? problem;
     try {
       if (await store.find(key) case final file?) return file;
-      final lanes = size <= largestUnasked ? _small : _large;
-      return await lanes.run(() async {
-        if (transfer.aborted.isCompleted) return null;
-        final (:bytes, size: announced) = await _download(
-          key,
-          remote,
+      if (!isAsked) {
+        return await _unasked.run(
           transfer,
-          isAsked || key.part == AttachmentPart.preview
-              ? largest
-              : min(size, largest),
+          () => fetch(isPreview ? _largestPreview : min(size, largestUnasked)),
         );
-        final secret = remote.secret;
-        if (secret == null) return store.add(key, bytes);
-        final opened = await _crypto.decrypt(
-          bytes,
-          announced,
-          key: secret.key,
-          iv: secret.iv,
-          hash: secret.hash,
-        );
-        if (opened == null) throw const _Problem(AttachmentProblem.damaged);
-        // The message can be deleted, or the session over by now.
-        if (transfer.aborted.isCompleted) return null;
-        return store.add(key, Stream.value(opened));
-      });
-    } catch (e) {
-      if (!transfer.aborted.isCompleted) {
-        problem = _problemOf(e, isUpload: false);
       }
+      if (isPreview || size <= largestUnasked) {
+        try {
+          return await _asked.run(transfer, () => fetch(largestUnasked));
+        } on _Problem catch (e) {
+          // Larger than the sender says: it has to wait for its turn.
+          if (isPreview || e.problem != AttachmentProblem.tooLarge) rethrow;
+        }
+      }
+      return await _large.run(transfer, () => fetch(ChatAttachments.largest));
+    } catch (e) {
+      if (!transfer.isCancelled) problem = _problemOf(e, isUpload: false);
       transfer.abort(); // the request may go on
       return null;
     } finally {
       _running.remove(key);
       _setProblem(key, problem);
     }
+  }
+
+  Future<StoredFile?> _fetch(
+    FileKey key,
+    RemotePart remote,
+    _Transfer transfer,
+    int limit, {
+    required bool isAsked,
+  }) async {
+    final (:bytes, size: announced) = await _download(
+      key,
+      remote,
+      transfer,
+      limit,
+      isAsked: isAsked,
+    );
+    final secret = remote.secret;
+    if (secret == null) return store.add(key, bytes);
+    final opened = await _crypto.decrypt(
+      bytes,
+      announced,
+      key: secret.key,
+      iv: secret.iv,
+      hash: secret.hash,
+    );
+    if (opened == null) throw const _Problem(AttachmentProblem.damaged);
+    // The message can be deleted, or the session over by now.
+    if (transfer.isCancelled) return null;
+    return store.add(key, Stream.value(opened));
   }
 
   static AttachmentProblem _problemOf(Object error, {required bool isUpload}) =>
@@ -215,18 +286,24 @@ final class FileTransfers {
           AttachmentProblem.unreachable,
         _ when failureOf(error) == AccountFailure.unreachable =>
           AttachmentProblem.unreachable,
+        // The second one from a helper that ended, as without enough memory.
+        DatabaseException() || StateError() => AttachmentProblem.deviceFailed,
         _ => isUpload ? AttachmentProblem.refused : AttachmentProblem.missing,
       };
 
   /// At most [limit] bytes, whatever the server announces. The size is only
   /// what it says.
+  ///
+  /// Redirects are not followed: a server may send one only to an app that asks
+  /// for it, and it could lead anywhere, also into the home network.
   Future<({Stream<Uint8List> bytes, int size})> _download(
     FileKey key,
     RemotePart remote,
     _Transfer transfer,
-    int limit,
-  ) async {
-    var url = remote.isMadeByServer
+    int limit, {
+    required bool isAsked,
+  }) async {
+    final url = remote.isMadeByServer
         ? await remote.address.getThumbnailUri(
             client,
             width: 800,
@@ -235,55 +312,62 @@ final class FileTransfers {
             animated: null,
           )
         : await remote.address.getDownloadUri(client);
-    for (var hops = 0; ; hops++) {
-      final request = http.AbortableRequest(
-        'GET',
-        url,
-        abortTrigger: transfer.aborted.future,
-      );
-      // Servers may keep their files elsewhere. The token stays at home.
-      if (hops == 0) {
-        request.headers['authorization'] = 'Bearer ${client.bearerToken!}';
-      }
-      final response = await _http.send(request).timeout(_patience);
-      final target = response.headers['location'];
-      if (response.isRedirect && target != null && hops < _maxHops) {
-        unawaited(response.stream.listen((_) {}).cancel());
-        url = url.resolve(target);
-        continue;
-      }
-      if (response.statusCode != 200) await _fail(response);
-      final size = response.contentLength ?? 0;
-      if (size > limit) {
-        unawaited(response.stream.listen((_) {}).cancel());
-        throw const _Problem(AttachmentProblem.tooLarge);
-      }
-      return (
-        bytes: _read(response, limit, (done) {
-          if (transfer.advance(done)) _changed(key);
-        }),
-        size: size,
-      );
+    final request = http.AbortableRequest(
+      'GET',
+      url,
+      abortTrigger: transfer.aborted.future,
+    )..headers['authorization'] = 'Bearer ${client.bearerToken!}';
+    final response = await _http.send(request).timeout(_patience);
+    if (response.statusCode != 200) await _fail(response);
+    final size = response.contentLength ?? 0;
+    if (size > limit) {
+      unawaited(response.stream.listen((_) {}).cancel());
+      throw const _Problem(AttachmentProblem.tooLarge);
     }
+    return (
+      bytes: _read(
+        response,
+        limit,
+        within: isAsked ? null : _unaskedPatience,
+        onProgress: (done) {
+          if (transfer.advance(done)) _changed(key);
+        },
+      ),
+      size: size,
+    );
   }
 
-  static Stream<Uint8List> _read(
+  /// Fails if it stands still or hardly gets on, or is not over [within] a
+  /// time: nobody else can use its place meanwhile.
+  Stream<Uint8List> _read(
     http.StreamedResponse response,
-    int limit, [
+    int limit, {
+    Duration? within,
     void Function(int done)? onProgress,
-  ]) async* {
+  }) async* {
     var size = 0;
+    var sizeBefore = 0;
+    final whole = Stopwatch()..start();
+    final pace = Stopwatch()..start();
     await for (final chunk in response.stream.timeout(_patience)) {
       size += chunk.length;
       if (size > limit) throw const _Problem(AttachmentProblem.tooLarge);
+      if (within != null && whole.elapsed > within) {
+        throw TimeoutException(null);
+      }
+      if (pace.elapsed > _patience) {
+        if (size - sizeBefore < _leastBytes) throw TimeoutException(null);
+        sizeBefore = size;
+        pace.reset();
+      }
       yield chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
       onProgress?.call(size);
     }
   }
 
-  static Future<Uint8List> _readError(http.StreamedResponse response) async {
+  Future<Uint8List> _readError(http.StreamedResponse response) async {
     final bytes = BytesBuilder(copy: false);
-    await _read(response, _maxError).forEach(bytes.add);
+    await _read(response, _maxError, within: _patience).forEach(bytes.add);
     return bytes.takeBytes();
   }
 
@@ -297,7 +381,7 @@ final class FileTransfers {
   }
 
   /// Ends loading, without a problem.
-  void cancel(FileKey key) => _running[key]?.abort();
+  void cancel(FileKey key) => _running[key]?.cancel();
 
   /// The [content] of an own message as others get it. First sends its files,
   /// if the server does not have them, and goes on trying until it has.
@@ -309,16 +393,21 @@ final class FileTransfers {
     Map<String, Object?> content, {
     required bool isEncrypted,
   }) async {
-    final edited = content.tryGetMap<String, Object?>('m.new_content');
-    if (edited != null) {
-      content = {
-        ...content,
-        'm.new_content': await complete(room, edited, isEncrypted: isEncrypted),
-      };
-    }
     final id = content[waitingFiles];
     if (id is! String) return content;
     try {
+      final edited = content.tryGetMap<String, Object?>('m.new_content');
+      if (edited != null) {
+        // The server never got the message, so it needs no files for this.
+        if (await client.sentIdOf(room, id) == null) throw _refused;
+        final next = await _withFiles(
+          room,
+          id,
+          edited,
+          isEncrypted: isEncrypted,
+        );
+        content = {...content, 'm.new_content': next};
+      }
       return await _withFiles(room, id, content, isEncrypted: isEncrypted);
     } catch (_) {
       // Never answered, so the message stays marked as unsent.
@@ -372,14 +461,15 @@ final class FileTransfers {
       _setProblem(key, null);
       Object? error;
       try {
-        final source = await _upload(
-          key,
-          file,
-          transfer,
-          content,
-          isEncrypted: isEncrypted,
-        );
-        await store.setSource(key, jsonEncode(source));
+        Future<Object> upload() =>
+            _upload(key, file, transfer, content, isEncrypted: isEncrypted);
+        // An encrypted one is in memory until the server has answered.
+        final source = isEncrypted && file.size > largestUnasked
+            ? await _largeUploads.run(transfer, upload)
+            : await upload();
+        if (source == null) throw _refused;
+        // It only saves a second upload.
+        await store.setSource(key, jsonEncode(source)).onError((_, _) {});
         return source;
       } catch (e) {
         error = e;
@@ -424,7 +514,9 @@ final class FileTransfers {
     Map<String, Object?> content, {
     required bool isEncrypted,
   }) async {
-    final limit = _limit ?? await uploadLimit();
+    var limit = _limit;
+    // It can be a higher one by now.
+    if (limit == null || file.size > limit) limit = await uploadLimit();
     if (limit != null && file.size > limit) {
       throw const _Problem(AttachmentProblem.tooLarge);
     }
@@ -457,6 +549,8 @@ final class FileTransfers {
                 : Stream.value(encrypted.data),
             file.size,
             transfer,
+            _patience,
+            _answerPatience,
             (done) {
               if (transfer.advance(done)) _changed(key);
             },
@@ -477,7 +571,10 @@ final class FileTransfers {
 
   Future<int?> uploadLimit() async {
     try {
-      final config = await client.getConfig().timeout(_patience);
+      // The SDK would remember it for days.
+      final config = await client
+          .getConfig(cacheLifetime: Duration.zero)
+          .timeout(_patience);
       final size = config.mUploadSize;
       return _limit = size == null || size <= 0
           ? null
@@ -491,7 +588,7 @@ final class FileTransfers {
   Future<void> forget(String chatId, String messageId) async {
     for (final part in AttachmentPart.values) {
       final key = (chatId: chatId, messageId: messageId, part: part);
-      _running[key]?.abort();
+      _running[key]?.cancel();
       _problems.remove(key);
     }
     await store.removeMessage(chatId, messageId);
@@ -502,7 +599,7 @@ final class FileTransfers {
 
   Future<void> forgetChat(String chatId) async {
     for (final MapEntry(:key, :value) in _running.entries) {
-      if (key.chatId == chatId) value.abort();
+      if (key.chatId == chatId) value.cancel();
     }
     _problems.removeWhere((key, _) => key.chatId == chatId);
     await store.removeChat(chatId);
@@ -517,7 +614,7 @@ final class FileTransfers {
     if (_stopped.isCompleted) return;
     _stopped.complete();
     for (final transfer in _running.values) {
-      transfer.abort();
+      transfer.cancel();
     }
     unawaited(_changes.close());
   }
@@ -525,8 +622,15 @@ final class FileTransfers {
 
 /// Tells how far it has come, and ends if it does not get on.
 final class _UploadRequest extends http.BaseRequest with http.Abortable {
-  _UploadRequest(Uri url, this._bytes, int size, this._transfer, this._onSent)
-    : super('POST', url) {
+  _UploadRequest(
+    Uri url,
+    this._bytes,
+    int size,
+    this._transfer,
+    this._patience,
+    this._answerPatience,
+    this._onSent,
+  ) : super('POST', url) {
     contentLength = size;
   }
 
@@ -534,6 +638,8 @@ final class _UploadRequest extends http.BaseRequest with http.Abortable {
 
   final Stream<Uint8List> _bytes;
   final _Transfer _transfer;
+  final Duration _patience;
+  final Duration _answerPatience;
   final void Function(int done) _onSent;
   Timer? _timer;
 
@@ -550,13 +656,13 @@ final class _UploadRequest extends http.BaseRequest with http.Abortable {
     var done = 0;
     await for (final bytes in _bytes) {
       for (var start = 0; start < bytes.length; start += _pieceSize) {
-        _limit(FileTransfers._patience);
+        _limit(_patience);
         final end = min(start + _pieceSize, bytes.length);
         yield Uint8List.sublistView(bytes, start, end);
         _onSent(done += end - start);
       }
     }
-    _limit(FileTransfers._answerPatience);
+    _limit(_answerPatience);
   }
 
   void _limit(Duration patience) {
@@ -567,7 +673,7 @@ final class _UploadRequest extends http.BaseRequest with http.Abortable {
   Future<http.StreamedResponse> watched(
     Future<http.StreamedResponse> response,
   ) {
-    _timer ??= Timer(FileTransfers._patience, _transfer.abort);
+    _timer ??= Timer(_patience, _transfer.abort);
     return response.whenComplete(() => _timer?.cancel());
   }
 }

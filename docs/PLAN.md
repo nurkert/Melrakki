@@ -600,7 +600,7 @@ Tests check each of these defaults. If one changes, the build fails.
 
 **Nothing leaks past the vault:**
 - Attachments are stored in chunks inside an encrypted database and decrypted in memory for playback, never to a temporary file or local port.
-- Opening a file in another program is an explicit export. Melrakki deletes its copy on lock and on start.
+- Opening a file in another program is an explicit export. A picture, video or sound gets the extension of the type its first bytes say, not the one of its sender: a web page can begin like a picture. Melrakki deletes its copy on lock and on start.
 - One-time codes use the system's sensitive clipboard flag and expiry where offered.
 - The logger accepts event codes only. There is no automatic crash upload.
 - Swap and hibernation rely on the system's disk encryption. Melrakki says so and recommends it.
@@ -609,7 +609,7 @@ The marker-text test also runs after opening an attachment, playing a video, a c
 
 ### Storage
 
-Attachments live inside an encrypted database as well: the Matrix SDK's file cache writes files straight to disk and therefore stays off. They have a database file of their own in the vault, so that storing or deleting a large one does not hold up messages. It keeps up to 2 GB; what was not used for the longest time goes first, but never a file that is not sent yet. One attachment has at most 100 MB, because the Matrix SDK encrypts and checks a file only as a whole. Its library needs four times the size in memory for that, and an encrypted file of 100 MB took up to 520 MB for a moment when measured. Only one is encrypted or opened at a time. Files of unencrypted chats pass through piece by piece.
+Attachments live inside an encrypted database as well: the Matrix SDK's file cache writes files straight to disk and therefore stays off. They have a database file of their own in the vault, so that storing or deleting a large one does not hold up messages. It keeps up to 2 GB; what was not used for the longest time goes first, but never a file that is not sent yet. One attachment has at most 100 MB, because the Matrix SDK encrypts and checks a file only as a whole. Its library needs four times the size in memory for that, and an encrypted file of 100 MB took up to 520 MB for a moment when measured. Only one is encrypted or opened at a time, and of those over 5 MB only one is loaded and one sent, whatever chats they are in. Files of unencrypted chats pass through piece by piece.
 
 | Platform | How the key is released |
 |---|---|

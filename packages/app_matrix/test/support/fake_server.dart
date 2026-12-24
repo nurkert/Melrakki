@@ -36,6 +36,10 @@ final class FakeServer extends BaseClient {
   final _pending = <Map<String, Object?>>[];
   final _members = <Map<String, Object?>>[];
   var isOnline = true;
+
+  /// Whether it takes the bytes of an upload.
+  var readsUploads = true;
+  var stoppedUploads = 0;
   var _uploaded = const <int>[];
   var _logins = 0;
   var _batch = 0;
@@ -187,6 +191,14 @@ final class FakeServer extends BaseClient {
   @override
   Future<StreamedResponse> send(BaseRequest request) async {
     if (!isOnline) throw const SocketException('offline');
+    final isUpload = request.url.path.endsWith('/media/v3/upload');
+    if (isUpload && !readsUploads) {
+      final reading = request.finalize().listen(null)..pause();
+      stoppedUploads++;
+      await (request as Abortable).abortTrigger;
+      unawaited(reading.cancel());
+      throw RequestAbortedException(request.url);
+    }
     final bytes = await request.finalize().toBytes();
     final Call call = (
       method: request.method,
@@ -195,13 +207,13 @@ final class FakeServer extends BaseClient {
         '',
       ),
       url: request.url,
-      body: bytes.isEmpty || request.url.path.endsWith('/media/v3/upload')
+      body: bytes.isEmpty || isUpload
           ? {}
           : jsonDecode(utf8.decode(bytes)) as Map<String, Object?>,
       headers: {...request.headers},
     );
     calls.add(call);
-    if (call.path.endsWith('/media/v3/upload')) _uploaded = bytes;
+    if (isUpload) _uploaded = bytes;
     final override = overrides.entries
         .where((e) => call.path.startsWith(e.key))
         .firstOrNull;

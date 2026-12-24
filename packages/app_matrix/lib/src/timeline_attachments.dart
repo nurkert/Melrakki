@@ -109,7 +109,8 @@ final class TimelineAttachments implements ChatAttachments {
   ) async {
     final start = await _files.store.read(file, 0, headerSize);
     if (start == null) return null;
-    await _files.store.markUsed(file);
+    // Reading has to work on a full disk as well.
+    unawaited(_files.store.markUsed(file).onError((_, _) {}));
     final (:kind, :type) = typeOf(
       start,
       part == AttachmentPart.preview ? AttachmentKind.picture : content.kind,
@@ -134,7 +135,7 @@ final class TimelineAttachments implements ChatAttachments {
             try {
               file = await _find(messageId, part);
             } catch (_) {
-              break; // closed meanwhile
+              // Closed meanwhile, or the next change brings it.
             }
             if (isOld || controller.isClosed) continue;
             controller.add(
