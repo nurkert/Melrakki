@@ -79,6 +79,14 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - A name that looks like a Matrix ID is not shown as a name, unless it is the own ID of that person. Two chats or people with the same name show their ID, in the list, in the title, among the members, and where names stand together. Letters that only look alike are not recognised.
 - Swipe, right click, long press and keys do the same with a chat in the list: read or unread, and mute. Undo stays for five seconds. A chat that was silent goes back to what it was before, such as mentions only. The keys mean the chat with the keyboard focus, otherwise the open one.
 
+## Notices of the system
+
+- Whoever could get messages is asked once, in a notice above the chats, before the system asks: what is shown at first, and that the system asks next. It waits until there is a chat and the identity is done. "Later" is final there; the settings still offer it.
+- The settings have one line with what is chosen, and a crossed-out bell if the system blocks it. Behind it are three choices in this order: off, without content, with name and text. The last one says that others can read along, and shows a warning about the history of the system while it is chosen.
+- A refusal is a warning with the way to the settings of the system. Nothing asks again by itself.
+- A notice says "New message" or how many, never what the app is called: the system does that. With content its title is the chat and its text the message on one line, with the sender only in a group.
+- A click leads to the chat, to the invitations, or to the list if it stood for many chats. It takes nobody away from an open dialog.
+
 ## Identity
 
 - What the user has to do for it stands on a page of its own before the chats, one question at a time. "Later" is always there, with what does not work until then. Afterwards one notice above the chats leads back.
