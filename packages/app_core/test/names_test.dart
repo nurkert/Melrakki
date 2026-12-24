@@ -34,4 +34,36 @@ void main() {
     expect(comparableName('Anna Berg'), comparableName('anna\u200B  berg'));
     expect(comparableName('Anna'), isNot(comparableName('Anne')));
   });
+
+  test('a name that poses as the ID of somebody else is none', () {
+    const mallory = '@mallory:evil.example';
+    for (final name in [
+      '@mira:example.org',
+      ' @mira:example.org ',
+      'Mira (@mira:example.org)',
+      '@mi\u200Bra:example.org',
+      '\uFF20mira:example.org',
+      '@mira\uFF1Aexample.org',
+      '$mallory.example.org',
+      '${'n' * 200}@mira:example.org',
+      '@mira:192.0.2.7',
+      '@mira:[2001:db8::7]',
+    ]) {
+      expect(posesAsId(name, userId: mallory), isTrue, reason: name);
+      expect(const Person(mallory, '').shownName, isEmpty);
+      expect(Person(mallory, name).shownName, isEmpty, reason: name);
+    }
+    for (final name in [
+      mallory,
+      'Mallory',
+      'M ($mallory)',
+      'a@b',
+      '10:30',
+      'Lunch @12:30',
+    ]) {
+      expect(posesAsId(name, userId: mallory), isFalse, reason: name);
+      expect(Person(mallory, name).shownName, name);
+    }
+    expect(posesAsId(mallory), isTrue, reason: 'nobody says whose it is');
+  });
 }

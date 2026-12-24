@@ -1,11 +1,10 @@
 {
-  "@@locale": "en",
   "actionOpenPalette": "Find and run anything",
-  "actionNextConversation": "Next conversation",
-  "actionPreviousConversation": "Previous conversation",
+  "actionNextConversation": "Next chat",
+  "actionPreviousConversation": "Previous chat",
   "actionSearchList": "Search the list",
   "actionFocusComposer": "Go to the message field",
-  "actionNewConversation": "New conversation",
+  "actionNewConversation": "New chat",
   "actionNextLane": "Next lane",
   "actionPreviousLane": "Previous lane",
   "actionHighlightLane": "Highlight this lane only",
@@ -28,11 +27,12 @@
   "windowRestore": "Restore window",
   "windowLeaveFullScreen": "Leave full screen",
   "actionGroupNavigation": "Navigation",
-  "actionGroupConversation": "Conversation",
+  "actionGroupConversation": "Chat",
   "actionGroupMessage": "Message",
   "actionGroupApp": "App",
   "actionRetryFailed": "Send failed messages again",
-  "actionTakeBackFailed": "Take back the last failed message",
+  "actionTakeBackFailed": "Take back what was not sent",
+  "actionUndo": "Undo the last step",
   "actionOpenAccount": "Account",
   "close": "Close",
   "back": "Back",
@@ -117,11 +117,11 @@
   "renewButton": "Enter password",
   "renewTitle": "Sign in again",
   "renewText": "As {user}",
-  "chats": "Conversations",
+  "chats": "Chats",
   "search": "Search",
   "searchClear": "Clear the search",
   "searchNothing": "Nothing matches your search.",
-  "listEmpty": "New conversations appear here.",
+  "listEmpty": "New chats appear here.",
   "stateConnecting": "Connecting …",
   "stateOffline": "Offline. New messages arrive once the server answers.",
   "stateOnline": "Connected",
@@ -129,17 +129,19 @@
   "unread": "{count, plural, =1{1 unread message} other{{count} unread messages}}",
   "previewOwn": "You: {text}",
   "previewFrom": "{name}: {text}",
+  "previewDraft": "Draft: {text}",
   "today": "Today",
   "yesterday": "Yesterday",
-  "chatNameless": "Conversation without a name",
-  "noChatTitle": "Choose a conversation",
+  "chatNameless": "Chat without a name",
+  "noChatTitle": "Choose a chat",
   "noChatText": "Or begin a new one. It is encrypted from the first message.",
   "firstChatTitle": "It is quiet here",
-  "firstChatText": "Begin a conversation. It is encrypted from the first message.",
+  "firstChatText": "Begin a chat. It is encrypted from the first message.",
   "conversationEmpty": "No messages yet.",
   "messageField": "Message",
   "send": "Send",
   "sending": "Waiting to be sent",
+  "deleteWaits": "Being deleted",
   "sendFailed": "Not sent",
   "retry": "Send again",
   "takeBack": "Take back",
@@ -164,17 +166,8 @@
   "identityKey": "New identity",
   "identityConfirm": "It is right, go on",
   "identityChangedAgain": "The identity has just changed once more. Look at it again.",
-  "newChatTitle": "New conversation",
-  "newChatPeople": "Matrix IDs",
-  "newChatPeopleHint": "Several with spaces between. Without a server, yours is meant.",
-  "newChatName": "Name (optional)",
-  "newChatNameHint": "The server can read this name.",
+  "newChatTitle": "New chat",
   "newChatEncrypted": "Encrypted from the first message. This cannot be turned off later.",
-  "newChatCreate": "Begin",
-  "newChatNoPeople": "Enter at least one Matrix ID.",
-  "newChatInvalid": "One of these is not a Matrix ID. They look like @anna:example.org.",
-  "newChatSelf": "That is you. Enter somebody else.",
-  "newChatRefused": "The server refused this. Is every ID right?",
   "accountTitle": "Account",
   "accountId": "Matrix ID",
   "accountServer": "Server",
@@ -221,6 +214,327 @@
   "keyControl": "Ctrl",
   "keyAlt": "Alt",
   "keyShift": "Shift",
+  "actionDeleteMessage": "Delete the message",
+  "actionPinMessage": "Pin or unpin the message",
+  "actionShowAnswered": "Go to the answered message",
+  "actionMessageDetails": "Details of the message",
+  "actionReportMessage": "Report the message",
+  "actionOpenPins": "Pinned messages",
+  "actionMarkUnread": "Mark as read or unread",
+  "replyTitle": "Reply to {name}",
+  "replyTitleOwn": "Reply to yourself",
+  "replyCancel": "Do not reply to this message",
+  "editTitle": "Edit message",
+  "editCancel": "Stop editing",
+  "editDropped": "Your change was discarded.",
+  "editSave": "Save change",
+  "quoteLoading": "Is being fetched …",
+  "targetFailed": "This message could not be loaded.",
+  "replyWithout": "Send without reference",
+  "editAsNew": "Make it a new message",
+  "quoteMissing": "Message not available",
+  "quoteSpoken": "Replies to {name}: {text}",
+  "searching": "Looking for the message …",
+  "searchStop": "Stop",
+  "jumpMissing": "This message is not here. It may be older than what you can see.",
+  "jumpFailed": "The older messages could not be loaded.",
+  "edited": "edited",
+  "editWaits": "edited, not sent yet",
+  "editHidden": "A newer version cannot be shown",
+  "menuEditMessage": "Edit",
+  "menuPin": "Pin",
+  "menuUnpin": "Unpin",
+  "menuDetails": "Details",
+  "menuReport": "Report …",
+  "menuDelete": "Delete",
+  "menuDeleteOther": "Delete for everybody …",
+  "reactMore": "More emoji",
+  "reactionMine": "{symbol}, from you and others: {names}",
+  "reactionOnlyMine": "{symbol}, from you",
+  "reactionTheirs": "{symbol}, from {names}",
+  "reactionWaits": "{reaction}, waiting to be sent",
+  "reactionsMore": "{count} more reactions",
+  "emojiTitle": "Choose an emoji",
+  "emojiSearch": "Search emoji",
+  "emojiNothing": "No emoji fits these words.",
+  "emojiFailed": "The emoji could not be read.",
+  "emojiRecent": "Recently used",
+  "emojiNote": "Reactions are not encrypted. Your server can see them.",
+  "emojiSmileys": "Smileys and feelings",
+  "emojiPeople": "People",
+  "emojiNature": "Animals and nature",
+  "emojiFood": "Food and drink",
+  "emojiPlaces": "Travel and places",
+  "emojiActivities": "Activities",
+  "emojiObjects": "Objects",
+  "emojiSymbols": "Symbols",
+  "emojiFlags": "Flags",
+  "deleteDone": "{count, plural, =1{Will be deleted for everybody. Others may have kept a copy.} other{{count} messages will be deleted for everybody. Others may have kept a copy.}}",
+  "deleteFailed": "A message could not be deleted. Everybody can still see it.",
+  "undo": "Undo",
+  "deleteOtherTitle": "Delete this message for everybody?",
+  "deleteOtherText": "It is from {name}. Everybody sees that you deleted it. Others may have kept a copy.",
+  "deleteReason": "Reason (optional)",
+  "deleteReasonHint": "Everybody here can read it, and it is not encrypted: the servers can read it too.",
+  "deleteConfirm": "Delete",
+  "deletedBy": "Deleted by {name}",
+  "deletedByYou": "Deleted by you",
+  "deletedReason": "{deleted}: “{reason}”",
+  "changeFailedEdit": "Change not sent",
+  "changeFailedReaction": "{symbol} not sent",
+  "changeFailedTakeBack": "{symbol} not taken back",
+  "changeFailedDelete": "Not deleted",
+  "changeFailedPin": "Not pinned",
+  "changeFailedUnpin": "Not unpinned",
+  "changeDrop": "Leave it",
+  "detailsTitle": "Details",
+  "protectionConfirmed": "Encrypted, and the sender is confirmed.",
+  "protectionUnconfirmed": "Encrypted, but nothing shows for certain that this person wrote it.",
+  "protectionNone": "Not encrypted. Others on the way could read or change it.",
+  "protectionRestored": "Encrypted. Its key came from the backup, which does not show who wrote it.",
+  "versionsTitle": "Versions",
+  "versionFirst": "First version",
+  "versionNumber": "Version {number}",
+  "versionNow": "Shown now",
+  "versionsNone": "Earlier versions are not on this device.",
+  "versionHiddenText": "There is a newer version, but it cannot be read here or nothing shows that the sender wrote it. You see the one before.",
+  "reactionsTitle": "Reactions",
+  "readTitle": "Read up to here",
+  "readBy": "Read by {names}",
+  "typingOne": "{name} is writing …",
+  "typingTwo": "{first} and {second} are writing …",
+  "typingMany": "Several are writing …",
+  "typingDirect": "writing …",
+  "newMessages": "New messages",
+  "markedUnread": "marked as unread",
+  "pinsCount": "{count, plural, =1{1 pinned message} other{{count} pinned messages}}",
+  "pinsNote": "Everybody in the chat sees the same pins.",
+  "pinsNone": "Nothing is pinned any more.",
+  "pinWaits": "Waiting to be sent",
+  "reportTitle": "Report this message?",
+  "reportText": "Whoever runs your server sees who wrote it, when, and what you write below. They cannot read an encrypted message.",
+  "reportReason": "What is wrong? (optional)",
+  "reportSend": "Report",
+  "reportDone": "Reported to whoever runs your server.",
+  "endedLeft": "You have left this chat",
+  "endedRemoved": "{name} has removed you from this chat",
+  "endedBanned": "{name} has banned you from this chat",
+  "endedReason": "Reason: “{reason}”",
+  "endedReadOnly": "You can read what is here until you close it.",
+  "endedClose": "Close chat",
+  "readOnly": "You are not allowed to write here.",
+  "actionMuteChat": "Mute or unmute chat",
+  "actionChatDetails": "About this chat",
+  "actionOpenIgnored": "Ignored people",
+  "menuMarkRead": "Mark as read",
+  "menuMarkUnread": "Mark as unread",
+  "menuMute": "Mute",
+  "menuUnmute": "Unmute",
+  "swipeRead": "Read",
+  "swipeUnread": "Unread",
+  "swipeMute": "Mute",
+  "swipeUnmute": "Unmute",
+  "toastRead": "Marked as read",
+  "toastUnread": "Marked as unread",
+  "toastMuted": "Muted",
+  "toastUnmuted": "No longer muted",
+  "toastUnmutedMentions": "No longer muted, but only for mentions",
+  "toastDeclined": "Invitation declined",
+  "toastIgnore": "Ignore person",
+  "toastIgnored": "You ignore {person}",
+  "chatOpenDetails": "show what this chat is",
+  "save": "Save",
+  "refusedNotFound": "Nothing was found there. Is it spelled right?",
+  "refusedNotAllowed": "You are not allowed to do that here.",
+  "refusedInvalid": "The server cannot use this. Check what you typed.",
+  "refusedTooLong": "This is too long. Make it shorter.",
+  "refusedAddressTaken": "This address is taken. Choose another one.",
+  "refusedNotEncrypted": "This chat is not encrypted, so it was not opened.",
+  "refusedNotSupported": "Your server cannot do this.",
+  "finderLabel": "Name, Matrix ID or link",
+  "finderHint": "By name you find people on your server. A Matrix ID finds them everywhere.",
+  "finderHintPeople": "Names are searched on your server. A Matrix ID works everywhere.",
+  "finderKnown": "People you know",
+  "finderSearching": "Searching",
+  "finderNothing": "Nobody was found. Not every server lists everybody: ask for their full Matrix ID, such as @anna:example.org.",
+  "finderUnconfirmed": "No server confirms this ID. Is it spelled right?",
+  "finderOpening": "Opening …",
+  "finderHasChat": "You have a chat",
+  "finderRoom": "Look at this group",
+  "finderOnlyPeople": "This link leads to a group, not to a person.",
+  "newGroup": "New group",
+  "newByLink": "Join with a link or address",
+  "newLinkField": "Link or address",
+  "newLinkHint": "You see what it is before you join.",
+  "newLinkWrong": "This is no link to a group. An address looks like #garden:example.org.",
+  "groupPeople": "Who should be in it?",
+  "groupWithoutPeople": "Continue without people",
+  "groupRemovePerson": "Remove {person}",
+  "groupCreate": "Create group",
+  "groupName": "Name",
+  "groupNameHint": "Not encrypted: the servers can read it.",
+  "groupNameMissing": "Give the group a name.",
+  "groupTopic": "Topic",
+  "groupTopicHint": "Not encrypted either.",
+  "groupMore": "More settings",
+  "groupAddress": "Address (optional)",
+  "groupAddressExample": "garden",
+  "groupAddressHint": "A short address that people can type in. Without one there is only a link.",
+  "groupEncryptTitle": "Encrypt the messages?",
+  "groupEncryptNo": "Do not encrypt",
+  "groupEncryptNoText": "Usual for open groups. New people can read what was written before, and so can the servers.",
+  "groupEncryptYes": "Encrypt",
+  "groupEncryptYesText": "The servers cannot read along, but anyone can join and read from then on. New people see nothing from before. It cannot be turned off again.",
+  "groupEncryptMissing": "Choose one of the two.",
+  "groupEncryptOff": "You can turn it on later, but never off again.",
+  "groupReady": "Your group is ready",
+  "groupReadyOpen": "To the group",
+  "groupNotInvited": "These people could not be invited. You can try again in the group.",
+  "accessTitle": "Who can join",
+  "accessInvited": "Invited people",
+  "accessInvitedText": "Nobody else gets in.",
+  "accessAsk": "Invited people and those who ask",
+  "accessAskText": "Somebody inside lets them in.",
+  "accessElsewhere": "Members of certain groups",
+  "accessEverybody": "Everybody",
+  "accessEverybodyText": "Whoever has the link or address can come in.",
+  "accessUnknown": "A rule this app does not know",
+  "historyTitle": "What new people can see",
+  "historyJoined": "From when they join",
+  "historyInvited": "From when they are invited",
+  "historyEverything": "Everything from before",
+  "historyReadable": "Everything, even without joining",
+  "historyEncrypted": "Messages are encrypted here. New people can often not read older ones, whatever you choose.",
+  "historyOnlyLater": "This holds for messages from now on.",
+  "noticesTitle": "Notifications",
+  "noticesAll": "All messages",
+  "noticesMentions": "Only when I am mentioned",
+  "noticesMentionsText": "Your server decides this, and it cannot read encrypted messages. It may miss some.",
+  "noticesNone": "Muted",
+  "noticesNoneText": "New messages are only counted quietly in the list.",
+  "requestsTitle": "Requests and notices",
+  "requestsNone": "Nothing is waiting for you any more.",
+  "requestsMore": "{count, plural, =1{Show 1 more} other{Show {count} more}}",
+  "requestsDecline": "{count, plural, =1{Decline 1 from a stranger …} other{Decline {count} from strangers …}}",
+  "requestsDeclineTitle": "Decline these invitations?",
+  "requestsDeclineText": "{count, plural, =1{1 invitation is} other{{count} invitations are}} from people you have no chat with. The servers and these people see that you declined.",
+  "requestAccept": "Accept",
+  "requestDecline": "Decline",
+  "requestIgnore": "Decline and ignore",
+  "requestWithdraw": "Withdraw request",
+  "requestWaits": "You asked to join. Somebody inside has to answer.",
+  "invitationDirect": "wants to write with you",
+  "invitationGroup": "{person} invites you",
+  "invitationAnswer": "{person} lets you in",
+  "invitationSpace": "{person} invites you to a collection of chats",
+  "invitationExplained": "Names can be chosen freely. Only the full ID says who it really is. If you decline, the servers see that, and so can the person.",
+  "invitationGone": "This invitation is no longer open.",
+  "invitationEncryptedText": "That is what the invitation says. You will see it in the chat.",
+  "encrypted": "Encrypted",
+  "encryptedText": "Only the people in this chat can read the messages, not the servers.",
+  "unencryptedText": "The servers can read everything here.",
+  "encryptionOffer": "The servers can read everything here. You can turn on encryption.",
+  "encryptionTurnOn": "Turn on encryption",
+  "encryptionTurnOnText": "From then on only the people here can read new messages. What was written before stays readable for the servers. This cannot be turned off again.",
+  "roomTitle": "Look at this group?",
+  "roomPreviewTitle": "Group",
+  "roomLook": "Look",
+  "roomAsksServer": "Your server will ask what this is. Servers named here may learn that somebody from your server is interested. You do not join yet.",
+  "roomAddress": "Address",
+  "roomServers": "Servers",
+  "roomNotFound": "Nothing was found there. It may be gone, misspelled, or only visible to invited people.",
+  "roomJoin": "Join",
+  "roomTry": "Try to join",
+  "roomOpen": "Open",
+  "roomAsk": "Ask to join",
+  "roomReason": "Say something (optional)",
+  "roomReasonHint": "Everybody there can read it, and it is not encrypted: the servers can read it too.",
+  "roomReadable": "People outside can read the messages too",
+  "roomSpace": "This is a collection of chats. {appName} shows it only as an empty chat so far.",
+  "roomAsked": "You have asked",
+  "roomAskedText": "Somebody inside has to answer. You find the request at the top of your list.",
+  "roomInvitationNeeded": "Only for invited people",
+  "roomInvitationNeededText": "Ask somebody who is in it to invite you.",
+  "roomBanned": "You are banned from this group",
+  "roomUnknown": "The server does not say whether you can join",
+  "linkMatrix": "Look at {target}",
+  "linkBroken": "This Matrix link is broken. It leads nowhere.",
+  "linkShare": "Link to this group",
+  "linkShareEverybody": "Whoever opens it can join.",
+  "linkShareAsk": "Whoever opens it can ask to join.",
+  "linkShareInvited": "It only helps people you have invited. Nobody else gets in with it.",
+  "linkCopied": "Copied",
+  "contactTitle": "Person without a name",
+  "contactIsMe": "That is you",
+  "contactOpenChat": "Open chat",
+  "contactStartChat": "Write a message",
+  "contactStartText": "Begins an encrypted chat and invites this person.",
+  "contactMore": "About this person",
+  "ignore": "Ignore",
+  "ignoreText": "You see nothing new from them, no messages and no invitations. They are not told.",
+  "ignoreEnd": "Stop ignoring",
+  "ignoreEndText": "You see new messages again. What came in between may be missing.",
+  "ignoreNotice": "You ignore this person. Nothing new from them is shown.",
+  "ignoredNone": "You ignore nobody.",
+  "detailsOut": "You are no longer in this chat.",
+  "editChat": "Name, topic and picture",
+  "editChatNote": "Everybody here sees these. They are not encrypted.",
+  "editChanged": "Somebody has changed this meanwhile to “{text}”. Saving replaces it.",
+  "editRemoved": "Somebody has removed this meanwhile. Saving puts yours there.",
+  "pictureChoose": "Choose picture",
+  "pictureRemove": "Remove",
+  "pictureWaiting": "You chose this picture before the app was covered. Nobody has got it yet.",
+  "pictureUse": "Use picture",
+  "membersTitle": "People",
+  "membersCount": "{count, plural, =1{1 person} other{{count} people}}",
+  "membersSearch": "Search people",
+  "membersAsking": "Ask to join",
+  "membersJoined": "In this chat",
+  "membersInvited": "Invited",
+  "membersBanned": "Banned",
+  "membersMore": "{count, plural, =1{Show 1 more} other{Show {count} more}}",
+  "membersIncomplete": "Not everybody could be loaded.",
+  "memberLetIn": "Let in",
+  "memberRefuse": "Refuse",
+  "memberUninvite": "Take back invitation",
+  "memberRemove": "Remove",
+  "memberRemoveText": "{person} can no longer read along. With a new invitation, or if everybody can join, they can come back.",
+  "memberBan": "Ban",
+  "memberBanText": "{person} can no longer read along and cannot come back until somebody lifts the ban.",
+  "memberUnban": "Lift ban",
+  "memberUnbanText": "This does not invite them.",
+  "stateJoined": "In this chat",
+  "stateInvited": "Invited",
+  "stateAsking": "Asks to join",
+  "stateBanned": "Banned",
+  "roleTitle": "Role",
+  "roleSave": "Change role",
+  "roleOwner": "Owner",
+  "roleOwnerText": "Created the chat and can do everything, for good.",
+  "roleAdmin": "Administration",
+  "roleAdminText": "Can change everything and give roles.",
+  "roleModerator": "Moderation",
+  "roleModeratorText": "Can remove people and delete messages.",
+  "roleMember": "Member",
+  "roleMemberText": "Can read and write.",
+  "roleOwnWarning": "You cannot give this back to yourself. Only somebody with a higher role can.",
+  "roleAdminWarning": "You may not be able to take this back: they can then do as much as you.",
+  "inviteTitle": "Invite people",
+  "inviteToDirect": "This chat becomes a group. They may read older messages.",
+  "inviteSend": "Invite",
+  "inviteDone": "{person} is invited",
+  "inviteDoneMany": "{count} people are invited",
+  "inviteFailed": "Not invited: {people}.",
+  "leave": "Leave",
+  "leaveTitle": "Leave this chat?",
+  "leaveTextOpen": "It is deleted on this device, and the messages with it. The others keep what was written.",
+  "leaveTextInvited": "It is deleted on this device, and the messages with it. To come back you need somebody who lets you in. The others keep what was written.",
+  "leaveOnlyAdmin": "Nobody else can manage this chat. After you leave, nobody can change or remove anything here.",
+  "leaveChecking": "Checking who else can manage this chat …",
+  "leaveUnchecked": "It could not be checked who else can manage this chat. You may be the only one. Then nobody could change or remove anything here after you leave.",
+  "leaveChooseAdmin": "Choose somebody",
+  "endedRefused": "You were not let in",
+  "@@locale": "en",
   "@arrived": {
     "placeholders": {
       "count": {
@@ -255,6 +569,139 @@
       }
     }
   },
+  "@deleteDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@pinsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@reactionsMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@versionNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "@toastIgnored": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "@groupRemovePerson": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "@requestsDecline": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@requestsDeclineText": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@requestsMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@invitationGroup": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "@invitationAnswer": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "@invitationSpace": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "@roomSpace": {
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
+  "@linkMatrix": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "@membersCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@membersMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@memberRemoveText": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "@memberBanText": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "@inviteDone": {
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
   "identityMissingTitle": "Set up your identity",
   "identityMissingText": "It shows others that your devices are really yours. Only then can they write to you encrypted.",
   "identityMissingElsewhere": "Have you used this account in another app already? Then its identity should have appeared here. Do not set up a new one before you have checked there.",
@@ -284,7 +731,13 @@
   "identitySheetText": "You now have two different keys. Put both on one paper and note which is which.",
   "identitySheetDevice": "1. For this device",
   "identitySheetDeviceText": "The key with 13 groups from the first start. It opens {appName} if you forget the passphrase.",
-  "@identitySheetDeviceText": {"placeholders": {"appName": {"type": "String"}}},
+  "@identitySheetDeviceText": {
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
   "identitySheetAccount": "2. For your Matrix account",
   "identitySheetAccountText": "New, with 12 groups. It confirms your next device and opens older messages there. Capitals matter.",
   "identitySheetOnce": "It is shown only now. Nobody can tell you later what it was.",
@@ -315,7 +768,13 @@
   "compareTitle": "Compare",
   "compareAskedDevice": "One of your devices wants to be compared with this one. Accept only if you have just started this yourself.",
   "compareAskedPerson": "{user} wants to compare identities with you. It works best on the phone or side by side.",
-  "@compareAskedPerson": {"placeholders": {"user": {"type": "String"}}},
+  "@compareAskedPerson": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "compareAccept": "Accept",
   "compareWaiting": "Waiting for the other side. Accept it there.",
   "comparePictures": "Are the same pictures shown there, in the same order?",
@@ -325,22 +784,58 @@
   "compareChecking": "Waiting until the other side has confirmed it too.",
   "compareDoneDevice": "Both devices are yours, and nobody is between them.",
   "compareDonePerson": "You are really writing with {user}, and nobody is between you.",
-  "@compareDonePerson": {"placeholders": {"user": {"type": "String"}}},
+  "@compareDonePerson": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "compareCancelled": "The comparison ended without a result. Nothing was confirmed. You can start it again.",
   "compareMismatch": "The two sides do not match. Somebody could be between them. Nothing was confirmed. Do not write anything confidential until this is cleared up.",
   "comparePictureNames": "Dog,Cat,Lion,Horse,Unicorn,Pig,Elephant,Rabbit,Panda,Rooster,Penguin,Turtle,Fish,Octopus,Butterfly,Flower,Tree,Cactus,Mushroom,Globe,Moon,Cloud,Fire,Banana,Apple,Strawberry,Corn,Pizza,Cake,Heart,Smiley,Robot,Hat,Glasses,Spanner,Santa,Thumbs Up,Umbrella,Hourglass,Clock,Gift,Light Bulb,Book,Pencil,Paperclip,Scissors,Lock,Key,Hammer,Telephone,Flag,Train,Bicycle,Aeroplane,Rocket,Trophy,Ball,Guitar,Trumpet,Bell,Anchor,Headphones,Folder,Pin",
   "personTitle": "Identity of {user}",
-  "@personTitle": {"placeholders": {"user": {"type": "String"}}},
+  "@personTitle": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "personCompared": "You have compared this identity. Messages to {user} reach only devices signed with it.",
-  "@personCompared": {"placeholders": {"user": {"type": "String"}}},
+  "@personCompared": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "personNotCompared": "{appName} remembers the identity it saw first and warns you when it changes. Whether it is really {user} is certain only once you have compared.",
-  "@personNotCompared": {"placeholders": {"appName": {"type": "String"}, "user": {"type": "String"}}},
+  "@personNotCompared": {
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      },
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "personNoKey": "{user} has no identity yet, so there is nothing to compare.",
-  "@personNoKey": {"placeholders": {"user": {"type": "String"}}},
+  "@personNoKey": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
   "personKey": "Identity",
   "personCompare": "Compare with pictures",
   "personOwnFirst": "Finish your own identity on this device first, then you can compare.",
-  "personOpen": "show the identity",
+  "identityCompared": "Compared",
+  "identityNotCompared": "Not compared yet",
+  "identityNone": "None yet",
+  "identityNew": "It has changed. Nothing is sent until you accept it.",
   "devicesTitle": "Your devices",
   "devicesOpen": "Devices",
   "devicesText": "Everywhere this account is signed in. Sign out what you do not know, and change the account password then.",
@@ -349,14 +844,29 @@
   "deviceConfirmed": "Confirmed",
   "deviceUnconfirmed": "Not confirmed",
   "deviceLastUse": "last used: {time}",
-  "@deviceLastUse": {"placeholders": {"time": {"type": "String"}}},
+  "@deviceLastUse": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "deviceSignOut": "Sign out",
   "deviceSignOutTitle": "Sign out this device?",
   "deviceSignOutText": "It can no longer receive messages, and has to sign in again.",
   "backupTitle": "Backup of the message keys",
   "backupActive": "Encrypted on your server. Your recovery key opens it.",
   "backupRestoring": "Older messages are being unlocked: {done} of {count} chats",
-  "@backupRestoring": {"placeholders": {"done": {"type": "int"}, "count": {"type": "int"}}},
+  "@backupRestoring": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "backupLocked": "It is there, but this device cannot open it yet.",
   "backupMissing": "There is none. If you lose this device, its messages are lost.",
   "backupForeign": "The server has one that your key does not open. Nothing is written to it.",

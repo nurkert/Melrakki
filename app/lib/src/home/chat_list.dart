@@ -8,11 +8,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
+import '../chats/chat_actions.dart';
 import '../chats/session_providers.dart';
 import '../identity/identity_note.dart';
+import '../people/chat_dialog.dart';
+import '../people/requests.dart';
 import '../shared/action_button.dart';
 import '../shared/chat_texts.dart';
 import 'account_dialog.dart';
+import 'chat_toast.dart';
 
 class ChatList extends ConsumerStatefulWidget {
   const ChatList({super.key, required this.searchFocus});
@@ -169,6 +173,14 @@ class _ChatListState extends ConsumerState<ChatList> {
                       bottom: 0,
                       child: AppScrollEdge(atTop: false),
                     ),
+                  // On a phone an open chat lies above this and says it.
+                  if (!isNarrow || ref.watch(openChatProvider) == null)
+                    const Positioned(
+                      left: 10,
+                      right: 10,
+                      bottom: 12,
+                      child: Center(child: ChatToastView()),
+                    ),
                 ],
               ),
             ),
@@ -201,27 +213,9 @@ class _Chats extends ConsumerWidget {
     final texts = AppLocalizations.of(context);
     final theme = AppTheme.of(context);
     final chats = ref.watch(shownChatsProvider);
-    final openId = ref.watch(openChatProvider);
-    final watchedId = ref.watch(watchedChatProvider);
-    if (chats.isEmpty) {
-      final isSearching = ref.watch(
-        chatSearchProvider.select((s) => s.trim().isNotEmpty),
-      );
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-        child: Semantics(
-          liveRegion: isSearching,
-          child: Text(
-            isSearching ? texts.searchNothing : texts.listEmpty,
-            textAlign: TextAlign.center,
-            style: theme.text(
-              AppTextSizes.small,
-              color: theme.colors.textMuted,
-            ),
-          ),
-        ),
-      );
-    }
+    final isSearching = ref.watch(
+      chatSearchProvider.select((s) => s.trim().isNotEmpty),
+    );
     final now = DateTime.now();
     return Semantics(
       container: true,
@@ -229,28 +223,179 @@ class _Chats extends ConsumerWidget {
       label: texts.chats,
       child: ListView.separated(
         controller: scroll,
-        padding: EdgeInsets.fromLTRB(8, 2, 8, isNarrow ? 28 : 12),
-        itemCount: chats.length,
+        padding: EdgeInsets.fromLTRB(8, 0, 8, isNarrow ? 28 : 12),
+        // What waits for an answer is the first one.
+        itemCount: chats.isEmpty ? 2 : chats.length + 1,
+        findItemIndexCallback: (key) {
+          final i = chats.indexWhere((c) => ValueKey(c.id) == key);
+          return i < 0 ? null : i + 1;
+        },
         separatorBuilder: (_, _) => const SizedBox(height: 2),
         itemBuilder: (context, i) {
-          final chat = chats[i];
-          final last = chat.lastMessage;
-          final unread = chat.id == watchedId ? 0 : chat.unread;
-          return AppConversationTile(
-            key: ValueKey(chat.id),
-            avatar: ChatAvatar(chat: chat, size: isNarrow ? 52 : 40),
-            name: texts.chatName(chat),
-            preview: texts.preview(chat),
-            time: last == null ? '' : texts.listTime(context, last.time, now),
-            timeLabel: last == null
-                ? null
-                : texts.listTimeSpoken(last.time, now),
-            unread: unread,
-            unreadLabel: texts.unread(unread),
-            selected: !isNarrow && chat.id == openId,
-            onPressed: () => ref.read(openChatProvider.notifier).open(chat.id),
+          if (i == 0) {
+            return isSearching ? const SizedBox() : const Requests();
+          }
+          if (chats.isNotEmpty) {
+            final chat = chats[i - 1];
+            return _Tile(
+              key: ValueKey(chat.id),
+              chat: chat,
+              isNarrow: isNarrow,
+              now: now,
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+            child: Semantics(
+              liveRegion: isSearching,
+              child: Text(
+                isSearching ? texts.searchNothing : texts.listEmpty,
+                textAlign: TextAlign.center,
+                style: theme.text(
+                  AppTextSizes.small,
+                  color: theme.colors.textMuted,
+                ),
+              ),
+            ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _Tile extends ConsumerStatefulWidget {
+  const _Tile({
+    super.key,
+    required this.chat,
+    required this.isNarrow,
+    required this.now,
+  });
+
+  final Chat chat;
+  final bool isNarrow;
+  final DateTime now;
+
+  @override
+  ConsumerState<_Tile> createState() => _TileState();
+}
+
+class _TileState extends ConsumerState<_Tile> {
+  late final FocusedChat _focused;
+  bool _hasFocus = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focused = ref.read(focusedChatProvider.notifier);
+  }
+
+  @override
+  void dispose() {
+    final focused = _focused;
+    final id = widget.chat.id;
+    // Nothing may change while widgets go.
+    if (_hasFocus) {
+      scheduleMicrotask(() => focused.leave(id));
+    }
+    super.dispose();
+  }
+
+  void _onFocus(bool hasFocus) {
+    _hasFocus = hasFocus;
+    hasFocus ? _focused.focus(widget.chat.id) : _focused.leave(widget.chat.id);
+  }
+
+  void _openDetails() => unawaited(
+    showAppDialog<void>(
+      context,
+      closeLabel: AppLocalizations.of(context).close,
+      builder: (_) => ChatDialog(chatId: widget.chat.id),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = AppLocalizations.of(context);
+    final chat = widget.chat;
+    final isNarrow = widget.isNarrow;
+    final last = chat.lastMessage;
+    final isWatched = ref.watch(
+      watchedChatProvider.select((id) => id == chat.id),
+    );
+    final isOpen = ref.watch(openChatProvider.select((id) => id == chat.id));
+    final draft = ref.watch(draftPreviewProvider(chat.id));
+    final address = ref.watch(namesakesProvider.select((n) => n[chat.id]));
+    final actions = ref.read(chatToastProvider.notifier);
+    final unread = isWatched ? 0 : chat.unread;
+    final isUnread = actions.isUnread(chat);
+    final isMuted = chat.notices == ChatNotices.none;
+    void toggleRead() => unawaited(actions.toggleRead(chat));
+    void toggleMute() => unawaited(actions.toggleMute(chat));
+    final readLabel = isUnread ? texts.menuMarkRead : texts.menuMarkUnread;
+    final readIcon = isUnread ? AppIcons.check : AppIcons.unread;
+    final muteLabel = isMuted ? texts.menuUnmute : texts.menuMute;
+    final muteIcon = isMuted ? AppIcons.bell : AppIcons.bellOff;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: _onFocus,
+      child: AppSwipeActions(
+        towardsEnd: AppSwipeAction(
+          isUnread ? texts.swipeRead : texts.swipeUnread,
+          readIcon,
+          toggleRead,
+        ),
+        towardsStart: AppSwipeAction(
+          isMuted ? texts.swipeUnmute : texts.swipeMute,
+          muteIcon,
+          toggleMute,
+        ),
+        child: AppConversationTile(
+          avatar: ChatAvatar(chat: chat, size: isNarrow ? 52 : 40),
+          name: texts.chatName(chat),
+          address: address,
+          preview: draft.isEmpty
+              ? texts.preview(chat)
+              : texts.previewDraft(draft),
+          time: last == null
+              ? ''
+              : texts.listTime(context, last.time, widget.now),
+          timeLabel: last == null
+              ? null
+              : texts.listTimeSpoken(last.time, widget.now),
+          unread: unread,
+          unreadLabel: texts.unread(unread),
+          isMarked: chat.isMarkedUnread && !isWatched,
+          markedLabel: texts.markedUnread,
+          muted: isMuted,
+          mutedLabel: texts.noticesNone,
+          selected: !isNarrow && isOpen,
+          onPressed: () => ref.read(openChatProvider.notifier).open(chat.id),
+          menuHint: texts.messageMenu,
+          spokenActions: {
+            readLabel: toggleRead,
+            muteLabel: toggleMute,
+            texts.actionChatDetails: _openDetails,
+          },
+          onMenu: (place) => unawaited(
+            showAppContextMenu(
+              context,
+              place: place,
+              label: texts.chatName(chat),
+              closeLabel: texts.close,
+              entries: [
+                AppContextMenuEntry(readLabel, readIcon, toggleRead),
+                AppContextMenuEntry(muteLabel, muteIcon, toggleMute),
+                AppContextMenuEntry(
+                  texts.actionChatDetails,
+                  AppIcons.info,
+                  _openDetails,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

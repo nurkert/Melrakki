@@ -38,6 +38,8 @@ class AppTitlePill extends StatelessWidget {
     final theme = AppTheme.of(context);
     final color = warns ? theme.colors.warning : theme.colors.textMuted;
     final pill = AppGlass(
+      // It lies on text, and it has to be read.
+      isSolid: true,
       padding: const EdgeInsetsDirectional.fromSTEB(5, 5, 20, 5),
       child: Semantics(
         container: true,

@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
+import 'package:app/src/chats/new_chat_controller.dart';
 import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app_core/app_core.dart';
@@ -147,6 +148,34 @@ void main() {
       expect(find.text('something secret'), findsNothing);
     });
 
+    testWidgets('also a new chat, a jump and what was typed about one', (
+      tester,
+    ) async {
+      final app = await create(tester);
+      await app.start();
+      await app.unlock();
+      final content = (app.phase as Unlocked).content;
+      // As the screens do.
+      content
+        ..listen(newChatInputProvider, (_, _) {})
+        ..listen(chatEditsProvider, (_, _) {});
+      content.read(newChatInputProvider).search = 'a friend of Anna';
+      content.read(chatEditsProvider)['a'] = ChatEdit();
+      content.read(jumpProvider.notifier).open('a', messageId: 'far away');
+      content.read(heldUnreadProvider.notifier).hold('a');
+      expect(content.read(jumpProvider), isNotNull);
+      app.account.state = AccountState.signedOut;
+      await app.settle();
+      app.account
+        ..userId = mira
+        ..state = AccountState.online;
+      await app.settle();
+      expect(content.read(newChatInputProvider).search, isEmpty);
+      expect(content.read(chatEditsProvider), isEmpty);
+      expect(content.read(jumpProvider), isNull);
+      expect(content.read(heldUnreadProvider), isNull);
+    });
+
     testWidgets('also the search and the open chat', (tester) async {
       final app = await create(tester);
       await app.start();
@@ -162,7 +191,7 @@ void main() {
         ..state = AccountState.online;
       await app.settle();
       expect(find.text('Mira'), findsOneWidget);
-      expect(find.text('Choose a conversation'), findsOneWidget);
+      expect(find.text('Choose a chat'), findsOneWidget);
     });
   });
 

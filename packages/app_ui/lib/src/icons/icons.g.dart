@@ -466,6 +466,277 @@ abstract final class AppIcons {
       fill: false,
     ),
   ]);
+  static final copy = AppIconData('copy', [
+    IconLayer(
+      Path()
+        ..addRRect(RRect.fromLTRBR(8.5, 8.5, 20, 20, const Radius.circular(3))),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..moveTo(15.5, 8.5)
+        ..lineTo(15.5, 7)
+        ..arcToPoint(
+          const Offset(12.5, 4),
+          radius: const Radius.elliptical(3, 3),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(7, 4)
+        ..arcToPoint(
+          const Offset(4, 7),
+          radius: const Radius.elliptical(3, 3),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(4, 12.5)
+        ..arcToPoint(
+          const Offset(7, 15.5),
+          radius: const Radius.elliptical(3, 3),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(8.5, 15.5),
+      fill: false,
+    ),
+  ]);
+  static final trash = AppIconData('trash', [
+    IconLayer(
+      Path()
+        ..moveTo(5, 7)
+        ..lineTo(19, 7)
+        ..moveTo(10, 7)
+        ..lineTo(10, 4.5)
+        ..lineTo(14, 4.5)
+        ..lineTo(14, 7)
+        ..moveTo(7, 7)
+        ..lineTo(7.8, 18)
+        ..arcToPoint(
+          const Offset(9.8, 19.8),
+          radius: const Radius.elliptical(2, 2),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(14.2, 19.8)
+        ..arcToPoint(
+          const Offset(16.2, 18),
+          radius: const Radius.elliptical(2, 2),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(17, 7),
+      fill: false,
+    ),
+  ]);
+  static final pin = AppIconData('pin', [
+    IconLayer(
+      Path()
+        ..moveTo(9, 4)
+        ..lineTo(15, 4)
+        ..lineTo(14.3, 9.5)
+        ..lineTo(17.5, 13)
+        ..lineTo(17.5, 14.5)
+        ..lineTo(6.5, 14.5)
+        ..lineTo(6.5, 13)
+        ..lineTo(9.7, 9.5)
+        ..close()
+        ..moveTo(12, 14.5)
+        ..lineTo(12, 20),
+      fill: false,
+    ),
+  ]);
+  static final unread = AppIconData('unread', [
+    IconLayer(
+      Path()
+        ..moveTo(13.5, 5)
+        ..lineTo(7, 5)
+        ..arcToPoint(
+          const Offset(4, 8),
+          radius: const Radius.elliptical(3, 3),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(4, 14)
+        ..arcToPoint(
+          const Offset(7, 17),
+          radius: const Radius.elliptical(3, 3),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(7.5, 17)
+        ..lineTo(7.5, 20)
+        ..lineTo(11.5, 17)
+        ..lineTo(17, 17)
+        ..arcToPoint(
+          const Offset(20, 14),
+          radius: const Radius.elliptical(3, 3),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(20, 10.5),
+      fill: false,
+    ),
+    IconLayer(
+      Path()..addOval(
+        Rect.fromCircle(center: const Offset(18.5, 5.5), radius: 2.5),
+      ),
+      fill: true,
+    ),
+  ]);
+  static final flag = AppIconData('flag', [
+    IconLayer(
+      Path()
+        ..moveTo(6, 20.5)
+        ..lineTo(6, 4.5)
+        ..cubicTo(10, 2.5, 13, 6.5, 18, 4.5)
+        ..lineTo(18, 13.5)
+        ..cubicTo(13, 15.5, 10, 11.5, 6, 13.5),
+      fill: false,
+    ),
+  ]);
+  static final bell = AppIconData('bell', [
+    IconLayer(
+      Path()
+        ..moveTo(6.5, 16)
+        ..lineTo(6.5, 11)
+        ..arcToPoint(
+          const Offset(17.5, 11),
+          radius: const Radius.elliptical(5.5, 5.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(17.5, 16)
+        ..lineTo(19, 18.5)
+        ..lineTo(5, 18.5)
+        ..close()
+        ..moveTo(10.5, 21)
+        ..lineTo(13.5, 21),
+      fill: false,
+    ),
+  ]);
+  static final bellOff = AppIconData('bellOff', [
+    IconLayer(
+      Path()
+        ..moveTo(8.3, 6.9)
+        ..arcToPoint(
+          const Offset(17.5, 11),
+          radius: const Radius.elliptical(5.5, 5.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(17.5, 15.5)
+        ..moveTo(6.5, 10.5)
+        ..lineTo(6.5, 16)
+        ..lineTo(5, 18.5)
+        ..lineTo(18.5, 18.5)
+        ..moveTo(10.5, 21)
+        ..lineTo(13.5, 21)
+        ..moveTo(4.5, 4.5)
+        ..lineTo(19.5, 19.5),
+      fill: false,
+    ),
+  ]);
+  static final leave = AppIconData('leave', [
+    IconLayer(
+      Path()
+        ..moveTo(13, 4.5)
+        ..lineTo(7, 4.5)
+        ..arcToPoint(
+          const Offset(4.5, 7),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(4.5, 17)
+        ..arcToPoint(
+          const Offset(7, 19.5),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(13, 19.5)
+        ..moveTo(10, 12)
+        ..lineTo(20, 12)
+        ..moveTo(16.5, 8.5)
+        ..lineTo(20, 12)
+        ..lineTo(16.5, 15.5),
+      fill: false,
+    ),
+  ]);
+  static final chevron = AppIconData('chevron', [
+    IconLayer(
+      Path()
+        ..moveTo(9.5, 5)
+        ..lineTo(16.5, 12)
+        ..lineTo(9.5, 19),
+      fill: false,
+    ),
+  ]);
+  static final picture = AppIconData('picture', [
+    IconLayer(
+      Path()
+        ..addRRect(RRect.fromLTRBR(3.5, 5, 20.5, 19, const Radius.circular(3))),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..moveTo(4.5, 17)
+        ..lineTo(9, 12.5)
+        ..lineTo(12.5, 16)
+        ..lineTo(15.5, 13)
+        ..lineTo(20, 17.5)
+        ..moveTo(8.5, 9.5)
+        ..lineTo(8.5, 9.51),
+      fill: false,
+    ),
+  ]);
+  static final invite = AppIconData('invite', [
+    IconLayer(
+      Path()
+        ..addOval(Rect.fromCircle(center: const Offset(10, 8.5), radius: 3.8)),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..moveTo(3.5, 20)
+        ..cubicTo(4.2, 16.3, 6.8, 14.5, 10, 14.5)
+        ..cubicTo(11.3, 14.5, 12.5, 14.8, 13.5, 15.4)
+        ..moveTo(18, 14.5)
+        ..lineTo(18, 20.5)
+        ..moveTo(15, 17.5)
+        ..lineTo(21, 17.5),
+      fill: false,
+    ),
+  ]);
+  static final globe = AppIconData('globe', [
+    IconLayer(
+      Path()
+        ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 8.5)),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..moveTo(3.5, 12)
+        ..lineTo(20.5, 12)
+        ..moveTo(12, 3.5)
+        ..cubicTo(17, 8.5, 17, 15.5, 12, 20.5)
+        ..moveTo(12, 3.5)
+        ..cubicTo(7, 8.5, 7, 15.5, 12, 20.5),
+      fill: false,
+    ),
+  ]);
   static final mic = AppIconData('mic', [
     IconLayer(
       Path()
@@ -578,6 +849,19 @@ abstract final class AppIcons {
         ..moveTo(9, 12)
         ..lineTo(11.2, 14.2)
         ..lineTo(15.2, 10),
+      fill: false,
+    ),
+  ]);
+  static final shieldOpen = AppIconData('shieldOpen', [
+    IconLayer(
+      Path()
+        ..moveTo(12, 3.5)
+        ..lineTo(19, 6)
+        ..lineTo(19, 11.5)
+        ..cubicTo(19, 16, 16, 19, 12, 20.5)
+        ..cubicTo(8, 19, 5, 16, 5, 11.5)
+        ..lineTo(5, 6)
+        ..close(),
       fill: false,
     ),
   ]);

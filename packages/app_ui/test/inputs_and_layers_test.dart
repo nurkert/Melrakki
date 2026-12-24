@@ -570,6 +570,7 @@ void main() {
     Future<void> open(
       WidgetTester tester, {
       AppearanceSettings settings = const AppearanceSettings(),
+      Widget child = const Text('Words'),
     }) async {
       await tester.pumpWidget(
         app(
@@ -583,7 +584,7 @@ void main() {
                   title: 'A question',
                   closeLabel: 'Close',
                   actions: [AppButton(label: 'Fine', onPressed: () {})],
-                  child: const Text('Words'),
+                  child: child,
                 ),
               ),
             ),
@@ -614,6 +615,38 @@ void main() {
       await tester.tapAt(const Offset(4, 4));
       await tester.pumpAndSettle();
       expect(find.text('Words'), findsNothing);
+    });
+
+    testWidgets('shows that it goes on, and nothing at the end', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        child: Column(
+          children: [
+            const Text('Words'),
+            for (var i = 0; i < 99; i++) Text('line $i'),
+          ],
+        ),
+      );
+      final edge = tester.getRect(
+        find.descendant(
+          of: find.byType(AppDialog),
+          matching: find.byType(AppScrollEdge),
+        ),
+      );
+      final area = tester.getRect(find.byType(SingleChildScrollView));
+      expect(edge.bottom, area.bottom);
+      expect(edge.height, greaterThan(16));
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -9999),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.text('line 98')).bottom,
+        lessThanOrEqualTo(edge.top),
+      );
     });
 
     testWidgets('does without motion and glass if asked', (tester) async {
@@ -757,6 +790,95 @@ void main() {
                   actions: [AppTextLink(label: 'Erneut', onPressed: () {})],
                 ),
               ),
+        ],
+      ),
+      'message with everything': (_) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const AppNewLabel('Neue Nachrichten seit dem letzten Mal'),
+          for (final mine in [true, false])
+            AppBubble(
+              text: 'Kurz',
+              isMine: mine,
+              quote: AppQuote(
+                sender: 'Jemand mit einem sehr langen Namen in der Gruppe',
+                text: 'EinSehrLangesWortOhneLeerzeichenDasNichtPasst' * 3,
+                onAccent: mine,
+                onPressed: () {},
+              ),
+              mark: 'bearbeitet, noch nicht gesendet',
+              onMark: () {},
+              onMenu: (_) {},
+              onReply: () {},
+              semanticLabel: 'Text',
+              reactions: AppReactions(
+                onDetails: () {},
+                more: 4,
+                moreLabel: '4 weitere',
+                reactions: [
+                  for (final (i, symbol) in ['👍', '❤️', 'xyz' * 20].indexed)
+                    AppReaction(
+                      symbol: symbol,
+                      count: 1 + i * 80,
+                      isMine: i == 1,
+                      isPending: i == 0,
+                      label: symbol,
+                      onPressed: () {},
+                    ),
+                ],
+              ),
+              footer: AppReaders(
+                people: [
+                  for (var i = 0; i < 9; i++) (id: '$i', name: 'Person $i'),
+                ],
+                label: 'Gelesen',
+                names: 'Gelesen',
+                onPressed: () {},
+              ),
+            ),
+        ],
+      ),
+      'reply bar': (_) => AppReplyBar(
+        icon: AppIcons.reply,
+        title: 'Antwort an jemanden mit einem sehr langen Namen',
+        text: 'Und ein Text, der ebenfalls viel länger ist als der Platz',
+        closeLabel: 'Schließen',
+        onClose: () {},
+      ),
+      'reply bar with trouble': (_) => AppReplyBar(
+        icon: AppIcons.reply,
+        title: 'Antwort an jemanden mit einem sehr langen Namen',
+        text: 'Diese Nachricht ließ sich nicht laden, und das ist lang.',
+        closeLabel: 'Schließen',
+        onClose: () {},
+        actions: [
+          AppTextLink(label: 'Erneut versuchen', onPressed: () {}),
+          AppTextLink(label: 'Ohne Bezug senden', onPressed: () {}),
+        ],
+      ),
+      'toast': (_) => AppToast(
+        text: 'Für alle gelöscht. Andere können eine Kopie behalten haben.',
+        isBusy: true,
+        actionLabel: 'Rückgängig',
+        onAction: () {},
+      ),
+      'count': (_) => AppCountButton(
+        icon: AppIcons.pin,
+        count: 120,
+        label: 'Angeheftet',
+        onPressed: () {},
+      ),
+      'person': (_) => Column(
+        children: [
+          const AppSectionLabel('Reaktionen'),
+          AppPersonRow(
+            avatar: const AppAvatar(id: 'a', name: 'Ein Name', size: 32),
+            title: 'Jemand mit einem sehr langen Namen in der Gruppe',
+            text: 'EinSehrLangesWortOhneLeerzeichenDasNichtPasst' * 3,
+            note: 'Gestern, 12:10',
+            onPressed: () {},
+            actions: [AppTextLink(label: 'Lösen', onPressed: () {})],
+          ),
         ],
       ),
       'key': (_) => AppKeySheet(

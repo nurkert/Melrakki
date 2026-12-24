@@ -319,7 +319,12 @@ final class MatrixAccount implements ChatAccount {
       name: name.isEmpty ? null : name,
       people: [
         for (final id in {?room.directChatMatrixID, ...?room.summary.mHeroes})
-          if (id != client.userID) nameOf(room, id),
+          if (id != client.userID)
+            // Without its ID nobody could see that it is not theirs.
+            switch (nameOf(room, id)) {
+              final name when posesAsId(name, userId: id) => nameFrom(null, id),
+              final name => name,
+            },
       ],
       isDirect: isDirect,
       contactId: isDirect ? contact : null,

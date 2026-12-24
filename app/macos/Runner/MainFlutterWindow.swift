@@ -14,6 +14,7 @@ class MainFlutterWindow: NSWindow {
       name: "app/system_lock",
       binaryMessenger: flutterViewController.engine.binaryMessenger
     ).setStreamHandler(systemLock)
+    SystemLinks.shared.connect(flutterViewController.engine.binaryMessenger)
     controls = WindowFrame(window: self, content: flutterViewController)
     setUpFrame()
 

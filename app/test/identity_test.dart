@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'package:app/src/home/identity_dialog.dart';
 import 'package:app/src/identity/identity_screen.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/app_tester.dart';
 import 'support/fake_account.dart';
 import 'support/fake_identity.dart';
+
+/// The signs of all notices.
+List<AppIconData> signs(WidgetTester tester) => [
+  for (final notice in tester.widgetList<AppNotice>(find.byType(AppNotice)))
+    (notice.icon as AppIcon).icon,
+];
 
 void main() {
   Future<(AppTester, FakeIdentity)> open(
@@ -96,6 +104,14 @@ void main() {
     expect(identity.calls, isNot(contains('cancel')));
     await app.press('Set up');
     expect(find.text('This device is confirmed'), findsOneWidget);
+
+    // The backup has a check mark only when it is in order.
+    identity.status = allDone.copyWith(backup: BackupState.unknown);
+    await app.settle();
+    expect(signs(tester), [AppIcons.shieldOpen]);
+    identity.status = allDone;
+    await app.settle();
+    expect(signs(tester), [AppIcons.shield]);
   });
 
   testWidgets('an interruption says what the key on the paper is worth', (
@@ -283,6 +299,8 @@ void main() {
     await app.press('Later');
     expect(page, findsNothing);
     expect(find.text('This device is not confirmed yet.'), findsOneWidget);
+    expect(signs(tester), contains(AppIcons.shieldOpen));
+    expect(signs(tester), isNot(contains(AppIcons.shield)));
     // The same again is no news.
     identity.status = missing;
     await app.settle();
@@ -617,6 +635,10 @@ void main() {
     );
     await app.tap(find.text('Ben'));
     await app.tap(find.byType(AppTitlePill));
+    final row = find.widgetWithText(AppRow, 'Not compared yet');
+    // A check mark would say that it was.
+    expect(tester.widget<AppRow>(row).icon, AppIcons.shieldOpen);
+    await app.tap(row);
     expect(find.textContaining('is certain only once'), findsOneWidget);
     expect(
       tester.widget<AppKeySheet>(find.byType(AppKeySheet)).text,
@@ -641,6 +663,57 @@ void main() {
     );
     await app.settle();
     expect(find.textContaining('Finish your own identity'), findsOneWidget);
+    // Back in the details, which know it too.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.settle();
+    expect(
+      tester.widget<AppRow>(find.widgetWithText(AppRow, 'Compared')).icon,
+      AppIcons.shield,
+    );
+  });
+
+  testWidgets('a new identity of somebody is accepted before it is compared', (
+    tester,
+  ) async {
+    final (app, identity) = await open(tester, allDone);
+    identity.person = const PersonIdentity(
+      userId: ben,
+      key: 'oldkey12',
+      isCompared: true,
+    );
+    await app.tap(find.text('Ben'));
+    await app.tap(find.byType(AppTitlePill));
+    expect(find.widgetWithText(AppRow, 'Compared'), findsOneWidget);
+    // While the details are open.
+    identity.person = const PersonIdentity(
+      userId: ben,
+      key: null,
+      isCompared: false,
+    );
+    app.account.timelines['a']!.issues = const [
+      RecipientIssue(
+        ben,
+        RecipientProblem.identityChanged,
+        name: 'Ben',
+        identity: 'newkey12',
+      ),
+    ];
+    await app.settle();
+    expect(find.text('Compared'), findsNothing);
+    final row = find.widgetWithText(AppRow, 'Identity');
+    // The shield has a check mark.
+    expect(tester.widget<AppRow>(row).icon, AppIcons.warning);
+    await app.tap(row);
+    expect(find.byType(IdentityDialog), findsOneWidget);
+    expect(find.text('Compare with pictures'), findsNothing);
+  });
+
+  testWidgets('who is alone or in a group is not compared', (tester) async {
+    final (app, _) = await open(tester, allDone);
+    await app.tap(find.text('Ben'));
+    await app.tap(find.byType(AppTitlePill));
+    expect(find.text('Notifications'), findsOneWidget);
+    expect(find.widgetWithText(AppRow, 'Identity'), findsNothing);
   });
 
   testWidgets('messages from the backup say so', (tester) async {
@@ -650,5 +723,16 @@ void main() {
     ];
     await app.tap(find.text('Ben'));
     expect(find.textContaining('from the backup'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('From before.*from the backup')),
+      findsOneWidget,
+    );
+    await app.tester.tap(
+      find.text('From before').last,
+      buttons: kSecondaryButton,
+    );
+    await app.settle();
+    await app.tap(find.text('Details'));
+    expect(find.textContaining('does not show who wrote it'), findsOneWidget);
   });
 }
