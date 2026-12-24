@@ -67,7 +67,7 @@ def outputs(brand, ids):
             {"name": name, "shortName": short, "website": brand["website"], "repository": brand["repository"]}),
         "packages/app_core/lib/src/ids.g.dart": dart(
             "Permanent IDs. They never contain the product name.", "PermanentIds",
-            {"domain": ids["domain"], "dataDirectory": ids["data_directory"], "keychainGroup": ids["keychain_group"],
+            {"appId": app_id, "domain": ids["domain"], "dataDirectory": ids["data_directory"], "keychainGroup": ids["keychain_group"],
              "redirectScheme": ids["redirect_scheme"], "matrixTypePrefix": ids["matrix_type_prefix"],
              "pushAppId": ids["push_app_id"]}),
         "app/ios/Flutter/Brand.xcconfig": xcconfig,

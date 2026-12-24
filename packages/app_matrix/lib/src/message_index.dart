@@ -900,28 +900,24 @@ final class MessageIndex {
     return null;
   }
 
-  /// Unread messages, and those of them that name the user. Null if the events
-  /// do not go back that far. Whoever writes has read what is above.
-  ({int messages, int mentions})? countUnread() {
+  /// The unread messages of others, newest first, as far as the events go.
+  /// [isAll] says whether there can be older ones. Whoever writes has read what
+  /// is above.
+  ({List<Message> messages, bool isAll}) get unread {
     final position = _readPosition ?? _events.length;
     final own = _events.indexWhere(
       (e) => e.senderId == _me && e.status.isSent && e.stateKey == null,
     );
     final end = own >= 0 && own < position ? own : position;
-    if (end == _events.length) return null;
-    var count = 0;
-    var mentions = 0;
-    for (final event in _events.take(end)) {
-      final message = _entries[event.eventId]?.message;
-      if (message == null ||
-          message.isMine ||
-          message.content is RedactedContent) {
-        continue;
-      }
-      count++;
-      if (message.mentionsMe) mentions++;
-    }
-    return (messages: count, mentions: mentions);
+    return (
+      messages: [
+        for (final event in _events.take(end))
+          if (_entries[event.eventId]?.message case final message?
+              when !message.isMine && message.content is! RedactedContent)
+            message,
+      ],
+      isAll: end < _events.length,
+    );
   }
 
   /// The event to name to the server when the user has read up to [messageId]:

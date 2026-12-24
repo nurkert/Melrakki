@@ -13,6 +13,7 @@ class MainActivity : FlutterActivity() {
 
     // The way back from a sign-in in the browser, see `AppLinkGate`.
     private val answers = Links("app/browser")
+    private val notices by lazy { SystemNotices(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,6 +29,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         links.connect(flutterEngine)
         answers.connect(flutterEngine)
+        notices.connect(flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -35,7 +37,13 @@ class MainActivity : FlutterActivity() {
         open(intent)
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        notices.onAnswer(requestCode)
+    }
+
     private fun open(intent: Intent?) {
+        notices.open(intent)
         val link = intent?.data ?: return
         if (intent.action != Intent.ACTION_VIEW) return
         // The manifest lets in only these two, and the app looks at them again.

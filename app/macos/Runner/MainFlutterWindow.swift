@@ -16,6 +16,7 @@ class MainFlutterWindow: NSWindow {
     ).setStreamHandler(systemLock)
     SystemLinks.shared.connect(flutterViewController.engine.binaryMessenger)
     BrowserSession.shared.connect(flutterViewController.engine.binaryMessenger)
+    SystemNotices.shared.connect(flutterViewController.engine.binaryMessenger)
     controls = WindowFrame(window: self, content: flutterViewController)
     setUpFrame()
 

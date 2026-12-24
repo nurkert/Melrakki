@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_account.dart';
 import 'fake_browser.dart';
+import 'fake_notices.dart';
 
 const testPassphrase = 'four invented test words';
 
@@ -78,6 +79,7 @@ final class AppTester {
   Future<Uint8List?>? picking;
   final links = SystemLinks.silent();
   final browser = FakeBrowser();
+  final notices = FakeNotices();
 
   /// Null is the real one.
   Duration Function()? uptime;
@@ -172,6 +174,7 @@ final class AppTester {
                 pickPicture: () async => await picking ?? picked,
                 links: links,
                 browserGate: browser,
+                notices: notices,
                 uptime: () => (uptime ?? timeSinceBoot)(),
                 policy: policy,
                 computerLocks: computerLocks.stream,

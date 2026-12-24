@@ -95,7 +95,7 @@ final class SessionGate implements BrowserGate {
 /// The browser of the person and a link that the system gives to this app, for
 /// Android. Another app can claim the same kind of link and take the answer. That
 /// is worth nothing without what lies in the vault, except with the older single
-/// sign-on, see T28 in the threat model.
+/// sign-on, see T29 in the threat model.
 final class AppLinkGate implements BrowserGate {
   AppLinkGate(this._openLink);
 

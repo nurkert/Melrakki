@@ -13,6 +13,7 @@ class SceneDelegate: FlutterSceneDelegate {
       controls = WindowControls(controller)
       SystemLinks.shared.connect(controller.binaryMessenger)
       BrowserSession.shared.connect(controller.binaryMessenger)
+      SystemNotices.shared.connect(controller.binaryMessenger)
     }
     connectionOptions.urlContexts.first.map { SystemLinks.shared.open($0.url) }
   }

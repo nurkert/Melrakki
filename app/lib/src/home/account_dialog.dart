@@ -16,6 +16,7 @@ import '../commands/shortcuts_dialog.dart';
 import '../identity/devices_dialog.dart';
 import '../identity/identity_providers.dart';
 import '../identity/identity_texts.dart';
+import '../notices/notices_dialog.dart';
 import '../shared/failure_text.dart';
 import '../sign_in/browser_sign_in_controller.dart';
 import '../sign_in/browser_steps.dart';
@@ -113,6 +114,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
                     ),
                   ),
                 ),
+              const NoticesRow(),
               // The only way to them without a keyboard.
               AppRow(
                 icon: AppIcons.search,
