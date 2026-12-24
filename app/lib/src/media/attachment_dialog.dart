@@ -99,8 +99,8 @@ class _AttachmentDialogState extends ConsumerState<AttachmentDialog> {
     final share = shareOf(progress);
     final result = _result;
     final ways = [
-      if (system.canShare && !isDanger) WayOut.share,
       // The sheet of a phone is the only way to keep a file there.
+      if (system.canShare && (!isDanger || !system.canSave)) WayOut.share,
       if (system.canSave) WayOut.save,
       if (system.canOpen && !isDanger) WayOut.open,
     ];

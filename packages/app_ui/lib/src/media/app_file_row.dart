@@ -20,7 +20,7 @@ class AppFileRow extends StatelessWidget {
     required this.name,
     required this.text,
     this.image,
-    this.warns = false,
+    this.warning,
     this.onAccent = false,
     this.isRunning = false,
     this.progress,
@@ -36,8 +36,8 @@ class AppFileRow extends StatelessWidget {
   /// Instead of the symbol.
   final ui.Image? image;
 
-  /// Something is wrong, and [text] says what.
-  final bool warns;
+  /// What is wrong with it, on a line of its own.
+  final String? warning;
 
   /// Whether it lies on an own bubble.
   final bool onAccent;
@@ -56,7 +56,6 @@ class AppFileRow extends StatelessWidget {
     final action = this.action;
     const side = AppControlSizes.touch;
     return Row(
-      mainAxisSize: MainAxisSize.min,
       children: [
         Container(
           width: side,
@@ -84,7 +83,7 @@ class AppFileRow extends StatelessWidget {
               : AppIcon(icon, color: color),
         ),
         const SizedBox(width: 11),
-        Flexible(
+        Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -98,33 +97,37 @@ class AppFileRow extends StatelessWidget {
                   color: color,
                 ),
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (warns) ...[
-                    AppIcon(
-                      AppIcons.warning,
-                      size: AppTextSizes.small,
-                      // On the dark bubble the warning colour is hard to read;
-                      // the symbol and the words say it.
-                      color: onAccent ? color : colors.warning,
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  Flexible(
-                    child: Text(
-                      text,
-                      style: theme.text(
-                        AppTextSizes.small,
-                        weight: warns ? FontWeight.w600 : null,
-                        color: warns
-                            ? (onAccent ? color : colors.warning)
-                            : muted,
+              Text(text, style: theme.text(AppTextSizes.small, color: muted)),
+              if (warning case final warning?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: AppIcon(
+                          AppIcons.warning,
+                          size: AppTextSizes.body,
+                          // On the dark bubble the warning colour is hard to
+                          // read; the symbol and the words say it.
+                          color: onAccent ? color : colors.warning,
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          warning,
+                          style: theme.text(
+                            AppTextSizes.small,
+                            weight: FontWeight.w600,
+                            color: onAccent ? color : colors.warning,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
             ],
           ),
         ),
@@ -165,6 +168,7 @@ class AppFileName extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      final whole = DefaultTextStyle.of(context).style.merge(style);
       final painter = TextPainter(
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
@@ -172,7 +176,7 @@ class AppFileName extends StatelessWidget {
       );
       bool fits(String text) {
         painter
-          ..text = TextSpan(text: text, style: style)
+          ..text = TextSpan(text: text, style: whole)
           ..layout(maxWidth: box.maxWidth);
         return !painter.didExceedMaxLines;
       }

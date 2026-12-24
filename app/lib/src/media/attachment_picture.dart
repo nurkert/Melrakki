@@ -249,7 +249,10 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
     final message = widget.message;
     final content = _content;
     final presses = widget.presses;
-    final isSmall = widget.size.shortestSide < 120;
+    final isSmall =
+        widget.size.width < 160 ||
+        widget.size.height < 120 ||
+        widget.tile != null;
     final isTile = widget.tile != null;
     final part = _part;
     final status = ref.watch(attachmentStatusProvider(_place(part)));
@@ -398,7 +401,7 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
         result,
         // The words need a calm ground, whatever the colours are.
         if (!isPlain && middle is AppPictureProblem)
-          ColoredBox(color: theme.colors.fill),
+          ColoredBox(color: theme.colors.card),
         if (middle != null)
           Center(
             child: Padding(

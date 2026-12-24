@@ -156,7 +156,7 @@ class MessageView extends ConsumerWidget {
         : isGoing
         ? texts.deleteWaits
         : isSending
-        ? texts.sending
+        ? _sending(ref, texts)
         : null;
     final text = isGone
         ? texts.contentDeleted
@@ -389,6 +389,26 @@ class MessageView extends ConsumerWidget {
     ),
     AppTextLink(label: drop, onPressed: () => ids.forEach(actions.takeBack)),
   ];
+
+  /// How far the first one is that is on its way. Files take a while.
+  String _sending(WidgetRef ref, AppLocalizations texts) {
+    for (final m in row.messages) {
+      if (m.delivery != Delivery.sending || m.content is! AttachmentContent) {
+        continue;
+      }
+      final status = ref.watch(
+        attachmentStatusProvider((
+          chatId: chatId,
+          messageKey: m.key,
+          part: AttachmentPart.full,
+        )),
+      );
+      if (shareOf(status?.progress) case final share?) {
+        return texts.attachmentSendingShare((share * 100).floor());
+      }
+    }
+    return texts.sending;
+  }
 
   static bool _cameUnencrypted(Message m) => switch (m.content) {
     AttachmentContent(:final cameUnencrypted) => cameUnencrypted,

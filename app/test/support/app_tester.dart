@@ -9,6 +9,7 @@ import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
 import 'package:app/src/start/system_links.dart';
 import 'package:app_core/app_core.dart';
+import 'package:app_matrix/pictures.dart' show isOpeningPicture;
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:app_vault/testing_vault.dart';
@@ -39,6 +40,8 @@ final class AppTester {
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox());
       if (app.container != null) await app.lock();
+      // One picture after the other is opened, also across tests.
+      await app.until(() => !isOpeningPicture);
       await tester.runAsync(() async {
         app.container?.dispose();
         await app.computerLocks.close();

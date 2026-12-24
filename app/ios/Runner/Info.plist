@@ -42,6 +42,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>For a picture that you take for a chat.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlocks your messages and mail on this device.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

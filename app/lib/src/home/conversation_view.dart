@@ -806,7 +806,11 @@ class _ConversationViewState extends ConsumerState<ConversationView>
                 FileSource.camera => texts.attachCamera,
                 FileSource.files => texts.attachFilesEntry,
               },
-              sourceIcon(source),
+              switch (source) {
+                FileSource.photos => AppIcons.picture,
+                FileSource.camera => AppIcons.camera,
+                FileSource.files => AppIcons.file,
+              },
               () => unawaited(_choose(source)),
             ),
         ],
@@ -878,7 +882,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           _drafts.keep(widget.chatId, text);
           _onDraft(widget.chatId);
         },
-        onMore: (source, _) => unawaited(_choose(source)),
+        onMore: _attach,
         onSend: _sendFiles,
       ),
     );

@@ -5,12 +5,14 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:app_core/app_core.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'src/blurhash.dart';
 import 'src/media_types.dart';
@@ -187,12 +189,26 @@ Future<Codec> openPicture(
   });
 }
 
-Future<void> _turn = Future.value();
+bool _isBusy = false;
+final _waiting = Queue<Completer<void>>();
 
-Future<T> _inTurn<T>(Future<T> Function() work) {
-  final result = _turn.then((_) => work());
-  _turn = result.then<void>((_) {}, onError: (_) {});
-  return result;
+/// Whether a picture is being opened or decoded.
+@visibleForTesting
+bool get isOpeningPicture => _isBusy;
+
+Future<T> _inTurn<T>(Future<T> Function() work) async {
+  if (_isBusy) {
+    final turn = Completer<void>();
+    _waiting.add(turn);
+    await turn.future;
+  }
+  _isBusy = true;
+  try {
+    return await work();
+  } finally {
+    // Still busy for everybody else until the next one has begun.
+    _waiting.isEmpty ? _isBusy = false : _waiting.removeFirst().complete();
+  }
 }
 
 /// Flutter decodes a picture only when its frame is asked for.

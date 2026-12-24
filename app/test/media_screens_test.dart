@@ -293,11 +293,9 @@ void _pictures(Look look) {
         unreadable: 1,
       );
       await app.tap(
-        find.widgetWithText(
-          AppButton,
-          isDesktop ? t('Add more', 'Mehr hinzufügen') : t('Files', 'Dateien'),
-        ),
+        find.widgetWithText(AppButton, t('Add more', 'Mehr hinzufügen')),
       );
+      if (!isDesktop) await app.tap(find.text(t('Files', 'Dateien')));
       await _decode(app);
       await app.picture('12-send-more-${look.name}');
     });

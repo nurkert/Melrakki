@@ -50,7 +50,7 @@ abstract final class AppPictureRoom {
     final form = pixels.aspectRatio / room.aspectRatio;
     // A small one has a frame instead.
     final isSmall = pixels.width < room.width && pixels.height < room.height;
-    return !isSmall && (form < 0.6 || form > 1.67);
+    return !isSmall && (form < 0.8 || form > 1.25);
   }
 }
 
@@ -102,12 +102,13 @@ class _AppPictureState extends State<AppPicture> {
     final AppPicture(:image, :colours, :isCut, :alignment) = widget;
     // Without motion it is simply there: a fade in every bubble is a lot.
     final fade = _wasThere ? Duration.zero : theme.duration(AppDurations.base);
+    final isAtOnce = fade == Duration.zero;
     return ColoredBox(
       color: widget.hasGround ? theme.colors.fill : const Color(0x00000000),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (colours != null && !_isDone)
+          if (colours != null && !_isDone && (image == null || !isAtOnce))
             RawImage(
               image: colours,
               fit: BoxFit.fill,
@@ -117,9 +118,12 @@ class _AppPictureState extends State<AppPicture> {
             opacity: image == null ? 0 : 1,
             duration: fade,
             curve: Curves.easeOut,
-            onEnd: () {
-              if (widget.image != null) setState(() => _isDone = true);
-            },
+            // Without a duration it would end while this is being built.
+            onEnd: isAtOnce
+                ? null
+                : () {
+                    if (widget.image != null) setState(() => _isDone = true);
+                  },
             child: image == null
                 ? null
                 : RawImage(

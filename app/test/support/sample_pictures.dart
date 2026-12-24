@@ -59,7 +59,7 @@ AttachmentContent described(
   Duration? duration,
   bool cameUnencrypted = false,
   int? size,
-  bool hasPreview = true,
+  bool? hasPreview,
 }) => AttachmentContent(
   kind: kind,
   name: name,
@@ -70,7 +70,7 @@ AttachmentContent described(
   height: picture.height,
   duration: duration,
   blurhash: picture.blurhash,
-  hasPreview: hasPreview,
+  hasPreview: hasPreview ?? picture.preview != null,
   cameUnencrypted: cameUnencrypted,
 );
 

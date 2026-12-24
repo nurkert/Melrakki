@@ -128,18 +128,16 @@ class FileRowView extends ConsumerWidget {
         child: AppFileRow(
           icon: attachmentIcon(content.kind),
           name: texts.fileName(content),
-          text: [
-            if (problem != null)
-              texts.loadProblem(problem)
-            else if (progress != null && share != null)
-              isOnWay
-                  ? texts.attachmentSendingShare((share * 100).floor())
-                  : texts.attachmentLoadingShare((share * 100).floor())
-            else
-              facts,
-            if (content.cameUnencrypted) texts.attachmentUnencrypted,
-          ].join(' · '),
-          warns: problem != null || content.cameUnencrypted,
+          text: progress == null || share == null
+              ? facts
+              : isOnWay
+              ? texts.attachmentSendingShare((share * 100).floor())
+              : texts.attachmentLoadingShare((share * 100).floor()),
+          warning: problem != null
+              ? texts.loadProblem(problem)
+              : content.cameUnencrypted
+              ? texts.attachmentUnencrypted
+              : null,
           onAccent: message.isMine,
           isRunning: progress != null,
           progress: share,

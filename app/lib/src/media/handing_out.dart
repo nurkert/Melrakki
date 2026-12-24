@@ -51,7 +51,8 @@ Future<HandedOut> handOut(
   );
   final Handout handout;
   try {
-    if (way != WayOut.save &&
+    // On phones the sheet is the only way to save.
+    if ((way == WayOut.open || way == WayOut.share && system.canSave) &&
         isProgram(name, await file.read(0, fileStartSize))) {
       return (said: null, isProblem: false);
     }

@@ -14,8 +14,8 @@ import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
 import 'attachment_texts.dart';
 import 'chosen_files.dart';
+import 'handing_out.dart';
 import 'picture_store.dart';
-import 'system_files.dart';
 
 /// Shows what was chosen before anything is sent: in which order, with which
 /// words, how large, and what it can tell about the person.
@@ -41,7 +41,9 @@ class SendDialog extends ConsumerStatefulWidget {
   /// The text that stood in the field becomes the caption.
   final String caption;
   final ValueChanged<String> onCaption;
-  final void Function(FileSource source, BuildContext button) onMore;
+
+  /// Gets the place of the button on the screen.
+  final ValueChanged<Rect> onMore;
 
   /// Whether everything is stored now, and will go out.
   final Future<bool> Function(List<NewAttachment> files, String caption) onSend;
@@ -228,7 +230,6 @@ class _SendDialogState extends ConsumerState<SendDialog> {
     ];
     final isBusy = _preparing != null;
     final isBlocked = files.any((f) => _reasonAgainst(texts, f) != null);
-    final sources = ref.watch(systemFilesProvider).sources;
     Text small(String text) => Text(
       text,
       style: theme.text(AppTextSizes.small, color: theme.colors.textMuted),
@@ -240,22 +241,15 @@ class _SendDialogState extends ConsumerState<SendDialog> {
           : texts.sendTitle(files.length),
       closeLabel: texts.close,
       actions: [
-        for (final source in sources)
-          Builder(
-            builder: (button) => AppButton(
-              label: sources.length == 1
-                  ? texts.sendMore
-                  : switch (source) {
-                      FileSource.photos => texts.attachPhotos,
-                      FileSource.camera => texts.attachCamera,
-                      FileSource.files => texts.attachFilesEntry,
-                    },
-              icon: AppIcon(sourceIcon(source, isOnly: sources.length == 1)),
-              onPressed: isBusy || files.length >= ChosenFiles.most
-                  ? null
-                  : () => widget.onMore(source, button),
-            ),
+        Builder(
+          builder: (button) => AppButton(
+            label: texts.sendMore,
+            icon: AppIcon(AppIcons.plus),
+            onPressed: isBusy || files.length >= ChosenFiles.most
+                ? null
+                : () => widget.onMore(placeOnScreen(button) ?? Rect.zero),
           ),
+        ),
         AppButton(
           label: texts.send,
           kind: AppButtonKind.primary,
@@ -378,14 +372,6 @@ class _SendDialogState extends ConsumerState<SendDialog> {
   }
 }
 
-AppIconData sourceIcon(FileSource source, {bool isOnly = false}) => isOnly
-    ? AppIcons.plus
-    : switch (source) {
-        FileSource.photos => AppIcons.picture,
-        FileSource.camera => AppIcons.camera,
-        FileSource.files => AppIcons.file,
-      };
-
 /// The chosen files in the order they go out. One alone is shown large.
 class _ChosenList extends StatelessWidget {
   const _ChosenList({
@@ -433,13 +419,8 @@ class _ChosenList extends StatelessWidget {
             thumb: file == alone && !isUnchanged(file)
                 ? null
                 : thumbs[file.key],
-            text:
-                reasonAgainst(file) ??
-                [
-                  texts.fileSize(file.size),
-                  if (isUnchanged(file)) texts.sendUnchangedTitle.toLowerCase(),
-                ].join(' · '),
-            isRefused: reasonAgainst(file) != null,
+            text: texts.fileSize(file.size),
+            reason: reasonAgainst(file),
             onRemove: () => onRemove(file),
             onEarlier: files.length < 2 ? null : () => onMove(file, -1),
             isFirst: i == 0,
@@ -455,7 +436,7 @@ class _ChosenRow extends StatelessWidget {
     required this.file,
     required this.thumb,
     required this.text,
-    required this.isRefused,
+    required this.reason,
     required this.onRemove,
     required this.onEarlier,
     required this.isFirst,
@@ -464,7 +445,9 @@ class _ChosenRow extends StatelessWidget {
   final ChosenFile file;
   final OpenedPicture? thumb;
   final String text;
-  final bool isRefused;
+
+  /// Why it cannot go out.
+  final String? reason;
   final VoidCallback onRemove;
 
   /// Null if there is no order.
@@ -485,7 +468,7 @@ class _ChosenRow extends StatelessWidget {
               image: thumb?.image,
               name: name,
               text: text,
-              warns: isRefused,
+              warning: reason,
             ),
           ),
           if (onEarlier != null) ...[

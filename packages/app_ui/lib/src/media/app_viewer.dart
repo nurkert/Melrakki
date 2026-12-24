@@ -801,6 +801,7 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14),
         child: AppGlass(
+          isSolid: true,
           padding: const EdgeInsets.all(5),
           child: AppIconButton(
             icon: AppIcon(icon),
@@ -821,6 +822,7 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
             child: Row(
               children: [
                 AppGlass(
+                  isSolid: true,
                   padding: const EdgeInsets.all(3),
                   child: AppIconButton(
                     icon: AppIcon(AppIcons.close),
@@ -834,6 +836,7 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: AppGlass(
+                      isSolid: true,
                       radius: AppRadii.xl,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -870,6 +873,7 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
                 const SizedBox(width: 8),
                 if (!isTouch && widget.actions.isNotEmpty)
                   AppGlass(
+                    isSolid: true,
                     padding: const EdgeInsets.all(5),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -903,6 +907,7 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
                     maxHeight: _screen.height * 0.28,
                   ),
                   child: AppGlass(
+                    isSolid: true,
                     radius: AppRadii.xl,
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.symmetric(
@@ -917,6 +922,7 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
                 const SizedBox(height: 10),
                 // Below the thumb.
                 AppGlass(
+                  isSolid: true,
                   padding: const EdgeInsets.all(4),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,

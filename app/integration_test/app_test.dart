@@ -11,6 +11,7 @@ import 'dart:ui' show ImageByteFormat, PictureRecorder;
 import 'package:app/src/app.dart';
 import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/home/chat_list.dart';
+import 'package:app/src/media/send_dialog.dart';
 import 'package:app/src/shared/action_button.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
@@ -180,25 +181,47 @@ void main() {
     await app.waitFor(find.text('Waiting to be sent'), isGone: true);
     expect(find.text('Not sent'), findsNothing);
 
-    // A picture and a file there, a file back. The library that encrypts them
-    // is loaded once more in a helper, from where this app has it. There is no
-    // screen for it yet, only the names.
-    final timeline = await app.openChat();
-    final picture = await preparedPicture(
-      await _drawing(),
-      name: '$marker.png',
-      caption: '$marker caption',
-    );
-    final drawn = await picture.bytes.first;
-    await timeline.attachments.send([
-      NewAttachment(
-        kind: picture.kind,
-        name: picture.name,
-        bytes: Stream.value(drawn),
-        caption: picture.caption,
-        width: picture.width,
-        height: picture.height,
+    // A picture, dropped into the window as a file of this computer. It is
+    // drawn again before it goes out.
+    final drawing = File('${folder.path}/$marker.png');
+    drawing.writeAsBytesSync(await _drawing());
+    (app.phase as Unlocked).content.read(fileDropsProvider).drop([
+      drawing.path,
+    ]);
+    await app.waitFor(find.byType(SendDialog));
+    drawing.deleteSync();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(SendDialog),
+        matching: find.byType(EditableText),
       ),
+      '$marker caption',
+    );
+    await app.press('Send');
+    await app.waitFor(find.byType(SendDialog), isGone: true);
+    await app.waitFor(find.text('$marker caption'));
+    await app.waitFor(find.text('Waiting to be sent'), isGone: true);
+    await app.waitFor(find.textContaining('Sending, '), isGone: true);
+    expect(find.textContaining('Not sent'), findsNothing);
+    final got = await app.waitForFile(() => ben.loadFile('$marker.png'));
+    expect(got.sublist(1, 4), 'PNG'.codeUnits);
+    final shown = find.descendant(
+      of: find.byType(AppTimelineView),
+      matching: find.byWidgetPredicate(
+        (w) => w is AppPicture && w.image != null,
+      ),
+    );
+    await app.waitFor(shown);
+    await app.tap(shown);
+    await app.waitFor(find.byType(AppViewer));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.waitFor(find.byType(AppViewer), isGone: true);
+
+    // A file there, and one back. The library that encrypts them is loaded once
+    // more in a helper, from where this app has it.
+    final timeline = await app.openChat();
+    await timeline.attachments.send([
       NewAttachment(
         kind: AttachmentKind.file,
         name: '$marker.txt',
@@ -210,7 +233,6 @@ void main() {
       await app.waitForFile(() => ben.loadFile('$marker.txt')),
       _file('there'),
     );
-    expect(await app.waitForFile(() => ben.loadFile('$marker.png')), drawn);
     await app.waitFor(find.text('Waiting to be sent'), isGone: true);
     expect(find.text('Not sent'), findsNothing);
     await ben.sendFile('$marker back.txt', _file('back'));
