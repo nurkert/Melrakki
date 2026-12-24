@@ -42,6 +42,9 @@ enum AppAction {
   markUnread(ActionGroup.conversation, 'alt+U', apple: 'primary+alt+U'),
   muteChat(ActionGroup.conversation, 'alt+N', apple: 'primary+alt+N'),
   chatDetails(ActionGroup.conversation, 'primary+shift+I'),
+  searchChat(ActionGroup.conversation, 'primary+F'),
+  nextHit(ActionGroup.conversation, 'primary+G'),
+  previousHit(ActionGroup.conversation, 'primary+shift+G'),
 
   previousMessage(ActionGroup.message, 'alt+K', apple: 'primary+alt+K'),
   nextMessage(ActionGroup.message, 'alt+J', apple: 'primary+alt+J'),

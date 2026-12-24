@@ -37,6 +37,9 @@ final class ActionRegistry {
     return stack.last.isEnabled?.call() ?? true;
   }
 
+  /// Every action that can run now, in the order of [AppAction].
+  List<AppAction> get possible => [...AppAction.values.where(canRun)];
+
   /// Runs [action] if possible and reports whether it ran.
   bool run(AppAction action) {
     if (!canRun(action)) return false;

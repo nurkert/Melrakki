@@ -183,5 +183,13 @@ void main() {
       expect(actions.run(AppAction.lock), isTrue);
       expect(runs, 1);
     });
+
+    test('says what is possible, in the order of the actions', () {
+      final actions = ActionRegistry()
+        ..register(AppAction.lock, () {})
+        ..register(AppAction.react, () {}, isEnabled: () => false)
+        ..register(AppAction.openPalette, () {});
+      expect(actions.possible, [AppAction.openPalette, AppAction.lock]);
+    });
   });
 }

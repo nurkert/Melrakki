@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-/// Shared models, errors, settings and the action registry. Depends on nothing else.
+/// Shared models, errors, settings and the action registry. Depends on no
+/// other package of this workspace.
 library;
 
 export 'src/actions/action_registry.dart';
@@ -20,3 +21,7 @@ export 'src/chat/own_identity.dart';
 export 'src/chat/timeline.dart';
 export 'src/chat/values.dart' show sameItems;
 export 'src/ids.g.dart';
+export 'src/search/message_search.dart';
+export 'src/search/search_index.dart';
+export 'src/search/search_query.dart';
+export 'src/search/search_text.dart' show SearchText;
