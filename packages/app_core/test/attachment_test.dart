@@ -6,7 +6,7 @@ void main() {
   group('a file name', () {
     test('keeps its extension, whatever comes before', () {
       expect(cleanFileName('report.pdf'), 'report.pdf');
-      expect(cleanFileName('/home/x/report.pdf'), 'report.pdf');
+      expect(cleanFileName('/some/folder/report.pdf'), 'report.pdf');
       expect(cleanFileName(r'..\..\report.pdf'), 'report.pdf');
       final long = cleanFileName('${'x' * 300}.tar.gz');
       expect(long.runes, hasLength(100));
