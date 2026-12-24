@@ -22,6 +22,7 @@ COLORS = {
     "l1": "lane1", "l2": "lane2", "l3": "lane3",
     "quote": "quoteTheirs", "quoteme": "quoteMine", "quoteacc": "quoteOnAccent",
     "deep": "mixDark", "lite": "mixLight", "onlight": "onLight",
+    "mark": "mark", "markt": "markText",
 }
 SHADOWS = {"flo": "floatingShadow", "lift": "liftShadow", "cast": "dialogShadow", "rim": "glassRim"}
 SIZES = {"mw": "contentMaxWidth", "lx": "laneStart", "cx": "contentStart",
