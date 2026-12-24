@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'homeserver.dart';
+
+/// Set by tool/with_element.sh.
+final isElementThere = Platform.environment['ELEMENT'] != null;
+
+/// Element Web in a browser of its own, driven by tool/element/drive.mjs.
+final class ElementWeb {
+  ElementWeb._(this._driver);
+
+  /// Starts it, ends it with the test, and then checks that the browser called
+  /// nothing outside this computer.
+  static Future<ElementWeb> start() async {
+    final driver = await Process.start('node', [
+      '../../tool/element/drive.mjs',
+    ]);
+    final element = ElementWeb._(driver);
+    addTearDown(element._end);
+    unawaited(
+      driver.stderr.transform(utf8.decoder).forEach(element._faults.write),
+    );
+    element._lines = StreamIterator(
+      driver.stdout.transform(utf8.decoder).transform(const LineSplitter()),
+    );
+    await element._next('the start');
+    return element;
+  }
+
+  final Process _driver;
+  final _faults = StringBuffer();
+  late final StreamIterator<String> _lines;
+  Future<void> _last = Future.value();
+
+  Future<Map<String, Object?>> _read(String step) async {
+    if (!await _lines.moveNext()) {
+      throw StateError('The driver ended during $step: $_faults');
+    }
+    return jsonDecode(_lines.current) as Map<String, Object?>;
+  }
+
+  Future<Object?> _next(String step) async {
+    final answer = await _read(step);
+    if (answer['error'] case final String error) {
+      throw StateError('$step: $error');
+    }
+    return answer['value'];
+  }
+
+  /// One step after the other, also when nobody waits for the first.
+  Future<Object?> _do(String step, [Map<String, Object?> values = const {}]) {
+    final result = _last.then((_) {
+      _driver.stdin.writeln(jsonEncode({'do': step, ...values}));
+      return _next(step);
+    });
+    _last = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  /// Returns whether it wants this device confirmed before it shows anything.
+  Future<bool> signIn(String user) async {
+    final answer = await _do('signIn', {
+      'user': user,
+      'password': testPassword,
+    });
+    return (answer! as Map<String, Object?>)['mustConfirm']! as bool;
+  }
+
+  Future<void> confirmWithKey(String recoveryKey) =>
+      _do('confirmWithKey', {'key': recoveryKey});
+
+  /// Asks another device of the user, see [pictures] and [answer].
+  Future<void> compare() => _do('compare');
+  Future<String> pictures() async => (await _do('pictures'))! as String;
+  Future<void> answer({required bool isSame}) =>
+      _do('answer', {'isSame': isSame});
+
+  /// Accepts the invitation if there is one.
+  Future<void> openChat(String id) => _do('openChat', {'id': id});
+
+  /// Returns the ID of the message, once the server has it.
+  Future<String> sendText(String text) async =>
+      (await _do('sendText', {'text': text}))! as String;
+
+  Future<List<ElementMessage>> readTimeline() => _messages('readTimeline');
+
+  Future<List<ElementMessage>> _messages(String step) async => [
+    for (final json in (await _do(step))! as List<Object?>)
+      ElementMessage._(json! as Map<String, Object?>),
+  ];
+
+  Future<void> openThread(String id) => _do('openThread', {'id': id});
+  Future<String> sendInThread(String text) async =>
+      (await _do('sendInThread', {'text': text}))! as String;
+  Future<List<ElementMessage>> readThread() => _messages('readThread');
+
+  Future<void> vote(String question, String choice) =>
+      _do('vote', {'question': question, 'choice': choice});
+
+  /// The unread messages of each chat, by its name.
+  Future<Map<String, int>> unread() async =>
+      ((await _do('unread'))! as Map<String, Object?>).cast();
+
+  /// How often it asked for addresses that contain [part].
+  Future<int> calls(String part) async =>
+      (await _do('calls', {'part': part}))! as int;
+
+  Future<void> switchOn({
+    List<String> settings = const [],
+    List<String> experiments = const [],
+  }) => _do('switchOn', {'settings': settings, 'experiments': experiments});
+
+  Future<void> reload() => _do('reload');
+
+  /// Believes the field [name] of an event more than the time from the server.
+  Future<void> takeTimesFrom(String name) =>
+      _do('takeTimesFrom', {'name': name});
+
+  /// Element believes that the homeserver makes previews of links.
+  Future<void> offerPreviews() => _do('offerPreviews');
+
+  /// Waits for a message of the open chat that [fits].
+  Future<ElementMessage> shows(
+    String what,
+    bool Function(ElementMessage message) fits,
+  ) async {
+    try {
+      return await eventually(
+        '$what in Element',
+        () async => (await readTimeline()).where(fits).firstOrNull,
+      );
+    } on StateError {
+      await _do('look', {'name': what});
+      rethrow;
+    }
+  }
+
+  Future<ElementMessage> message(String text) =>
+      shows(text, (message) => message.text == text);
+
+  Future<void> _end() async {
+    await _last;
+    await _driver.stdin.close();
+    final last = await _read('the end');
+    expect(await _driver.exitCode, 0, reason: '$last $_faults');
+    final addresses = last['called']! as List<Object?>;
+    expect(addresses, isNotEmpty);
+    expect(addresses, everyElement(startsWith('127.0.0.1:')));
+  }
+}
+
+/// What Element shows of an event.
+final class ElementMessage {
+  ElementMessage._(Map<String, Object?> json)
+    : id = json['id']! as String,
+      sender = json['sender'] as String?,
+      text = json['text']! as String,
+      pictures = (json['pictures']! as List<Object?>).cast(),
+      choices = (json['choices']! as List<Object?>).cast();
+
+  final String id;
+  final String? sender;
+
+  /// Everything that can be read in it, also a preview or a poll.
+  final String text;
+
+  /// Only those that were loaded and are visible.
+  final List<Map<String, Object?>> pictures;
+
+  /// The choices of a poll in the words of a screen reader.
+  final List<String> choices;
+
+  /// The votes of each choice.
+  Map<String, int> get counts => {
+    for (final choice in choices)
+      if (RegExp(r'^Option \d+, (.*?), (?:winning option, )?(\d+) votes?$')
+              .firstMatch(choice)
+          case final match?)
+        match[1]!: int.parse(match[2]!),
+  };
+
+  @override
+  String toString() => '$sender: $text $pictures $choices';
+}
