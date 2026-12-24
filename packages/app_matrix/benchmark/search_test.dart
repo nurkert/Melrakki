@@ -84,6 +84,54 @@ void main() {
   final texts = _Texts();
   final random = Random(2);
 
+  test('very long messages', () async {
+    await loadLibrary();
+    final storage = await Storage.temporary();
+    final server = FakeServer();
+    final account = await storage.openAccount(httpClient: server);
+    addTearDown(() async {
+      await account.close();
+      storage.delete();
+    });
+    await account.signInTo(server);
+    // Just below what a server takes.
+    final long = 'some long words ' * 3500;
+    await account.receiveChat(server, [
+      for (var i = 0; i < 100; i++) text('$long needle $i'),
+    ]);
+    await storage.isIndexed(account);
+    for (final (name, search) in [
+      ('find', () => account.search.find(SearchQuery('needle'))),
+      ('findIn', () => account.search.findIn(roomId, SearchQuery('needle'))),
+    ]) {
+      final whole = <double>[];
+      final late = <double>[];
+      for (var i = 0; i < 5; i++) {
+        var isRunning = true;
+        final holding = () async {
+          final watch = Stopwatch()..start();
+          while (isRunning) {
+            watch.reset();
+            await Future<void>.delayed(const Duration(milliseconds: 2));
+            late.add(max(0, _ms(watch) - 2));
+          }
+        }();
+        final watch = Stopwatch()..start();
+        final Object found = await search();
+        whole.add(_ms(watch));
+        isRunning = false;
+        await holding;
+        expect(switch (found) {
+          SearchPage(:final hits) => hits.length,
+          (messageIds: final List<String> ids, hasMore: _) => ids.length,
+          _ => 0,
+        }, greaterThan(29));
+      }
+      _report('$name in very long messages', whole);
+      _report('  the isolate was held', late);
+    }
+  });
+
   /// The first chat has 10,000 messages in one piece.
   String chatOf(int i) => i % 10 == 0
       ? '!chat0:example.test'

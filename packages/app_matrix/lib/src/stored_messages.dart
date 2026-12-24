@@ -57,15 +57,51 @@ final class StoredMessages {
     return result;
   }
 
-  /// The stored edits of [events] by their senders, opened.
-  Future<Map<String, Event>> editsOf(
+  /// How often more edits are read, for all messages of one call.
+  static const _mostSteps = 20;
+
+  /// The stored edits of [events] by their senders, opened: enough to know what
+  /// each message says now. [unclear] are messages with so many edits that do
+  /// not count that the search for one that does was given up. What they say is
+  /// not known, so they may not be found by their old text.
+  Future<({Map<String, Event> edits, Set<String> unclear})> editsOf(
     Map<String, Event> events,
     WorkPauses pauses,
   ) async {
-    final keys = await _notes.editsOf({
+    final newest = await _notes.editsOf({
       for (final MapEntry(:key, value: event) in events.entries)
         key: event.senderId,
     });
+    final edits = await _openEdits([
+      for (final some in newest.values) ...some,
+    ], pauses);
+    final unclear = <String>{};
+    var steps = 0;
+    for (final MapEntry(key: target, value: some) in newest.entries) {
+      if (some.length < SearchNotes.editsAtOnce) continue;
+      final message = events[target]!;
+      bool counts(Event? edit) =>
+          edit != null && isEditOf(_client, (edit: edit, message: message));
+      if (some.any((key) => counts(edits[key]))) continue;
+      var last = some.last;
+      var isKnown = false;
+      while (!isKnown && steps++ < _mostSteps) {
+        final more = await _notes.editsBefore(target, message.senderId, last);
+        final opened = await _openEdits(more, pauses);
+        final found = more.where((key) => counts(opened[key])).firstOrNull;
+        if (found != null) edits[found] = opened[found]!;
+        isKnown = found != null || more.length < SearchNotes.editsAtOnce;
+        if (more.isNotEmpty) last = more.last;
+      }
+      if (!isKnown) unclear.add(target);
+    }
+    return (edits: edits, unclear: unclear);
+  }
+
+  Future<Map<String, Event>> _openEdits(
+    List<String> keys,
+    WorkPauses pauses,
+  ) async {
     final rows = await _notes.rows(keys);
     pauses.restart();
     return open({
@@ -76,13 +112,15 @@ final class StoredMessages {
 
   /// The messages that [events] and their [edits] make, by their rows. Missing
   /// are those that show nothing, such as those of ignored people. With a
-  /// [queue] a message that is being deleted shows as deleted.
+  /// [queue] a message that is being deleted shows as deleted. [withIgnored] is
+  /// for the index, which does not know who is ignored.
   Future<Map<String, Message>> show(
     Map<String, Event> events,
     Map<String, Event> edits,
     WorkPauses pauses, {
     ActionQueue? queue,
     bool withNames = false,
+    bool withIgnored = false,
   }) async {
     final byRoom = <Room, List<Event>>{};
     for (final event in events.values.followedBy(edits.values)) {
@@ -91,7 +129,8 @@ final class StoredMessages {
     final result = <String, Message>{};
     for (final MapEntry(key: room, value: list) in byRoom.entries) {
       try {
-        final index = MessageIndex(_client, room, queue)..update(list);
+        final index = MessageIndex(_client, room, queue, withIgnored)
+          ..update(list);
         if (withNames && index.unknownPeople.isNotEmpty) {
           await _client.loadMembers(room, {...index.unknownPeople});
           index

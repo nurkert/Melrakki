@@ -80,6 +80,10 @@ enum SearchReadiness {
   preparing,
   ready,
 
+  /// Something new could not be taken in, such as with a full disk. It is tried
+  /// again, and until then the newest may be missing.
+  behind,
+
   /// The search does not work now. Messages are not affected.
   unavailable,
 }

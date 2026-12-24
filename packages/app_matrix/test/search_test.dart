@@ -50,12 +50,14 @@ final class WatchedIndex implements SearchIndex {
     SearchQuery query, {
     String? place,
     String? senderId,
+    Set<String> withoutSenders = const {},
     int? before,
     required int limit,
   }) => _inner.find(
     query,
     place: place,
     senderId: senderId,
+    withoutSenders: withoutSenders,
     before: before,
     limit: limit,
   );
@@ -128,6 +130,19 @@ void main() {
       hit.text,
   ];
 
+  void ignore(List<String> people) => server.push({
+    'account_data': {
+      'events': [
+        {
+          'type': 'm.ignored_user_list',
+          'content': {
+            'ignored_users': {for (final id in people) id: <String, Object?>{}},
+          },
+        },
+      ],
+    },
+  });
+
   /// What the index itself has, without the check of each hit.
   Future<int> inIndex(String text) async =>
       (await index!.find(SearchQuery(text), limit: 1000)).length;
@@ -188,7 +203,8 @@ void main() {
         text('ok, danke'),
         text('Noch ein Vertrag?', sender: eve)
           ..['origin_server_ts'] = (first['origin_server_ts']! as int) + 1000,
-        event('m.room.message', {'msgtype': 'm.image', 'body': 'vertrag.png'}),
+        // Nothing that is shown.
+        event('m.room.message', {'msgtype': 'm.odd', 'body': 'vertrag.png'}),
         event('m.room.topic', {'topic': 'vertrag'}, stateKey: ''),
       ],
       state: [member(eve, name: 'Bob')],
@@ -211,6 +227,30 @@ void main() {
     expect(await find(''), isEmpty);
     expect(await find('" OR words:*'), isEmpty);
     expect(account!.search.status.readiness, SearchReadiness.ready);
+  });
+
+  test('attachments are found by their name and what was written', () async {
+    Map<String, Object?> file(String name, String? caption) =>
+        event('m.room.message', {
+          'msgtype': 'm.file',
+          'filename': name,
+          'body': caption ?? name,
+          'url': 'mxc://example.test/file',
+          'info': {'mimetype': 'application/pdf', 'size': 3},
+        }, sender: bob);
+    final contract = file('contract.pdf', 'the signed one');
+    await chat([contract, file('invoice.pdf', null)]);
+    await finds('contract', ['contract.pdf\nthe signed one']);
+    await finds('signed', ['contract.pdf\nthe signed one']);
+    await finds('invoice', ['invoice.pdf']);
+  });
+
+  test('very long texts are found like short ones', () async {
+    final long = '${'many other words ' * 1000}needle';
+    await chat([text(long, sender: bob), text('a needle', sender: bob)]);
+    await finds('needle', ['a needle', long.trim()]);
+    // The words are there, but not in this order.
+    expect(await find('"needle many"'), isEmpty);
   });
 
   test('page by page, and all in one chat', () async {
@@ -269,6 +309,38 @@ void main() {
       server.pushRoom(timeline: [message]);
       await finds('second', ['the second words']);
       expect(await inIndex('first'), 0);
+    });
+
+    test('many that do not count bring back no old text', () async {
+      Map<String, Object?> odd(Map<String, Object?> message) => {
+        ...edit(message['event_id'], 'odd words', sender: bob),
+        'type': 'm.sticker',
+      };
+      final message = text('oldtext', sender: bob);
+      final flooded = text('drowned', sender: bob);
+      await chat([
+        message,
+        edit(message['event_id'], 'newtext', sender: bob),
+        for (var i = 0; i < 120; i++) odd(message),
+      ]);
+      await finds('newtext', ['newtext']);
+      expect(await find('oldtext'), isEmpty);
+      await settled();
+      expect(await inIndex('oldtext'), 0);
+      // Beyond what is read, the message is left out: what it says is not
+      // known.
+      server.pushRoom(
+        timeline: [
+          flooded,
+          edit(flooded['event_id'], 'afloat', sender: bob),
+          for (var i = 0; i < 1100; i++) odd(flooded),
+          text('the end', sender: bob),
+        ],
+      );
+      await eventually(() => find('end'), ['the end']);
+      await settled();
+      expect(await inIndex('drowned'), 0);
+      expect(await find('drowned'), isEmpty);
     });
 
     test('nobody changes the words of somebody else', () async {
@@ -472,20 +544,6 @@ void main() {
         for (var i = 0; i < 40; i++) text('words of Eve', sender: eve),
       ]);
       await eventually(() => inIndex('words'), 41);
-      void ignore(List<String> people) => server.push({
-        'account_data': {
-          'events': [
-            {
-              'type': 'm.ignored_user_list',
-              'content': {
-                'ignored_users': {
-                  for (final id in people) id: <String, Object?>{},
-                },
-              },
-            },
-          ],
-        },
-      });
       ignore([eve]);
       await finds('words', ['words of Bob']);
       expect(
@@ -494,6 +552,40 @@ void main() {
       );
       ignore([]);
       await eventually(() async => (await find('words')).length, 30);
+    });
+
+    test('what an ignored person changes is found as it is now', () async {
+      final message = text('oldtext one', sender: eve);
+      await chat([text('words of Bob', sender: bob)]);
+      ignore([eve]);
+      await eventually(() => account!.ignoredPeople, {eve});
+      server
+        ..pushRoom(timeline: [message])
+        ..pushRoom(
+          timeline: [edit(message['event_id'], 'newtext two', sender: eve)],
+        )
+        ..pushRoom(timeline: [text('the end', sender: bob)]);
+      await finds('end', ['the end']);
+      await settled();
+      expect(await inIndex('oldtext'), 0);
+      expect(await inIndex('newtext'), 1);
+      expect(await find('newtext'), isEmpty);
+      ignore([]);
+      await finds('newtext', ['newtext two']);
+      expect(await find('oldtext'), isEmpty);
+    });
+
+    test('many hits of an ignored person hide nobody else', () async {
+      await chat([
+        text('an honest word', sender: bob),
+        for (var i = 0; i < 170; i++) text('word $i', sender: eve),
+      ]);
+      await eventually(() => inIndex('word'), 171);
+      ignore([eve]);
+      await eventually(() => account!.ignoredPeople, {eve});
+      final page = await account!.search.find(SearchQuery('word'));
+      expect([for (final hit in page.hits) hit.text], ['an honest word']);
+      expect(page.next, isNull);
     });
 
     test('nothing of a chat that was left', () async {
@@ -688,6 +780,32 @@ void main() {
       expect(account!.state, AccountState.online);
     });
 
+    test('a step that fails is said, and news try it again', () async {
+      await chat([text('old words', sender: bob)]);
+      await finds('words', ['old words']);
+      await settled();
+      final said = <SearchReadiness>[];
+      final listening = account!.search.statuses.listen(
+        (s) => said.add(s.readiness),
+      );
+      addTearDown(listening.cancel);
+      index!.failures.add(SearchIndexFailure.failed);
+      server.pushRoom(timeline: [text('later words', sender: bob)]);
+      await eventually(
+        () => account!.search.status.readiness,
+        SearchReadiness.behind,
+      );
+      expect(await find('words'), ['old words']);
+      server.pushRoom(timeline: [text('last words', sender: bob)]);
+      await finds('words', ['last words', 'later words', 'old words']);
+      await eventually(
+        () => account!.search.status.readiness,
+        SearchReadiness.ready,
+      );
+      expect(said.first, SearchReadiness.behind);
+      expect(said.last, SearchReadiness.ready);
+    });
+
     test('without an index the account works', () async {
       account = await storage.openAccount(
         httpClient: server,
@@ -726,6 +844,38 @@ void main() {
       await expectSameAsNew();
     });
   });
+
+  test(
+    'the next account in the same vault finds nothing of the last',
+    () async {
+      await chat([text('their words', sender: bob)]);
+      await finds('words', ['their words']);
+      await account!.signOut();
+      await close();
+      server = FakeServer()
+        ..overrides['/login'] = (call) => call.method == 'GET'
+            ? (
+                200,
+                {
+                  'flows': [
+                    {'type': 'm.login.password'},
+                  ],
+                },
+              )
+            : (
+                200,
+                {
+                  'access_token': server.validToken = 'invented-token',
+                  'user_id': '@anna:example.test',
+                  'device_id': 'ANNASDEVICE',
+                },
+              );
+      await chat([text('my words', sender: bob)]);
+      expect(account!.identity!.userId, '@anna:example.test');
+      await finds('words', ['my words']);
+      expect(await inIndex('their'), 0);
+    },
+  );
 
   test('two accounts do not find each other', () async {
     final otherServer = FakeServer();

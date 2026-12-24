@@ -183,6 +183,37 @@ void main() {
     expect(await find('two c1', place: 'a'), isEmpty);
   });
 
+  test('without some people, however many', () async {
+    await index.apply([
+      document('1', 'word one or two', sender: bob),
+      document('2', 'word two', sender: eve),
+      document('3', 'word three', sender: 'other', place: 'b'),
+      for (var i = 4; i < 1504; i++) document('$i', 'x', sender: 'person $i'),
+    ], []);
+    Future<List<String>> without(
+      Set<String> people, {
+      String text = 'word',
+      String? place,
+    }) async => [
+      for (final match in await index.find(
+        SearchQuery(text),
+        place: place,
+        withoutSenders: people,
+        limit: 5,
+      ))
+        match.item,
+    ];
+    expect(await without({eve}), ['3', '1']);
+    expect(await without({eve, 'other'}), ['1']);
+    expect(await without({eve}, place: 'a'), ['1']);
+    expect(await without({eve}, text: 'mueller'), isEmpty);
+    expect(await without({'unknown " OR'}), ['3', '2', '1']);
+    expect(await without({eve, for (var i = 4; i < 1504; i++) 'person $i'}), [
+      '3',
+      '1',
+    ]);
+  });
+
   test('replaces and removes, all or nothing', () async {
     await index.apply([document('1', 'before'), document('2', 'stays')], []);
     final [match] = await index.find(SearchQuery('before'), limit: 1);

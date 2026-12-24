@@ -25,6 +25,9 @@ final class SearchFeed {
   static final _pause = Duration(
     milliseconds: Platform.isIOS || Platform.isAndroid ? 20 : 4,
   );
+
+  /// Something new shortens the wait after a failure to this.
+  static const _shortestRetry = Duration(seconds: 2);
   static const _firstRetry = Duration(seconds: 30);
   static const _longestRetry = Duration(minutes: 10);
 
@@ -49,7 +52,7 @@ final class SearchFeed {
   /// Something was stored.
   void wake() {
     _hasNews = true;
-    if (_failures == 0) _wakeUp?.call();
+    _wakeUp?.call();
   }
 
   /// A search has found the index damaged.
@@ -76,15 +79,17 @@ final class SearchFeed {
           _isDamaged = false;
           throw const SearchIndexException(SearchIndexFailure.damaged);
         }
+        _hasNews = false;
         if (!hasBegun) {
           await _begin(mustClear: mustClear);
           hasBegun = true;
           mustClear = false;
         }
-        _hasNews = false;
         if (!await _slice()) {
           _tell(SearchReadiness.ready);
           rest = null;
+        } else if (_failures > 0) {
+          _tell(SearchReadiness.preparing);
         }
         _failures = 0;
       } on SearchIndexException catch (e) {
@@ -106,7 +111,10 @@ final class SearchFeed {
     }
   }
 
+  /// Says it, because what is found is not all there is, and tells how long to
+  /// wait.
   Duration _afterFailure() {
+    _tell(SearchReadiness.behind);
     final wait = _firstRetry * (1 << min(_failures++, 5));
     return wait < _longestRetry ? wait : _longestRetry;
   }
@@ -120,13 +128,20 @@ final class SearchFeed {
     }
 
     final timer = time == null ? null : Timer(time, end);
-    // Between two steps there is nothing to hurry for.
+    final watch = Stopwatch()..start();
+    Timer? soon;
     _wakeUp = () {
-      if (time != _pause || _isStopped) end();
+      if (_isStopped || _isDamaged || time == null) return end();
+      // Between two steps there is nothing to hurry for.
+      if (time == _pause) return;
+      soon ??= Timer(_shortestRetry - watch.elapsed, end);
     };
+    // It came while the step was being done.
+    if (_hasNews) _wakeUp!();
     await done.future;
     _wakeUp = null;
     timer?.cancel();
+    soon?.cancel();
   }
 
   void _tell(SearchReadiness readiness) {
@@ -253,13 +268,25 @@ final class SearchFeed {
       for (final key in targets)
         if (events[key] case final event? when _isFindable(event)) key: event,
     };
-    final editEvents = await _messages.editsOf(present, pauses);
+    final (edits: editEvents, :unclear) = await _messages.editsOf(
+      present,
+      pauses,
+    );
     final edited = {for (final edit in editEvents.values) ?editedRow(edit)};
     final messages = await _messages.show(
       {for (final key in edited) key: ?present[key]},
       editEvents,
       pauses,
+      withIgnored: true,
     );
+    // Better not found than by words that somebody has replaced. They are
+    // looked at again with their next change and after the next start.
+    unclear.addAll([
+      for (final key in edited)
+        if (present[key] case final event?
+            when messages[key] == null && contentOf(_client, event) != null)
+          key,
+    ]);
 
     final put = <SearchDocument>[];
     final removed = <SearchItem>[];
@@ -267,7 +294,7 @@ final class SearchFeed {
       final parts = partsOfKey(key);
       if (parts == null) continue;
       final event = present[key];
-      final content = event == null
+      final content = event == null || unclear.contains(key)
           ? null
           : messages[key]?.content ?? contentOf(_client, event);
       final text = content == null ? null : searchTextOf(content);
@@ -294,6 +321,7 @@ final class SearchFeed {
       hidden: [
         for (final MapEntry(:key, :value) in messages.entries)
           if (value.edit?.hidesNewer ?? false) key,
+        ...unclear,
       ],
     );
   }

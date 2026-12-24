@@ -326,6 +326,10 @@ List<SearchWord> wordsOf(String text) {
 /// Makes texts equal that people take for the same word: capitals, accents,
 /// wide and narrow forms.
 abstract final class SearchText {
+  /// Longer texts are looked at in a helper isolate, because folding one takes
+  /// too long between two frames.
+  static const long = 4000;
+
   /// More than any honest message needs for the ends of its words.
   static const _maxParts = 100000;
 

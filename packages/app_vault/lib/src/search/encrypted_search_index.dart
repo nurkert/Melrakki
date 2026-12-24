@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:app_core/app_core.dart';
@@ -7,8 +8,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../database/encrypted_database.dart';
 
-/// A [SearchIndex] in an encrypted file of its own: one for each account, so
-/// that nothing of another one can be found.
+/// A [SearchIndex] in an encrypted file of its own. Whoever opens it gives
+/// each account another file, or empties it between two.
 ///
 /// Texts are stored only as folded words. The table for them is part of SQLite
 /// (FTS5).
@@ -24,9 +25,6 @@ final class EncryptedSearchIndex implements SearchIndex {
 
   /// As much as a statement for the database takes at once.
   static const _step = 20;
-
-  /// Longer texts are folded in a helper isolate.
-  static const _longText = 4000;
 
   final Future<Database> Function() _replace;
   late Database _db;
@@ -113,7 +111,7 @@ final class EncryptedSearchIndex implements SearchIndex {
         final texts = <({String words, String parts})>[];
         final pauses = WorkPauses();
         for (final SearchDocument(:text) in put) {
-          if (text.length > _longText) {
+          if (text.length > SearchText.long) {
             texts.add(await _indexAside(text));
             pauses.restart();
           } else {
@@ -336,6 +334,7 @@ final class EncryptedSearchIndex implements SearchIndex {
     SearchQuery query, {
     String? place,
     String? senderId,
+    Set<String> withoutSenders = const {},
     int? before,
     required int limit,
   }) => _guarded(() async {
@@ -352,13 +351,27 @@ final class EncryptedSearchIndex implements SearchIndex {
       if (rows.isEmpty) return const [];
       scope.add(' AND scope : "$letter${rows.single['id']}"');
     }
+    final without = withoutSenders.isEmpty
+        ? const <Map<String, Object?>>[]
+        : await _db.query(
+            'places',
+            columns: ['id'],
+            where: 'place IN (SELECT value FROM json_each(?))',
+            whereArgs: [
+              jsonEncode([...withoutSenders]),
+            ],
+          );
+    // One list of words, however many they are.
+    final ignored = without.isEmpty
+        ? ''
+        : ' NOT scope : (${[for (final row in without) '"s${row['id']}"'].join(' OR ')})';
     final rows = await _db.rawQuery(
       'SELECT items.id, places.place, items.item FROM texts '
       'CROSS JOIN items ON items.id = texts.rowid '
       'CROSS JOIN places ON places.id = items.place '
       'WHERE texts MATCH ? ${before == null ? '' : 'AND texts.rowid < ? '}'
       'ORDER BY texts.rowid DESC LIMIT ?',
-      ['(${query.expression})${scope.join()}', ?before, limit],
+      ['((${query.expression})${scope.join()})$ignored', ?before, limit],
     );
     return [
       for (final row in rows)

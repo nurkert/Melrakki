@@ -66,11 +66,12 @@ abstract interface class SearchIndex {
   Future<bool> removeSome(String place);
 
   /// The newest first, at most [limit], and only those before the position
-  /// [before].
+  /// [before]. Nothing of [withoutSenders].
   Future<List<SearchMatch>> find(
     SearchQuery query, {
     String? place,
     String? senderId,
+    Set<String> withoutSenders = const {},
     int? before,
     required int limit,
   });

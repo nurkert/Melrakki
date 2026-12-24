@@ -213,23 +213,48 @@ final class SearchNotes {
     };
   }
 
-  /// The newest edits of each message by its own sender, given with it. Any
-  /// number of them can be written.
-  Future<List<String>> editsOf(Map<String, String> senders) async {
-    if (senders.isEmpty) return const [];
+  /// How many edits of a message are read at once. Any number can be written.
+  static const editsAtOnce = 50;
+
+  /// The newest edits of each message by its own sender, given with it. By the
+  /// message, the newest first.
+  Future<Map<String, List<String>>> editsOf(Map<String, String> senders) async {
+    if (senders.isEmpty) return const {};
     final rows = await _db.rawQuery(
       'WITH wanted(target, sender) AS '
       '(VALUES ${List.filled(senders.length, '(?, ?)').join(', ')}) '
-      'SELECT edit FROM wanted CROSS JOIN search_edits USING (target, sender) '
+      'SELECT target, edit FROM wanted '
+      'CROSS JOIN search_edits USING (target, sender) '
       'WHERE edit IN (SELECT edit FROM search_edits AS newest '
       'WHERE newest.target = wanted.target '
-      'AND newest.sender = wanted.sender ORDER BY time DESC LIMIT 50)',
+      'AND newest.sender = wanted.sender ORDER BY time DESC, edit DESC '
+      'LIMIT $editsAtOnce) ORDER BY time DESC, edit DESC',
       [
         for (final MapEntry(:key, :value) in senders.entries) ...[key, value],
       ],
     );
-    return [for (final row in rows) row['edit']! as String];
+    final result = <String, List<String>>{};
+    for (final row in rows) {
+      (result[row['target']! as String] ??= []).add(row['edit']! as String);
+    }
+    return result;
   }
+
+  /// The next ones of [target] by [sender] before the edit [last].
+  Future<List<String>> editsBefore(
+    String target,
+    String sender,
+    String last,
+  ) async => [
+    for (final row in await _db.rawQuery(
+      'SELECT edit FROM search_edits WHERE target = ?1 AND sender = ?2 '
+      'AND (time, edit) < '
+      '(SELECT time, edit FROM search_edits WHERE edit = ?3) '
+      'ORDER BY time DESC, edit DESC LIMIT $editsAtOnce',
+      [target, sender, last],
+    ))
+      row['edit']! as String,
+  ];
 
   /// Rows without a key, with the ID of its session.
   Future<void> addLocked(Map<String, String> sessions) async {

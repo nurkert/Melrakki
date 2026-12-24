@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:isolate';
 
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
@@ -130,13 +131,14 @@ final class MatrixSearch implements MessageSearch {
     if (query.isEmpty || limit <= 0) return SearchPage(const []);
     final hits = <SearchHit>[];
     var before = after?.position;
-    // Not endlessly, if somebody who is ignored now has written very much.
+    // Not endlessly, if very much of the index is wrong by now.
     for (var round = 0; round < 5 && hits.length < limit; round++) {
       final wanted = limit - hits.length;
       final matches = await session.index.find(
         query,
         place: chatId,
         senderId: senderId,
+        withoutSenders: {...session.client.ignored},
         before: before,
         limit: wanted,
       );
@@ -152,7 +154,12 @@ final class MatrixSearch implements MessageSearch {
       _with((messageIds: const [], hasMore: false), (session) async {
         final matches = query.isEmpty
             ? const <SearchMatch>[]
-            : await session.index.find(query, place: chatId, limit: _most + 1);
+            : await session.index.find(
+                query,
+                place: chatId,
+                withoutSenders: {...session.client.ignored},
+                limit: _most + 1,
+              );
         final ids = <String>[];
         const step = 100;
         for (var i = 0; i < matches.length && i < _most; i += step) {
@@ -167,8 +174,42 @@ final class MatrixSearch implements MessageSearch {
         );
       });
 
+  /// Which of [texts] match. Anybody can write very long ones, so those are
+  /// looked at in a helper isolate.
+  static Future<Set<String>> _matching(
+    SearchQuery query,
+    Map<String, String> texts,
+    WorkPauses pauses,
+  ) async {
+    final result = <String>{};
+    final long = <String, String>{};
+    for (final MapEntry(:key, value: text) in texts.entries) {
+      if (text.length > SearchText.long) {
+        long[key] = text;
+        continue;
+      }
+      if (query.matches(text)) result.add(key);
+      await pauses.pause();
+    }
+    if (long.isEmpty) return result;
+    result.addAll(await _matchingAside(query, long));
+    pauses.restart();
+    return result;
+  }
+
+  /// On its own, because the closure takes everything around it along.
+  static Future<List<String>> _matchingAside(
+    SearchQuery query,
+    Map<String, String> texts,
+  ) => Isolate.run(
+    () => [
+      for (final MapEntry(:key, value: text) in texts.entries)
+        if (query.matches(text)) key,
+    ],
+  );
+
   /// The messages of [matches] as they are now. The index can be a moment
-  /// behind, and knows nothing of people who are ignored.
+  /// behind.
   Future<List<SearchHit>> _read(
     _Session session,
     SearchQuery query,
@@ -190,20 +231,28 @@ final class MatrixSearch implements MessageSearch {
       await pauses.pause();
     }
     final events = await stored.open(parsed, pauses);
-    final edits = await stored.editsOf(events, pauses);
+    final (:edits, :unclear) = await stored.editsOf(events, pauses);
     final messages = await stored.show(
-      events,
+      {
+        for (final MapEntry(:key, :value) in events.entries)
+          if (!unclear.contains(key)) key: value,
+      },
       edits,
       pauses,
       queue: queue,
       withNames: true,
     );
+    final texts = {
+      for (final MapEntry(:key, value: message) in messages.entries)
+        key: ?searchTextOf(message.content),
+    };
+    final matching = await _matching(query, texts, pauses);
     final hits = <SearchHit>[];
     final wrong = <String>[];
     for (final key in keys) {
       final message = messages[key];
-      final text = message == null ? null : searchTextOf(message.content);
-      if (text == null || !query.matches(text)) {
+      final text = texts[key];
+      if (text == null || !matching.contains(key)) {
         final sender = events[key]?.senderId;
         if (!client.ignored.contains(sender)) wrong.add(key);
         continue;
