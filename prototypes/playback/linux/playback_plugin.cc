@@ -6,6 +6,7 @@
 #include <gst/gst.h>
 #include <gst/video/video.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -100,12 +101,34 @@ struct Player : std::enable_shared_from_this<Player> {
   std::vector<uint8_t> piece;
   int turn = 0;
   bool asked = false;
+  // GStreamer may read the file inside a seek or a change of state, and the
+  // bytes come from the main thread. Every such call therefore runs on this
+  // one thread, in order; on the main thread it would wait for itself.
+  GThreadPool* worker = nullptr;
   double rate = 1;
-  bool ready = false, wants_play = false;
+  bool ready = false, closed = false;
   int frames = 0;
   guint watch = 0;
 
+  struct Job {
+    std::shared_ptr<Player> player;
+    std::function<void()> task;
+  };
+
+  void work(std::function<void()> task) {
+    auto* job = new Job{shared_from_this(), std::move(task)};
+    g_thread_pool_push(worker, job, nullptr);
+  }
+
+  static void run_job(gpointer data, gpointer) {
+    auto* job = static_cast<Job*>(data);
+    job->task();
+    // The last reference has to go on the main thread.
+    on_main([job] { delete job; });
+  }
+
   void send(const char* method, std::map<std::string, int64_t> values = {}) {
+    if (closed) return;
     g_autoptr(FlValue) arguments = fl_value_new_map();
     fl_value_set_string_take(arguments, "id", fl_value_new_int(id));
     for (auto& [key, value] : values)
@@ -234,7 +257,7 @@ struct Player : std::enable_shared_from_this<Player> {
     std::weak_ptr<Player> weak = weak_from_this();
     on_main([weak] {
       auto self = weak.lock();
-      if (!self || !self->playbin) return;
+      if (!self || self->closed) return;
       fl_texture_registrar_mark_texture_frame_available(textures, FL_TEXTURE(self->texture));
       if (++self->frames == 1 || self->frames % 30 == 0)
         self->send("frame", {{"count", self->frames}});
@@ -246,6 +269,7 @@ struct Player : std::enable_shared_from_this<Player> {
     texture = PLAYBACK_TEXTURE(g_object_new(playback_texture_get_type(), nullptr));
     fl_texture_registrar_register_texture(textures, FL_TEXTURE(texture));
     playbin = gst_element_factory_make("playbin3", nullptr);
+    worker = g_thread_pool_new(run_job, nullptr, 1, FALSE, nullptr);
 
     GstElement* video = gst_element_factory_make("appsink", nullptr);
     g_autoptr(GstCaps) caps = gst_caps_from_string("video/x-raw,format=RGBA");
@@ -298,8 +322,14 @@ struct Player : std::enable_shared_from_this<Player> {
           return static_cast<Player*>(self)->message(message);
         },
         this);
-    if (gst_element_set_state(playbin, GST_STATE_PAUSED) == GST_STATE_CHANGE_FAILURE)
-      send("failed");
+    set_state(GST_STATE_PAUSED);
+  }
+
+  void set_state(GstState state) {
+    work([this, state] {
+      if (gst_element_set_state(playbin, state) == GST_STATE_CHANGE_FAILURE)
+        on_main([self = shared_from_this()] { self->send("failed"); });
+    });
   }
 
   gboolean message(GstMessage* message) {
@@ -313,13 +343,21 @@ struct Player : std::enable_shared_from_this<Player> {
       case GST_MESSAGE_ASYNC_DONE:
         if (!ready) {
           ready = true;
-          gint64 duration = 0;
-          gst_element_query_duration(playbin, GST_FORMAT_TIME, &duration);
-          std::lock_guard<std::mutex> guard(*texture->lock);
-          send("ready", {{"ms", duration / GST_MSECOND},
-                         {"width", texture->width},
-                         {"height", texture->height}});
-          if (rate != 1) apply(-1);
+          work([this] {
+            gint64 duration = 0;
+            gst_element_query_duration(playbin, GST_FORMAT_TIME, &duration);
+            on_main([self = shared_from_this(), duration] {
+              int64_t width, height;
+              {
+                std::lock_guard<std::mutex> guard(*self->texture->lock);
+                width = self->texture->width;
+                height = self->texture->height;
+              }
+              self->send("ready",
+                         {{"ms", duration / GST_MSECOND}, {"width", width}, {"height", height}});
+            });
+            if (rate != 1) apply(-1);
+          });
         }
         break;
       default:
@@ -342,17 +380,27 @@ struct Player : std::enable_shared_from_this<Player> {
                      GST_SEEK_TYPE_SET, milliseconds * GST_MSECOND, GST_SEEK_TYPE_NONE, 0);
   }
 
+  // On the main thread. The pictures and callbacks stay valid until GStreamer
+  // has stopped, because the job holds the player.
   void close() {
-    if (!playbin) return;
-    g_source_remove(watch);
-    gst_element_set_state(playbin, GST_STATE_NULL);
+    if (watch) g_source_remove(watch);
+    watch = 0;
+    closed = true;
+    {
+      // Ends a read that nobody answers any more.
+      std::lock_guard<std::mutex> guard(lock);
+      if (source) gst_app_src_end_of_stream(GST_APP_SRC(source));
+    }
+    work([this] { gst_element_set_state(playbin, GST_STATE_NULL); });
+  }
+
+  ~Player() {
     gst_clear_object(&source);
     gst_clear_object(&playbin);
+    g_thread_pool_free(worker, FALSE, FALSE);
     fl_texture_registrar_unregister_texture(textures, FL_TEXTURE(texture));
     g_clear_object(&texture);
   }
-
-  ~Player() { close(); }
 };
 
 std::map<int64_t, std::shared_ptr<Player>> players;
@@ -372,17 +420,31 @@ void on_call(FlMethodChannel*, FlMethodCall* call, gpointer) {
   } else if (auto found = players.find(id); found != players.end()) {
     Player& player = *found->second;
     if (method == "play") {
-      gst_element_set_state(player.playbin, GST_STATE_PLAYING);
+      player.set_state(GST_STATE_PLAYING);
     } else if (method == "pause") {
-      gst_element_set_state(player.playbin, GST_STATE_PAUSED);
+      player.set_state(GST_STATE_PAUSED);
     } else if (method == "rate") {
-      player.rate = fl_value_get_float(fl_value_lookup_string(arguments, "rate"));
-      if (player.ready) player.apply(-1);
-    } else if (method == "seek") {
-      player.apply(number(arguments, "ms"));
-    } else if (method == "position") {
-      result = fl_value_new_int(player.position());
+      double rate = fl_value_get_float(fl_value_lookup_string(arguments, "rate"));
+      bool ready = player.ready;
+      player.work([&player, rate, ready] {
+        player.rate = rate;
+        if (ready) player.apply(-1);
+      });
+    } else if (method == "seek" || method == "position") {
+      int64_t to = method == "seek" ? number(arguments, "ms") : -1;
+      g_object_ref(call);
+      player.work([&player, call, to] {
+        if (to >= 0) player.apply(to);
+        int64_t now = player.position();
+        on_main([call, now] {
+          g_autoptr(FlValue) result = fl_value_new_int(now);
+          fl_method_call_respond_success(call, result, nullptr);
+          g_object_unref(call);
+        });
+      });
+      return;
     } else if (method == "close") {
+      player.close();
       players.erase(found);
     }
   }

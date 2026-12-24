@@ -62,11 +62,15 @@ public final class PlaybackPlugin: NSObject, FlutterPlugin {
 /// One AVPlayer. Everything here runs on the main thread, apart from
 /// `copyPixelBuffer`, which Flutter calls on its raster thread.
 private final class Player: NSObject, FlutterTexture, AVAssetResourceLoaderDelegate {
-  /// Asked for at a time, so a long video never lies in memory as a whole.
-  private static let chunk = 256 * 1024
+  /// Answered at a time, so a long video never lies in memory as a whole. With
+  /// pieces of 256 KB, AVFoundation lost the second one in about one of 600
+  /// starts and asked again only after nine seconds, or never. Sound therefore
+  /// has to fit into one piece.
+  private static let chunk = 4 * 1024 * 1024
   private static let types = [
     "audio/ogg": "org.xiph.ogg-audio", "audio/mp4": "com.apple.m4a-audio",
     "audio/aac": "public.aac-audio", "audio/mpeg": "public.mp3",
+    "audio/wav": "com.microsoft.waveform-audio", "audio/x-caf": "com.apple.coreaudio-format",
     "video/mp4": "public.mpeg-4", "video/quicktime": "com.apple.quicktime-movie",
     "video/webm": "org.webmproject.webm",
   ]

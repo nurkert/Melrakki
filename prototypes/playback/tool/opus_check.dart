@@ -38,6 +38,7 @@ Future<void> main(List<String> arguments) async {
     print('read back: ${samples.length / 2 / 48000} s');
   }
   final voice = File(voicePath).readAsBytesSync();
+  File('$out.wav').writeAsBytesSync(wav(OpusLibrary(path).decode(voice)));
   final times = <int>[];
   for (var i = 0; i < 9; i++) {
     final watch = Stopwatch()..start();
