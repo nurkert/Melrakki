@@ -42,6 +42,7 @@ class AppBubble extends StatefulWidget {
     this.links = const [],
     this.found = const [],
     this.isFocused = false,
+    this.isCurrentHit = false,
     this.tools = const [],
     this.onMenu,
     this.menuHint,
@@ -90,6 +91,10 @@ class AppBubble extends StatefulWidget {
 
   /// Whether the keyboard is at this message.
   final bool isFocused;
+
+  /// The one of the found messages that somebody is at. It has the same ring:
+  /// the keyboard is in the field of the search meanwhile.
+  final bool isCurrentHit;
 
   /// Beside the message while a mouse is at it. The menu has the same.
   final List<Widget> tools;
@@ -189,7 +194,7 @@ class _AppBubbleState extends State<AppBubble> {
     Widget bubble = Padding(
       padding: EdgeInsets.symmetric(vertical: AppBubble.reach),
       child: AppFocusRing(
-        isVisible: widget.isFocused,
+        isVisible: widget.isFocused || widget.isCurrentHit,
         radius: AppRadii.xl,
         child: AnimatedOpacity(
           key: _look,
@@ -241,6 +246,7 @@ class _AppBubbleState extends State<AppBubble> {
       excludeSemantics: true,
       focusable: true,
       focused: widget.isFocused,
+      selected: widget.isCurrentHit ? true : null,
       onTap: onMenu == null ? null : () => onMenu(place),
       onTapHint: widget.menuHint,
       customSemanticsActions: {

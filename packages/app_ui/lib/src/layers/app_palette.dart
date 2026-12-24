@@ -25,6 +25,7 @@ final class AppPaletteEntry<T> {
     this.text,
     this.note,
     this.shortcut = const [],
+    this.isWayOn = false,
     required this.label,
   });
 
@@ -38,9 +39,14 @@ final class AppPaletteEntry<T> {
   /// Below the title, never cut: what tells it from another one.
   final String? text;
 
-  /// A quiet word at the end, such as where it belongs.
+  /// A quiet word at the end, such as where it belongs. On one line, and cut
+  /// before the title loses its room.
   final String? note;
   final List<String> shortcut;
+
+  /// Not something that was found, but where else somebody can look. It is
+  /// there for every text.
+  final bool isWayOn;
 
   /// All of it in words. Read aloud.
   final String label;
@@ -52,10 +58,9 @@ typedef AppPaletteTexts = ({
   String title,
   String field,
   String close,
-  String nothing,
 
-  /// How many entries there are. Read aloud.
-  String Function(int count) count,
+  /// Also read aloud if there are only ways on.
+  String nothing,
 
   /// The label of an entry and its place in the list. Read aloud.
   String Function(String label, int place, int count) place,
@@ -85,7 +90,7 @@ class _AppPaletteState<T> extends State<AppPalette<T>> {
   late List<AppPaletteEntry<T>> _entries = widget.entriesFor('');
   String _shownFor = '';
   int _at = 0;
-  Timer? _counting;
+  Timer? _saying;
 
   @override
   void initState() {
@@ -106,7 +111,7 @@ class _AppPaletteState<T> extends State<AppPalette<T>> {
 
   @override
   void dispose() {
-    _counting?.cancel();
+    _saying?.cancel();
     _text.dispose();
     _scroll.dispose();
     super.dispose();
@@ -120,16 +125,21 @@ class _AppPaletteState<T> extends State<AppPalette<T>> {
       _entries = widget.entriesFor(_shownFor);
       _at = 0;
     });
-    // Once somebody stops typing.
-    _counting?.cancel();
-    _counting = Timer(AppDurations.hint, () {
+    // Once somebody stops typing: what Enter would take.
+    _saying?.cancel();
+    _saying = Timer(AppDurations.hint, () {
       _say(
-        _entries.isEmpty
-            ? widget.texts.nothing
-            : widget.texts.count(_entries.length),
+        [
+          if (_entries.every((e) => e.isWayOn)) widget.texts.nothing,
+          if (_entries.isNotEmpty) _place,
+        ].join(' '),
       );
     });
   }
+
+  /// The marked entry in words.
+  String get _place =>
+      widget.texts.place(_entries[_at].label, _at + 1, _entries.length);
 
   void _say(String text) => unawaited(
     SemanticsService.sendAnnouncement(
@@ -144,8 +154,8 @@ class _AppPaletteState<T> extends State<AppPalette<T>> {
     setState(() => _at = at);
     if (!isByKey) return;
     // The keyboard stays in the field, so nothing else reads the entry.
-    _counting?.cancel();
-    _say(widget.texts.place(_entries[at].label, at + 1, _entries.length));
+    _saying?.cancel();
+    _say(_place);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final row = _marked.currentContext?.findRenderObject();
       if (!mounted || row == null || !_scroll.hasClients) return;
@@ -338,29 +348,39 @@ class _Row extends StatelessWidget {
           color: isMarked || state.pressed ? colors.tint : null,
           borderRadius: theme.radius(AppRadii.m),
         ),
-        child: Row(
-          children: [
-            SizedBox(width: 30, child: Center(child: entry.leading)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(entry.title, style: theme.text(AppTextSizes.body)),
-                  if (entry.text != null) Text(entry.text!, style: quiet),
-                ],
+        child: LayoutBuilder(
+          builder: (context, space) => Row(
+            children: [
+              SizedBox(width: 30, child: Center(child: entry.leading)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(entry.title, style: theme.text(AppTextSizes.body)),
+                    if (entry.text != null) Text(entry.text!, style: quiet),
+                  ],
+                ),
               ),
-            ),
-            if (entry.note != null) ...[
-              const SizedBox(width: 12),
-              Text(entry.note!, style: quiet),
+              if (entry.note != null) ...[
+                const SizedBox(width: 12),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: space.maxWidth * 0.4),
+                  child: Text(
+                    entry.note!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: quiet,
+                  ),
+                ),
+              ],
+              if (showsKeys && entry.shortcut.isNotEmpty) ...[
+                const SizedBox(width: 12),
+                AppKeyCaps(entry.shortcut),
+              ],
             ],
-            if (showsKeys && entry.shortcut.isNotEmpty) ...[
-              const SizedBox(width: 12),
-              AppKeyCaps(entry.shortcut),
-            ],
-          ],
+          ),
         ),
       ),
     );
