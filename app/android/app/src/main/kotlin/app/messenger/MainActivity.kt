@@ -13,6 +13,7 @@ class MainActivity : FlutterActivity() {
     private var links: MethodChannel? = null
     private var waiting: String? = null
     private var isHeard = false
+    private val notices by lazy { SystemNotices(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -26,6 +27,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        notices.connect(flutterEngine.dartExecutor.binaryMessenger)
         isHeard = false
         links = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app/links").also {
             it.setMethodCallHandler { call, result ->
@@ -45,7 +47,13 @@ class MainActivity : FlutterActivity() {
         open(intent)
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        notices.onAnswer(requestCode)
+    }
+
     private fun open(intent: Intent?) {
+        notices.open(intent)
         val link = intent?.data ?: return
         if (intent.action != Intent.ACTION_VIEW || link.scheme?.lowercase() != "matrix") return
         if (isHeard) links?.invokeMethod("open", link.toString()) else waiting = link.toString()

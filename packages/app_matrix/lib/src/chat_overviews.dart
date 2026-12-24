@@ -6,6 +6,8 @@ import 'action_queue.dart';
 import 'matrix_client.dart';
 import 'message_index.dart';
 
+/// Null [counts] if there can be older ones than the [unread] messages.
+typedef _Overview = ({Message? last, List<Message> unread, _Counts? counts});
 typedef _Counts = ({int messages, int mentions});
 
 /// What the chat list shows of each chat besides its name.
@@ -21,7 +23,7 @@ final class ChatOverviews {
 
   final MatrixClient _client;
   final ActionQueue _queue;
-  final _overviews = <String, ({Message? last, _Counts? counts})>{};
+  final _overviews = <String, _Overview>{};
 
   /// What the server counted when a chat was looked at. A sync changes its
   /// numbers a moment before its messages are looked at, and the list must not
@@ -44,9 +46,16 @@ final class ChatOverviews {
         events = await _client.store.getEventList(room, limit: _maxEvents);
       });
       final index = MessageIndex(_client, room, _queue)..update(events);
+      final (:messages, :isAll) = index.unread;
       _overviews[room.id] = (
         last: index.messages.firstOrNull,
-        counts: index.countUnread(),
+        unread: messages,
+        counts: isAll
+            ? (
+                messages: messages.length,
+                mentions: messages.where((m) => m.mentionsMe).length,
+              )
+            : null,
       );
       _server[room.id] = server;
     }
@@ -70,6 +79,10 @@ final class ChatOverviews {
     return _overviews[room.id]?.last ??
         (needsOthers(last) && !last.redacted ? null : messageOf(_client, last));
   }
+
+  /// Those of others among the newest events, newest first.
+  List<Message> unreadMessages(Room room) =>
+      _overviews[room.id]?.unread ?? const [];
 
   int unread(Room room) {
     final counted = _overviews[room.id]?.counts?.messages;

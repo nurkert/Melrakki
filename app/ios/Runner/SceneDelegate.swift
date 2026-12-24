@@ -12,6 +12,7 @@ class SceneDelegate: FlutterSceneDelegate {
     if let controller = window?.rootViewController as? FlutterViewController {
       controls = WindowControls(controller)
       SystemLinks.shared.connect(controller.binaryMessenger)
+      SystemNotices.shared.connect(controller.binaryMessenger)
     }
     connectionOptions.urlContexts.first.map { SystemLinks.shared.open($0.url) }
   }

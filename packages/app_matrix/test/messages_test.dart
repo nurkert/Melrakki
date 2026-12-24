@@ -248,16 +248,17 @@ void main() {
     final timeline = await chat();
     refuseMessages();
     await timeline.send('one');
-    await timeline.send('two');
+    await timeline.send('number two');
     final one = await timeline.message('one', Delivery.failed);
-    final two = await timeline.message('two', Delivery.failed);
+    final two = await timeline.message('number two', Delivery.failed);
     server.overrides.clear();
     await timeline.retry(one.id);
     await timeline.message('one', Delivery.sent);
     await timeline.cancel(two.id);
     expect(timeline.state.messages.map((m) => m.id), isNot(contains(two.id)));
     await close();
-    expect(await storage.dump(), isNot(contains('two')));
+    // The space keeps it apart from the random letters of the keys.
+    expect(await storage.dump(), isNot(contains('number two')));
   });
 
   test('offline a message waits and goes out by itself', () async {
