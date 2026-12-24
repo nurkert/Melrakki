@@ -40,6 +40,7 @@ class AppBubble extends StatefulWidget {
     this.reactions,
     this.footer,
     this.links = const [],
+    this.found = const [],
     this.isFocused = false,
     this.tools = const [],
     this.onMenu,
@@ -83,6 +84,9 @@ class AppBubble extends StatefulWidget {
 
   /// In the order of the text, without overlaps.
   final List<AppBubbleLink> links;
+
+  /// What a search found in the text, in its order, without overlaps.
+  final List<TextRange> found;
 
   /// Whether the keyboard is at this message.
   final bool isFocused;
@@ -371,21 +375,29 @@ class _AppBubbleLookState extends State<AppBubbleLook> {
     super.dispose();
   }
 
-  TextSpan _text(TextStyle small) {
-    final AppBubble(:text, :links, :mark, :onMark) = widget.bubble;
+  TextSpan _text(TextStyle small, TextStyle foundStyle) {
+    final AppBubble(:text, :links, :found, :mark, :onMark) = widget.bubble;
     var end = 0;
+    // What was found can begin inside a link and end behind it.
+    List<InlineSpan> piece(int from, int to, [TapGestureRecognizer? tap]) => [
+      for (final (start, stop, isFound) in splitAt(found, from, to))
+        TextSpan(
+          text: text.substring(start, stop),
+          style: isFound ? foundStyle : null,
+          mouseCursor: tap == null ? null : SystemMouseCursors.click,
+          recognizer: tap,
+        ),
+    ];
     return TextSpan(
       children: [
         for (final (i, link) in links.indexed) ...[
-          TextSpan(text: text.substring(end, link.start)),
+          ...piece(end, link.start),
           TextSpan(
-            text: text.substring(link.start, end = link.end),
             style: const TextStyle(decoration: TextDecoration.underline),
-            mouseCursor: SystemMouseCursors.click,
-            recognizer: _taps[i],
+            children: piece(link.start, end = link.end, _taps[i]),
           ),
         ],
-        TextSpan(text: text.substring(end)),
+        ...piece(end, text.length),
         if (mark != null)
           TextSpan(
             text: '  $mark',
@@ -415,7 +427,7 @@ class _AppBubbleLookState extends State<AppBubbleLook> {
       color: isMine ? color.withValues(alpha: 0.72) : colors.textMuted,
     );
     final text = Text.rich(
-      _text(small),
+      _text(small, foundTextStyle(theme)),
       style: theme.text(AppTextSizes.body, color: color),
     );
     return Container(
@@ -453,6 +465,35 @@ class _AppBubbleLookState extends State<AppBubbleLook> {
             ),
     );
   }
+}
+
+/// How a text looks where a search found something: bold on a ground of its
+/// own, so that the colour is not the only sign.
+TextStyle foundTextStyle(AppThemeData theme) => TextStyle(
+  fontWeight: FontWeight.w700,
+  color: theme.colors.markText,
+  backgroundColor: theme.colors.mark,
+);
+
+/// Cuts the part of a text between [from] and [to] where one of the [ranges]
+/// begins or ends, and says which pieces lie in one.
+List<(int start, int end, bool isInside)> splitAt(
+  List<TextRange> ranges,
+  int from,
+  int to,
+) {
+  final pieces = <(int, int, bool)>[];
+  var at = from;
+  for (final range in ranges) {
+    final start = range.start.clamp(at, to);
+    final end = range.end.clamp(at, to);
+    if (end <= start) continue;
+    if (start > at) pieces.add((at, start, false));
+    pieces.add((start, end, true));
+    at = end;
+  }
+  if (at < to) pieces.add((at, to, false));
+  return pieces;
 }
 
 /// The message that another one answers, small above its text.

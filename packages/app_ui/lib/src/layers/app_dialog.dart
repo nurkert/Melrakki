@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/gestures.dart';
@@ -150,11 +151,24 @@ final class AppDialogPage {
     required this.title,
     required this.child,
     this.actions = const [],
-  });
+    this.head,
+    this.hasTitle = true,
+    this.isList = false,
+  }) : assert(hasTitle || head != null);
 
   final LocalKey key;
   final String title;
   final Widget child;
+
+  /// Below the title. Stays while [child] scrolls.
+  final Widget? head;
+
+  /// Without one, [head] stands at the top alone, and [title] is only read
+  /// aloud.
+  final bool hasTitle;
+
+  /// Whether [child] scrolls by itself. It reaches the edges then.
+  final bool isList;
 
   /// The way on comes last. They stack when they do not fit side by side.
   final List<Widget> actions;
@@ -169,6 +183,7 @@ class AppDialog extends StatefulWidget {
     required this.closeLabel,
     required Widget child,
     List<Widget> actions = const [],
+    this.width = 480,
   }) : pages = [
          AppDialogPage(
            key: const ValueKey('only page'),
@@ -178,6 +193,7 @@ class AppDialog extends StatefulWidget {
          ),
        ],
        backLabel = null,
+       isHigh = false,
        onBack = null;
 
   /// With several pages that lie on each other, see [AppPageStack].
@@ -187,10 +203,19 @@ class AppDialog extends StatefulWidget {
     required this.closeLabel,
     required String this.backLabel,
     required this.onBack,
+    this.width = 480,
+    this.isHigh = false,
   });
 
   /// The lowest first.
   final List<AppDialogPage> pages;
+
+  /// The most it takes, where it is no sheet.
+  final double width;
+
+  /// Stands near the upper edge instead of the middle, so that it does not
+  /// jump while its content changes.
+  final bool isHigh;
   final String closeLabel;
   final String? backLabel;
 
@@ -390,7 +415,7 @@ class _AppDialogState extends State<AppDialog>
       onDismiss: () => Navigator.pop(context),
       child: Container(
         key: _panel,
-        constraints: isSheet ? null : const BoxConstraints(maxWidth: 480),
+        constraints: isSheet ? null : BoxConstraints(maxWidth: widget.width),
         decoration: BoxDecoration(
           color: theme.colors.dialog,
           borderRadius: corners,
@@ -457,9 +482,19 @@ class _AppDialogState extends State<AppDialog>
           media.viewInsets +
           (isSheet
               ? EdgeInsets.only(top: media.padding.top + 12)
-              : media.padding + const EdgeInsets.all(12)),
+              : media.padding +
+                    const EdgeInsets.all(12) +
+                    EdgeInsets.only(
+                      top: widget.isHigh
+                          ? math.min(media.size.height * 0.12, 108)
+                          : 0,
+                    )),
       child: Align(
-        alignment: isSheet ? Alignment.bottomCenter : Alignment.center,
+        alignment: isSheet
+            ? Alignment.bottomCenter
+            : widget.isHigh
+            ? Alignment.topCenter
+            : Alignment.center,
         child: panel,
       ),
     );
@@ -490,46 +525,48 @@ class _AppDialogState extends State<AppDialog>
               ),
             ),
           ),
-        Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(
-            hasBack ? 12 : 26,
-            isSheet ? 7 : 18,
-            16,
-            0,
-          ),
-          child: Row(
-            children: [
-              if (hasBack) ...[
-                Builder(
-                  builder: (context) => AppIconButton(
-                    icon: AppIcon(AppIcons.back, mirrored: true),
-                    label: widget.backLabel!,
-                    touch: isTouchPlatform,
-                    onPressed: AppPageStack.backOf(context),
+        if (page.hasTitle)
+          Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              hasBack ? 12 : 26,
+              isSheet ? 7 : 18,
+              16,
+              0,
+            ),
+            child: Row(
+              children: [
+                if (hasBack) ...[
+                  Builder(
+                    builder: (context) => AppIconButton(
+                      icon: AppIcon(AppIcons.back, mirrored: true),
+                      label: widget.backLabel!,
+                      touch: isTouchPlatform,
+                      onPressed: AppPageStack.backOf(context),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
-              ],
-              Expanded(
-                child: ExcludeSemantics(
-                  child: Text(
-                    page.title,
-                    style: theme.text(
-                      AppTextSizes.heading,
-                      weight: FontWeight.w700,
+                  const SizedBox(width: 6),
+                ],
+                Expanded(
+                  child: ExcludeSemantics(
+                    child: Text(
+                      page.title,
+                      style: theme.text(
+                        AppTextSizes.heading,
+                        weight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              AppIconButton(
-                icon: AppIcon(AppIcons.close),
-                label: widget.closeLabel,
-                touch: isTouchPlatform,
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
+                AppIconButton(
+                  icon: AppIcon(AppIcons.close),
+                  label: widget.closeLabel,
+                  touch: isTouchPlatform,
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
           ),
-        ),
+        ?page.head,
         Flexible(
           child: NotificationListener<ScrollMetricsNotification>(
             onNotification: (n) => _onScroll(page.key, n.metrics, n.depth),
@@ -539,10 +576,13 @@ class _AppDialogState extends State<AppDialog>
                 // Narrow content must not make the scrolled area narrow.
                 fit: StackFit.passthrough,
                 children: [
-                  SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(22, 14, 22, _edge),
-                    child: page.child,
-                  ),
+                  if (page.isList)
+                    page.child
+                  else
+                    SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(22, 14, 22, _edge),
+                      child: page.child,
+                    ),
                   // Shows that it goes on. At the end it lies on empty room.
                   Positioned(
                     left: 0,
