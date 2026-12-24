@@ -608,6 +608,50 @@ void main() {
         await app.picture('details-${look.name}');
         await app.tap(find.widgetWithText(AppRow, t('Identity', 'Identität')));
         await app.picture('person-${look.name}');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await app.settle();
+        // While the details are open, the server names a new one.
+        app.account.ownIdentity.person = const PersonIdentity(
+          userId: ben,
+          key: null,
+          isCompared: false,
+        );
+        final timeline = app.account.timelines['a']!
+          ..issues = const [
+            RecipientIssue(
+              ben,
+              RecipientProblem.identityChanged,
+              name: 'Ben',
+              identity: 'k3Jd8sPq2mVx7LwRt5Yb9NcHf4ZgKu6TaEo1DiWsXrQ',
+            ),
+          ];
+        await app.settle();
+        await app.picture('details-changed-${look.name}');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await app.settle();
+        timeline
+          ..issues = const []
+          ..messages = [
+            message(
+              t('See you at eight then', 'Dann bis um acht'),
+              time: noon.add(const Duration(minutes: 3)),
+              protection: Protection.restored,
+            ),
+            message(
+              t('I bring the bread', 'Ich bringe das Brot mit'),
+              sender: anna,
+              time: noon,
+              protection: Protection.restored,
+            ),
+          ];
+        await app.settle();
+        await app.picture('restored-1-${look.name}');
+        await tester.longPress(
+          find.text(t('See you at eight then', 'Dann bis um acht')).last,
+        );
+        await app.settle();
+        await app.tap(find.text('Details'));
+        await app.picture('restored-2-${look.name}');
       });
 
       testWidgets('no chats yet', variant: platform, (tester) async {

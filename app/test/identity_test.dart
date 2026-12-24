@@ -678,7 +678,10 @@ void main() {
     ];
     await app.settle();
     expect(find.text('Compared'), findsNothing);
-    await app.tap(find.widgetWithText(AppRow, 'Identity'));
+    final row = find.widgetWithText(AppRow, 'Identity');
+    // The shield has a check mark.
+    expect(tester.widget<AppRow>(row).icon, AppIcons.warning);
+    await app.tap(row);
     expect(find.byType(IdentityDialog), findsOneWidget);
     expect(find.text('Compare with pictures'), findsNothing);
   });
