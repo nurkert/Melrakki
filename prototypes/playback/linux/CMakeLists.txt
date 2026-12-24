@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+cmake_minimum_required(VERSION 3.13)
+project(playback_prototype LANGUAGES CXX)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(GST REQUIRED IMPORTED_TARGET gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0)
+add_library(playback_prototype_plugin SHARED playback_plugin.cc)
+apply_standard_settings(playback_prototype_plugin)
+target_compile_definitions(playback_prototype_plugin PRIVATE FLUTTER_PLUGIN_IMPL)
+target_include_directories(playback_prototype_plugin INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(playback_prototype_plugin PRIVATE flutter PkgConfig::GTK PkgConfig::GST)
