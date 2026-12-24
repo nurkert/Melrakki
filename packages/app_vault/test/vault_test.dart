@@ -734,6 +734,29 @@ void main() {
       expect(order, [for (final slot in Slot.values) (slot, true)]);
     });
 
+    test('takes the search index along, also while it is written', () async {
+      final vault = open();
+      final session = await createIn(vault);
+      final index = await session.openSearchIndex('search');
+      final writing = index.apply([
+        for (var i = 0; i < 200; i++)
+          SearchDocument(
+            place: 'chat',
+            item: '$i',
+            senderId: 'somebody',
+            time: now,
+            text: marker,
+          ),
+      ], []);
+      writing.ignore();
+      await vault.erase();
+      await writing.onError((_, _) {});
+      expect(
+        root.listSync(recursive: true).where((f) => f.path.contains('search')),
+        isEmpty,
+      );
+    });
+
     test('a passphrase that is being changed leaves no slot', () async {
       final vault = open();
       final session = await createIn(vault);
