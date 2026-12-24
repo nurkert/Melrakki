@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:app_vault/testing.dart';
 import 'package:http/http.dart' as http;
@@ -33,19 +34,29 @@ final class _LostAnswers extends http.BaseClient {
   }
 }
 
-/// Signs in, writes two messages and waits to be killed. The only line it may
+/// Signs in, writes two messages, adds a file and waits to be killed. The only line it may
 /// print is the ID of the chat.
 Future<void> main(List<String> args) async {
-  final [root, folder, key, user, contact, first, second] = args;
+  final [root, folder, key, user, contact, first, second, third] = args;
   await loadLibrary(root: root);
   final storage = Storage(Directory(folder), await testKey(base64Decode(key)));
   final network = _LostAnswers();
-  final MatrixAccount account = await storage.openAccount(httpClient: network);
+  final MatrixAccount account = await storage.openAccount(
+    httpClient: network,
+    load: () => loadLibrary(root: root),
+  );
   await account.signInAs(user);
   final chat = await account.createChat([contact]);
   final timeline = await account.openTimeline(chat);
   await timeline.send(first);
   await timeline.send(second);
+  await timeline.attachments.send([
+    NewAttachment(
+      kind: AttachmentKind.file,
+      name: '$third.txt',
+      bytes: Stream.value(utf8.encode('$third in the file ' * 1000)),
+    ),
+  ]);
   await network.firstDelivered.future;
   stdout.writeln(chat);
 }

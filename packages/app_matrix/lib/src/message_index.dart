@@ -3,6 +3,7 @@ import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
 
 import 'action_queue.dart';
+import 'attachment_event.dart';
 import 'matrix_client.dart';
 import 'untrusted.dart';
 import 'work_store.dart';
@@ -471,7 +472,9 @@ final class MessageIndex {
           continue;
         }
         final isAllowed =
-            isReadable && _protectionOf(edit).index >= protection.index;
+            isReadable &&
+            _protectionOf(edit).index >= protection.index &&
+            _keepsFile(edit.event, event);
         if (isAllowed) {
           if (newest == null || _isNewer(edit, newest)) newest = edit;
         } else if (hidden == null || _isNewer(edit, hidden)) {
@@ -483,13 +486,15 @@ final class MessageIndex {
         hidden != null && (newest == null || _isNewer(hidden, newest));
     final last = hidesNewer ? hidden : newest;
     final content = newest == null ? event.content : _newContent(newest.event)!;
+    final isAnswer = answeredBy(event) != null;
     return (
       content: event.type == EventTypes.Encrypted
           ? const UndecryptableContent()
           : _contentOf(
               event.type,
-              content,
-              isAnswer: answeredBy(event) != null,
+              event.content,
+              isAnswer: isAnswer,
+              edited: newest == null ? null : content,
             ),
       protection: protection,
       edit: last == null
@@ -508,11 +513,33 @@ final class MessageIndex {
         order == 0 && a.event.eventId.compareTo(b.event.eventId) > 0;
   }
 
-  static MessageContent _contentOf(
+  /// An own message has its file under another name until it comes back from
+  /// the server.
+  static bool _keepsFile(Event edit, Event event) =>
+      !edit.status.isSynced ||
+      !event.status.isSynced ||
+      hasSameFile(event.content, _newContent(edit)!);
+
+  /// Of an attachment only the caption can be [edited].
+  MessageContent _contentOf(
     String eventType,
     Map<String, Object?> content, {
     required bool isAnswer,
+    Map<String, Object?>? edited,
   }) {
+    if (eventType == EventTypes.Message) {
+      final attachment = attachmentIn(
+        content,
+        isChatEncrypted: _client.isEncrypted(_room),
+        isAnswer: isAnswer,
+      );
+      if (attachment != null) {
+        return edited == null
+            ? attachment
+            : attachment.withCaption(captionIn(edited));
+      }
+    }
+    content = edited ?? content;
     final type = content['msgtype'];
     if (eventType != EventTypes.Message ||
         type is String && !_textTypes.contains(type)) {
@@ -640,6 +667,9 @@ final class MessageIndex {
             TextContent(:final text) => TextContent(
               cleanText(text, _maxReferenceText),
             ),
+            final AttachmentContent file => file.withCaption(
+              cleanText(file.caption, _maxReferenceText),
+            ),
             final other => other,
           },
           protection: shown.protection,
@@ -699,11 +729,13 @@ final class MessageIndex {
             id: own,
             kind: kind,
             delivery: _deliveryOf(change.status),
-            text:
-                change.symbol ?? cleanText(_newContent(change.event)?['body']),
+            text: change.symbol ?? _wordsOf(_newContent(change.event) ?? {}),
           ),
     ...entry.actions,
   ]);
+
+  static String _wordsOf(Map<String, Object?> content) =>
+      hasAttachment(content) ? captionIn(content) : cleanText(content['body']);
 
   void _readActions() {
     final actions = <String, List<PendingChange>>{};
@@ -946,7 +978,8 @@ final class MessageIndex {
                 !edit.isRedacted &&
                 edit.event.type == entry.event.type &&
                 !edit.status.isError &&
-                _protectionOf(edit).index >= protection.index)
+                _protectionOf(edit).index >= protection.index &&
+                _keepsFile(edit.event, entry.event))
           edit,
     ]..sort((a, b) => _isNewer(a, b) ? 1 : -1);
     return [
@@ -959,8 +992,9 @@ final class MessageIndex {
         MessageVersion(
           _contentOf(
             entry.event.type,
-            _newContent(edit.event)!,
+            entry.event.content,
             isAnswer: false,
+            edited: _newContent(edit.event),
           ),
           edit.event.originServerTs,
           _protectionOf(edit),
