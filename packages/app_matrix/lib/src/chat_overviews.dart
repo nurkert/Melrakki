@@ -6,6 +6,8 @@ import 'action_queue.dart';
 import 'matrix_client.dart';
 import 'message_index.dart';
 
+/// Null [counts] if there can be older ones than the [unread] messages.
+typedef _Overview = ({Message? last, List<Message> unread, _Counts? counts});
 typedef _Counts = ({int messages, int mentions});
 
 /// What the chat list shows of each chat besides its name.
@@ -21,13 +23,20 @@ final class ChatOverviews {
 
   final MatrixClient _client;
   final ActionQueue _queue;
-  final _overviews = <String, ({Message? last, _Counts? counts})>{};
+  final _overviews = <String, _Overview>{};
+
+  /// What the server counted when a chat was looked at. A sync changes its
+  /// numbers a moment before its messages are looked at, and the list must not
+  /// show them meanwhile: they count edits too.
+  final _server = <String, _Counts>{};
 
   Future<void> refresh(Iterable<Room> rooms) async {
     for (final room in rooms) {
+      final server = _serverNow(room);
       final last = room.lastEvent;
       if (last == null || !_needsLook(room, last)) {
         _overviews.remove(room.id);
+        _server[room.id] = server;
         continue;
       }
       await room.postLoad(); // who may name everybody
@@ -37,12 +46,23 @@ final class ChatOverviews {
         events = await _client.store.getEventList(room, limit: _maxEvents);
       });
       final index = MessageIndex(_client, room, _queue)..update(events);
+      final (:messages, :isAll) = index.unread;
       _overviews[room.id] = (
         last: index.messages.firstOrNull,
-        counts: index.countUnread(),
+        unread: messages,
+        counts: isAll
+            ? (
+                messages: messages.length,
+                mentions: messages.where((m) => m.mentionsMe).length,
+              )
+            : null,
       );
+      _server[room.id] = server;
     }
   }
+
+  static _Counts _serverNow(Room room) =>
+      (messages: room.notificationCount, mentions: room.highlightCount);
 
   bool _needsLook(Room room, Event last) =>
       needsOthers(last) ||
@@ -60,19 +80,24 @@ final class ChatOverviews {
         (needsOthers(last) && !last.redacted ? null : messageOf(_client, last));
   }
 
+  /// Those of others among the newest events, newest first.
+  List<Message> unreadMessages(Room room) =>
+      _overviews[room.id]?.unread ?? const [];
+
   int unread(Room room) {
     final counted = _overviews[room.id]?.counts?.messages;
-    final server = room.notificationCount;
+    final server = (_server[room.id] ?? _serverNow(room)).messages;
     return counted == null || counted > server ? server : counted;
   }
 
   int mentions(Room room) {
     final counted = _overviews[room.id]?.counts;
-    if (counted == null) return room.highlightCount;
+    final server = (_server[room.id] ?? _serverNow(room)).mentions;
+    if (counted == null) return server;
     // In a chat that is not encrypted the server knows better: it also has the
     // words the user wants to be told about.
     return _client.isEncrypted(room)
         ? counted.mentions
-        : room.highlightCount.clamp(0, counted.messages);
+        : server.clamp(0, counted.messages);
   }
 }

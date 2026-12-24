@@ -11,8 +11,10 @@ import 'package:flutter_test/flutter_test.dart';
 /// With a navigator, which menus, tooltips and dialogs need.
 Widget app(
   Widget child, {
+  Key? key,
   AppearanceSettings settings = const AppearanceSettings(),
 }) => WidgetsApp(
+  key: key,
   color: AppColors.light.accent,
   localizationsDelegates: const [DefaultWidgetsLocalizations.delegate],
   builder: (_, child) => AppTheme(settings: settings, child: child!),
@@ -292,6 +294,58 @@ void main() {
       const right = EdgeInsets.only(right: 59);
       expect(padding['list'], isLtr ? left : right);
       expect(padding['detail'], isLtr ? right : left);
+    }
+  });
+
+  testWidgets('a long note leaves an entry of AppPalette its title', (
+    tester,
+  ) async {
+    const note =
+        'with Maximiliane Alexandra von Hohenlohe-Langenburg (Hausverwaltung)';
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    for (final (width, scale) in [(1280.0, 1.0), (360.0, 1.3)]) {
+      tester.view.physicalSize = Size(width, 800);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        app(
+          key: ValueKey(width),
+          Builder(
+            builder: (context) => AppButton(
+              label: 'Open',
+              onPressed: () => showAppDialog<int>(
+                context,
+                closeLabel: 'Close',
+                builder: (_) => AppPalette<int>(
+                  texts: (
+                    title: 'Commands',
+                    field: 'Chat or command',
+                    close: 'Close',
+                    nothing: 'Nothing',
+                    place: (label, place, count) => '$label, $place of $count',
+                  ),
+                  entriesFor: (_) => const [
+                    AppPaletteEntry(
+                      value: 1,
+                      title: 'Cabin in the Harz',
+                      leading: SizedBox(),
+                      note: note,
+                      shortcut: ['Ctrl', 'K'],
+                      label: 'Cabin',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final title = tester.getSize(find.text('Cabin in the Harz')).width;
+      expect(title, greaterThan(90), reason: '$width');
     }
   });
 

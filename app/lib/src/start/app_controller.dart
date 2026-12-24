@@ -9,6 +9,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../chats/session_providers.dart';
+import '../commands/shortcuts.dart';
+import '../notices/notice_center.dart';
+import '../notices/system_notices.dart';
 import 'appearance.dart';
 import 'environment.dart';
 import 'local_store.dart';
@@ -87,6 +90,10 @@ final class AppController extends Notifier<AppPhase> {
   /// a passphrase is checked there is no session yet that could listen.
   StreamSubscription<void>? _computerLocks;
   SystemLinks? _links;
+  SystemNotices? _notices;
+
+  /// Whether the notices in the list of the system can only be from here.
+  bool _ownsNotices = false;
   final _picture = WaitingPicture();
   final _lockSignals = StreamController<void>.broadcast(sync: true);
   int _signals = 0;
@@ -103,6 +110,8 @@ final class AppController extends Notifier<AppPhase> {
     });
     return const Starting();
   }
+
+  AppShortcuts get _shortcuts => ref.read(shortcutsProvider);
 
   Vault get vault => _vault!;
 
@@ -124,12 +133,16 @@ final class AppController extends Notifier<AppPhase> {
               _lockSignals.add(null);
               // Without the signal the time limit still holds.
             }, onError: (_) {});
+    // At once: it takes the click that has started the app.
+    _notices ??= environment.notices ?? SystemNotices.ofThisSystem();
     await ref.read(appearanceProvider.notifier).restore();
     try {
       // First, so that a broken build is noticed before there is a vault.
       await environment.loadLibraries();
       final vault = _vault ??= await environment.openVault(prompt);
-      if (await vault.isCreated()) {
+      final isCreated = await vault.isCreated();
+      _withdrawOld();
+      if (isCreated) {
         _ways = await vault.waysIn();
         state = Locked(_ways);
       } else {
@@ -138,9 +151,18 @@ final class AppController extends Notifier<AppPhase> {
     } on VaultInUse {
       state = const InUseElsewhere();
     } catch (_) {
+      _withdrawOld();
       reportEvent(AppEvent.startFailed);
       state = const StartFailed();
     }
+  }
+
+  /// What a crash has left. Nothing may be there that the lock should hide.
+  /// Only once it is clear that no other copy runs: some systems keep one list
+  /// for both.
+  void _withdrawOld() {
+    _ownsNotices = true;
+    unawaited(_notices?.withdrawAll());
   }
 
   /// Creates the vault and goes on into the app. Before this nothing of the
@@ -240,12 +262,13 @@ final class AppController extends Notifier<AppPhase> {
     final LocalStore store;
     final ChatAccount account;
     try {
-      store = await LocalStore.open(
-        await session.openDatabase(VaultSession.mainDatabase),
-      );
+      final database = await session.openDatabase(VaultSession.mainDatabase);
+      store = await LocalStore.open(database);
+      // Locked again, the first ones hold.
+      if (!isOvertaken()) await _shortcuts.open(database);
       account = await ref
           .read(environmentProvider)
-          .openAccount(session.openDatabase);
+          .openAccount(session.openDatabase, session.openSearchIndex);
     } catch (error) {
       if (isOvertaken()) return;
       reportEvent(AppEvent.accountNotOpened);
@@ -259,9 +282,11 @@ final class AppController extends Notifier<AppPhase> {
     final content = _content = _Content(
       account,
       store,
+      shortcuts: _shortcuts,
       openLink: ref.read(environmentProvider).openLink,
       pickPicture: ref.read(environmentProvider).pickPicture,
       links: _links ??= ref.read(environmentProvider).links ?? SystemLinks(),
+      notices: _notices!,
       picture: _picture,
       closesWhenLeft: _closesWhenLeft,
     );
@@ -273,6 +298,7 @@ final class AppController extends Notifier<AppPhase> {
   Future<void> _finishWork() async {
     final content = _content;
     _content = null;
+    await _shortcuts.written;
     await content?.close();
   }
 
@@ -286,6 +312,13 @@ final class AppController extends Notifier<AppPhase> {
     _signals++;
     await _autoLock?.lock();
     await _locking;
+    if (!_ownsNotices) return;
+    // Withdrawn already, but the program may end after this. A service that
+    // does not answer keeps nobody waiting.
+    await _notices?.withdrawAll().timeout(
+      const Duration(seconds: 1),
+      onTimeout: () {},
+    );
   }
 
   /// Called before the vault begins to lock, so that the screen is empty even
@@ -303,6 +336,7 @@ final class AppController extends Notifier<AppPhase> {
   void _hide(AppPhase next) {
     _opening++;
     state = next;
+    _shortcuts.close();
     // After the state, so that no widget looks at a container that has ended.
     _content?.container.dispose();
   }
@@ -340,18 +374,22 @@ final class _Content {
   _Content(
     this._account,
     this._store, {
+    required AppShortcuts shortcuts,
     required Future<bool> Function(Uri) openLink,
     required Future<Uint8List?> Function() pickPicture,
     required SystemLinks links,
+    required SystemNotices notices,
     required WaitingPicture picture,
     required bool closesWhenLeft,
   }) : container = ProviderContainer(
          overrides: [
            accountProvider.overrideWithValue(_account),
            localStoreProvider.overrideWithValue(_store),
+           shortcutsProvider.overrideWithValue(shortcuts),
            openLinkProvider.overrideWithValue(openLink),
            pickPictureProvider.overrideWithValue(pickPicture),
            systemLinksProvider.overrideWithValue(links),
+           systemNoticesProvider.overrideWithValue(notices),
            waitingPictureProvider.overrideWithValue(picture),
            closesWhenLeftProvider.overrideWithValue(closesWhenLeft),
          ],

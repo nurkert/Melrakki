@@ -258,6 +258,7 @@ class AppSearchField extends StatelessWidget {
     this.focusNode,
     this.trailing,
     this.touch = false,
+    this.autofocus = false,
     this.onChanged,
     this.onSubmitted,
     this.onCancel,
@@ -271,6 +272,7 @@ class AppSearchField extends StatelessWidget {
   /// Shown while the field is empty, such as the shortcut.
   final Widget? trailing;
   final bool touch;
+  final bool autofocus;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
@@ -318,6 +320,7 @@ class AppSearchField extends StatelessWidget {
                 focusNode: focusNode,
                 label: label,
                 placeholder: label,
+                autofocus: autofocus,
                 action: TextInputAction.search,
                 style: theme.text(
                   touch ? AppTextSizes.title : AppTextSizes.body,

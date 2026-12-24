@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/generated/app_localizations.dart';
 import 'brand.g.dart';
+import 'commands/shortcuts.dart';
 import 'home/home_screen.dart';
 import 'lock/lock_screen.dart';
 import 'setup/setup_screen.dart';
@@ -38,6 +39,8 @@ class _AppState extends ConsumerState<App> {
 
   AppController get _controller => ref.read(appControllerProvider.notifier);
 
+  late final AppShortcuts _shortcuts = ref.read(shortcutsProvider);
+
   @override
   void initState() {
     super.initState();
@@ -58,8 +61,9 @@ class _AppState extends ConsumerState<App> {
     super.dispose();
   }
 
-  bool _onKey(KeyEvent _) {
+  bool _onKey(KeyEvent event) {
     _controller.used();
+    _shortcuts.onKey(event);
     return false;
   }
 
@@ -74,6 +78,9 @@ class _AppState extends ConsumerState<App> {
       // by itself and would keep its texts.
       SchedulerBinding.instance.scheduleWarmUpFrame();
     });
+    final isUnlocked = ref.watch(
+      appControllerProvider.select((p) => p is Unlocked),
+    );
     return WidgetsApp(
       title: Brand.name,
       color: AppColors.light.accent,
@@ -83,11 +90,13 @@ class _AppState extends ConsumerState<App> {
       debugShowCheckedModeBanner: false,
       builder: (context, _) => AppTheme(
         settings: ref.watch(appearanceProvider),
-        child: ActionScope(
-          registry: _registry,
-          keymap: isApplePlatform ? Keymap.appleDefaults : Keymap.defaults,
-          enabled: ref.watch(
-            appControllerProvider.select((p) => p is Unlocked),
+        child: ListenableBuilder(
+          listenable: _shortcuts,
+          builder: (context, child) => ActionScope(
+            registry: _registry,
+            keymap: _shortcuts.keymap,
+            enabled: isUnlocked && !_shortcuts.isRecording,
+            child: child!,
           ),
           child: Listener(
             behavior: HitTestBehavior.translucent,
@@ -96,9 +105,8 @@ class _AppState extends ConsumerState<App> {
             onPointerSignal: (_) => _controller.used(),
             child: WindowFrame(
               child: AppMenu(
-                isUnlocked: ref.watch(
-                  appControllerProvider.select((p) => p is Unlocked),
-                ),
+                isUnlocked: isUnlocked,
+                shortcuts: _shortcuts,
                 child: const _Phases(),
               ),
             ),

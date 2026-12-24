@@ -183,5 +183,147 @@ void main() {
       expect(actions.run(AppAction.lock), isTrue);
       expect(runs, 1);
     });
+
+    test('says what is possible, in the order of the actions', () {
+      final actions = ActionRegistry()
+        ..register(AppAction.lock, () {})
+        ..register(AppAction.react, () {}, isEnabled: () => false)
+        ..register(AppAction.openPalette, () {});
+      expect(actions.possible, [AppAction.openPalette, AppAction.lock]);
+    });
+  });
+
+  group('What cannot be used', () {
+    ComboProblem? problem(String text, KeySystem system) =>
+        problemOf(AppAction.reply, combo(text), system);
+
+    test('is known for each family of systems', () {
+      const typing = ComboProblem.collidesWithTyping;
+      const types = ComboProblem.typesCharacter;
+      const edits = ComboProblem.editsText;
+      const owned = ComboProblem.ownedBySystem;
+      const (KeySystem, Map<String, ComboProblem?>) apple = (
+        KeySystem.apple,
+        {
+          'K': typing,
+          'shift+K': typing,
+          'Tab': typing,
+          'ArrowDown': typing,
+          'alt+K': types,
+          'alt+shift+7': types,
+          'alt+Space': types,
+          'primary+alt+K': null,
+          // Text fields of a Mac use these, such as for the end of a line.
+          'control+K': edits,
+          'control+E': edits,
+          'control+shift+A': edits,
+          'control+J': null,
+          'control+alt+K': null,
+          'alt+ArrowLeft': edits,
+          'alt+ArrowUp': null,
+          'alt+Backspace': edits,
+          'primary+C': edits,
+          'primary+shift+C': null,
+          'primary+shift+Z': edits,
+          'primary+Y': null,
+          'primary+ArrowUp': edits,
+          'primary+shift+ArrowRight': edits,
+          'primary+Q': owned,
+          'primary+shift+4': owned,
+          'control+ArrowLeft': owned,
+          'F11': owned,
+          'F5': null,
+          'PageUp': null,
+        },
+      );
+      const (KeySystem, Map<String, ComboProblem?>) linux = (
+        KeySystem.linux,
+        {
+          'alt+K': null,
+          'primary+alt+Q': types,
+          'primary+alt+7': types,
+          'primary+alt+F2': owned,
+          'alt+F4': owned,
+          'alt+Tab': owned,
+          'primary+Y': edits,
+          'primary+Backspace': edits,
+          'primary+shift+U': owned,
+          'primary+ArrowUp': null,
+          'F12': null,
+        },
+      );
+      const (KeySystem, Map<String, ComboProblem?>) windows = (
+        KeySystem.windows,
+        {
+          'primary+alt+E': types,
+          'F12': owned,
+          'alt+F4': owned,
+          'alt+F2': null,
+          'primary+shift+Escape': owned,
+        },
+      );
+      for (final (system, cases) in [apple, linux, windows]) {
+        for (final MapEntry(:key, :value) in cases.entries) {
+          expect(problem(key, system), value, reason: '$system $key');
+        }
+      }
+    });
+
+    test('is no default, but for the window of a Mac', () {
+      for (final system in KeySystem.values) {
+        for (final action in AppAction.values) {
+          final own = action.defaultCombo(isApple: system.isApple);
+          expect(problemOf(action, own, system), isNull);
+          // Seen from any other action, the rule itself speaks.
+          final other = action == AppAction.lock
+              ? AppAction.reply
+              : AppAction.lock;
+          final found = problemOf(other, own, system);
+          if (system == KeySystem.apple && action.isForWindow) continue;
+          expect(
+            found == ComboProblem.ownedBySystem ||
+                found == ComboProblem.typesCharacter,
+            isFalse,
+            reason: '$system ${action.name}',
+          );
+        }
+      }
+    });
+
+    test('never goes to another action by a swap', () {
+      // Copying keeps its keys to itself.
+      final change = Keymap.defaults.assign(
+        AppAction.copyMessage,
+        combo('alt+R'),
+        system: KeySystem.linux,
+      );
+      expect(change.swappedWith, AppAction.react);
+      expect(change.keymap.comboFor(AppAction.react), isNull);
+      expect(change.keymap.comboFor(AppAction.copyMessage), combo('alt+R'));
+    });
+  });
+
+  group('One action back to its first keys', () {
+    test('takes them from whoever has them now', () {
+      final there = Keymap.defaults.assign(AppAction.reply, combo('alt+R'));
+      expect(there.keymap.isChanged(AppAction.react), isTrue);
+      final back = there.keymap.restore(AppAction.react);
+      expect(back.swappedWith, AppAction.reply);
+      expect(back.keymap.toJson(), isEmpty);
+      expect(back.keymap.isChanged(AppAction.react), isFalse);
+    });
+
+    test('also after its shortcut was removed', () {
+      final cleared = Keymap.defaults.clear(AppAction.lock);
+      expect(cleared.isChanged(AppAction.lock), isTrue);
+      final back = cleared.restore(AppAction.lock);
+      expect(back.swappedWith, isNull);
+      expect(back.keymap.toJson(), isEmpty);
+    });
+  });
+
+  test('what is not built yet is not offered', () {
+    expect(AppAction.openPalette.isOffered, isTrue);
+    expect(AppAction.nextLane.isOffered, isFalse);
   });
 }

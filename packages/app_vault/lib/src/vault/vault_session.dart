@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:app_core/app_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:sodium/sodium_sumo.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -12,6 +13,7 @@ import '../keys/key_slots.dart';
 import '../keys/new_recovery_key.dart';
 import '../keys/slot.dart';
 import '../lock/auto_lock.dart';
+import '../search/encrypted_search_index.dart';
 
 /// The open vault. Owns the vault key and every open database, so that
 /// [lock] can take both away.
@@ -83,6 +85,43 @@ final class VaultSession implements LockTarget {
       rethrow;
     }
   }
+
+  /// Deletes a database file of this vault and opens an empty one in its place.
+  /// Only for what can be made again, such as a search index. The old database
+  /// is closed.
+  Future<Database> replaceDatabase(String name) {
+    _requireOpen();
+    if (name == mainDatabase) throw ArgumentError('it cannot be made again');
+    final old = _databases[name];
+    // With its own copy of the key from the start: a lock waits for that.
+    final next = _withKey((key) async {
+      if (old != null) await _ignoring(old.then(EncryptedDatabase.close));
+      final path = p.join(directory.path, name);
+      for (final end in ['', '-wal', '-shm', '-journal']) {
+        final file = File('$path$end');
+        if (file.existsSync()) await file.delete();
+      }
+      return EncryptedDatabase.open(path, key);
+    });
+    _databases[name] = next;
+    unawaited(
+      next.then(
+        (_) {},
+        onError: (_) {
+          if (identical(_databases[name], next)) {
+            unawaited(_databases.remove(name));
+          }
+        },
+      ),
+    );
+    return next;
+  }
+
+  /// Opens the search index [name], in a database file of its own.
+  Future<SearchIndex> openSearchIndex(String name) => EncryptedSearchIndex.open(
+    () => openDatabase(name),
+    () => replaceDatabase(name),
+  );
 
   /// Sets or replaces the passphrase. The vault key stays the same: whoever
   /// has an old copy of the slot and the old passphrase can still open it.

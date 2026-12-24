@@ -18,6 +18,7 @@ dependencies:
     sdk: flutter
   # Named in section 2 of the plan. Used on Apple and Android only.
   flutter_secure_storage: 11.2.0
+  meta: any # Flutter fixes the version.
   path: 1.9.1
   # Not used here. From 2.3.0 on it links a Java runtime into the Linux and Windows builds.
   path_provider_android: 2.2.23

@@ -590,7 +590,8 @@ Every command is registered once in the action layer (see 5d) with a name, a gro
 - Ctrl/Cmd+K finds chats and commands.
 - Every binding can be changed or removed. A binding already in use is swapped, and the app says so. One button restores the defaults.
 - Configurable bindings need Ctrl/Cmd, Alt, a function key or Page Up/Down, so they never collide with typing. A few context keys are fixed and not configurable, such as arrow up in an empty composer, Esc, and Enter on a focused message.
-- Defaults differ per platform where the system reserves a combination. Bindings store the logical key, so other keyboard layouts work.
+- What was changed is kept in the vault, one row for each command and family of systems, ready for the later sync. While the app is locked the defaults hold.
+- Defaults differ per platform where the system reserves a combination. Bindings store the logical key, so other keyboard layouts work; on a layout without Latin letters the place of the key counts.
 - A test fails when a command has no name in every language or two defaults collide.
 
 ## 5c. Everyday comfort
@@ -623,7 +624,7 @@ A chat overlay available everywhere: ask questions, search across chats and mail
 What has to be right from the start:
 
 - **One action layer:** searching, opening, drafting and sending are typed commands in `app_core`. Interface, keyboard and later the companion use the same commands.
-- **A local search index** in the encrypted vault, across all services, with stable references to every message, so each answer can show its sources.
+- **A local search index** in the encrypted vault, across all services, with stable references to every message, so each answer can show its sources. Built for Matrix: one encrypted file beside the messages of the account (a vault holds one Matrix account for now; with more, the names of all its files need the account), with SQLite's full-text search (FTS5), which SQLCipher contains. It keeps the folded words and the references, never the message itself, can be deleted and built again at any time, and is always behind the messages: a trigger in their database notes each change, and every hit is checked against the message before it is shown. Upper case, accents and German spellings such as `ue` for `ü` do not matter, words are found from their beginning and long ones also from inside, and Chinese and Japanese text and emojis are found character by character. With 100,000 invented messages on a Mac a search takes 4 ms, 13 ms in the slowest hundredth, and at most 152 ms while the index is built, which takes one minute; the file has 139 MB (`packages/app_matrix/benchmark/search_test.dart`). Phones are not measured yet. The list finds chats and messages with one field; a search in one chat goes from hit to hit and says how far back this device could look ("Finding" in `DESIGN.md`). Attachments are found by their name and caption.
 - **Permissions per command:** reading only in approved chats and accounts. The companion writes drafts at most; only the user sends.
 - **Foreign content is not an instruction:** unlike the classifier, the companion has tools. No message text may trigger a command, and links or images in its answers are not loaded automatically.
 - **Same provider layer** as the classifier: local first, cloud only with consent.
@@ -675,6 +676,28 @@ The user asks in a chat "Who do I still need to answer?". The companion checks t
 - Reminders on phones are handed to the system in advance as neutral local notices without name or text. On a locked desktop a due reminder appears after unlocking.
 - When a desktop locks, Melrakki withdraws its notices with sender or text. On phones the opt-in allows them while locked. The system may keep such notices in its own notification history outside the vault; the opt-in setting says so.
 - Tapping a notice opens the lock first, then the chat.
+
+### Notices of the open app
+
+In stage 1a the app itself tells about what its connection brings, as long as it is unlocked. Phones close the content as soon as the app is left, so there these notices appear only over another chat; everything else waits for push. Notices never open the vault: when it is locked, there is nothing they could be made of.
+
+- Only messages that the list counts as unread give a notice: no own ones, edits, reactions, muted chats or ignored people. What was already there when the app opened gives none, and after a lost connection only the last five minutes do. Nor does the chat somebody is looking at.
+- One notice for each chat, one for all invitations, and one for everything if more than five chats have news. Each waits a second, so that something deleted or read elsewhere at once is never shown. One chat makes a sound at most every ten seconds, all together six times a minute.
+- A notice goes when its messages are read here or on another device, deleted or muted, and all of them go with every lock, when the app is covered, at sign-out and at the end of the program. After a crash the next start removes what is left, once it is clear that no other copy runs; Linux offers no way to do that. A desktop that keeps a notice in its list after the pop-up is over still has to give it back.
+- With sender and text, a message whose sender is not proven shows only the name of its chat. Names and texts are cleaned like in the list and are one line; systems that read markup get it escaped, and the notification portal, which may or may not read it, gets signs that only look alike.
+- The system gets a number for each notice that means nothing outside the vault, never the ID of a chat.
+- There is no quick reply and no number on the app's icon: both would be seen or used beside the lock.
+
+The way to the system is a few hundred lines of our own for each platform (compared on 2026-12-24):
+
+| System | Used | Why |
+|---|---|---|
+| iOS, macOS | UserNotifications | Local notices need no entitlement and no signing for push |
+| Android | NotificationManager | One channel, the public version is neutral |
+| Windows | Toast notifications of the Windows Runtime | Can take notices back also without an MSIX package |
+| Linux | `org.freedesktop.Notifications`, in a sandbox the notification portal, through `dbus` 0.8.1 (MPL-2.0) | The package is in the app anyway, to hear when the screen locks |
+
+The maintained packages were left out for what they do with the content. `flutter_local_notifications` 23.0.4 writes the notices of Linux with their payload unencrypted to a file, does not escape markup there, knows no portal, and cannot take a notice back on Windows without a package identity, which the lock needs. It also brings scheduling, stored settings and logs that nobody needs here. `awesome_notifications` 1.0.0 is larger still, made for layouts and schedules, and was two weeks old; its code was not read. `local_notifier`, `desktop_notifications` and `windows_notification` have had no release since 2024 or longer. GLib's own `GNotification` was left out because GNOME Shell keeps such notices in a file, and because the text reaches older desktops with its markup.
 
 Tests: a test gateway receives no content; every choice works; signing out removes the pusher.
 
@@ -1021,6 +1044,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - In a chat, single lanes can be looked at, shown alone or hidden, so that one conversation reads as the other person sees it (wish of the maintainer, 2026-12-23). Details in section 5b.
 - The product, the project and the repository are called **Melrakki Messenger**; package files are called `melrakki-messenger`. Where space is short, such as under the app icon, and in running text it is "Melrakki" (decided on 2026-12-23).
 - Video and sound play through the systems' own players behind one small plugin, voice messages through the Opus library, everything in memory (result of prototype 11, 2026-12-24). The Linux packages depend on GStreamer's base, good and libav packages.
+- Notices go to the system through a little code of our own for each platform and `dbus` on Linux, without a notification package (2026-12-24). Reasons in section 5e.
 
 ## 13. Open
 

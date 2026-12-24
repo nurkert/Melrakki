@@ -16,6 +16,7 @@ class AppSplit extends StatefulWidget {
     required this.detail,
     required this.empty,
     required this.onBack,
+    this.onBackInside,
   });
 
   /// Below this width the two take turns.
@@ -34,6 +35,9 @@ class AppSplit extends StatefulWidget {
 
   /// Closes what is open, where it covers the list.
   final VoidCallback? onBack;
+
+  /// Puts away what lies on [detail] first, see [AppPageStack.onBackInside].
+  final VoidCallback? onBackInside;
 
   @override
   State<AppSplit> createState() => _AppSplitState();
@@ -63,52 +67,60 @@ class _AppSplitState extends State<AppSplit> {
         ? KeyedSubtree(key: _detail, child: widget.detail!)
         : null;
     if (!AppSplit.isNarrow(context)) {
-      return ColoredBox(
-        color: colors.window,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 0, 10),
-              child: Container(
-                width: 308,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: colors.pane,
-                  borderRadius: theme.radius(AppRadii.xl),
-                ),
-                // Only the pane at an edge has to keep clear of it.
-                child: MediaQuery.removePadding(
-                  context: context,
-                  removeRight: !isRtl,
-                  removeLeft: isRtl,
-                  child: AppWindowColumn(
-                    isLeftmost: !isRtl,
-                    isRightmost: isRtl,
-                    top: 10,
-                    child: FocusTraversalGroup(child: list),
+      final inside = widget.onBackInside;
+      return PopScope(
+        canPop: inside == null,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) inside?.call();
+        },
+        child: ColoredBox(
+          color: colors.window,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 10, 0, 10),
+                child: Container(
+                  width: 308,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: colors.pane,
+                    borderRadius: theme.radius(AppRadii.xl),
+                  ),
+                  // Only the pane at an edge has to keep clear of it.
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeRight: !isRtl,
+                    removeLeft: isRtl,
+                    child: AppWindowColumn(
+                      isLeftmost: !isRtl,
+                      isRightmost: isRtl,
+                      top: 10,
+                      child: FocusTraversalGroup(child: list),
+                    ),
                   ),
                 ),
               ),
-            ),
-            Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeLeft: !isRtl,
-                removeRight: isRtl,
-                child: AppWindowColumn(
-                  isLeftmost: isRtl,
-                  isRightmost: !isRtl,
-                  child: FocusTraversalGroup(child: detail ?? widget.empty),
+              Expanded(
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeLeft: !isRtl,
+                  removeRight: isRtl,
+                  child: AppWindowColumn(
+                    isLeftmost: isRtl,
+                    isRightmost: !isRtl,
+                    child: FocusTraversalGroup(child: detail ?? widget.empty),
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     }
     return AppPageStack(
       onBack: widget.onBack,
+      onBackInside: widget.onBackInside,
       pages: [
         KeyedSubtree(key: const ValueKey('list'), child: list),
         if (detail != null)

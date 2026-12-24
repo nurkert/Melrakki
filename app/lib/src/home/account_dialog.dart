@@ -10,9 +10,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
 import '../chats/session_providers.dart';
+import '../commands/run_action.dart';
+import '../commands/shortcuts.dart';
+import '../commands/shortcuts_dialog.dart';
 import '../identity/devices_dialog.dart';
 import '../identity/identity_providers.dart';
 import '../identity/identity_texts.dart';
+import '../notices/notices_dialog.dart';
 import '../shared/failure_text.dart';
 import '../sign_in/sign_in_controller.dart';
 import 'identity_dialog.dart' show inGroups;
@@ -93,6 +97,35 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
               AppFact(
                 label: texts.backupTitle,
                 value: texts.backup(ref.watch(identityStatusProvider)),
+              ),
+              const SizedBox(height: 14),
+              const NoticesRow(),
+              // The only way to them without a keyboard.
+              AppRow(
+                icon: AppIcons.search,
+                title: texts.commands,
+                leads: false,
+                onPressed: () {
+                  final registry = ActionScope.registryOf(context);
+                  Navigator.pop(context);
+                  unawaited(runSoon(registry, AppAction.openPalette));
+                },
+              ),
+              ListenableBuilder(
+                listenable: ref.read(shortcutsProvider),
+                builder: (context, _) => ref.read(shortcutsProvider).hasKeyboard
+                    ? AppRow(
+                        icon: AppIcons.keys,
+                        title: texts.actionOpenShortcuts,
+                        onPressed: () => unawaited(
+                          showAppDialog<void>(
+                            context,
+                            closeLabel: texts.close,
+                            builder: (_) => const ShortcutsDialog(),
+                          ),
+                        ),
+                      )
+                    : const SizedBox(),
               ),
             ],
           ),

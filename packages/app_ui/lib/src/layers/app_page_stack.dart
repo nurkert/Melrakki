@@ -26,6 +26,7 @@ class AppPageStack extends StatefulWidget {
     super.key,
     required this.pages,
     required this.onBack,
+    this.onBackInside,
     this.ground,
     this.wraps = false,
   }) : assert(pages.length > 0);
@@ -36,6 +37,11 @@ class AppPageStack extends StatefulWidget {
   /// Takes the uppermost page away. Null while that is not possible, such as
   /// during work that cannot be stopped.
   final VoidCallback? onBack;
+
+  /// Puts away what lies on the uppermost page, such as a search in it. While
+  /// it is there, one step back does only that. A swipe still takes the whole
+  /// page, because it is the page that follows the finger.
+  final VoidCallback? onBackInside;
 
   /// Behind every page. The colour of the window if null.
   final Color? ground;
@@ -362,8 +368,13 @@ class _AppPageStackState extends State<AppPageStack>
 
   /// One step back at once. The page leaves from where it is.
   void _back() {
+    final isOnWayOut = _canGoBack && _top.isOnWayOut;
     _finishStep();
     if (!_canGoBack) return;
+    // What lay on a page that has gone went with it.
+    if (!isOnWayOut) {
+      if (widget.onBackInside case final inside?) return inside();
+    }
     _held = null;
     widget.onBack!();
   }
@@ -492,7 +503,8 @@ class _AppPageStackState extends State<AppPageStack>
       return false;
     }
     _finishStep();
-    if (!_canGoBack) return false;
+    // Without a preview the step comes at its end, by [PopScope].
+    if (!_canGoBack || widget.onBackInside != null) return false;
     _isTouch = false;
     _onStart();
     return true;

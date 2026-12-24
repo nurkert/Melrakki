@@ -13,6 +13,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../brand.g.dart';
+import '../notices/system_notices.dart';
 import 'data_directory.dart';
 import 'system_links.dart';
 
@@ -26,6 +27,7 @@ final class AppEnvironment {
     this.openLink = _openLink,
     this.pickPicture = _pickPicture,
     this.links,
+    this.notices,
     this.uptime = timeSinceBoot,
     this.policy = LockPolicy.personal,
     this.computerLocks,
@@ -34,13 +36,18 @@ final class AppEnvironment {
 
   final Future<Vault> Function(BiometricPromptText prompt) openVault;
   final Future<void> Function() loadLibraries;
-  final Future<ChatAccount> Function(OpenDatabase openDatabase) openAccount;
+  final Future<ChatAccount> Function(
+    OpenDatabase openDatabase,
+    OpenSearchIndex openSearchIndex,
+  )
+  openAccount;
   final Future<File> Function() brightnessFile;
   final Future<bool> Function(Uri address) openLink;
   final Future<Uint8List?> Function() pickPicture;
 
   /// Null listens to the system.
   final SystemLinks? links;
+  final SystemNotices? notices;
   final Duration Function() uptime;
   final LockPolicy policy;
 
@@ -83,12 +90,15 @@ final class AppEnvironment {
   static Future<File> _brightnessFile() async =>
       File('${(await vaultDirectory()).parent.path}/brightness');
 
-  static Future<ChatAccount> _openAccount(OpenDatabase openDatabase) =>
-      MatrixAccount.open(
-        openDatabase: openDatabase,
-        preparePicture: redrawnPicture,
-        loadLibrary: loadEncryptionLibrary,
-      );
+  static Future<ChatAccount> _openAccount(
+    OpenDatabase openDatabase,
+    OpenSearchIndex openSearchIndex,
+  ) => MatrixAccount.open(
+    openDatabase: openDatabase,
+    openSearchIndex: openSearchIndex,
+    preparePicture: redrawnPicture,
+    loadLibrary: loadEncryptionLibrary,
+  );
 }
 
 final environmentProvider = Provider((_) => const AppEnvironment());

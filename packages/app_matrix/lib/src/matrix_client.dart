@@ -175,6 +175,11 @@ final class MatrixClient extends Client with IdentityGuard {
   /// Whether the last sync worked. The next one after a failure does not wait
   /// for news, so that the state shows at once.
   var _inStep = false;
+  final _arrivals = Expando<Arrival>();
+
+  /// How the news of [update] came here.
+  Arrival arrivalOf(SyncUpdate update) => _arrivals[update] ?? Arrival.first;
+  var _hasSynced = false;
 
   @override
   String? get accessToken => super.bearerToken;
@@ -246,6 +251,11 @@ final class MatrixClient extends Client with IdentityGuard {
     int? timeout,
     bool? useStateAfter,
   }) async {
+    final arrival = !_hasSynced
+        ? Arrival.first
+        : _inStep
+        ? Arrival.live
+        : Arrival.late;
     if (!_inStep) timeout = 0;
     _inStep = false;
     if (since == null) filter = jsonEncode(slimFilter.toJson());
@@ -266,7 +276,8 @@ final class MatrixClient extends Client with IdentityGuard {
     if (response.statusCode != 200) super.unexpectedResponse(response, body);
     final update = await _decode(body, userID!);
     await _prepare(update);
-    _inStep = true;
+    _arrivals[update] = arrival;
+    _inStep = _hasSynced = true;
     return update;
   }
 
@@ -434,6 +445,29 @@ final class MatrixClient extends Client with IdentityGuard {
       await encryption?.keyManager.loadInboundGroupSession(event.room.id, id);
     }
     return await encryption?.decryptRoomEvent(event) ?? event;
+  }
+
+  /// [event] opened with a key that is here. Unlike the SDK's own function it
+  /// asks neither the backup nor other devices for a missing one, so it can be
+  /// used for any number of messages.
+  Future<Event> readHere(Event event) async {
+    final id = (event.originalSource ?? event).content['session_id'];
+    if (id is String) {
+      await encryption?.keyManager.loadInboundGroupSession(event.room.id, id);
+    }
+    return encryption?.decryptRoomEventSync(event) ?? event;
+  }
+
+  /// The SDK keeps only a few members in memory. The others come from the
+  /// database.
+  Future<void> loadMembers(Room room, Set<String> ids) async {
+    for (final id in ids) {
+      if (room.getState(EventTypes.RoomMember, id) != null) continue;
+      if (await store.getUser(UserId(id), room) case final user?) {
+        // ignore: invalid_use_of_internal_member, as the SDK's own paging
+        room.setState(user);
+      }
+    }
   }
 
   /// Without keys under a name or for a use that is not their own. The SDK

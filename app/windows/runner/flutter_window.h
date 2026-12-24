@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "system_notices.h"
 #include "win32_window.h"
 #include "window_frame.h"
 
@@ -32,6 +33,8 @@ class FlutterWindow : public Win32Window {
 
   // Takes the place of the title bar.
   std::unique_ptr<WindowFrame> frame_;
+
+  std::unique_ptr<SystemNotices> notices_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

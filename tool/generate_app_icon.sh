@@ -38,6 +38,13 @@ for entry in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
   render "$work/round.svg" "${entry#*:}" "app/android/app/src/main/res/mipmap-${entry%:*}/ic_launcher.png"
 done
 
+# Android draws the small sign of a notice in one colour and looks only at what is transparent.
+sed 's/currentColor/#fff/g' brand/logo-mono.svg > "$work/notice.svg"
+for entry in mdpi:24 hdpi:36 xhdpi:48 xxhdpi:72 xxxhdpi:96; do
+  mkdir -p "app/android/app/src/main/res/drawable-${entry%:*}"
+  render "$work/notice.svg" "${entry#*:}" "app/android/app/src/main/res/drawable-${entry%:*}/ic_notice.png"
+done
+
 for size in 16 24 32 48 64 128 256; do render "$work/round.svg" $size "$work/win-$(printf %03d $size).png"; done
 magick "$work"/win-*.png app/windows/runner/resources/app_icon.ico
 

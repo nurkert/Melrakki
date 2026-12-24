@@ -66,6 +66,8 @@ final class AppColors {
     required this.mixDark,
     required this.mixLight,
     required this.onLight,
+    required this.mark,
+    required this.markText,
     required this.floatingShadow,
     required this.liftShadow,
     required this.dialogShadow,
@@ -118,6 +120,8 @@ final class AppColors {
     mixDark: Color(0xFF000000),
     mixLight: Color(0xFFFFFFFF),
     onLight: Color(0xFF111111),
+    mark: Color(0xFFFFE08A),
+    markText: Color(0xFF1D1D1F),
     floatingShadow: [
       TokenShadow(
         Color(0x17000000),
@@ -238,6 +242,8 @@ final class AppColors {
     mixDark: Color(0xFF000000),
     mixLight: Color(0xFFFFFFFF),
     onLight: Color(0xFF111111),
+    mark: Color(0xFF6A5210),
+    markText: Color(0xFFFFFFFF),
     floatingShadow: [
       TokenShadow(
         Color(0x99000000),
@@ -348,7 +354,9 @@ final class AppColors {
       quoteOnAccent,
       mixDark,
       mixLight,
-      onLight;
+      onLight,
+      mark,
+      markText;
   final List<TokenShadow> floatingShadow, liftShadow, dialogShadow, glassRim;
 }
 
@@ -400,6 +408,8 @@ abstract final class AppDurations {
   static const spin = Duration(milliseconds: 900);
   static const glow = Duration(milliseconds: 1600);
   static const undo = Duration(milliseconds: 5000);
+  static const typing = Duration(milliseconds: 80);
+  static const wait = Duration(milliseconds: 8000);
 }
 
 /// Springs as damping ratio and response in seconds.
