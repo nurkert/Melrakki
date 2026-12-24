@@ -90,6 +90,9 @@ final class AppController extends Notifier<AppPhase> {
   StreamSubscription<void>? _computerLocks;
   SystemLinks? _links;
   SystemNotices? _notices;
+
+  /// Whether the notices in the list of the system can only be from here.
+  bool _ownsNotices = false;
   final _picture = WaitingPicture();
   final _lockSignals = StreamController<void>.broadcast(sync: true);
   int _signals = 0;
@@ -127,17 +130,16 @@ final class AppController extends Notifier<AppPhase> {
               _lockSignals.add(null);
               // Without the signal the time limit still holds.
             }, onError: (_) {});
-    // What a crash has left. Nothing may be there that the lock should hide.
-    unawaited(
-      (_notices ??= environment.notices ?? SystemNotices.ofThisSystem())
-          .withdrawAll(),
-    );
+    // At once: it takes the click that has started the app.
+    _notices ??= environment.notices ?? SystemNotices.ofThisSystem();
     await ref.read(appearanceProvider.notifier).restore();
     try {
       // First, so that a broken build is noticed before there is a vault.
       await environment.loadLibraries();
       final vault = _vault ??= await environment.openVault(prompt);
-      if (await vault.isCreated()) {
+      final isCreated = await vault.isCreated();
+      _withdrawOld();
+      if (isCreated) {
         _ways = await vault.waysIn();
         state = Locked(_ways);
       } else {
@@ -146,9 +148,18 @@ final class AppController extends Notifier<AppPhase> {
     } on VaultInUse {
       state = const InUseElsewhere();
     } catch (_) {
+      _withdrawOld();
       reportEvent(AppEvent.startFailed);
       state = const StartFailed();
     }
+  }
+
+  /// What a crash has left. Nothing may be there that the lock should hide.
+  /// Only once it is clear that no other copy runs: some systems keep one list
+  /// for both.
+  void _withdrawOld() {
+    _ownsNotices = true;
+    unawaited(_notices?.withdrawAll());
   }
 
   /// Creates the vault and goes on into the app. Before this nothing of the
@@ -295,6 +306,7 @@ final class AppController extends Notifier<AppPhase> {
     _signals++;
     await _autoLock?.lock();
     await _locking;
+    if (!_ownsNotices) return;
     // Withdrawn already, but the program may end after this. A service that
     // does not answer keeps nobody waiting.
     await _notices?.withdrawAll().timeout(

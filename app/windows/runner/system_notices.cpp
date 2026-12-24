@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #include "system_notices.h"
 
 #include <flutter/standard_method_codec.h>

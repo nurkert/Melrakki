@@ -2,8 +2,13 @@
 //
 // Notices of the whole app: what the system is given, where a click leads, and
 // what is left when the app locks.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:app/l10n/generated/app_localizations.dart';
 import 'package:app/src/chats/session_providers.dart';
+import 'package:app/src/identity/identity_providers.dart';
 import 'package:app/src/notices/notice_center.dart';
 import 'package:app/src/notices/notices_dialog.dart';
 import 'package:app/src/notices/system_notices.dart';
@@ -59,6 +64,22 @@ void main() {
   Future<void> tell(AppTester app, String chat, List<Message> messages) async {
     app.account.tell(chat, messages);
     await wait(app);
+  }
+
+  FakeAccount manyChats() => FakeAccount(
+    chats: [for (var i = 0; i < 50; i++) chat('$i', name: 'Chat $i')],
+  );
+
+  /// Each of these chats gets a notice, and is read on another device.
+  Future<void> inTurn(AppTester app, int from, int to) async {
+    for (var i = from; i < to; i++) {
+      final before = app.notices.shown.length;
+      app.account.tell('$i', [message('$i')]);
+      await app.tester.pump(NoticeKeeper.pause);
+      expect(app.notices.shown, hasLength(before + 1));
+      app.account.tell('$i', const []);
+      await app.tester.pump();
+    }
   }
 
   Future<void> choose(AppTester app, String title) async {
@@ -139,6 +160,19 @@ void main() {
       expect(app.notices.shown, isEmpty);
     });
 
+    testWidgets('is news in the open chat behind another page', (tester) async {
+      final app = await open(tester);
+      await app.tap(find.text('Ben'));
+      app.account.ownIdentity.status = const IdentityStatus(
+        state: IdentityState.missing,
+      );
+      reader(app)(identityPageProvider.notifier).open();
+      await app.settle();
+      expect(reader(app)(openChatProvider), 'a');
+      await tell(app, 'a', [message('one')]);
+      expect(app.notices.lines, ['New message']);
+    });
+
     testWidgets('that is read elsewhere takes its notice along', (
       tester,
     ) async {
@@ -158,6 +192,56 @@ void main() {
       await app.settle();
       expect(reader(app)(openChatProvider), 'b');
       expect(app.notices.opened.value, isNull);
+    });
+
+    testWidgets('withdraws the notice where the system does not', (
+      tester,
+    ) async {
+      final app = await open(tester);
+      await tell(app, 'b', [message('one')]);
+      app.notices.click('New message', stays: true);
+      await app.settle();
+      expect(app.notices.shown, isEmpty);
+    });
+
+    testWidgets('leads to its chat, however many others had one since', (
+      tester,
+    ) async {
+      final app = await open(
+        tester,
+        prepare: (app) => app.account = manyChats(),
+      );
+      await tell(app, '0', [message('one')]);
+      final id = app.notices.shown.keys.single;
+      await inTurn(app, 1, 50);
+      expect(app.notices.shown.keys, [id]);
+      app.account.tell('0', const []);
+      await app.settle();
+      expect(app.notices.shown, isEmpty, reason: 'read elsewhere');
+
+      await tell(app, '0', [message('two')]);
+      await inTurn(app, 1, 50);
+      app.notices.click('New message');
+      await app.settle();
+      expect(reader(app)(openChatProvider), '0');
+    });
+
+    testWidgets('leads to a busy chat also after the lock', (tester) async {
+      final app = await open(
+        tester,
+        prepare: (app) => app.account = manyChats(),
+      );
+      await inTurn(app, 0, 31);
+      await tell(app, '0', [message('again')]);
+      final id = app.notices.shown.keys.single;
+      app.account.tell('0', const []);
+      await app.settle();
+      await inTurn(app, 31, 50);
+      await app.lock();
+      app.notices.opened.value = id;
+      app.account = manyChats();
+      await app.unlock();
+      expect(reader(app)(openChatProvider), '0');
     });
 
     testWidgets('waits for the lock, and then for a dialog', (tester) async {
@@ -221,6 +305,23 @@ void main() {
       await app.settle();
       expect(find.byType(RequestsDialog), findsOneWidget);
       expect(reader(app)(openChatProvider), isNull);
+      // It is told already, so the next one stands alone.
+      app.account.directory.entries = Entries(
+        invitations: [
+          ...app.account.directory.entries.invitations,
+          const Invitation(
+            chatId: 'y',
+            inviter: Person('@shop:example.org', 'A shop'),
+            name: 'Win more',
+            topic: null,
+            isDirect: false,
+            isEncrypted: true,
+          ),
+        ],
+      );
+      app.account.tellInvitations({'y'});
+      await wait(app);
+      expect(app.notices.lines, ['New invitation']);
     });
 
     testWidgets('on the one for many chats shows the list', (tester) async {
@@ -240,6 +341,9 @@ void main() {
       app.notices.click('6 new messages');
       await app.settle();
       expect(reader(app)(openChatProvider), isNull);
+      // They are told already, so the next one stands alone.
+      await tell(app, '6', [message('6')]);
+      expect(app.notices.lines, ['New message']);
     });
   });
 
@@ -276,6 +380,77 @@ void main() {
       expect(app.notices.shown, isEmpty);
     });
 
+    testWidgets('when the program ends after the lock', (tester) async {
+      final app = await open(tester);
+      await tell(app, 'a', [message('one')]);
+      final system = Completer<void>();
+      app.notices.withdrawing = system.future;
+      var isDone = false;
+      unawaited(app.controller!.lock().then((_) => isDone = true));
+      var isClosed = false;
+      unawaited(app.controller!.closed.whenComplete(() => isClosed = true));
+      for (var i = 0; !isClosed && i < 500; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(isClosed, isTrue);
+      expect(isDone, isFalse, reason: 'the system is not done');
+      system.complete();
+      await tester.pump();
+      expect(isDone, isTrue);
+      expect(app.notices.shown, isEmpty);
+    });
+
+    testWidgets(
+      'but the notices of another running copy',
+      (tester) async {
+        final app = await AppTester.create(tester);
+        await app.createVault();
+        app.notices.shown['other'] = _words;
+        final other = (await tester.runAsync(() async {
+          final process = await Process.start('python3', [
+            '-c',
+            'import fcntl, sys\n'
+                'file = open(sys.argv[1], "a")\n'
+                'fcntl.lockf(file, fcntl.LOCK_EX | fcntl.LOCK_NB)\n'
+                'print("holding", flush=True)\n'
+                'sys.stdin.read()',
+            '${app.vaultFolder.path}.lock',
+          ]);
+          final said = await process.stdout.transform(utf8.decoder).first;
+          expect(said, startsWith('holding'));
+          return process;
+        }))!;
+        addTearDown(other.kill);
+        await app.start();
+        expect(app.phase, isA<InUseElsewhere>());
+        await app.lock();
+        expect(app.notices.shown, hasLength(1), reason: 'also at its end');
+        await tester.runAsync(() async {
+          other.kill();
+          await other.exitCode;
+        });
+        await app.press('Try again');
+        await app.until(() => app.phase is Locked);
+        expect(app.notices.shown, isEmpty);
+      },
+      // The lock of a file is another one there.
+      skip: Platform.isWindows,
+    );
+
+    testWidgets('if the app cannot start', (tester) async {
+      final app = await AppTester.create(tester);
+      app
+        ..vaultError = StateError('invented')
+        ..notices.shown['old'] = _words;
+      await app.start();
+      expect(app.phase, isA<StartFailed>());
+      expect(app.notices.shown, isEmpty);
+    });
+
     testWidgets('of an earlier run', (tester) async {
       final app = await AppTester.create(tester);
       await app.createVault();
@@ -286,7 +461,7 @@ void main() {
   });
 
   group('the permission', () {
-    Finder note() => find.text('Know about new messages?');
+    Finder note() => find.text('Get notified about new messages?');
 
     testWidgets('is explained before the system asks', (tester) async {
       final app = await open(tester, permission: NoticePermission.open);
@@ -328,6 +503,17 @@ void main() {
       }
       await app.settle();
       expect(find.text('Your system blocks them'), findsNothing);
+    });
+
+    testWidgets('is explained without a promise that is not kept', (
+      tester,
+    ) async {
+      final app = await open(tester, permission: NoticePermission.open);
+      final promise = find.textContaining('without name and text');
+      expect(promise, findsOneWidget);
+      await choose(app, 'With name and text');
+      expect(promise, findsNothing, reason: 'neither here nor above the chats');
+      expect(find.textContaining('does not allow'), findsNWidgets(2));
     });
 
     testWidgets('counts as refused if the system cannot tell', (tester) async {
@@ -473,6 +659,35 @@ void main() {
           ('settings', 'null'),
         ],
       );
+    });
+
+    test('gets one call after the other', () async {
+      final notices = ChannelNotices();
+      final shown = <String>{};
+      final log = <String>[];
+      mock((call) async {
+        log.add(call.method);
+        // Looks what is there before it shows something, as Apple's do.
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        switch (call.method) {
+          case 'show':
+            shown.add((call.arguments as Map)['id'] as String);
+          case 'withdraw':
+            shown.remove(call.arguments);
+          case 'withdrawAll':
+            shown.clear();
+        }
+        log.add('done');
+        return null;
+      });
+      unawaited(notices.show('x', _words, NoticeAlert.update));
+      await notices.withdrawAll();
+      expect(shown, isEmpty);
+      expect(log, ['show', 'done', 'withdrawAll', 'done']);
+      await notices.show('x', _words, NoticeAlert.loud);
+      unawaited(notices.withdraw('x'));
+      await notices.show('x', _words, NoticeAlert.loud);
+      expect(shown, {'x'});
     });
 
     test('says what it may, and may not know this at all', () async {

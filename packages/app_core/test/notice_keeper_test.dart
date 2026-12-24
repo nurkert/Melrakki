@@ -407,10 +407,11 @@ void main() {
       for (var i = 0; i < 9; i++) {
         d.arrive('$i', [d.message('m$i')]);
       }
-      d.wait();
+      d
+        ..wait()
+        ..news;
       d.keeper.dismissed(ManyNotice.only);
       d
-        ..news
         ..take([d.about('1')])
         ..wait();
       expect(d.news, isEmpty);

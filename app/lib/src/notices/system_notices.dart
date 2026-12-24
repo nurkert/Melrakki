@@ -119,7 +119,7 @@ final class ChannelNotices extends SystemNotices {
 
   @override
   Future<void> show(String id, NoticeWords words, NoticeAlert alert) =>
-      _call('show', {
+      _inTurn('show', {
         'id': id,
         'title': words.title,
         'text': words.text,

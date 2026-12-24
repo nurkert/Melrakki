@@ -163,17 +163,20 @@ final class NoticeCenter {
         ? _ref.read(namesakesProvider)
         : const <String, String>{};
     unawaited(
-      _system.show(_ids.of(notice.key), texts.notice(notice, names), alert),
+      _system.show(_ids.show(notice.key), texts.notice(notice, names), alert),
     );
   }
 
-  void _withdraw(String key) => unawaited(_system.withdraw(_ids.of(key)));
+  void _withdraw(String key) {
+    if (_ids.end(key) case final id?) unawaited(_system.withdraw(id));
+  }
 
   /// What the notice with this [id] was for: the ID of a chat,
   /// [InvitationNotice.only], [ManyNotice.only], or null if it is unknown.
   String? open(String id) {
     final key = _ids.keyOf(id);
     if (key != null) {
+      _ids.end(key);
       unawaited(_system.withdraw(id));
       _keeper.dismissed(key);
     }
@@ -203,24 +206,48 @@ final class _NoticeIds {
 
   final LocalStore _store;
 
-  /// By ID, the oldest first.
+  /// By ID, the one that was not used for the longest time first.
   final _keys = <String, String>{};
+
+  /// IDs that the system has now. They stay known, however many come.
+  final _shown = <String>{};
 
   String? keyOf(String id) => _keys[id];
 
-  String of(String key) {
-    for (final MapEntry(key: id, value: other) in _keys.entries) {
-      if (other == key) return id;
+  String? _idOf(String key) => [
+    for (final MapEntry(key: id, value: other) in _keys.entries)
+      if (other == key) id,
+  ].firstOrNull;
+
+  /// The ID for a notice that is shown now.
+  String show(String key) {
+    final id = _idOf(key) ?? _newId();
+    _shown.add(id);
+    if (_keys.keys.lastOrNull == id) return id;
+    _keys
+      ..remove(id)
+      ..[id] = key;
+    if (_keys.length > _most) {
+      final unused = _keys.keys.where((id) => !_shown.contains(id)).firstOrNull;
+      _keys.remove(unused);
     }
+    _store[_name] = jsonEncode(_keys);
+    return id;
+  }
+
+  /// The ID of a notice that is over. A click on it may still be on its way.
+  String? end(String key) {
+    final id = _idOf(key);
+    _shown.remove(id);
+    return id;
+  }
+
+  String _newId() {
     var time = DateTime.now().microsecondsSinceEpoch;
     while (_keys.containsKey(time.toRadixString(36))) {
       time++;
     }
-    final id = time.toRadixString(36);
-    _keys[id] = key;
-    if (_keys.length > _most) _keys.remove(_keys.keys.first);
-    _store[_name] = jsonEncode(_keys);
-    return id;
+    return time.toRadixString(36);
   }
 }
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #ifndef RUNNER_SYSTEM_NOTICES_H_
 #define RUNNER_SYSTEM_NOTICES_H_
 

@@ -127,7 +127,7 @@ class NoticesDialog extends ConsumerWidget {
     null || NoticePermission.granted => null,
     NoticePermission.open => AppNotice(
       icon: AppIcon(AppIcons.bell),
-      text: texts.noticesAskText(Brand.shortName),
+      text: texts.noticesOpenText,
       actions: [
         AppButton(
           label: texts.noticesAllow,
@@ -165,8 +165,9 @@ class NoticesNote extends ConsumerWidget {
     ref.watch(noticePermissionProvider);
     final state = ref.read(noticePermissionProvider.notifier);
     final status = ref.watch(identityStatusProvider);
+    final level = ref.watch(noticeLevelProvider);
     if (!state.isDue ||
-        ref.watch(noticeLevelProvider) == NoticeLevel.off ||
+        level == NoticeLevel.off ||
         ref.watch(accountStateProvider) == AccountState.passwordNeeded ||
         ref.watch(chatsProvider.select((chats) => chats.isEmpty)) ||
         // One thing after the other.
@@ -181,7 +182,10 @@ class NoticesNote extends ConsumerWidget {
       child: AppNotice(
         icon: AppIcon(AppIcons.bell),
         title: texts.noticesAskTitle,
-        text: texts.noticesAskText(Brand.shortName),
+        // Somebody may have chosen in the settings already.
+        text: level == NoticeLevel.neutral
+            ? texts.noticesAskText(Brand.shortName)
+            : texts.noticesOpenText,
         actions: [
           AppButton(
             label: texts.noticesAllow,

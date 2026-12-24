@@ -20,10 +20,10 @@ final class FakeNotices extends SystemNotices {
       [words.title, words.text].where((t) => t.isNotEmpty).join(' | '),
   ];
 
-  /// Somebody clicks on the notice, which goes.
-  void click(String title) {
+  /// Somebody clicks on the notice, which goes on most systems.
+  void click(String title, {bool stays = false}) {
     final id = shown.keys.firstWhere((id) => shown[id]!.title == title);
-    shown.remove(id);
+    if (!stays) shown.remove(id);
     opened.value = id;
   }
 
@@ -48,6 +48,12 @@ final class FakeNotices extends SystemNotices {
   @override
   Future<void> withdraw(String id) async => shown.remove(id);
 
+  /// The system takes as long as this to withdraw everything.
+  Future<void>? withdrawing;
+
   @override
-  Future<void> withdrawAll() async => shown.clear();
+  Future<void> withdrawAll() async {
+    await withdrawing;
+    shown.clear();
+  }
 }

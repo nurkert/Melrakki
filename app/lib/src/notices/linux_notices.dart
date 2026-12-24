@@ -183,6 +183,9 @@ final class _Desktop extends _Service {
       _token = null;
     });
     listen('NotificationClosed', 'uu', (values) {
+      // Some desktops only end the pop-up then and keep the notice in their
+      // list, from where it must still go.
+      if (values[1].asUint32() == _expired) return;
       final id = _idOf(values[0].asUint32());
       if (id != null) _shown.remove(id);
     });
@@ -192,6 +195,9 @@ final class _Desktop extends _Service {
 
   /// What a click on the notice itself is called.
   static const _open = 'default';
+
+  /// Why the desktop has closed a notice: its time was over.
+  static const _expired = 1;
 
   /// The numbers that the service gave.
   final _shown = <String, int>{};
@@ -216,7 +222,7 @@ final class _Desktop extends _Service {
   @override
   Future<void> show(String id, NoticeWords words, NoticeAlert alert) async {
     final before = _shown[id];
-    // It was put away, or the desktop has closed it after a while.
+    // It was put away.
     if (alert == NoticeAlert.update && before == null) return;
     final isQuiet = alert != NoticeAlert.loud;
     final answer = await call('Notify', [

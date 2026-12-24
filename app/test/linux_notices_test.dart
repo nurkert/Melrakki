@@ -229,6 +229,34 @@ void main() {
       expect(service.last.values[1], const DBusUint32(0));
     });
 
+    test('keeps what only stopped popping up, until it is withdrawn', () async {
+      final notices = await start();
+      Future<void> expire(int number) async {
+        await signal('NotificationClosed', [
+          DBusUint32(number),
+          const DBusUint32(1),
+        ]);
+        // Signals and answers come in the order in which they were sent.
+        await desktop.ping();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+
+      await notices.show('a', words, NoticeAlert.loud);
+      await expire(7);
+      await notices.show('a', words, NoticeAlert.update);
+      expect(service.last.values[1], const DBusUint32(7), reason: 'replaced');
+      await expire(7);
+      await signal('ActionInvoked', [
+        const DBusUint32(7),
+        const DBusString('default'),
+      ]);
+      await until(() => notices.opened.value != null);
+      expect(notices.take(), 'a');
+      await notices.withdrawAll();
+      expect(service.last.name, 'CloseNotification');
+      expect(service.last.values, [const DBusUint32(7)]);
+    });
+
     test('that fails once can still withdraw', () async {
       final notices = await start();
       await notices.show('a', words, NoticeAlert.loud);
