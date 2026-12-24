@@ -40,7 +40,7 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="matrix"/>
             </intent-filter>
-            <!-- The way back from a sign-in in the browser, see SystemBrowserGate. -->
+            <!-- The way back from a sign-in in the browser, see AppLinkGate. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
