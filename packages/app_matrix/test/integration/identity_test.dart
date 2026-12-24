@@ -206,6 +206,16 @@ void main() {
     // The server could have put this key there.
     expect(old.protection, Protection.restored);
     await readsOld(tablet, chat, 'before the second device', Delivery.sent);
+    await eventually(
+      'the search for a message with a key of the backup',
+      () async {
+        final page = await tablet.search.find(SearchQuery('second dev'));
+        return page.hits.map((hit) => hit.text).join() ==
+                'before the second device'
+            ? true
+            : null;
+      },
+    );
 
     // Bob gives the new device keys, because Alice's identity signed it.
     await atBob.shows((s) => s.issues.isEmpty);
@@ -735,7 +745,12 @@ void main() {
 }
 
 /// Of the same form, but not [key].
-String bobKeyLike(String key) => key.replaceRange(key.length - 1, null, '1');
+String bobKeyLike(String key) => key.replaceRange(
+  key.length - 1,
+  null,
+  // One key in 58 ends with a 1 itself.
+  key.endsWith('1') ? '2' : '1',
+);
 
 Future<String> _masterSecret(MatrixAccount account, String key) async {
   final handle = account.sdkClient!.encryption!.ssss.open(

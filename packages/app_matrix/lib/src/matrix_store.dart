@@ -6,14 +6,16 @@ import 'package:matrix/matrix.dart';
 import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
+import 'file_transfers.dart';
 import 'message_index.dart';
+import 'search_notes.dart';
 import 'trust_store.dart';
 import 'untrusted.dart';
 
 /// The SDK's tables in our encrypted database. Without `fileStorageLocation`
 /// and `secureStorage` the SDK keeps nothing anywhere else.
 final class MatrixStore extends MatrixSdkDatabase {
-  MatrixStore._(this._db, this._trust, this._access)
+  MatrixStore._(this._db, this._trust, this._files, this._access)
     : super.buildWithoutOpen('account', database: _access);
 
   /// What is left of an ended session: messages and the chats they are in.
@@ -28,9 +30,14 @@ final class MatrixStore extends MatrixSdkDatabase {
 
   final Database _db;
   final TrustStore _trust;
+  final FileTransfers _files;
   final _Access _access;
 
-  static Future<MatrixStore> init(Database db, TrustStore trust) async {
+  static Future<MatrixStore> init(
+    Database db,
+    TrustStore trust,
+    FileTransfers files,
+  ) async {
     // The SDK would clear its cache for a newer version as for an older one.
     if ((await _tables(db)).contains('box_client')) {
       final rows = await db.query(
@@ -43,10 +50,13 @@ final class MatrixStore extends MatrixSdkDatabase {
         throw const AccountException(AccountFailure.startFailed);
       }
     }
-    final store = MatrixStore._(db, trust, _Access(db));
+    final store = MatrixStore._(db, trust, files, _Access(db));
     await store.open();
     return store;
   }
+
+  /// Called when messages or keys of this session were written.
+  set onWritten(void Function()? tell) => _access.onWritten = tell;
 
   /// Ends the access of one session once its running writes are done. Work of
   /// the SDK that is still waiting for the server fails from now on, so that it
@@ -78,6 +88,22 @@ final class MatrixStore extends MatrixSdkDatabase {
     final room = deleted == null ? null : client.getRoomById(roomId);
     final before = room == null ? null : await getEventById(deleted!, room);
     await super.storeEventUpdate(roomId, event, type, client);
+    // It can also come deleted already.
+    final isDeleted =
+        event is MatrixEvent && event.unsigned?['redacted_because'] != null;
+    for (final id in [?deleted, if (isDeleted) event.eventId]) {
+      await _files.forget(roomId, id);
+    }
+    // An own message can come back before the answer to it does, or without one.
+    // Its files go with it at once, or a second try would not find them.
+    if (event is MatrixEvent &&
+        event.senderId == client.userID &&
+        isEventId(event.eventId)) {
+      final sentAs = event.unsigned?['transaction_id'];
+      if (sentAs is String) {
+        await _files.markSent(roomId, sentAs, event.eventId);
+      }
+    }
     if (before != null && isEdit(before)) {
       final edit = (await getEventById(deleted!, room!))!;
       edit.unsigned = {...?edit.unsigned, deletedEdit: true};
@@ -89,6 +115,13 @@ final class MatrixStore extends MatrixSdkDatabase {
         client,
       );
     }
+  }
+
+  @override
+  Future<void> forgetRoom(RoomId roomId) async {
+    _access.require();
+    await super.forgetRoom(roomId);
+    await _files.forgetChat(roomId);
   }
 
   /// With the keys, which tell who wrote a message.
@@ -195,6 +228,19 @@ final class MatrixStore extends MatrixSdkDatabase {
     ];
   }
 
+  /// Whether the user has written a message in [room] that is stored here.
+  Future<bool> hasOwnMessage(Room room, String userId) async =>
+      (await _eventsWith(room, userId)).any(
+        (event) =>
+            event.senderId == userId &&
+            event.stateKey == null &&
+            event.status.isSent &&
+            const {
+              EventTypes.Message,
+              EventTypes.Encrypted,
+            }.contains(event.type),
+      );
+
   /// IDs of the stored events of [room] that the server has, newest first.
   Future<List<String>> eventIds(Room room) async {
     await transaction(() async {});
@@ -216,6 +262,8 @@ final class MatrixStore extends MatrixSdkDatabase {
   static Future<void> wipe(Database db, {bool keepMessages = false}) async {
     final tables = await _tables(db);
     await db.transaction((t) async {
+      // First, or every message that goes would be noted for the search.
+      await SearchNotes.remove(t);
       for (final table in tables) {
         if (!keepMessages || !_messageTables.contains(table)) {
           await t.delete(table);
@@ -242,12 +290,16 @@ final class _Access implements Database {
 
   final Database _db;
   var isClosed = false;
+  void Function()? onWritten;
+
+  /// What the search has to look at.
+  static const _watched = {'box_events', 'box_inbound_group_session'};
 
   Database require() =>
       isClosed ? throw const AccountException(AccountFailure.wrongState) : _db;
 
   @override
-  Batch batch() => require().batch();
+  Batch batch() => _Batch(require().batch(), () => onWritten?.call());
 
   @override
   Future<int> insert(
@@ -255,19 +307,31 @@ final class _Access implements Database {
     Map<String, Object?> values, {
     String? nullColumnHack,
     ConflictAlgorithm? conflictAlgorithm,
-  }) async => require().insert(
-    table,
-    values,
-    nullColumnHack: nullColumnHack,
-    conflictAlgorithm: conflictAlgorithm,
-  );
+  }) async {
+    final result = await require().insert(
+      table,
+      values,
+      nullColumnHack: nullColumnHack,
+      conflictAlgorithm: conflictAlgorithm,
+    );
+    if (_watched.contains(table)) onWritten?.call();
+    return result;
+  }
 
   @override
   Future<int> delete(
     String table, {
     String? where,
     List<Object?>? whereArgs,
-  }) async => require().delete(table, where: where, whereArgs: whereArgs);
+  }) async {
+    final result = await require().delete(
+      table,
+      where: where,
+      whereArgs: whereArgs,
+    );
+    if (_watched.contains(table)) onWritten?.call();
+    return result;
+  }
 
   @override
   Future<List<Map<String, Object?>>> query(
@@ -295,6 +359,60 @@ final class _Access implements Database {
   );
 
   // The SDK uses nothing else. A new call after an update fails in the tests.
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Several writes of the SDK, which tells of them once they are done.
+final class _Batch implements Batch {
+  _Batch(this._batch, this._onWritten);
+
+  final Batch _batch;
+  final void Function() _onWritten;
+  var _isWatched = false;
+
+  @override
+  void execute(String sql, [List<Object?>? arguments]) =>
+      _batch.execute(sql, arguments);
+
+  @override
+  void insert(
+    String table,
+    Map<String, Object?> values, {
+    String? nullColumnHack,
+    ConflictAlgorithm? conflictAlgorithm,
+  }) {
+    _isWatched |= _Access._watched.contains(table);
+    _batch.insert(
+      table,
+      values,
+      nullColumnHack: nullColumnHack,
+      conflictAlgorithm: conflictAlgorithm,
+    );
+  }
+
+  @override
+  void delete(String table, {String? where, List<Object?>? whereArgs}) {
+    _isWatched |= _Access._watched.contains(table);
+    _batch.delete(table, where: where, whereArgs: whereArgs);
+  }
+
+  @override
+  Future<List<Object?>> commit({
+    bool? exclusive,
+    bool? noResult,
+    bool? continueOnError,
+  }) async {
+    final result = await _batch.commit(
+      exclusive: exclusive,
+      noResult: noResult,
+      continueOnError: continueOnError,
+    );
+    if (_isWatched) _onWritten();
+    return result;
+  }
+
+  // As above: the SDK uses nothing else.
   @override
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

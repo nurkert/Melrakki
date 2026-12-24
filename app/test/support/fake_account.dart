@@ -5,10 +5,12 @@ import 'package:app_core/app_core.dart';
 
 import 'fake_directory.dart';
 import 'fake_identity.dart';
+import 'fake_search.dart';
 import 'fake_settings.dart';
 import 'fake_timeline.dart';
 
 export 'fake_directory.dart';
+export 'fake_search.dart';
 export 'fake_settings.dart';
 export 'fake_timeline.dart';
 
@@ -62,6 +64,9 @@ final class FakeAccount with FakeCalls implements ChatAccount {
 
   @override
   late final FakeDirectory directory = FakeDirectory(this);
+
+  @override
+  final FakeSearch search = FakeSearch();
 
   /// Who is signed in.
   String userId = anna;
@@ -352,6 +357,7 @@ final class FakeAccount with FakeCalls implements ChatAccount {
     await closing;
     isClosed = true;
     await ownIdentity.close();
+    await search.close();
     await _states.close();
     await _updates.close();
     await _ignoredUpdates.close();

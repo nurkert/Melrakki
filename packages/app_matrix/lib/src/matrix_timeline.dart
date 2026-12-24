@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:math';
 
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
 
 import 'action_queue.dart';
+import 'attachment_event.dart';
 import 'matrix_client.dart';
 import 'message_index.dart';
 import 'quiet.dart';
+import 'timeline_attachments.dart';
 import 'untrusted.dart';
 import 'work_store.dart';
 
@@ -26,6 +29,13 @@ final class MatrixTimeline implements ChatTimeline {
   final void Function(MatrixTimeline) _onClosed;
   late final Timeline _timeline;
   final _subscriptions = <StreamSubscription<void>>[];
+  @override
+  late final TimelineAttachments attachments = TimelineAttachments(
+    _client,
+    _room,
+    _index,
+    _prepareSending,
+  );
   Timer? _update;
   Future<void>? _loading;
 
@@ -117,6 +127,7 @@ final class MatrixTimeline implements ChatTimeline {
       .._issues = result._findIssues()
       .._index.update(result._timeline.events);
     await result._loadPeople();
+    await result.attachments.lookWhoIsHere();
     result
       .._isOpen = true
       .._publish();
@@ -206,6 +217,7 @@ final class MatrixTimeline implements ChatTimeline {
     if (_states.isClosed || !_isOpen) return;
     final before = state;
     _index.update(_timeline.events);
+    attachments.refresh();
     final hasNewMessages = !identical(_published, _index.messages);
     _published = _index.messages;
     final next = before.next(
@@ -340,28 +352,17 @@ final class MatrixTimeline implements ChatTimeline {
     _publish();
   }
 
-  /// The SDK keeps only a few members in memory.
   Future<void> _loadPeople() async {
     final unknown = _index.unknownPeople.difference(_askedPeople);
     if (unknown.isEmpty) return;
     _askedPeople.addAll(unknown);
     try {
-      await _loadMembers(unknown);
+      await _client.loadMembers(_room, unknown);
     } catch (_) {
       return; // closed meanwhile
     }
     _index.refreshNames();
     _publish();
-  }
-
-  Future<void> _loadMembers(Set<String> ids) async {
-    for (final id in ids) {
-      if (_room.getState(EventTypes.RoomMember, id) != null) continue;
-      if (await _client.store.getUser(UserId(id), _room) case final user?) {
-        // ignore: invalid_use_of_internal_member, as the SDK's own paging
-        _room.setState(user);
-      }
-    }
   }
 
   List<RecipientIssue> _findIssues() => [
@@ -432,7 +433,9 @@ final class MatrixTimeline implements ChatTimeline {
         start: events.where((e) => e.status.isSent).length,
         limit: Room.defaultHistoryCount,
       );
-      await _loadMembers({for (final event in older) event.senderId});
+      await _client.loadMembers(_room, {
+        for (final event in older) event.senderId,
+      });
       _hasStored = older.isNotEmpty;
       events.addAll(older);
     });
@@ -441,8 +444,72 @@ final class MatrixTimeline implements ChatTimeline {
     _publish();
   }
 
+  /// Events of one step of [loadUntil].
+  static const _step = 200;
+
+  @override
+  Future<bool> loadUntil(String messageId, {bool Function()? isStopped}) =>
+      quietly(() async {
+        while (_loading != null) {
+          await _loading!.onError((_, _) {});
+        }
+        final loading = _loadUntil(messageId, isStopped ?? () => false);
+        _loading = loading.then<void>((_) {});
+        // Whoever loads older ones meanwhile hears of a failure, too.
+        _loading!.ignore();
+        try {
+          return await loading;
+        } finally {
+          _loading = null;
+        }
+      });
+
+  Future<bool> _loadUntil(String id, bool Function() isStopped) async {
+    final store = _client.store;
+    final events = _timeline.events;
+    bool isHere() => _index.messageEvent(id) != null;
+    try {
+      while (!isHere()) {
+        if (_states.isClosed || isStopped()) return false;
+        var hasMore = false;
+        await store.transaction(() async {
+          final start = events.where((e) => e.status.isSent).length;
+          final place = (await store.eventIds(_room)).indexOf(id);
+          if (place < start) return;
+          hasMore = true;
+          final older = await store.getEventList(
+            _room,
+            start: start,
+            limit: min(_step, place + 1 - start),
+          );
+          await _client.loadMembers(_room, {
+            for (final event in older) event.senderId,
+          });
+          events.addAll(older);
+        });
+        if (!hasMore) return false;
+        // A part of the work after each step, instead of all at the end.
+        _index.update(events);
+        await Future<void>.delayed(Duration.zero);
+      }
+      return true;
+    } finally {
+      _index.refreshNames();
+      _publish();
+    }
+  }
+
   @override
   Future<void> send(String text, {String? replyTo}) => quietly(() async {
+    await _client.post(_room, {
+      'msgtype': MessageTypes.Text,
+      'body': text,
+      ..._prepareSending(replyTo),
+    });
+  });
+
+  /// What every new message says besides its content. Fails if none can be sent.
+  Map<String, Object?> _prepareSending(String? replyTo) {
     _requireKnownIdentities();
     if (!_rights.canSend) {
       throw const AccountException.refused(RefusalReason.notAllowed);
@@ -452,9 +519,7 @@ final class MatrixTimeline implements ChatTimeline {
     unawaited(setTyping(false));
     // Without the quote of the answered message that older apps expect: it
     // would go on when that message is deleted.
-    await _client.post(_room, {
-      'msgtype': MessageTypes.Text,
-      'body': text,
+    return {
       // Always: without it everybody whose name is in the text is called.
       'm.mentions': {
         if (answered != null && answered.senderId != _client.userID)
@@ -464,8 +529,8 @@ final class MatrixTimeline implements ChatTimeline {
         'm.relates_to': {
           'm.in_reply_to': {'event_id': answered.eventId},
         },
-    });
-  });
+    };
+  }
 
   static const _refused = AccountException(AccountFailure.refused);
 
@@ -483,8 +548,19 @@ final class MatrixTimeline implements ChatTimeline {
     final event = _present(messageId);
     final message = _index.message(messageId)!;
     _requireKnownIdentities();
-    if (!state.canEdit(message) || text.trim().isEmpty) throw _refused;
-    final type = event.messageType;
+    final isFile = message.content is AttachmentContent;
+    if (!state.canEdit(message) || !isFile && text.trim().isEmpty) {
+      throw _refused;
+    }
+    // Without the relations and mentions of the message.
+    final edited = isFile
+        ? withCaption({
+            for (final MapEntry(:key, :value) in event.content.entries)
+              if ((!key.startsWith('m.') || key == 'm.voice') &&
+                  (key != waitingFiles || !event.status.isSynced))
+                key: value,
+          }, text)
+        : {'msgtype': event.messageType, 'body': text};
     final unsent = _index.unsentRelations(messageId, onlyEdits: true);
     if (event.status.isError) {
       // Nobody has the first text.
@@ -493,24 +569,23 @@ final class MatrixTimeline implements ChatTimeline {
         content: {
           for (final key in ['m.mentions', 'm.relates_to'])
             key: ?event.content[key],
-          'msgtype': type,
-          'body': text,
+          ...edited,
         },
       );
       return _cancelAll(unsent);
     }
-    if (unsent.isEmpty && message.content == TextContent(text)) return;
+    final isSame = switch (message.content) {
+      AttachmentContent(:final caption) => caption == text,
+      final content => content == TextContent(text),
+    };
+    if (unsent.isEmpty && isSame) return;
     // The new one first: nothing is lost if the program ends in between.
     await _client.post(_room, {
-      'msgtype': type,
-      'body': '* $text',
+      ...edited,
+      'body': '* ${edited['body']}',
       // Whoever was named by the message is not called again.
       'm.mentions': <String, Object?>{},
-      'm.new_content': {
-        'msgtype': type,
-        'body': text,
-        'm.mentions': ?event.content['m.mentions'],
-      },
+      'm.new_content': {...edited, 'm.mentions': ?event.content['m.mentions']},
       'm.relates_to': {
         'rel_type': RelationshipTypes.edit,
         'event_id': event.eventId,
@@ -535,6 +610,9 @@ final class MatrixTimeline implements ChatTimeline {
       target: event.eventId,
       value: words.isEmpty ? null : words,
     );
+    // The message is not shown any more. If the server refuses to delete it,
+    // the files can be loaded again.
+    await _client.files.forget(_room.id, event.eventId);
   });
 
   /// One that was chosen before the app was closed can be far up now.
@@ -716,6 +794,7 @@ final class MatrixTimeline implements ChatTimeline {
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }
+    attachments.close();
     unawaited(_states.close());
     _onClosed(this);
   }

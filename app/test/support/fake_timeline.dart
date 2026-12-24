@@ -122,6 +122,10 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     _show();
   }
 
+  /// No screen shows files yet.
+  @override
+  ChatAttachments get attachments => throw UnimplementedError();
+
   static const everything = ChatRights(
     canSend: true,
     canReact: true,
@@ -204,14 +208,19 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
   void changeText(String id, String text, {DateTime? time}) => _set(() {
     final old = _stored(id)!;
     final at = time ?? DateTime.now();
+    final next = _reworded(old, text);
     (_versions[old.key] ??= [
       MessageVersion(old.content, old.time, old.protection),
-    ]).add(MessageVersion(TextContent(text), at, old.protection));
-    _replace(
-      old,
-      _with(old, content: TextContent(text), edit: MessageEdit(at)),
-    );
+    ]).add(MessageVersion(next, at, old.protection));
+    _replace(old, _with(old, content: next, edit: MessageEdit(at)));
   });
+
+  /// Of a file only the caption changes.
+  static MessageContent _reworded(Message m, String text) =>
+      switch (m.content) {
+        final AttachmentContent file => file.withCaption(text),
+        _ => TextContent(text),
+      };
 
   Message? _stored(String id) => _messages.where((m) => m.id == id).firstOrNull;
 
@@ -286,7 +295,7 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
   static Message _after(Message m, _Change change) => switch (change.kind) {
     ChangeKind.edit => _with(
       m,
-      content: TextContent(change.text!),
+      content: _reworded(m, change.text!),
       edit: MessageEdit(change.time),
     ),
     ChangeKind.reaction => _with(
@@ -480,6 +489,23 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
       _messages = [..._messages, ..._older, ...?endless?.call()];
       _older = [];
     });
+  }
+
+  /// Older messages that [loadUntil] finds on the device, newest first. A real
+  /// timeline gives them to [loadOlder] as well; here that has its own list.
+  List<Message> stored = [];
+
+  @override
+  Future<bool> loadUntil(String messageId, {bool Function()? isStopped}) async {
+    // It only reads what is here, so no server can fail.
+    calls.add('loadUntil $messageId');
+    await delay;
+    if (_stored(messageId) != null) return true;
+    final end = stored.indexWhere((m) => m.id == messageId) + 1;
+    if (end == 0 || (isStopped?.call() ?? false)) return false;
+    _set(() => _messages = [..._messages, ...stored.take(end)]);
+    stored = [...stored.skip(end)];
+    return true;
   }
 
   /// Storing a message waits for this.

@@ -53,6 +53,9 @@ final class AppColors {
     required this.whatsapp,
     required this.signal,
     required this.telegram,
+    required this.instagram,
+    required this.discord,
+    required this.linkedin,
     required this.mail,
     required this.lane1,
     required this.lane2,
@@ -63,6 +66,8 @@ final class AppColors {
     required this.mixDark,
     required this.mixLight,
     required this.onLight,
+    required this.mark,
+    required this.markText,
     required this.floatingShadow,
     required this.liftShadow,
     required this.dialogShadow,
@@ -102,6 +107,9 @@ final class AppColors {
     whatsapp: Color(0xFF0B8450),
     signal: Color(0xFF2F62E6),
     telegram: Color(0xFF1673B5),
+    instagram: Color(0xFFB52F7C),
+    discord: Color(0xFF5551C4),
+    linkedin: Color(0xFF3C5D86),
     mail: Color(0xFFD1431F),
     lane1: Color(0xFF7A4BD1),
     lane2: Color(0xFF0C7C8A),
@@ -112,6 +120,8 @@ final class AppColors {
     mixDark: Color(0xFF000000),
     mixLight: Color(0xFFFFFFFF),
     onLight: Color(0xFF111111),
+    mark: Color(0xFFFFE08A),
+    markText: Color(0xFF1D1D1F),
     floatingShadow: [
       TokenShadow(
         Color(0x17000000),
@@ -219,6 +229,9 @@ final class AppColors {
     whatsapp: Color(0xFF1A8F58),
     signal: Color(0xFF4470F2),
     telegram: Color(0xFF2280BF),
+    instagram: Color(0xFFC23F88),
+    discord: Color(0xFF6F6ADE),
+    linkedin: Color(0xFF557BAB),
     mail: Color(0xFFE2553A),
     lane1: Color(0xFF8F66E0),
     lane2: Color(0xFF1F95A3),
@@ -229,6 +242,8 @@ final class AppColors {
     mixDark: Color(0xFF000000),
     mixLight: Color(0xFFFFFFFF),
     onLight: Color(0xFF111111),
+    mark: Color(0xFF6A5210),
+    markText: Color(0xFFFFFFFF),
     floatingShadow: [
       TokenShadow(
         Color(0x99000000),
@@ -327,6 +342,9 @@ final class AppColors {
       whatsapp,
       signal,
       telegram,
+      instagram,
+      discord,
+      linkedin,
       mail,
       lane1,
       lane2,
@@ -336,7 +354,9 @@ final class AppColors {
       quoteOnAccent,
       mixDark,
       mixLight,
-      onLight;
+      onLight,
+      mark,
+      markText;
   final List<TokenShadow> floatingShadow, liftShadow, dialogShadow, glassRim;
 }
 
@@ -388,6 +408,8 @@ abstract final class AppDurations {
   static const spin = Duration(milliseconds: 900);
   static const glow = Duration(milliseconds: 1600);
   static const undo = Duration(milliseconds: 5000);
+  static const typing = Duration(milliseconds: 80);
+  static const wait = Duration(milliseconds: 8000);
 }
 
 /// Springs as damping ratio and response in seconds.

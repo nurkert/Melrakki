@@ -15,18 +15,20 @@ class AppToast extends StatelessWidget {
     super.key,
     required this.text,
     this.isBusy = false,
-    required this.actionLabel,
+    this.actionLabel,
     this.shortcut = const [],
-    required this.onAction,
-  });
+    this.onAction,
+  }) : assert((actionLabel == null) == (onAction == null));
 
   final String text;
 
   /// It goes on, and the action stops it.
   final bool isBusy;
-  final String actionLabel;
+
+  /// Null only says it.
+  final String? actionLabel;
   final List<String> shortcut;
-  final VoidCallback onAction;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -58,32 +60,35 @@ class AppToast extends StatelessWidget {
                   child: Text(text, style: theme.text(AppTextSizes.small)),
                 ),
               ),
-              AppTooltip(
-                text: actionLabel,
-                shortcut: shortcut,
-                child: AppPressable(
-                  onPressed: onAction,
-                  minSize: isTouchPlatform ? AppControlSizes.touch : 0,
-                  builder: (context, state) => Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 6),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: state.hovered ? colors.hover : null,
-                      borderRadius: theme.radius(AppRadii.full),
-                    ),
-                    child: Text(
-                      actionLabel,
-                      style: theme.text(
-                        AppTextSizes.small,
-                        weight: FontWeight.w700,
+              if (actionLabel case final actionLabel?)
+                AppTooltip(
+                  text: actionLabel,
+                  shortcut: shortcut,
+                  child: AppPressable(
+                    onPressed: onAction,
+                    minSize: isTouchPlatform ? AppControlSizes.touch : 0,
+                    builder: (context, state) => Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: state.hovered ? colors.hover : null,
+                        borderRadius: theme.radius(AppRadii.full),
+                      ),
+                      child: Text(
+                        actionLabel,
+                        style: theme.text(
+                          AppTextSizes.small,
+                          weight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
+                )
+              else
+                const SizedBox(width: 18),
             ],
           ),
         ),

@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show ImageByteFormat, PictureRecorder;
 
 import 'package:app/src/app.dart';
 import 'package:app/src/chats/session_providers.dart';
@@ -13,7 +14,9 @@ import 'package:app/src/home/chat_list.dart';
 import 'package:app/src/shared/action_button.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
+import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
+import 'package:app_matrix/native_library.dart';
 import 'package:app_matrix/pictures.dart';
 import 'package:app_matrix/testing.dart';
 import 'package:app_ui/app_ui.dart';
@@ -117,6 +120,7 @@ void main() {
       password: password,
       openDatabase: (name) =>
           EncryptedDatabase.open('${folder.path}/other-$name.db', benKey),
+      loadLibrary: loadEncryptionLibrary,
     );
 
     // A new chat and a message in each direction.
@@ -176,6 +180,48 @@ void main() {
     await app.waitFor(find.text('Waiting to be sent'), isGone: true);
     expect(find.text('Not sent'), findsNothing);
 
+    // A picture and a file there, a file back. The library that encrypts them
+    // is loaded once more in a helper, from where this app has it. There is no
+    // screen for it yet, only the names.
+    final timeline = await app.openChat();
+    final picture = await preparedPicture(
+      await _drawing(),
+      name: '$marker.png',
+      caption: '$marker caption',
+    );
+    final drawn = await picture.bytes.first;
+    await timeline.attachments.send([
+      NewAttachment(
+        kind: picture.kind,
+        name: picture.name,
+        bytes: Stream.value(drawn),
+        caption: picture.caption,
+        width: picture.width,
+        height: picture.height,
+      ),
+      NewAttachment(
+        kind: AttachmentKind.file,
+        name: '$marker.txt',
+        bytes: Stream.value(_file('there')),
+      ),
+    ]);
+    await app.waitFor(find.textContaining('$marker.txt'));
+    expect(
+      await app.waitForFile(() => ben.loadFile('$marker.txt')),
+      _file('there'),
+    );
+    expect(await app.waitForFile(() => ben.loadFile('$marker.png')), drawn);
+    await app.waitFor(find.text('Waiting to be sent'), isGone: true);
+    expect(find.text('Not sent'), findsNothing);
+    await ben.sendFile('$marker back.txt', _file('back'));
+    expect(
+      await app.waitForFile(
+        () => TestPerson.loadFrom(timeline, '$marker back.txt'),
+      ),
+      _file('back'),
+    );
+    await timeline.close();
+
     // An invitation. Where the window is narrow, the list is a step back.
     final anna = (app.phase as Unlocked).content
         .read(accountProvider)
@@ -225,6 +271,51 @@ void main() {
     // Also while it is open.
     _expectNothingReadable([...names, ...keys, passphrase]);
 
+    // From the group, which is above or below it, to a message in this chat.
+    await app.step(LogicalKeyboardKey.arrowUp);
+    if (find.text('$marker one').evaluate().isNotEmpty) {
+      await app.step(LogicalKeyboardKey.arrowDown);
+    }
+    await app.waitFor(find.text('$marker one'), isGone: true);
+    await app.shortcut(LogicalKeyboardKey.keyF, shift: true);
+    await app.type(find.byType(AppSearchField), '$marker tw');
+    await app.tap(find.byType(AppSearchHit));
+    await app.waitFor(
+      find.descendant(
+        of: find.byType(AppBubble),
+        matching: find.text('$marker two'),
+      ),
+    );
+    // And from one to the next in it.
+    await app.shortcut(LogicalKeyboardKey.keyF);
+    await app.type(find.byType(AppFindBar), marker);
+    Future<void> isAt(int place) => app.waitForValue(
+      () =>
+          tester
+              .widget<AppFindBar>(find.byType(AppFindBar))
+              .count
+              .startsWith('$place of ')
+          ? true
+          : null,
+    );
+    await isAt(1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await isAt(2);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.waitFor(find.byType(AppFindBar), isGone: true);
+    expect(find.text('$marker draft'), findsOneWidget);
+    _expectNothingReadable([...names, ...keys, passphrase]);
+
+    // Other keys for the palette, for the second run as well.
+    await app.shortcut(LogicalKeyboardKey.keyK);
+    await app.type(_palette, 'keyboard shortcuts');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await app.tap(find.byType(AppKeyRecorder));
+    await app.shortcut(LogicalKeyboardKey.keyJ, shift: true);
+    await app.waitFor(find.textContaining('is now on'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.waitFor(find.byType(AppDialog), isGone: true);
+
     await ben.close();
     await app.end();
     note.writeAsStringSync('done');
@@ -241,11 +332,27 @@ void main() {
     await app.waitFor(find.text('$marker one'));
     await app.waitFor(find.text('$marker two'));
     expect(find.text('$marker draft'), findsOneWidget);
+    final timeline = await app.openChat();
+    for (final (name, words) in [('', 'there'), (' back', 'back')]) {
+      expect(
+        await app.waitForFile(
+          () => TestPerson.loadFrom(timeline, '$marker$name.txt'),
+        ),
+        _file(words),
+      );
+    }
+    await timeline.close();
     // Long enough for tool/check_accessibility.swift to read this screen.
     await tester.pump(const Duration(seconds: 2));
     await app.send('$marker three');
     await app.waitFor(find.text('Waiting to be sent'), isGone: true);
     expect(find.text('Not sent'), findsNothing);
+
+    // The keys that were changed in the first run.
+    await app.shortcut(LogicalKeyboardKey.keyJ, shift: true);
+    await app.waitFor(_palette);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.waitFor(_palette, isGone: true);
 
     // The backup has every key, so nothing is lost and nothing asked.
     await app.shortcut(LogicalKeyboardKey.keyA, shift: true);
@@ -265,6 +372,22 @@ void main() {
     await app.end();
     folder.deleteSync(recursive: true);
   });
+}
+
+final _palette = find.byWidgetPredicate((w) => w is AppPalette);
+
+/// More than one piece of the store, with the marker all over it.
+Uint8List _file(String words) => utf8.encode('$marker $words ' * 100000);
+
+Future<Uint8List> _drawing() async {
+  final recorder = PictureRecorder();
+  Canvas(recorder).drawCircle(const Offset(300, 200), 150, Paint());
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(600, 400);
+  final data = await image.toByteData(format: ImageByteFormat.png);
+  image.dispose();
+  picture.dispose();
+  return data!.buffer.asUint8List();
 }
 
 final _primary = Platform.isMacOS
@@ -311,9 +434,11 @@ final class _App {
       environmentProvider.overrideWithValue(
         AppEnvironment(
           openVault: (prompt) => platformVault(vaultFolder, prompt),
-          openAccount: (openDatabase) => MatrixAccount.open(
+          openAccount: (openDatabase, openSearchIndex) => MatrixAccount.open(
             openDatabase: openDatabase,
+            openSearchIndex: openSearchIndex,
             preparePicture: redrawnPicture,
+            loadLibrary: loadEncryptionLibrary,
             // Only the throwaway server on this computer has no certificate.
             allowLoopbackHttp: true,
           ),
@@ -356,6 +481,22 @@ final class _App {
       }
       await tester.pump(const Duration(milliseconds: 50));
     }
+  }
+
+  /// The chat of the two, beside the one on the screen.
+  Future<ChatTimeline> openChat() {
+    final account = (phase as Unlocked).content.read(accountProvider);
+    final chat = account.chats.firstWhere((c) => c.name != '$marker group');
+    return account.openTimeline(chat.id);
+  }
+
+  Future<Uint8List> waitForFile(Future<Uint8List?> Function() load) async {
+    final end = DateTime.now().add(const Duration(seconds: 60));
+    while (DateTime.now().isBefore(end)) {
+      if (await load() case final file?) return file;
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    fail('the message with the file did not come');
   }
 
   Future<void> waitFor(Finder finder, {bool isGone = false}) =>
@@ -404,6 +545,18 @@ final class _App {
 
   Future<void> press(String label) =>
       tap(find.widgetWithText(AppButton, label));
+
+  /// Into the field of [place], once it is there.
+  Future<void> type(Finder place, String text) async {
+    final field = find.descendant(
+      of: place,
+      matching: find.byType(EditableText),
+    );
+    await waitFor(field);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(field, text);
+    await tester.pump(const Duration(milliseconds: 400));
+  }
 
   Future<void> send(String text) async {
     await tester.enterText(find.byType(EditableText).last, text);

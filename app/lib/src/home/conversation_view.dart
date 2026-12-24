@@ -17,6 +17,8 @@ import '../chats/timeline_controller.dart';
 import '../identity/identity_providers.dart';
 import '../people/chat_dialog.dart';
 import '../people/matrix_link_dialog.dart';
+import '../search/chat_finder.dart';
+import '../search/find_bar.dart';
 import '../shared/action_button.dart';
 import '../shared/chat_texts.dart';
 import '../shared/failure_text.dart';
@@ -49,6 +51,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   late final Drafts _drafts = ref.read(draftsProvider);
   late final _text = TextEditingController(text: _drafts.of(widget.chatId));
   final _composerFocus = FocusNode();
+  final _findFocus = FocusNode();
+  late final ChatFinder _finder = ref.read(chatFinderProvider.notifier);
+  late final StreamSubscription<FinderGoal> _goals;
   final _scroll = AppTimelineController();
   late final WatchedChat _watched = ref.read(watchedChatProvider.notifier);
   late final StreamSubscription<String> _draftChanges;
@@ -56,6 +61,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
 
   /// Height of what floats at the bottom.
   double _bottom = 74;
+
+  /// Height of the search at the top, which grows with what it says.
+  double _bar = 0;
   bool _isSending = false;
 
   /// The window or app that somebody works in, not one behind it.
@@ -93,6 +101,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     super.initState();
     _text.addListener(_keepDraft);
     _draftChanges = _drafts.changes.listen(_onDraft);
+    _goals = _finder.goals.listen((goal) => unawaited(_showHit(goal)));
     _isInFront = switch (WidgetsBinding.instance.lifecycleState) {
       AppLifecycleState.resumed || null => true,
       _ => false,
@@ -105,7 +114,10 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     );
     if (!isTouchPlatform) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _composerFocus.requestFocus();
+        // A search can lead here from outside.
+        if (mounted && ref.read(chatFinderProvider) == null) {
+          _composerFocus.requestFocus();
+        }
       });
     }
   }
@@ -118,10 +130,12 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     // Nothing may change while widgets go.
     scheduleMicrotask(() => watched.leave(widget.chatId));
     unawaited(_draftChanges.cancel());
+    unawaited(_goals.cancel());
     _saying?.cancel();
     _lifecycle.dispose();
     _text.dispose();
     _composerFocus.dispose();
+    _findFocus.dispose();
     super.dispose();
   }
 
@@ -282,11 +296,19 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         (e) => e.endings.where((e) => e.chatId == widget.chatId).firstOrNull,
       ),
     );
-    ref.listen(timelineProvider(widget.chatId), (_, next) => _onTimeline(next));
+    ref.listen(timelineProvider(widget.chatId), (last, next) {
+      _onTimeline(next);
+      if (last?.messages != next.messages || last?.gone != next.gone) {
+        _finder.refresh();
+      }
+    });
+    final watched = ref.watch(chatFinderProvider);
+    final finder = watched?.chatId == widget.chatId ? watched : null;
     ref
       ..listen(accountStateProvider, (_, _) => _checkRead())
       ..listen(heldUnreadProvider, (_, _) => _checkRead())
-      ..listen(jumpProvider, (_, _) => _jump());
+      ..listen(jumpProvider, (_, _) => _jump())
+      ..listen(chatFinderProvider, (last, next) => _onFinder(last, next));
     if (view.isOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _jump());
     }
@@ -362,6 +384,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         _report,
       ),
       AppAction.openPins: pins > 0 ? _openPins : null,
+      AppAction.searchChat: _openFinder,
+      AppAction.nextHit: finder?.hasOlder ?? false ? _finder.older : null,
+      AppAction.previousHit: finder?.hasNewer ?? false ? _finder.newer : null,
     };
     // The keys mean what lies on top.
     final isCovered = AppStage.isCovered(context);
@@ -374,7 +399,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         children: [
           Positioned.fill(
             bottom: media.viewInsets.bottom,
-            child: _content(texts, view, chat, safe, ending),
+            child: _content(texts, view, chat, safe, ending, finder),
           ),
           Positioned(
             top: 0,
@@ -401,51 +426,59 @@ class _ConversationViewState extends ConsumerState<ConversationView>
                 start: isNarrow ? 10 : 14,
                 end: 14,
               ).resolve(Directionality.of(context)),
-              child: Row(
-                children: [
-                  if (isNarrow) ...[
-                    const AppGlass(isSolid: true, child: BackCorner()),
-                    const SizedBox(width: 8),
-                  ],
-                  Flexible(
-                    child: AppTitlePill(
-                      avatar: ChatAvatar(
-                        chat: chat,
-                        id: widget.chatId,
-                        size: space.isTight ? 32 : 42,
+              child: finder != null
+                  ? AppMeasured(
+                      onHeight: (height) => setState(() => _bar = height),
+                      child: FindBar(
+                        focusNode: _findFocus,
+                        onClose: _finder.close,
                       ),
-                      title: chat == null && ending != null
-                          ? texts.endedName(ending)
-                          : texts.chatName(chat),
-                      subtitle: isUnencrypted
-                          // The warning never gives way.
-                          ? [texts.chatUnencrypted, ?typing].join(' · ')
-                          : typing ??
-                                address ??
-                                (chat == null || chat.isDirect
-                                    ? null
-                                    : texts.members(chat)),
-                      warns: isUnencrypted,
-                      pressHint: texts.chatOpenDetails,
-                      onPressed: isInside
-                          ? () => _open(ChatDialog(chatId: widget.chatId))
-                          : null,
+                    )
+                  : Row(
+                      children: [
+                        if (isNarrow) ...[
+                          const AppGlass(isSolid: true, child: BackCorner()),
+                          const SizedBox(width: 8),
+                        ],
+                        Flexible(
+                          child: AppTitlePill(
+                            avatar: ChatAvatar(
+                              chat: chat,
+                              id: widget.chatId,
+                              size: space.isTight ? 32 : 42,
+                            ),
+                            title: chat == null && ending != null
+                                ? texts.endedName(ending)
+                                : texts.chatName(chat),
+                            subtitle: isUnencrypted
+                                // The warning never gives way.
+                                ? [texts.chatUnencrypted, ?typing].join(' · ')
+                                : typing ??
+                                      address ??
+                                      (chat == null || chat.isDirect
+                                          ? null
+                                          : texts.members(chat)),
+                            warns: isUnencrypted,
+                            pressHint: texts.chatOpenDetails,
+                            onPressed: isInside
+                                ? () => _open(ChatDialog(chatId: widget.chatId))
+                                : null,
+                          ),
+                        ),
+                        if (pins > 0) ...[
+                          const SizedBox(width: 8),
+                          AppCountButton(
+                            icon: AppIcons.pin,
+                            count: pins,
+                            label: texts.pinsCount(pins),
+                            shortcut: isTouchPlatform
+                                ? const []
+                                : shortcutOf(context, AppAction.openPins),
+                            onPressed: _openPins,
+                          ),
+                        ],
+                      ],
                     ),
-                  ),
-                  if (pins > 0) ...[
-                    const SizedBox(width: 8),
-                    AppCountButton(
-                      icon: AppIcons.pin,
-                      count: pins,
-                      label: texts.pinsCount(pins),
-                      shortcut: isTouchPlatform
-                          ? const []
-                          : shortcutOf(context, AppAction.openPins),
-                      onPressed: _openPins,
-                    ),
-                  ],
-                ],
-              ),
             ),
           ),
           Positioned(
@@ -454,7 +487,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             bottom: 12 + media.viewInsets.bottom + safe.bottom,
             child: AppMeasured(
               onHeight: (height) => setState(() => _bottom = height),
-              child: _footer(texts, view, ending),
+              child: _footer(texts, view, ending, isFinding: finder != null),
             ),
           ),
         ],
@@ -468,6 +501,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     Chat? chat,
     EdgeInsets safe,
     ChatEnding? ending,
+    FinderView? finder,
   ) {
     final theme = AppTheme.of(context);
     if (!view.isOpen) {
@@ -494,6 +528,8 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       );
     }
     final now = DateTime.now();
+    final query = finder?.query;
+    final found = query == null || query.isTooShort ? null : query;
     return FocusTraversalGroup(
       child: AppTimelineView(
         controller: _scroll,
@@ -502,7 +538,11 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         notice: _toast(texts, view),
         toNewestLabel: (arrived) =>
             arrived == 0 ? texts.toNewest : texts.arrived(arrived),
-        topPadding: safe.top + _headerHeight,
+        topPadding:
+            safe.top +
+            (finder == null
+                ? _headerHeight
+                : math.max(_headerHeight, _bar + 28)),
         bottomPadding: bottom,
         // After a failure only the button tries again.
         onAtNewest: (isAtNewest) {
@@ -548,6 +588,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             isMember: view.state.isMember,
             canReply: view.canReply(message),
             canReact: view.canReact(message),
+            found: found,
+            isCurrentHit:
+                found != null && _focused == null && message.id == finder!.id,
             arriving: _arriving?.key == message.key ? _arriving!.symbol : null,
             actions: this,
           );
@@ -661,10 +704,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     final message = ref
         .read(timelineProvider(widget.chatId))
         .find(target?.messageId);
-    final original = switch (message?.content) {
-      TextContent(:final text) => text,
-      _ => null,
-    };
+    final original = _words(message?.content);
     final comeBack =
         original != null && _drafts.hasChange(widget.chatId, original)
         ? _drafts.remember(widget.chatId)
@@ -686,8 +726,15 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     if (_said?.undo != null) _say(null);
   }
 
+  /// What an edit changes. Of an attachment that is what was written about it.
+  static String? _words(MessageContent? content) => switch (content) {
+    TextContent(:final text) => text,
+    AttachmentContent(:final caption) => caption,
+    _ => null,
+  };
+
   void _edit(Message message) {
-    if (message.content case TextContent(:final text)) {
+    if (_words(message.content) case final text?) {
       // What was refused is not lost.
       final failed = message.pending
           .where((c) => c.kind == ChangeKind.edit)
@@ -760,8 +807,53 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     if (id != null) unawaited(_show(id));
   }
 
+  void _openFinder() {
+    _finder.open(widget.chatId);
+    takeTextField(_findFocus);
+  }
+
+  /// The view stays where it is, whoever closed the search.
+  void _onFinder(FinderView? last, FinderView? next) {
+    final isClosed = last?.chatId == widget.chatId && next == null;
+    if (!isClosed || isTouchPlatform) return;
+    if (ref.read(openChatProvider) == widget.chatId) {
+      _composerFocus.requestFocus();
+    }
+  }
+
+  /// At the last hit the bar grows, and the hit may not lie below it.
+  static Future<void> _barSettles() async {
+    for (var i = 0; i < 2; i++) {
+      WidgetsBinding.instance.scheduleFrame();
+      await WidgetsBinding.instance.endOfFrame;
+    }
+  }
+
+  /// To a hit of the search in this chat. The keyboard stays in its field.
+  Future<void> _showHit(FinderGoal goal) async {
+    if (ref.read(chatFinderProvider)?.chatId != widget.chatId) return;
+    if (goal.byHand) return _show(goal.id, isHit: true);
+    Message? find() => ref.read(timelineProvider(widget.chatId)).find(goal.id);
+    if (find() == null) {
+      // Only what this device has: nobody asked for more yet.
+      final result = await _timeline.search(goal.id, pages: 0);
+      if (!mounted) return;
+      if (result == Search.missing) return _finder.skip(goal.id);
+      if (result == Search.tooFar) return _finder.setFar(goal.id);
+      if (result != Search.found) return;
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
+    final key = find()?.key;
+    if (key == null) return;
+    await _barSettles();
+    if (mounted && ref.read(chatFinderProvider)?.id == goal.id) {
+      _scroll.show(key);
+    }
+  }
+
   /// Goes to a message, however far away it is.
-  Future<void> _show(String id) async {
+  Future<void> _show(String id, {bool isHit = false}) async {
     final texts = AppLocalizations.of(context);
     Message? find() => ref.read(timelineProvider(widget.chatId)).find(id);
     if (find() == null) {
@@ -773,13 +865,17 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         Search.failed => texts.jumpFailed,
         Search.found || Search.stopped => null,
       });
+      if (isHit && result == Search.missing) _finder.skip(id);
       if (result != Search.found) return;
       // The view has to know the new messages first.
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
     }
     final key = find()?.key;
-    if (key != null) _scroll.show(key, takesFocus: !isTouchPlatform);
+    if (isHit) await _barSettles();
+    if (mounted && key != null) {
+      _scroll.show(key, takesFocus: !isHit && !isTouchPlatform);
+    }
   }
 
   AppReactionChoice? _reactionsTo(Message message) {
@@ -1057,8 +1153,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   Widget _footer(
     AppLocalizations texts,
     TimelineView view,
-    ChatEnding? ending,
-  ) {
+    ChatEnding? ending, {
+    required bool isFinding,
+  }) {
     if (view.isOpen ? !view.state.isMember : ending != null) {
       return _ended(texts, ending);
     }
@@ -1145,7 +1242,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             },
             onArrowUp: ownLast == null ? null : () => _edit(ownLast),
             onEscape: target == null
-                ? null
+                ? (isFinding ? _finder.close : null)
                 : () => _keepChange(() => _drafts.clearTarget(widget.chatId)),
             // An answer waits until its message is here.
             onSend: view.canSend && (target == null || isReady)

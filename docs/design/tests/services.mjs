@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Connecting a service: whole sign-ins and what must never happen.
+const need=(ok,what)=>{if(!ok)throw new Error(what)};
+export default async tab=>{
+const until=async(t,x,what)=>{for(let i=0;i<60;i++){if(await t.ev(x))return;await t.W(100)}throw new Error('waited for '+what+', on '+await t.ev("document.querySelector('#sv')?.dataset.page"))},
+ page=(t,p)=>until(t,`document.querySelector('#sv').open&&document.querySelector('#sv').dataset.page==='${p}'&&!document.querySelector('.sv-pg.gone')`,p),
+ press=async(t,a)=>{await t.W(450);await t.click(`.sv-pg:not(.gone) [data-s="${a}"]`)},
+ type=async(t,q,x)=>{await t.W(350);await t.ev(`(()=>{const i=document.querySelector('${q}');i.focus();i.select()})()`);await t.S('Input.insertText',{text:x})};
+await tab('whatsapp',1100,800,'fluss.html#dienste',async t=>{await t.W(700);await t.ev('V.services.pace=.12');
+ need(!await t.ev("[...document.querySelectorAll('[data-k=lena]')].length"),'a chat of a service that is not connected is shown');
+ await page(t,'list');await press(t,'svc:WhatsApp');await page(t,'confirm');await press(t,'start');await page(t,'qr');await press(t,'way:phone');await page(t,'phone');
+ await type(t,'#svn','0171 39');await press(t,'submit');await t.W(200);need(await t.ev("document.querySelector('#sve').textContent.length>5&&document.querySelector('#svn').value==='0171 39'"),'a refused number is not explained or not kept');
+ await type(t,'#svn','0171 3920012');need(await t.ev("document.querySelector('#svas').textContent.includes('+49 171 3920012')"),'the number is not shown as it will be sent');await press(t,'submit');await page(t,'pair');await page(t,'arrive');await t.W(900);await t.shot('services-arrive');
+ await press(t,'chats');await t.W(900);need(await t.ev("!document.querySelector('#sv').open&&document.querySelector('#name').textContent==='Lena Brandt'"),'the new chats do not open')});
+await tab('telegram',390,844,'fluss.html#dienste',async t=>{await t.W(700);await t.ev('V.services.pace=.12');await press(t,'svc:Telegram');await page(t,'confirm');await press(t,'start');await page(t,'phone');
+ await type(t,'#svn','+49 171 3920012');await press(t,'submit');await page(t,'code');await type(t,'#svc','00000');await t.W(300);need(await t.ev("document.querySelector('#sve').textContent.length>5"),'a wrong code is not explained');
+ await press(t,'sms');await until(t,"!document.querySelector('#svc').value&&!document.querySelector('#sve').textContent.trim()&&document.activeElement.id==='svc'",'an empty field for the new code')
+ await type(t,'#svc','48213');await page(t,'pass');await type(t,'#svp','Resolve-Identifier me please');await press(t,'submit');await t.W(200);need(await t.ev("V.services.at().page==='pass'&&document.querySelector('#sve').textContent.length>20"),'a password that is a command was sent');
+ await type(t,'#svp','geheim-7391');await press(t,'submit');await page(t,'arrive');await t.ev("V.services.state('log')");await t.W(300);need(!await t.ev("document.querySelector('#app').innerHTML.includes('geheim-7391')"),'a password is still in the page')});
+await tab('signal, same phone',390,844,'fluss.html#dienste',async t=>{await t.W(700);await t.ev('V.services.pace=.12');await press(t,'svc:Signal');await page(t,'confirm');await press(t,'start');await page(t,'same');await press(t,'to:photo');await page(t,'photo');await press(t,'to:snap');await page(t,'snap');await page(t,'arrive')});
+await tab('never a success',1100,800,'fluss.html#dienste',async t=>{await t.W(500);for(const p of['expired','refused','why','wait-long','ask','lost','silent','unknown','other','denied','webout','foreign']){await t.ev(`V.services.state('${p}')`);await t.W(150);need(await t.ev("Object.values(V.services.accounts()).every(l=>!l.length)"),p+' connected something')}
+ await t.ev("V.services.state('qr')");await t.W(200);await t.click('.sv-h [data-s=close]');await t.W(500);need(await t.ev("!document.querySelector('#sv').open&&document.querySelector('#toast')"),'closing a running sign-in says nothing')});
+await tab('ran out',1100,800,'fluss.html#dienste-chat',async t=>{await t.W(900);need(await t.ev("!document.querySelector('#svn0').hidden&&document.querySelector('#send').disabled"),'a session that ran out is not said in the chat');await t.ev('V.services.pace=.1');await t.click('#svn0 button');await page(t,'re');need(await t.ev("document.querySelector('.sv-pg:not(.gone)').textContent.includes('+49 171 3920012')"),'signing in again does not name the account');await press(t,'re');await page(t,'code');await type(t,'#svc','48213');await page(t,'pass');await type(t,'#svp','geheim');await press(t,'submit');await page(t,'arrive');await press(t,'chats');await t.W(700);need(await t.ev("document.querySelector('#svn0').hidden&&!document.querySelector('#send').disabled"),'the notice stays after the sign-in')});
+};

@@ -331,8 +331,11 @@ void main() {
             event(type, {'body': 'from another app'}, sender: bob),
           ],
         );
-        final chat_ = await listed((c) => c.unread == 1);
-        expect(chat_.lastMessage!.content, isA<UnsupportedContent>());
+        // The count can be there a moment before the message.
+        final chat_ = await listed(
+          (c) => c.unread == 1 && c.lastMessage?.content is UnsupportedContent,
+        );
+        expect(chat_.unread, 1);
         final state = await timeline.shows((s) => s.messages.length == 2);
         expect(state.messages.first.content, isA<UnsupportedContent>());
         expect(state.canEdit(state.messages.first), isFalse);

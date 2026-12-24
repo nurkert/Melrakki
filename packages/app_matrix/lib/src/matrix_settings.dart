@@ -66,18 +66,8 @@ const _levels = {
 };
 
 /// The address of a picture on a Matrix server.
-Uri? _pictureOf(Room room) {
-  final url = room.getState(EventTypes.RoomAvatar)?.content['url'];
-  final uri = url is String && url.length <= 500 ? Uri.tryParse(url) : null;
-  return uri != null &&
-          uri.isScheme('mxc') &&
-          isServerName(uri.authority) &&
-          RegExp(r'^/[\w-]+$').hasMatch(uri.path) &&
-          !uri.hasQuery &&
-          !uri.hasFragment
-      ? uri
-      : null;
-}
+Uri? _pictureOf(Room room) =>
+    mediaAddress(room.getState(EventTypes.RoomAvatar)?.content['url']);
 
 typedef _Member = ({Object? name, MemberState state, String? reason});
 

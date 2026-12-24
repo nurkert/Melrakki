@@ -10,6 +10,7 @@ import 'package:matrix/encryption.dart' show Encryption;
 import 'package:matrix/matrix.dart';
 
 import 'careful_encryption.dart';
+import 'file_transfers.dart';
 import 'identity_guard.dart';
 import 'links.dart';
 import 'matrix_store.dart';
@@ -102,6 +103,7 @@ final class MatrixClient extends Client with IdentityGuard {
   MatrixClient({
     required this.store,
     required this.trust,
+    required this.files,
     required SecureHttpClient httpClient,
     required Future<void> Function() waitForPassword,
     required this.onEnded,
@@ -118,7 +120,9 @@ final class MatrixClient extends Client with IdentityGuard {
          },
          // Until then a message counts as being sent and is tried again.
          sendTimelineEventTimeout: const Duration(days: 1),
-       );
+       ) {
+    files.attach(this);
+  }
 
   static const _requestTimeout = Duration(seconds: 35);
   static const _ignoredList = 'm.ignored_user_list';
@@ -129,6 +133,7 @@ final class MatrixClient extends Client with IdentityGuard {
   final MatrixStore store;
   @override
   final TrustStore trust;
+  final FileTransfers files;
 
   /// The server ended the session for good.
   final Future<void> Function(MatrixClient client) onEnded;
@@ -213,6 +218,7 @@ final class MatrixClient extends Client with IdentityGuard {
   /// Ends all work, but deletes nothing and leaves the database open.
   Future<void> stop() async {
     _stopped = true;
+    files.stop();
     await dispose(closeDatabase: false);
     await store.close();
   }
@@ -428,6 +434,29 @@ final class MatrixClient extends Client with IdentityGuard {
       await encryption?.keyManager.loadInboundGroupSession(event.room.id, id);
     }
     return await encryption?.decryptRoomEvent(event) ?? event;
+  }
+
+  /// [event] opened with a key that is here. Unlike the SDK's own function it
+  /// asks neither the backup nor other devices for a missing one, so it can be
+  /// used for any number of messages.
+  Future<Event> readHere(Event event) async {
+    final id = (event.originalSource ?? event).content['session_id'];
+    if (id is String) {
+      await encryption?.keyManager.loadInboundGroupSession(event.room.id, id);
+    }
+    return encryption?.decryptRoomEventSync(event) ?? event;
+  }
+
+  /// The SDK keeps only a few members in memory. The others come from the
+  /// database.
+  Future<void> loadMembers(Room room, Set<String> ids) async {
+    for (final id in ids) {
+      if (room.getState(EventTypes.RoomMember, id) != null) continue;
+      if (await store.getUser(UserId(id), room) case final user?) {
+        // ignore: invalid_use_of_internal_member, as the SDK's own paging
+        room.setState(user);
+      }
+    }
   }
 
   /// Without keys under a name or for a use that is not their own. The SDK
@@ -900,7 +929,13 @@ final class MatrixClient extends Client with IdentityGuard {
         hasChangedIdentity(room)) {
       throw _refused;
     }
-    final related = await _withSentIds(room, body);
+    // An encrypted one has its files by now.
+    final whole = eventType == EventTypes.Message
+        ? await files.complete(room, body, isEncrypted: false)
+        : body;
+    // It could have been encrypted meanwhile.
+    if (!identical(whole, body) && isEncrypted(room)) throw _refused;
+    final related = await _withSentIds(room, whole);
     if (related['m.relates_to'] case {
       'rel_type': RelationshipTypes.reaction,
       'event_id': final String message,
@@ -915,6 +950,9 @@ final class MatrixClient extends Client with IdentityGuard {
           .sendMessage(roomId, eventType, txnId, related)
           .timeout(_requestTimeout);
       _sentIds[txnId] = id;
+      if (eventType != EventTypes.Reaction) {
+        await files.markSent(roomId, txnId, id).onError((_, _) {});
+      }
       if (_cancelled.contains(txnId) &&
           (related['m.relates_to'] as Map?)?['rel_type'] != null) {
         onArrivedAnyway?.call(roomId, id);
@@ -932,6 +970,11 @@ final class MatrixClient extends Client with IdentityGuard {
       ]);
       throw const AccountException(AccountFailure.unreachable);
     }
+  }
+
+  /// Before the files of a message are sent, as [sendMessage] does it after.
+  void requireSendable(Room room) {
+    if (hasChangedIdentity(room)) throw _refused;
   }
 
   static MatrixException get _refused =>
@@ -969,6 +1012,9 @@ final class MatrixClient extends Client with IdentityGuard {
     };
   }
 
+  /// The same without a look into the database.
+  String nowCalled(String id) => _sentIds[id] ?? id;
+
   /// What the server calls the event that was sent as [transaction].
   Future<EventId?> sentIdOf(Room room, String transaction) async =>
       _sentIds[transaction] ?? await store.sentIdOf(room, transaction);
@@ -978,7 +1024,13 @@ final class MatrixClient extends Client with IdentityGuard {
     Room room,
     Map<String, Object?> content, {
     String type = EventTypes.Message,
-  }) => _enqueue(room, EventId(generateUniqueTransactionId()), content, type);
+    String? id,
+  }) => _enqueue(
+    room,
+    EventId(id ?? generateUniqueTransactionId()),
+    content,
+    type,
+  );
 
   /// Also with other words, if the server refused the first ones.
   Future<void> postAgain(Event event, {Map<String, Object?>? content}) =>
@@ -1001,7 +1053,16 @@ final class MatrixClient extends Client with IdentityGuard {
     await store.transaction(() async {}); // the one that stores it has ended
   }
 
-  bool isCancelled(Event event) => _cancelled.contains(event.eventId);
+  bool isCancelled(Event event) => isCancelledId(event.eventId);
+
+  bool isCancelledId(String id) => _cancelled.contains(id);
+
+  /// Completes when the message [id] is taken back.
+  Future<void> cancelled(String id) async {
+    while (!isCancelledId(id)) {
+      await _cancellations.stream.first;
+    }
+  }
 
   /// Does not wait for the SDK's queue, which can stand still for days. When it
   /// is this message's turn, [sendMessage] refuses it.
@@ -1024,6 +1085,7 @@ final class MatrixClient extends Client with IdentityGuard {
         this,
       );
     });
+    await files.forget(room.id, id);
     onCancelSendEvent.add(id);
   }
 
@@ -1031,14 +1093,22 @@ final class MatrixClient extends Client with IdentityGuard {
   /// again as failed. One that was taken back stays away. If the server was
   /// faster it has a new ID by now and is stored.
   @override
-  Future<void> handleSync(SyncUpdate sync, {Direction? direction}) {
+  Future<void> handleSync(SyncUpdate sync, {Direction? direction}) async {
     for (final update in sync.rooms?.join?.values ?? <JoinedRoomUpdate>[]) {
       update.timeline?.events?.removeWhere(
         (e) => _cancelled.contains(e.eventId),
       );
     }
     _countNews(sync);
-    return super.handleSync(sync, direction: direction);
+    await super.handleSync(sync, direction: direction);
+    await _forgetLeft(sync);
+  }
+
+  /// The SDK deletes only the messages.
+  Future<void> _forgetLeft(SyncUpdate sync) async {
+    for (final id in sync.rooms?.leave?.keys ?? const <String>[]) {
+      await files.forgetChat(id);
+    }
   }
 
   void _countNews(SyncUpdate sync) => sync.rooms?.join?.forEach((id, update) {
@@ -1067,7 +1137,10 @@ final class MatrixClient extends Client with IdentityGuard {
             : created.content.tryGet<String>('room_version'),
       );
     });
-    if (!_stopped) await beforeSync(this, sync);
+    if (!_stopped) {
+      await beforeSync(this, sync);
+      await _forgetLeft(sync);
+    }
     for (final id in sync.rooms?.join?.keys ?? const <String>[]) {
       final room = getRoomById(RoomId(id));
       if (_stopped || room?.membership != Membership.invite) continue;
@@ -1089,6 +1162,18 @@ final class MatrixClient extends Client with IdentityGuard {
 
   /// Sends what was not sent when the program ended, before anything new.
   Future<void> resumeSending() async {
+    for (final (:chatId, :messageId) in await files.store.unsent()) {
+      final room = getRoomById(RoomId(chatId));
+      // Also of one that arrived while the program ended.
+      final sent = room == null ? null : await sentIdOf(room, messageId);
+      if (sent != null) {
+        await files.markSent(chatId, messageId, sent);
+      } else if (room == null ||
+          await store.getEventById(EventId(messageId), room) == null) {
+        // The program ended before the message was stored.
+        await files.forget(chatId, messageId);
+      }
+    }
     for (final MapEntry(key: roomId, value: ids)
         in (await store.unsentIds()).entries) {
       final room = getRoomById(roomId);

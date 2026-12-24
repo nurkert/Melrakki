@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
@@ -30,17 +32,57 @@ final class Storage {
   Future<Database> open(String name) =>
       EncryptedDatabase.open('${directory.path}/$name.db', key);
 
+  Database? _index;
+
+  /// The search index in the file [name].
+  Future<SearchIndex> openIndex(String name) => EncryptedSearchIndex.open(
+    () async => _index = await open(name),
+    () async {
+      await _index?.close();
+      for (final end in ['', '-wal', '-shm']) {
+        final file = File('${directory.path}/$name.db$end');
+        if (file.existsSync()) file.deleteSync();
+      }
+      return _index = await open(name);
+    },
+  );
+
+  /// Without [openSearchIndex] it has the usual one.
   Future<MatrixAccount> openAccount({
     http.Client? httpClient,
+    OpenSearchIndex? openSearchIndex,
     PreparePicture? preparePicture,
     DateTime Function() now = DateTime.now,
+    int fileBudget = 1000 * 1000 * 1000,
+    Duration filePatience = const Duration(seconds: 60),
+    Future<void> Function() load = loadLibrary,
   }) => MatrixAccount.open(
     openDatabase: open,
+    openSearchIndex: openSearchIndex ?? openIndex,
     httpClient: httpClient,
     preparePicture: preparePicture,
     allowLoopbackHttp: true,
     now: now,
+    fileBudget: fileBudget,
+    filePatience: filePatience,
+    loadLibrary: load,
   );
+
+  /// Waits until the search of [account] knows every change of the messages.
+  Future<void> isIndexed(MatrixAccount account) async {
+    for (var i = 0; i < 1000; i++) {
+      if (account.search.status.readiness == SearchReadiness.ready) {
+        // A connection of its own, which only reads.
+        final left = await inspect(
+          'matrix',
+          (db) => db.query('search_changes'),
+        );
+        if (left.isEmpty) return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    throw StateError('The index is not ready');
+  }
 
   /// What would be left if the program was killed now.
   Storage snapshot() {
@@ -67,13 +109,23 @@ final class Storage {
   /// All values of all tables.
   Future<String> dump() async {
     final text = StringBuffer();
-    for (final name in ['matrix', 'matrix_trust', 'matrix_work']) {
+    for (final name in [
+      'matrix',
+      'matrix_trust',
+      'matrix_work',
+      'matrix_search',
+      'matrix_files',
+    ]) {
       await inspect(name, (db) async {
         final tables = await db.query('sqlite_master', where: "type = 'table'");
         for (final table in tables) {
           final rows = await db.query(table['name']! as String);
           for (final row in rows) {
-            text.writeln('${table['name']} ${row.values.join(' ')}');
+            final values = [
+              for (final value in row.values)
+                value is Uint8List ? latin1.decode(value) : value,
+            ];
+            text.writeln('${table['name']} ${values.join(' ')}');
           }
         }
       });

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:app_core/app_core.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sodium/sodium_sumo.dart';
@@ -628,6 +629,91 @@ void main() {
     });
   });
 
+  group('a file that can be made again', () {
+    test('is replaced by an empty one with the same key', () async {
+      final session = await createIn(open());
+      final old = await session.openDatabase('index');
+      await old.execute('CREATE TABLE notes (text TEXT)');
+      final next = await session.replaceDatabase('index');
+      expect(old.isOpen, isFalse);
+      expect(await next.query('sqlite_master'), isEmpty);
+      expect(await session.openDatabase('index'), same(next));
+      // Two at once, and one that was never opened or is damaged.
+      await Future.wait([
+        session.replaceDatabase('index'),
+        session.replaceDatabase('index'),
+      ]);
+      expect((await session.openDatabase('index')).isOpen, isTrue);
+      File('${root.path}/vault/bad').writeAsBytesSync(List.filled(8192, 7));
+      await expectLater(
+        session.openDatabase('bad'),
+        throwsA(isA<DatabaseNotOpened>()),
+      );
+      expect((await session.replaceDatabase('bad')).isOpen, isTrue);
+      expect(
+        () => session.replaceDatabase(VaultSession.mainDatabase),
+        throwsArgumentError,
+      );
+      await session.lock();
+      expect(() => session.replaceDatabase('index'), throwsStateError);
+    });
+
+    test('is closed by a lock that comes meanwhile', () async {
+      final session = await createIn(open());
+      await session.openDatabase('index');
+      final replacing = session.replaceDatabase('index');
+      await session.lock();
+      await session.released;
+      expect((await replacing).isOpen, isFalse);
+    });
+
+    test('one that cannot be replaced can be tried again', () async {
+      final session = await createIn(open());
+      // A folder in its place.
+      final folder = Directory('${root.path}/vault/index')..createSync();
+      await expectLater(session.replaceDatabase('index'), throwsA(anything));
+      folder.deleteSync();
+      expect((await session.replaceDatabase('index')).isOpen, isTrue);
+      await session.lock();
+    });
+
+    test(
+      'a search index keeps no plain text and closes with the vault',
+      () async {
+        final session = await createIn(open());
+        final index = await session.openSearchIndex('search');
+        await index.apply([
+          SearchDocument(
+            place: 'chat',
+            item: 'one',
+            senderId: 'somebody',
+            time: now,
+            text: marker,
+          ),
+        ], []);
+        expect(await index.find(SearchQuery(marker), limit: 1), hasLength(1));
+        void expectNoPlainText() {
+          for (final file in root.listSync(recursive: true).whereType<File>()) {
+            final content = latin1.decode(file.readAsBytesSync()).toLowerCase();
+            for (final word in SearchText.index(
+              marker,
+            ).words.trim().split(' ')) {
+              expect(content, isNot(contains(word)), reason: file.path);
+            }
+          }
+        }
+
+        expectNoPlainText();
+        await session.lock();
+        expectNoPlainText();
+        await expectLater(
+          index.find(SearchQuery(marker), limit: 1),
+          throwsA(isA<SearchIndexException>()),
+        );
+      },
+    );
+  });
+
   group('erasing', () {
     test('destroys the key slots before anything else', () async {
       await (await createIn(open())).lock();
@@ -646,6 +732,29 @@ void main() {
         ),
       ).erase();
       expect(order, [for (final slot in Slot.values) (slot, true)]);
+    });
+
+    test('takes the search index along, also while it is written', () async {
+      final vault = open();
+      final session = await createIn(vault);
+      final index = await session.openSearchIndex('search');
+      final writing = index.apply([
+        for (var i = 0; i < 200; i++)
+          SearchDocument(
+            place: 'chat',
+            item: '$i',
+            senderId: 'somebody',
+            time: now,
+            text: marker,
+          ),
+      ], []);
+      writing.ignore();
+      await vault.erase();
+      await writing.onError((_, _) {});
+      expect(
+        root.listSync(recursive: true).where((f) => f.path.contains('search')),
+        isEmpty,
+      );
     });
 
     test('a passphrase that is being changed leaves no slot', () async {

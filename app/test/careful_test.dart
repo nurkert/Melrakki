@@ -775,7 +775,8 @@ void main() {
         tester,
         prepare: () => timeline.failure = AccountFailure.unreachable,
       );
-      expect(timeline.calls, ['loadOlder']);
+      // First what is on the device, then the server, once.
+      expect(timeline.calls, ['loadUntil ${away.id}', 'loadOlder']);
       expect(find.textContaining('could not be loaded'), findsWidgets);
       expect(find.text('Is being fetched …'), findsNothing);
       await app.tap(

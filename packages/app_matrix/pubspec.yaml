@@ -11,6 +11,8 @@ resolution: workspace
 
 dependencies:
   app_core: any
+  # Comes with the SDK as well. MIT.
+  blurhash_dart: 1.2.1
   characters: any # Flutter fixes the version.
   flutter:
     sdk: flutter
@@ -20,7 +22,10 @@ dependencies:
   # 20.0.0 with a correction, see third_party/README.md.
   matrix:
     path: ../../third_party/matrix
+  # Both come with the SDK as well. MIT and BSD-3-Clause.
+  image: 4.13.1
   meta: any # Flutter fixes the version.
+  mime: 2.1.0
   # The database arrives opened; this is only its interface.
   sqflite_common: 2.5.17
   # The version the SDK is built for.

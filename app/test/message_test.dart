@@ -222,6 +222,27 @@ void main() {
       expect(find.byType(AppToast), findsNothing);
     });
 
+    testApp('comes from this device, however far away it is', (tester) async {
+      final old = message('the question', time: _start);
+      final app = await open(
+        tester,
+        FakeTimeline([
+            message(
+              'the answer',
+              sender: anna,
+              replyTo: MessageReference(old.id, ReferenceState.found, old),
+            ),
+            ..._talk(60),
+          ], older: _talk(5, name: 'not needed'))
+          ..stored = [..._talk(30, name: 'older'), old],
+      );
+      await app.tap(find.byType(AppQuote));
+      await app.settle();
+      // The server would not have it.
+      expect(timeline.calls.first, 'loadUntil ${old.id}');
+      expect(isShown(tester, 'the question'), isTrue);
+    });
+
     testApp('is said to be missing', (tester) async {
       final app = await open(
         tester,
@@ -512,6 +533,65 @@ void main() {
       expect(find.byType(MessageDetailsDialog), findsOneWidget);
       expect(find.text('Mira'), findsWidgets);
       expect(find.textContaining('not encrypted'), findsOneWidget);
+    });
+  });
+
+  group('a file', () {
+    FakeTimeline talk({String sender = anna}) => FakeTimeline([
+      message(
+        '',
+        sender: sender,
+        content: AttachmentContent(
+          kind: AttachmentKind.picture,
+          name: 'sea.jpg',
+          caption: 'Look',
+        ),
+      ),
+      ..._talk(1),
+    ]);
+    const shown = 'sea.jpg\nLook';
+
+    testApp('is answered and gets a reaction', (tester) async {
+      final app = await open(tester, talk(sender: ben));
+      final id = timeline.state.messages.first.id;
+      await menu(app, shown);
+      await app.tap(find.text('👍').last);
+      expect(timeline.calls.last, 'react $id 👍');
+      expect(find.byType(AppReactions), findsOneWidget);
+      await menu(app, shown);
+      await app.tap(find.text('Reply'));
+      await tester.enterText(composer, 'nice');
+      await keys(app, LogicalKeyboardKey.enter);
+      expect(timeline.calls.last, 'send nice > $id');
+      expect(
+        tester.widget<AppBubble>(bubble('nice')).quote!.text,
+        contains('sea.jpg'),
+      );
+    });
+
+    testApp('has a caption that can be changed', (tester) async {
+      final app = await open(tester, talk());
+      final id = timeline.state.messages.first.id;
+      await keys(app, LogicalKeyboardKey.arrowUp);
+      expect(typed(tester), 'Look');
+      await tester.enterText(composer, 'Look there');
+      await keys(app, LogicalKeyboardKey.enter);
+      expect(timeline.calls.last, 'edit $id Look there');
+      expect(bubble('sea.jpg\nLook there'), findsOneWidget);
+    });
+
+    testApp('comes back with a word when it may not be deleted', (
+      tester,
+    ) async {
+      final app = await open(tester, talk());
+      timeline.answer = FakeAnswer.refuses;
+      await menu(app, shown);
+      await app.tap(find.text('Delete'));
+      expect(bubble(shown), findsNothing);
+      await tester.pump(AppDurations.undo);
+      await app.settle();
+      expect(bubble(shown), findsOneWidget);
+      expect(find.text('Not deleted'), findsOneWidget);
     });
   });
 

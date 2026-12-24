@@ -12,6 +12,7 @@ import 'package:sodium/sodium_sumo.dart';
 export 'package:sodium/sodium_sumo.dart' show SecureKey;
 
 export 'src/database/encrypted_database.dart';
+export 'src/search/encrypted_search_index.dart';
 
 /// A random key, or the one with [bytes].
 Future<SecureKey> testKey([Uint8List? bytes]) async {

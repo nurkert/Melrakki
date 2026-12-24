@@ -18,10 +18,11 @@ COLORS = {
     "glass": "glass", "tint": "tint", "veil": "lockVeil", "over": "mediaOverlay", "back": "dialogBackdrop",
     "dlg": "dialog", "tile": "artTile", "edge": "badgeEdge", "dotb": "nodeBorder", "dot": "unreadDot",
     "warn": "warning", "ok": "success", "okt": "successText", "badge": "badge", "on": "onColor",
-    "wa": "whatsapp", "si": "signal", "te": "telegram", "ma": "mail",
+    "wa": "whatsapp", "si": "signal", "te": "telegram", "ig": "instagram", "dc": "discord", "li": "linkedin", "ma": "mail",
     "l1": "lane1", "l2": "lane2", "l3": "lane3",
     "quote": "quoteTheirs", "quoteme": "quoteMine", "quoteacc": "quoteOnAccent",
     "deep": "mixDark", "lite": "mixLight", "onlight": "onLight",
+    "mark": "mark", "markt": "markText",
 }
 SHADOWS = {"flo": "floatingShadow", "lift": "liftShadow", "cast": "dialogShadow", "rim": "glassRim"}
 SIZES = {"mw": "contentMaxWidth", "lx": "laneStart", "cx": "contentStart",

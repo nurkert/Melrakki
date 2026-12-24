@@ -1017,6 +1017,44 @@ abstract final class AppIcons {
       fill: false,
     ),
   ]);
+  static final above = AppIconData('above', [
+    IconLayer(
+      Path()
+        ..moveTo(5.5, 14.5)
+        ..lineTo(12, 8)
+        ..lineTo(18.5, 14.5),
+      fill: false,
+    ),
+  ]);
+  static final below = AppIconData('below', [
+    IconLayer(
+      Path()
+        ..moveTo(5.5, 9.5)
+        ..lineTo(12, 16)
+        ..lineTo(18.5, 9.5),
+      fill: false,
+    ),
+  ]);
+  static final keys = AppIconData('keys', [
+    IconLayer(
+      Path()..addRRect(RRect.fromLTRBR(3, 6, 21, 18, const Radius.circular(3))),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..moveTo(7, 10)
+        ..lineTo(7, 10.01)
+        ..moveTo(10.3, 10)
+        ..lineTo(10.3, 10.01)
+        ..moveTo(13.7, 10)
+        ..lineTo(13.7, 10.01)
+        ..moveTo(17, 10)
+        ..lineTo(17, 10.01)
+        ..moveTo(8, 14)
+        ..lineTo(16, 14),
+      fill: false,
+    ),
+  ]);
   static final rules = AppIconData('rules', [
     IconLayer(
       Path()

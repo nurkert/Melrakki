@@ -18,7 +18,7 @@
 |---|---|
 | Type | caption 12, small 13, body 15, title 17, heading 20, large 24, display 28, hero 34 |
 | Radii | xs 6, s 10, m 14, l 18, xl 22, xxl 28, full |
-| Durations | press 80 ms, fast 160 ms, base 300 ms, slow 450 ms, grow 520 ms, late 400 ms, hint 500 ms, spin 900 ms, glow 1600 ms, undo 5000 ms |
+| Durations | press 80 ms, fast 160 ms, base 300 ms, slow 450 ms, grow 520 ms, late 400 ms, hint 500 ms, spin 900 ms, glow 1600 ms, undo 5000 ms, typing 80 ms, wait 8000 ms |
 | Springs | soft (damping 1, response 0.38 s) for everything; pop (0.78 / 0.36 s) only for momentum or delight |
 
 ## Global controls
@@ -30,12 +30,13 @@ Text size, roundness, density, glass and motion are factors on top of all tokens
 Names in this list leave out the `App` prefix that the classes carry, such as `AppButton`.
 
 - **Surface:** `Glass` (frosted, solid; refracting follows; solid where text has to be read on it), `ScrollEdge`, `Split` (list beside or before what is open)
-- **Controls:** `Button` (primary, secondary, danger, quiet, icon), `TextLink`, `Segmented`, `SwitchRow`, `Spinner` (`LateSpinner` where it is usually fast), `Tooltip` with the shortcut, `CountButton`, `Row` (something to open or do in a dialog, with what is set now), `Choices` (a few choices with what follows from each); later `Slider`
-- **People:** `Avatar`, `ServiceBadge`, `ConversationTile`, `TitlePill` (opens everything about the chat), `ComparedPictures`, `Readers`, `PersonRow` and `SectionLabel` for dialogs, `PersonChip` (somebody who was chosen), `Request` (somebody waits for an answer); later `PinnedTile`
-- **Timeline:** `TimelineView`, `Bubble`, `Quote`, `MessageNote`, `DayLabel`, `NewLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Album`, `Poll`, `LaneGutter`, `LaneHead`
+- **Controls:** `Button` (primary, secondary, danger, quiet, icon), `TextLink`, `Segmented`, `SwitchRow`, `Spinner` (`LateSpinner` where it is usually fast), `Tooltip` with the shortcut, `CountButton`, `KeyRecorder` (shows the keys of a command and records other ones), `Row` (something to open or do in a dialog, with what is set now), `Choices` (a few choices with what follows from each); later `Slider`
+- **People:** `Avatar`, `ServiceBadge`, `ServiceMark`, `ConversationTile`, `SearchHit` (a found message in the list), `TitlePill` (opens everything about the chat), `ComparedPictures`, `Readers`, `PersonRow` and `SectionLabel` for dialogs, `PersonChip` (somebody who was chosen), `Request` (somebody waits for an answer); later `PinnedTile`
+- **Timeline:** `TimelineView`, `Bubble`, `Quote`, `MessageNote`, `DayLabel`, `NewLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Album`, `Poll`, `LaneGutter`, `LaneHead`, `JoiningLane`
 - **Reactions:** `Reactions`, `MessageMenu` with the row of symbols, `EmojiPicker`
+- **Connecting:** later `ScanCode`, `PairingCode`, `StepList`, `ServicePage`, `ChoiceRow`
 - **Input:** `TextField`, `SearchField`, `Composer`, `ReplyBar`, `TextMenu`; later `ChannelButton`
-- **Layers:** `Page` (one question on an empty screen, with a place for a picture), `Dialog`, `ContextMenu` (beside a row or the pointer), `Notice` and its short form `NoticeLine`, `Toast` with one action such as undo, `KeySheet`, `Fact`, `PageStack` (screens lying on one another, with every way back), `Stage` (one part of the app at a time, such as set-up or lock); later `Panel`, `Assistant`
+- **Layers:** `Page` (one question on an empty screen, with a place for a picture), `Dialog`, `ContextMenu` (beside a row or the pointer), `Notice` and its short form `NoticeLine`, `Toast` with one action such as undo, `KeySheet`, `Fact`, `PageStack` (screens lying on one another, with every way back), `Palette`, `FindBar`, `Stage` (one part of the app at a time, such as set-up or lock); later `Panel`, `Assistant`
 - **Touch:** `SwipeRecognizer`, `SwipeToReply`, `SwipeActions`, `KeyboardSpace` with `KeyboardHandle`, `Haptics`
 - **Window:** `WindowFrame`, `WindowColumn`, `WindowRow`, `WindowSpace`
 
@@ -79,6 +80,16 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - A name that looks like a Matrix ID is not shown as a name, unless it is the own ID of that person. Two chats or people with the same name show their ID, in the list, in the title, among the members, and where names stand together. Letters that only look alike are not recognised.
 - Swipe, right click, long press and keys do the same with a chat in the list: read or unread, and mute. Undo stays for five seconds. A chat that was silent goes back to what it was before, such as mentions only. The keys mean the chat with the keyboard focus, otherwise the open one.
 
+## Finding
+
+- **In the list:** one field finds chats by their name at once and messages a moment after the last key. Chats come first, five of them until somebody asks for all. Old hits stay until the new ones are here, so nothing flickers.
+- With one letter only chats are looked for, and the list says that messages need two. A key that writes something leads from the results back into the field.
+- What was found is bold on the ground `mark`, so the colour is not the only sign. A hit begins a little before it and takes two lines.
+- Opening a hit keeps the search; opening a chat ends it. Arrow down leads from the field into the results, and arrow up from the first one back.
+- **In a chat:** the bar takes the place of the title, on solid ground. The newest hit comes first and Enter goes up to older ones; the arrows point the way the view moves. It does not begin again from the other end. The keyboard stays in the field, and Esc gives it back to the composer. The hit it is at keeps a ring, like the message at which the keyboard is, because all hits carry the same mark. The keys of the search, pressed again, select the old text. Esc works from anywhere in the bar and from the composer, and the system's step back closes the bar before the chat. The view stays where it is. How far back was searched stands in the bar itself, once there is no older hit, and the timeline makes room for it.
+- **Honest about its limits:** only what this device has can be found, and the search says so where somebody would otherwise think that there is nothing. That holds for the list and for a chat, also while older messages are still being prepared or new ones could not be taken in. Older messages come from the server only after a press, ten pages at a time, and that can be stopped.
+- **Palette:** near the top, on a phone a sheet with the field at its top. It holds only what can be done now. Without a text the last chats come first, then the last commands, then all others. The keyboard stays in the field, and pointing at a row marks it. The quiet word at the end of a row takes at most 40 % of it; a sheet leaves groups out and shows a found member below the name of the chat. A screen reader hears what Enter would take. A command runs once the palette is closed and means what had the keyboard before, or says that it is not possible any more.
+
 ## Identity
 
 - What the user has to do for it stands on a page of its own before the chats, one question at a time. "Later" is always there, with what does not work until then. Afterwards one notice above the chats leads back.
@@ -89,6 +100,56 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - The identity of the other person is a line in the details of the chat: compared or not. A changed one is a warning there too, and is accepted before it can be compared.
 - A check mark stands only on what is confirmed: an identity that was compared, a device or a backup that is in order. Everything else gets the shield without one, and what has changed the warning sign.
 - A comparison shows every picture with its name. Requests from others are never accepted by Enter.
+
+## Connecting a service
+
+People want their chats, not a bridge. The main path therefore never says bridge, bot, room or token. Rules and data model: `docs/PLAN.md`, 3.
+
+**Where.** "Connect a service" is the last row of the chat list, a command in the action registry, and the way back from every notice about a service. It opens a dialog with several pages, on a phone a sheet over almost the whole screen. The app stays visible behind it, because the new chats arrive there.
+
+**A service** is a round mark in its own colour with a plain symbol for what it is, never its logo. Names, symbols, colours, ways to sign in and texts are data. A service without its own look gets the neutral mark.
+
+| Page | Rule |
+|---|---|
+| Services | What needs the user first, then connected, then ready on the own server, last what is missing there. Every row says how one signs in, or what is still open, such as "Continues on a computer". One tap leads on |
+| Confirm | What happens, why Melrakki trusts this connection, who can read along, the risk for the account. One button. A high risk stands directly below the heading and is visible without scrolling, also on a small phone with large text. The evidence is always that of the connection chosen. Its address is behind the information symbol if it is the usual one on the own server; otherwise, for example when it was typed, it is on the page |
+| Which connection | Only if there are several, or on request. They are told apart by account, chats and people ("never used"), with the address small below; none is chosen in advance |
+| Another server, an ordinary account | A page of its own that says who gets access. The keyboard is on "Better not" |
+| Address | The last resort, never offered first |
+| Sign-in | One question per page, the easiest way first, one other way one tap away. The number, name or code stays when it was refused, and the reason stands below the field; what is empty is called empty, not wrong. A complete code is sent by itself. Asking for a new code clears the field and the reason |
+| Phone number | Written the way people write it. The country comes from the region of the device and can be changed; the number appears as it will be sent |
+| Signing in again | Names the account and has one button. "Another number" says that it replaces this account |
+| A question Melrakki does not know | Marked as one of the server, with the sentence that Melrakki never asks for its own keys there |
+| Code to scan | On a light ground in both modes, with its quiet zone. It renews in place; the ring shows when. Beside it three steps with the names the service itself uses |
+| Page of the service | In a frame that always shows the real domain, with the sentence that Melrakki does not read the password |
+| Servers | Where a service has them: nothing is chosen in advance |
+| Service | Its accounts, which one starts new chats, the connection in use, "Sign out" |
+
+**A code on a phone.** A phone cannot scan itself. The code appears on another device with Melrakki; else three pictures explain how any second screen helps for a moment, and the code comes only when that device is ready, with the seconds left; else a reminder for the computer. Where a way without a code exists, it comes first, and it stays one tap away on these pages. A reminder shows in the list of services and can be taken back there.
+
+**The picture** shows lanes and nothing else: those that are there run through it, the service stands beside them.
+
+| State | Its lane |
+|---|---|
+| Before | Dotted and grey |
+| Waiting | Dotted in the service's colour, the dots run towards the others |
+| Not connected | Ends in an open ring |
+| Before signing out | Still joined; it comes apart only after "Sign out" |
+| Connected | Grows out of the service, bends round and joins as the outermost column (`grow`). It runs on through the list below, and each chat appears as the lane passes it |
+
+Reduced motion shows the final state; the dots stand still.
+
+**Never a success by mistake.** Only a proven connection shows the joined lane. Expired, refused, interrupted, silent and not understood each have a page that says what happened, that nothing was connected, and what to do next. A button says what it does: "Show a new code" shows one. For known reasons Melrakki uses its own sentence. If the service wants a pause, the page says until when and offers a reminder instead of another try. The bot's own words appear only where Melrakki has no sentence for them, as plain text and introduced with "Your server says", never as the words of the service.
+
+**When it takes long,** the page says so after some seconds. While the account is being connected it offers to go on in the background, and Melrakki reports back.
+
+**Leaving.** Back goes one page back, Esc does the same. Closing a running sign-in ends it, says so, and offers to start again. Going back out of one says it too. A click beside the dialog closes it only while no sign-in is running. On a phone the sheet has a handle and is pulled down by its top, which counts like the cross.
+
+**On a low phone** (up to 700 px) only the main button stays at the lower edge. The others follow the text, so that they never cover the reason for a decision. Where the main button ends or deletes something, its harmless neighbour stays beside it.
+
+**Signed out by the service.** Said in the chat above the message field, with "Sign in again"; the text already typed stays. The row in the chat list says it too.
+
+**Technical** is behind the information symbol: program, bot, and what is said to the bridge. Whatever was entered shows there as "deleted". Here it also says what remains on the server and who else can read this chat.
 
 ## Lanes
 
@@ -137,7 +198,12 @@ There is no title bar. Content reaches the top edge and the window's controls fl
 
 ## Keyboard
 
-`CommandPalette`, `ShortcutEditor` and `KeyCap` read from the action registry. No component binds keys itself.
+The palette, the shortcut editor, tooltips, `KeyCap` and the menu bar of the Mac read from the action registry. No component binds keys itself, and a change holds everywhere at once.
+
+- The shortcut editor has one line that says what was just done. Two commands never share a combination: they swap, and the line says it. Keys that write a character, that text fields need or that the system keeps are refused with a reason. "Reset all" can be undone for five seconds.
+- It opens with the keyboard in its filter. It records with a press on the keys and says so: Esc ends it, Backspace alone removes the shortcut. No command runs meanwhile.
+- Letters mean what is printed on the key. On a keyboard without Latin letters they mean the place of the key. AltGr writes and is never a shortcut.
+- On a phone the editor appears in the account dialog once a real keyboard was used. "Commands" stands there always, because a palette without keys needs a way in.
 
 - On a Mac, Option writes characters. A key with a letter needs Command and Option there, elsewhere Alt alone. Moving with the arrows keeps Alt on both, except between lanes.
 - "Undo" means what the visible toast offers, and nothing once it is gone. Taking back a message that was not sent has its own key and needs that message in focus.
@@ -173,6 +239,7 @@ A gesture is a shortcut, never the only way: each has a visible control or a men
 - Touch targets are at least 44 x 44, also where the picture is smaller.
 - On touch screens of Linux and Windows the same gestures work; a trackpad goes back with two fingers.
 - `PageStack` is the only place that knows how to go back: the swipe, the back button, `Alt+G` (`Command+Option+G` on a Mac), Esc, the mouse's back button, two fingers and the system's step all end there. A screen says which pages lie on one another and what back means, or that it is not possible now.
+- What lies on a page, such as the search in a chat, goes first: a step back closes only that. The swipe still takes the whole page, because the page follows the finger.
 - The edge is 24 wide, plus the safe area. Where the system keeps the edge for itself, its own step is used instead.
 - Letting go counts if the movement would come to rest beyond half of the way. The page changes only once it is out of sight; until then a swipe can be taken back. Another step back, or a touch on what is uncovered below, finishes it at once, so that nothing is lost by being quick.
 - Only a page that a finger set in motion can be caught anywhere on it. While a page comes in after a tap, going back starts at the edge as always.
