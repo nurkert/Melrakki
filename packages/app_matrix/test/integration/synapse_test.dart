@@ -378,7 +378,10 @@ void main() {
     expect('${output.join('\n')}\n${await errors}', isNot(contains(name)));
     expect(output, hasLength(1));
 
-    await bob.sdkClient!.joinRoom(RoomId(chat));
+    await Future.wait([
+      bob.sdkClient!.waitForRoomInSync(RoomId(chat), join: true),
+      bob.sdkClient!.joinRoom(RoomId(chat)),
+    ]);
     Iterable<File> files() => [storage.directory, temporary]
         .expand((d) => d.listSync(recursive: true))
         .whereType<File>()
@@ -416,10 +419,9 @@ void main() {
         .firstWhere(isFile);
     final own = await timeline.attachments.load(sent.id, AttachmentPart.full);
     expect(utf8.decode(await own!.readAll()), startsWith('$third in the file'));
-    await bob.sdkClient!.waitForRoomInSync(RoomId(chat), join: true);
     expect(await typesOnServer(alice, chat), hasLength(3));
     final atBob = await bob.openTimeline(chat);
-    expect(atBob.state.messages, hasLength(3));
+    await atBob.shows((s) => s.messages.length == 3);
 
     // Control: what the search looks for is there behind the encryption.
     await alice.close();

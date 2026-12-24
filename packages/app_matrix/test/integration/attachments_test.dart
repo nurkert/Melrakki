@@ -225,8 +225,10 @@ void main() {
       'the invitation',
       () async => carol.getRoomById(RoomId(chat)),
     );
-    await carol.joinRoom(RoomId(chat));
-    await carol.waitForRoomInSync(RoomId(chat), join: true);
+    await Future.wait([
+      carol.waitForRoomInSync(RoomId(chat), join: true),
+      carol.joinRoom(RoomId(chat)),
+    ]);
     final atAlice = await alice.openTimeline(chat);
     final room = carol.getRoomById(RoomId(chat))!;
 
@@ -249,8 +251,10 @@ void main() {
     final (alice, _) = await signIn('alice');
     final (bob, storage) = await signIn('bob');
     final chat = await alice.createChat([bob.identity!.userId]);
-    await bob.sdkClient!.joinRoom(RoomId(chat));
-    await bob.sdkClient!.waitForRoomInSync(RoomId(chat), join: true);
+    await Future.wait([
+      bob.sdkClient!.waitForRoomInSync(RoomId(chat), join: true),
+      bob.sdkClient!.joinRoom(RoomId(chat)),
+    ]);
     final atAlice = await alice.openTimeline(chat);
     final atBob = await bob.openTimeline(chat);
     await atAlice.attachments.send([
