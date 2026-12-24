@@ -10,47 +10,85 @@ enum ActionGroup { navigation, conversation, message, app }
 /// The name of a value is stored in people's settings: never rename one.
 enum AppAction {
   openPalette(ActionGroup.navigation, 'primary+K'),
-  goBack(ActionGroup.navigation, 'alt+G'),
+  goBack(ActionGroup.navigation, 'alt+G', apple: 'primary+alt+G'),
   nextConversation(ActionGroup.navigation, 'alt+ArrowDown'),
   previousConversation(ActionGroup.navigation, 'alt+ArrowUp'),
   searchList(ActionGroup.navigation, 'primary+shift+F'),
-  focusComposer(ActionGroup.navigation, 'alt+I'),
+  focusComposer(ActionGroup.navigation, 'alt+I', apple: 'primary+alt+I'),
 
   newConversation(ActionGroup.conversation, 'primary+E'),
-  nextLane(ActionGroup.conversation, 'alt+ArrowRight'),
-  previousLane(ActionGroup.conversation, 'alt+ArrowLeft'),
-  highlightLane(ActionGroup.conversation, 'alt+S'),
+  nextLane(
+    ActionGroup.conversation,
+    'alt+ArrowRight',
+    apple: 'primary+alt+ArrowRight',
+  ),
+  previousLane(
+    ActionGroup.conversation,
+    'alt+ArrowLeft',
+    apple: 'primary+alt+ArrowLeft',
+  ),
+  highlightLane(ActionGroup.conversation, 'alt+S', apple: 'primary+alt+S'),
   finishLane(ActionGroup.conversation, 'alt+Enter'),
 
   scrollUp(ActionGroup.conversation, 'PageUp'),
   scrollDown(ActionGroup.conversation, 'PageDown'),
   scrollToTop(ActionGroup.conversation, 'primary+Home'),
   toNewest(ActionGroup.conversation, 'primary+End'),
+  openPins(
+    ActionGroup.conversation,
+    'alt+shift+T',
+    apple: 'primary+alt+shift+T',
+  ),
+  markUnread(ActionGroup.conversation, 'alt+U', apple: 'primary+alt+U'),
+  muteChat(ActionGroup.conversation, 'alt+N', apple: 'primary+alt+N'),
+  chatDetails(ActionGroup.conversation, 'primary+shift+I'),
 
-  previousMessage(ActionGroup.message, 'alt+K'),
-  nextMessage(ActionGroup.message, 'alt+J'),
+  previousMessage(ActionGroup.message, 'alt+K', apple: 'primary+alt+K'),
+  nextMessage(ActionGroup.message, 'alt+J', apple: 'primary+alt+J'),
   copyMessage(ActionGroup.message, 'primary+C'),
-  react(ActionGroup.message, 'alt+R'),
-  reply(ActionGroup.message, 'alt+A'),
-  editLastMessage(ActionGroup.message, 'alt+B'),
-  retryFailed(ActionGroup.message, 'alt+W'),
-  takeBackFailed(ActionGroup.message, 'alt+Z'),
-  playVoiceMessage(ActionGroup.message, 'alt+P'),
-  openLastMail(ActionGroup.message, 'alt+M'),
+  react(ActionGroup.message, 'alt+R', apple: 'primary+alt+R'),
+  reply(ActionGroup.message, 'alt+A', apple: 'primary+alt+A'),
+  editLastMessage(ActionGroup.message, 'alt+B', apple: 'primary+alt+B'),
+  deleteMessage(ActionGroup.message, 'alt+X', apple: 'primary+alt+X'),
+  pinMessage(ActionGroup.message, 'alt+T', apple: 'primary+alt+T'),
+  showAnswered(ActionGroup.message, 'alt+O', apple: 'primary+alt+O'),
+  messageDetails(ActionGroup.message, 'primary+I'),
+  reportMessage(
+    ActionGroup.message,
+    'alt+shift+R',
+    apple: 'primary+alt+shift+R',
+  ),
+  retryFailed(ActionGroup.message, 'alt+W', apple: 'primary+alt+E'),
+  takeBackFailed(
+    ActionGroup.message,
+    'alt+shift+Z',
+    apple: 'primary+alt+shift+Z',
+  ),
+  undo(ActionGroup.message, 'alt+Z', apple: 'primary+alt+Z'),
+  playVoiceMessage(ActionGroup.message, 'alt+P', apple: 'primary+alt+P'),
+  openLastMail(ActionGroup.message, 'alt+M', apple: 'primary+shift+M'),
 
   openAccount(ActionGroup.app, 'primary+shift+A'),
   openAppearance(ActionGroup.app, 'primary+,'),
-  toggleBrightness(ActionGroup.app, 'alt+D'),
+  openIgnored(ActionGroup.app, 'alt+shift+I', apple: 'primary+alt+shift+I'),
+  toggleBrightness(ActionGroup.app, 'alt+D', apple: 'primary+alt+L'),
   lock(ActionGroup.app, 'primary+shift+L'),
   openShortcuts(ActionGroup.app, 'primary+/'),
   closeWindow(ActionGroup.app, 'primary+W'),
   minimizeWindow(ActionGroup.app, 'primary+M'),
   toggleFullScreen(ActionGroup.app, 'F11');
 
-  const AppAction(this.group, this._defaultCombo);
+  const AppAction(this.group, this._defaultCombo, {String? apple})
+    : _appleCombo = apple ?? _defaultCombo;
 
   final ActionGroup group;
   final String _defaultCombo;
 
-  KeyCombo get defaultCombo => KeyCombo.tryParse(_defaultCombo)!;
+  /// On a Mac, Option with a letter types a character, such as the tilde of a
+  /// Spanish n, and Option with an arrow to the side jumps over a word. The
+  /// field keeps both, so Command comes in addition.
+  final String _appleCombo;
+
+  KeyCombo defaultCombo({required bool isApple}) =>
+      KeyCombo.tryParse(isApple ? _appleCombo : _defaultCombo)!;
 }

@@ -289,7 +289,7 @@ void main() {
   testWidgets('a new chat that was pulled away is still there', (tester) async {
     final app = await open(tester, account: account());
     Future<void> openDialog() =>
-        app.tap(find.bySemanticsLabel('New conversation').first);
+        app.tap(find.bySemanticsLabel('New chat').first);
     final people = find
         .descendant(
           of: find.byType(NewChatDialog),
@@ -298,19 +298,16 @@ void main() {
         .first;
     await openDialog();
     await tester.enterText(people, '@ben:example.org');
-    await tester.fling(
-      find.text('New conversation').last,
-      const Offset(0, 400),
-      1500,
-    );
+    await tester.fling(find.text('New chat').last, const Offset(0, 400), 1500);
     await app.settle();
     expect(find.byType(NewChatDialog), findsNothing);
     await openDialog();
     expect(tester.widget<EditableText>(people).controller.text, isNotEmpty);
-    // Whoever cancels means it.
-    await app.press('Cancel');
-    await openDialog();
-    expect(tester.widget<EditableText>(people).controller.text, isEmpty);
+    // Typing replaces it.
+    expect(
+      tester.widget<EditableText>(people).controller.selection,
+      const TextSelection(baseOffset: 0, extentOffset: 16),
+    );
   }, variant: onPhone);
 
   testWidgets('a tap on the status bar leads to the top', (tester) async {

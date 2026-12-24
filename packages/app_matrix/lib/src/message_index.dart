@@ -75,15 +75,13 @@ final class RoomNames {
   bool isShared(String userId) => _shared[userId] ??= () {
     final name = of(userId);
     return (_counts[comparableName(name)] ?? 0) > 1 ||
-        name.contains(_idLike) && name != userId;
+        posesAsId(name, userId: userId);
   }();
 
   /// Whether nothing that was asked of these names is different in [other].
   bool isSameIn(RoomNames other) =>
       _known.entries.every((e) => other.of(e.key) == e.value) &&
       _shared.entries.every((e) => other.isShared(e.key) == e.value);
-
-  static final _idLike = RegExp(r'@\S+:\S');
 }
 
 enum _Kind { message, edit, reaction, other }

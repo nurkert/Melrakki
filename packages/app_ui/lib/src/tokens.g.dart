@@ -59,6 +59,7 @@ final class AppColors {
     required this.lane3,
     required this.quoteTheirs,
     required this.quoteMine,
+    required this.quoteOnAccent,
     required this.mixDark,
     required this.mixLight,
     required this.onLight,
@@ -107,6 +108,7 @@ final class AppColors {
     lane3: Color(0xFF9A6200),
     quoteTheirs: Color(0x29787880),
     quoteMine: Color(0x2EFFFFFF),
+    quoteOnAccent: Color(0x2EFFFFFF),
     mixDark: Color(0xFF000000),
     mixLight: Color(0xFFFFFFFF),
     onLight: Color(0xFF111111),
@@ -223,6 +225,7 @@ final class AppColors {
     lane3: Color(0xFFB98524),
     quoteTheirs: Color(0x29787880),
     quoteMine: Color(0x2EFFFFFF),
+    quoteOnAccent: Color(0x14000000),
     mixDark: Color(0xFF000000),
     mixLight: Color(0xFFFFFFFF),
     onLight: Color(0xFF111111),
@@ -330,6 +333,7 @@ final class AppColors {
       lane3,
       quoteTheirs,
       quoteMine,
+      quoteOnAccent,
       mixDark,
       mixLight,
       onLight;
@@ -382,6 +386,8 @@ abstract final class AppDurations {
   static const late = Duration(milliseconds: 400);
   static const hint = Duration(milliseconds: 500);
   static const spin = Duration(milliseconds: 900);
+  static const glow = Duration(milliseconds: 1600);
+  static const undo = Duration(milliseconds: 5000);
 }
 
 /// Springs as damping ratio and response in seconds.

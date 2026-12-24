@@ -11,7 +11,14 @@ class SceneDelegate: FlutterSceneDelegate {
     super.scene(scene, willConnectTo: session, options: connectionOptions)
     if let controller = window?.rootViewController as? FlutterViewController {
       controls = WindowControls(controller)
+      SystemLinks.shared.connect(controller.binaryMessenger)
     }
+    connectionOptions.urlContexts.first.map { SystemLinks.shared.open($0.url) }
+  }
+
+  override func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+    super.scene(scene, openURLContexts: contexts)
+    contexts.first.map { SystemLinks.shared.open($0.url) }
   }
 
   /// Lies over everything while the app is not in front. iOS keeps a picture of

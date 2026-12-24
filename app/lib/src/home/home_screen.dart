@@ -7,13 +7,19 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../chats/chat_actions.dart';
 import '../chats/session_providers.dart';
 import '../identity/comparison_dialog.dart';
 import '../identity/identity_providers.dart';
 import '../identity/identity_screen.dart';
+import '../people/chat_dialog.dart';
+import '../people/contact_dialog.dart';
+import '../people/matrix_link_dialog.dart';
 import '../shared/action_button.dart';
 import '../shared/picture.dart';
 import '../sign_in/sign_in_screen.dart';
+import '../start/system_links.dart';
+import '../start/waiting_picture.dart';
 import 'account_dialog.dart';
 import 'chat_list.dart';
 import 'conversation_view.dart';
@@ -46,23 +52,71 @@ class _Chats extends ConsumerStatefulWidget {
 
 class _ChatsState extends ConsumerState<_Chats> {
   final _searchFocus = FocusNode();
-  bool _hasDialog = false;
+  late final SystemLinks _links = ref.read(systemLinksProvider);
+  late final WaitingPicture _picture = ref.read(waitingPictureProvider);
+
+  /// Whoever opened something: this screen, a menu or the chat.
+  bool _isCovered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Whoever locked the app within the seconds to undo it.
+    unawaited(
+      ref
+          .read(deletionsProvider)
+          .finishAll(ref.read(accountProvider))
+          .then(ref.read(chatToastProvider.notifier).sayNotDeleted),
+    );
+    _links.addListener(_openWaiting);
+    _picture.addListener(_openWaiting);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _isCovered = AppStage.isCovered(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openWaiting());
+  }
+
+  /// The chat that a key is about: the one the keyboard is at in the list,
+  /// otherwise the open one.
+  Chat? _target() {
+    final id = ref.watch(focusedChatProvider) ?? ref.watch(openChatProvider);
+    return ref.watch(
+      chatsProvider.select((c) => c.where((c) => c.id == id).firstOrNull),
+    );
+  }
+
+  /// What came from outside, once everything else is closed: nobody is taken
+  /// away from a question.
+  void _openWaiting() {
+    if (!mounted || _isCovered) return;
+    if (_picture.take() case (:final userId, :final chatId, :final file)
+        when userId == ref.read(userIdProvider)) {
+      return unawaited(_open(ChatDialog(chatId: chatId, picture: file)));
+    }
+    final text = _links.take();
+    if (text == null) return;
+    final link = ref.read(accountProvider).directory.readLink(text);
+    if (link != null) {
+      unawaited(openMatrixLink(context, ref, link));
+    }
+  }
 
   @override
   void dispose() {
+    _links.removeListener(_openWaiting);
+    _picture.removeListener(_openWaiting);
     _searchFocus.dispose();
     super.dispose();
   }
 
-  Future<void> _open(Widget dialog) async {
-    setState(() => _hasDialog = true);
-    await showAppDialog<void>(
-      context,
-      closeLabel: AppLocalizations.of(context).close,
-      builder: (_) => dialog,
-    );
-    if (mounted) setState(() => _hasDialog = false);
-  }
+  Future<void> _open(Widget dialog) => showAppDialog<void>(
+    context,
+    closeLabel: AppLocalizations.of(context).close,
+    builder: (_) => dialog,
+  );
 
   void _search(OpenChat open) {
     if (AppSplit.isNarrow(context)) open.open(null);
@@ -79,13 +133,25 @@ class _ChatsState extends ConsumerState<_Chats> {
     final open = ref.read(openChatProvider.notifier);
     final hasChats = ref.watch(chatsProvider.select((c) => c.isNotEmpty));
     VoidCallback? unlessDialog(VoidCallback action) =>
-        _hasDialog ? null : action;
+        _isCovered ? null : action;
     void newChat() => unawaited(_open(const NewChatDialog()));
+    final target = _target();
+    final actions = ref.read(chatToastProvider.notifier);
+    VoidCallback? about(void Function(Chat chat) action) =>
+        target == null ? null : unlessDialog(() => action(target));
     return AppActions(
       handlers: {
         AppAction.newConversation: unlessDialog(newChat),
         AppAction.openAccount: unlessDialog(
           () => unawaited(_open(const AccountDialog())),
+        ),
+        AppAction.openIgnored: unlessDialog(
+          () => unawaited(_open(const IgnoredDialog())),
+        ),
+        AppAction.markUnread: about((c) => unawaited(actions.toggleRead(c))),
+        AppAction.muteChat: about((c) => unawaited(actions.toggleMute(c))),
+        AppAction.chatDetails: about(
+          (c) => unawaited(_open(ChatDialog(chatId: c.id))),
         ),
         AppAction.nextConversation: unlessDialog(() => open.move(1)),
         AppAction.previousConversation: unlessDialog(() => open.move(-1)),

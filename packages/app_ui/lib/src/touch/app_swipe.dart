@@ -17,6 +17,10 @@ bool swipeCounts(double position, double velocity) =>
 /// Without speed, half of the way decides.
 const swipeThreshold = 0.5;
 
+/// A finger that begins this close to the leading edge goes back. Everything
+/// else that moves sideways starts beside it.
+const swipeEdge = 24.0;
+
 /// Seconds of its speed that a movement still goes, as in the scrolling of
 /// iOS.
 const _roll = 0.499;
@@ -58,7 +62,7 @@ Simulation swipeSpring({
 /// Anything doubtful is left to others, such as scrolling. More fingers change
 /// nothing.
 class AppSwipeRecognizer extends OneSequenceGestureRecognizer {
-  AppSwipeRecognizer({super.debugOwner});
+  AppSwipeRecognizer({super.debugOwner, super.supportedDevices});
 
   /// Less than what scrolling waits for, so that the edge belongs to this.
   static const _settled = 10.0;

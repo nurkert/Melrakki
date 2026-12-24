@@ -629,6 +629,31 @@ void main() {
       expect(sent('/redact/'), isEmpty);
     });
 
+    test('reaches a message that is not loaded', () async {
+      final own = text('far up');
+      final other = text('from Bob', sender: bob);
+      await chat([
+        own,
+        other,
+        for (var i = 0; i < 60; i++) text('later $i', sender: bob),
+      ], ownPower: 0);
+      final timeline = await restart();
+      final id = own['event_id']! as String;
+      expect(timeline.state.messages.any((m) => m.id == id), isFalse);
+      await timeline.delete(id);
+      for (var i = 0; i < 200 && redactions().isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(redactions().single.path, contains(Uri.encodeComponent(id)));
+      // What the user may not, or what is nowhere, stays refused.
+      for (final wrong in [other['event_id']! as String, r'$nowhere', 'x']) {
+        await expectLater(
+          timeline.delete(wrong),
+          failsWith(AccountFailure.refused),
+        );
+      }
+    });
+
     test('takes back what was not sent', () async {
       final timeline = await chat([text('first', sender: bob)]);
       server.goOffline();

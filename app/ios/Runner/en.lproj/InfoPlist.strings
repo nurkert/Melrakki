@@ -1,2 +1,3 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 "NSFaceIDUsageDescription" = "Unlocks your messages and mail on this device.";
+"NSPhotoLibraryUsageDescription" = "For a picture that you choose for a chat.";

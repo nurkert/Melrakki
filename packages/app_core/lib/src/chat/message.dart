@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'names.dart';
 import 'values.dart';
 
 part 'attachment_content.dart';
@@ -80,6 +81,10 @@ final class Person {
 
   final String id;
   final String name;
+
+  /// The name on one line. Empty if there is none that could be shown, or if
+  /// it poses as the ID of somebody else.
+  String get shownName => cleanPersonName(name, id);
 
   @override
   bool operator ==(Object other) =>

@@ -77,6 +77,42 @@ void main() {
     });
   }
 
+  test('what floats above messages is readable on its ground', () {
+    for (final colors in [AppColors.light, AppColors.dark]) {
+      for (final text in [colors.text, colors.textMuted, colors.warning]) {
+        expect(contrast(text, colors.dialog), greaterThanOrEqualTo(4.5));
+      }
+    }
+  });
+
+  testWidgets('the title and the count lie on a solid ground', (tester) async {
+    for (final child in [
+      const AppTitlePill(
+        avatar: SizedBox(),
+        title: 'Harz',
+        subtitle: 'not encrypted',
+      ),
+      AppCountButton(
+        icon: AppIcons.pin,
+        count: 2,
+        label: 'P',
+        onPressed: () {},
+      ),
+    ]) {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(),
+            child: AppTheme(child: Center(child: child)),
+          ),
+        ),
+      );
+      final ground = tester.widget<AppGlass>(find.byType(AppGlass).first);
+      expect(ground.isSolid, isTrue);
+    }
+  });
+
   testWidgets('a tile reads as one sentence and survives long text', (
     tester,
   ) async {

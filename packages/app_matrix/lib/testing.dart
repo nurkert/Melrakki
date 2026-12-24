@@ -76,5 +76,55 @@ final class TestPerson {
       if (message.content case TextContent(:final text)) text,
   ];
 
+  Message? _find(String text) => _timeline!.state.messages
+      .where(
+        (message) => switch (message.content) {
+          TextContent(text: final own) => own == text,
+          _ => false,
+        },
+      )
+      .firstOrNull;
+
+  /// The text that [text] answers, null without one.
+  String? answeredBy(String text) =>
+      switch (_find(text)?.replyTo?.message?.content) {
+        TextContent(:final text) => text,
+        _ => null,
+      };
+
+  /// Every version of the message that says [text] now, the oldest first.
+  List<String> versionsOf(String text) => [
+    if (_find(text) case final message?)
+      for (final version in _timeline!.versionsOf(message.id))
+        if (version.content case TextContent(:final text)) text,
+  ];
+
+  /// The symbols of the reactions to a message.
+  Set<String> reactionsTo(String text) => {
+    for (final reaction in _find(text)?.reactions ?? const <Reaction>[])
+      reaction.symbol,
+  };
+
+  /// Starts an encrypted group with [userId]. Returns its ID.
+  Future<String> inviteToGroup(String name, String userId) async {
+    final group = await _account.directory.createGroup(
+      NewGroup(name: name, people: [userId]),
+    );
+    return group.chatId;
+  }
+
+  /// Whether the invited person is in the group.
+  Future<bool> isJoined(String chatId, String userId) async {
+    final settings = await _account.openSettings(chatId);
+    try {
+      await settings.loadMembers();
+      return settings.state.members.any(
+        (m) => m.person.id == userId && m.state == MemberState.joined,
+      );
+    } finally {
+      await settings.close();
+    }
+  }
+
   Future<void> close() => _account.close();
 }
