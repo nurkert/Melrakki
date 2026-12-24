@@ -245,7 +245,7 @@ final class AppController extends Notifier<AppPhase> {
       );
       account = await ref
           .read(environmentProvider)
-          .openAccount(session.openDatabase);
+          .openAccount(session.openDatabase, session.openSearchIndex);
     } catch (error) {
       if (isOvertaken()) return;
       reportEvent(AppEvent.accountNotOpened);

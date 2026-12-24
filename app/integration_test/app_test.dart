@@ -311,8 +311,9 @@ final class _App {
       environmentProvider.overrideWithValue(
         AppEnvironment(
           openVault: (prompt) => platformVault(vaultFolder, prompt),
-          openAccount: (openDatabase) => MatrixAccount.open(
+          openAccount: (openDatabase, openSearchIndex) => MatrixAccount.open(
             openDatabase: openDatabase,
+            openSearchIndex: openSearchIndex,
             preparePicture: redrawnPicture,
             // Only the throwaway server on this computer has no certificate.
             allowLoopbackHttp: true,

@@ -206,6 +206,16 @@ void main() {
     // The server could have put this key there.
     expect(old.protection, Protection.restored);
     await readsOld(tablet, chat, 'before the second device', Delivery.sent);
+    await eventually(
+      'the search for a message with a key of the backup',
+      () async {
+        final page = await tablet.search.find(SearchQuery('second dev'));
+        return page.hits.map((hit) => hit.text).join() ==
+                'before the second device'
+            ? true
+            : null;
+      },
+    );
 
     // Bob gives the new device keys, because Alice's identity signed it.
     await atBob.shows((s) => s.issues.isEmpty);

@@ -973,6 +973,18 @@ final class MessageIndex {
 Message? messageOf(MatrixClient client, Event event) =>
     (MessageIndex(client, event.room)..update([event])).messages.firstOrNull;
 
+/// What the message [event] says without its edits. Null if it is none.
+MessageContent? contentOf(Event event) =>
+    _kindOf(event) != _Kind.message || event.redacted
+    ? null
+    : event.type == EventTypes.Encrypted
+    ? const UndecryptableContent()
+    : MessageIndex._contentOf(
+        event.type,
+        event.content,
+        isAnswer: answeredBy(event) != null,
+      );
+
 /// Whether the message of [event] can only be told with the others around it.
 bool needsOthers(Event event) =>
     event.redacted || _kindOf(event) != _Kind.message;

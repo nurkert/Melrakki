@@ -725,7 +725,9 @@ void main() {
       expect(database.supportsFileStoring, isFalse);
       expect(
         storage.directory.listSync().map((f) => f.path.split('/').last),
-        everyElement(matches(r'^matrix(_trust|_work)?\.db(-wal|-shm)?$')),
+        everyElement(
+          matches(r'^matrix(_trust|_work|_search)?\.db(-wal|-shm)?$'),
+        ),
       );
       expect(
         await database.getEventById(
