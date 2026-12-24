@@ -10,6 +10,9 @@ import 'voice/sample_source.dart';
 import 'voice/voice_file.dart';
 import 'voice/voice_recorder.dart';
 
+/// What [AppPlayer.look] finds. Whoever gets it disposes the picture.
+typedef MediaLook = ({Duration? duration, ui.Size size, ui.Image? picture});
+
 /// Everything that plays and records. There is one while the vault is open,
 /// and [closeAll] ends it with the lock.
 final class AppPlayer {
@@ -104,21 +107,32 @@ final class AppPlayer {
   Future<ui.Image?> firstPicture(
     MediaSource source, {
     int longest = 800,
-  }) async {
+  }) async => (await look(source, longest: longest))?.picture;
+
+  /// What can be said about a file without playing it: how long it is, how
+  /// large its picture is shown, and that picture as in [firstPicture]. Null
+  /// if it does not play here.
+  Future<MediaLook?> look(MediaSource source, {int longest = 800}) async {
     // The system makes it small, so that a large one is not copied here.
     final player = _open(source, isMuted: true, longest: longest);
     try {
       await player.opened;
-      if (player.phase != PlayerPhase.ready || player.size.isEmpty) return null;
-      final picture = await _shown(player);
-      return picture == null
-          ? null
-          : await _drawn(
-              picture,
-              // Android gives it the right way round.
-              picture['isTurned'] == true ? 0 : player.quarterTurns,
-              longest,
-            );
+      if (player.phase != PlayerPhase.ready) return null;
+      final size = player.size;
+      final duration = player.duration;
+      final picture = size.isEmpty ? null : await _shown(player);
+      return (
+        duration: duration,
+        size: size,
+        picture: picture == null
+            ? null
+            : await _drawn(
+                picture,
+                // Android gives it the right way round.
+                picture['isTurned'] == true ? 0 : player.quarterTurns,
+                longest,
+              ),
+      );
     } on Exception {
       return null;
     } finally {

@@ -2,9 +2,11 @@
 //
 // Voice messages, sounds and films in every state, in the looks of
 // screens_test.dart, which also says how to see the pictures.
+import 'package:app/src/media/chosen_files.dart';
 import 'package:app/src/media/playing.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -248,6 +250,29 @@ void _screens(Look look) {
       await app.sound!.tell('failed', {'reason': 'unsupported'});
       await app.settle();
       await app.picture('18-unsupported-${look.name}');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await app.settle();
+      app.sound!.picture = const [
+        Color(0xFF4A6B7C),
+        Color(0xFF7FA0A8),
+        Color(0xFFE6D3B1),
+      ];
+      final chosen = ChosenFile.ofBytes(
+        t('Up to the hut.mp4', 'Aufstieg zur Hütte.mp4'),
+        Uint8List.fromList([
+          ...[0, 0, 0, 24],
+          ...'ftypisom'.codeUnits,
+          ...Uint8List(9000000),
+        ]),
+      );
+      app.files.chosen = PickedFiles([chosen]);
+      await app.tap(labelled(t('Attach', 'Anhängen')));
+      if (!isDesktop) await app.tap(find.text(t('Files', 'Dateien')));
+      await app.until(
+        () => find.textContaining('0:48 · ').evaluate().isNotEmpty,
+      );
+      await app.settle();
+      await app.picture('19-send-film-${look.name}');
     });
   });
 }

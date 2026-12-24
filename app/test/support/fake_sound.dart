@@ -35,6 +35,9 @@ final class FakeSound {
   Duration length = const Duration(seconds: 42);
   Size size = Size.zero;
 
+  /// The colours of the first picture, from left to right.
+  List<Color> picture = const [];
+
   /// Why nothing can be opened, in the words of the native side.
   String? reason;
 
@@ -65,9 +68,30 @@ final class FakeSound {
         return null;
       case 'position':
         return _position;
+      case 'picture' when picture.isNotEmpty:
+        return _picture();
       default:
         return null;
     }
+  }
+
+  Map<String, Object?> _picture() {
+    final width = size.width.round(), height = size.height.round();
+    final row = [
+      for (var x = 0; x < width; x++)
+        picture[x * picture.length ~/ width].toARGB32() | 0xFF000000,
+    ];
+    final pixels = Uint32List(width * height);
+    for (var y = 0; y < height; y++) {
+      pixels.setAll(y * width, row);
+    }
+    return {
+      'width': width,
+      'height': height,
+      'row': width * 4,
+      'isBgra': true,
+      'pixels': pixels.buffer.asUint8List(),
+    };
   }
 
   Future<void> _opened(int id) async {

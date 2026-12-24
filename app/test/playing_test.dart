@@ -4,6 +4,7 @@
 // player of the app and a system that is silent.
 import 'dart:async';
 
+import 'package:app/src/media/chosen_files.dart';
 import 'package:app/src/media/recording.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
@@ -622,6 +623,66 @@ void main() {
       await key(tester, LogicalKeyboardKey.escape);
       await app.settle();
       expect(sound.calls.last, 'close');
+    });
+
+    ChosenFile chosen(String name) => ChosenFile.ofBytes(
+      name,
+      Uint8List.fromList([
+        0,
+        0,
+        0,
+        24,
+        ...'ftypisom'.codeUnits,
+        ...Uint8List(900),
+      ]),
+    );
+
+    Future<void> send(AppTester app) async {
+      await app.tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await app.tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+      await app.tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await app.until(() => find.text('Send').evaluate().isNotEmpty);
+    }
+
+    testWidgets('goes out with a picture and its length', variant: _mac, (
+      tester,
+    ) async {
+      final app = await open(tester, [film()]);
+      sound
+        ..length = const Duration(seconds: 20)
+        ..size = const Size(1280, 720)
+        ..picture = const [Color(0xFF406080), Color(0xFFE0D0C0)];
+      app.files.chosen = PickedFiles([chosen('Hut.mp4')]);
+      await send(app);
+      await app.until(
+        () => find.textContaining('0:20 · ').evaluate().isNotEmpty,
+      );
+      expect(sound.calls, isNot(contains('play')));
+      final sent = app.account.timelines['g']!.attachments.sent;
+      await app.press('Send');
+      await app.until(() => sent.isNotEmpty);
+      final file = sent.single;
+      expect(file.duration, const Duration(seconds: 20));
+      expect((file.width, file.height), (1280, 720));
+      expect((file.preview!.width, file.preview!.height), (800, 450));
+      expect(file.preview!.bytes.take(2), [0xFF, 0xD8]);
+      expect(file.blurhash, isNotEmpty);
+      // The film itself is what was chosen.
+      expect(file.isCleaned, isFalse);
+    });
+
+    testWidgets('goes out without them if it does not play', variant: _mac, (
+      tester,
+    ) async {
+      final app = await open(tester, [film()]);
+      sound.reason = 'unsupported';
+      app.files.chosen = PickedFiles([chosen('Hut.mp4')]);
+      await send(app);
+      final sent = app.account.timelines['g']!.attachments.sent;
+      await app.press('Send');
+      await app.until(() => sent.isNotEmpty);
+      expect(sent.single.preview, isNull);
+      expect(sent.single.duration, isNull);
     });
 
     testWidgets('hides its controls until somebody moves', variant: _mac, (

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/pictures.dart';
+import 'package:app_player/app_player.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -19,6 +20,7 @@ import 'chosen_files.dart';
 import 'handing_out.dart';
 import 'paste_files.dart';
 import 'picture_store.dart';
+import 'playing.dart';
 
 /// Shows what was chosen before anything is sent: in which order, with which
 /// words, how large, and what it can tell about the person.
@@ -64,6 +66,11 @@ class _SendDialogState extends ConsumerState<SendDialog> {
   late final _caption = TextEditingController(text: widget.caption);
   final _thumbs = <Key, OpenedPicture?>{};
   final _requests = <PictureRequest>[];
+
+  /// What the player knows of a video or sound: its first picture, which also
+  /// goes along, and how long it is. Null inside if it does not play here.
+  final _looks = <Key, Future<MediaLook?>>{};
+  final _lengths = <Key, Duration?>{};
 
   /// The last ones that waited, while the dialog goes.
   late ChosenFiles _files =
@@ -133,6 +140,7 @@ class _SendDialogState extends ConsumerState<SendDialog> {
   /// either, and goes out as a file.
   void _open(ChosenFiles files) {
     for (final file in files.files) {
+      _look(file);
       if (file.kind != AttachmentKind.picture ||
           _thumbs.containsKey(file.key)) {
         continue;
@@ -160,6 +168,41 @@ class _SendDialogState extends ConsumerState<SendDialog> {
               },
             ),
       );
+    }
+  }
+
+  void _look(ChosenFile file) {
+    final type = file.type;
+    final isPlayed =
+        file.kind == AttachmentKind.video || file.kind == AttachmentKind.sound;
+    if (!isPlayed || type == null || _looks.containsKey(file.key)) return;
+    // One after the other: a system has few players for films.
+    final before = _looks.values.lastOrNull;
+    unawaited(
+      (_looks[file.key] = _looked(file, type, before)).then((look) {
+        if (look == null || !mounted) return look?.picture?.dispose();
+        setState(() {
+          _lengths[file.key] = look.duration;
+          if (look.picture case final picture?) {
+            _thumbs[file.key] = OpenedPicture(picture);
+          }
+        });
+      }),
+    );
+  }
+
+  Future<MediaLook?> _looked(
+    ChosenFile file,
+    String type,
+    Future<MediaLook?>? before,
+  ) async {
+    await before;
+    if (!mounted) return null;
+    try {
+      return await ref.read(playerProvider).look(sourceOf(file, type));
+    } catch (_) {
+      // It goes out without a preview then.
+      return null;
     }
   }
 
@@ -219,6 +262,11 @@ class _SendDialogState extends ConsumerState<SendDialog> {
     }
     // Said here if it is gone, and not somewhere on its way out.
     await file.read(0, 1);
+    final look = await _looks[file.key];
+    final picture = mounted ? _thumbs[file.key]?.image : null;
+    final small = picture == null || look?.picture == null
+        ? null
+        : await previewOf(picture);
     return NewAttachment(
       kind: file.kind == AttachmentKind.picture
           ? AttachmentKind.file
@@ -226,6 +274,11 @@ class _SendDialogState extends ConsumerState<SendDialog> {
       name: file.name,
       bytes: file.open(),
       caption: caption,
+      duration: look?.duration,
+      width: small == null ? null : look!.size.width.round(),
+      height: small == null ? null : look!.size.height.round(),
+      preview: small?.preview,
+      blurhash: small?.blurhash,
     );
   }
 
@@ -515,6 +568,7 @@ class _SendDialogState extends ConsumerState<SendDialog> {
           index: i,
           file: file,
           thumb: _thumbs[file.key],
+          length: _lengths[file.key],
           reason: _reasonAgainst(texts, file),
           onRemove: () => files.length == 1
               ? Navigator.pop(context)
@@ -711,6 +765,7 @@ class _ChosenRow extends StatelessWidget {
     required this.index,
     required this.file,
     required this.thumb,
+    required this.length,
     required this.reason,
     required this.onRemove,
     required this.onEarlier,
@@ -719,6 +774,9 @@ class _ChosenRow extends StatelessWidget {
   final int index;
   final ChosenFile file;
   final OpenedPicture? thumb;
+
+  /// How long a video or sound is, if it is known.
+  final Duration? length;
 
   /// Why it cannot go out.
   final String? reason;
@@ -744,7 +802,10 @@ class _ChosenRow extends StatelessWidget {
                 icon: attachmentIcon(file.kind),
                 image: thumb?.image,
                 name: name,
-                text: texts.fileSize(file.size),
+                text: [
+                  if (length case final length?) texts.length(length),
+                  texts.fileSize(file.size),
+                ].join(' · '),
                 warning: reason,
               ),
             ),
