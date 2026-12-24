@@ -44,6 +44,7 @@ class MessageView extends StatelessWidget {
     required this.canReply,
     required this.canReact,
     required this.arriving,
+    this.found,
     required this.actions,
   });
 
@@ -69,6 +70,9 @@ class MessageView extends StatelessWidget {
 
   /// The reaction that is flying here.
   final String? arriving;
+
+  /// What somebody searches for in this chat now.
+  final SearchQuery? found;
   final MessageActions actions;
 
   /// More would hide the conversation behind them.
@@ -189,6 +193,11 @@ class MessageView extends StatelessWidget {
                   ),
             mark: mark,
             onMark: edit == null ? null : () => actions.openDetails(message),
+            found: [
+              if (isText)
+                for (final mark in found?.marksIn(text) ?? const <TextMark>[])
+                  TextRange(start: mark.start, end: mark.end),
+            ],
             links: [
               if (isText)
                 for (final link in linksIn(text))

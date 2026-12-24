@@ -120,7 +120,7 @@
   "chats": "Chats",
   "search": "Search",
   "searchClear": "Clear the search",
-  "searchNothing": "Nothing matches your search.",
+  "searchNothing": "Nothing on this device matches.",
   "listEmpty": "New chats appear here.",
   "stateConnecting": "Connecting …",
   "stateOffline": "Offline. New messages arrive once the server answers.",
@@ -890,5 +890,164 @@
   "identityRecoveryText": "This device is confirmed, but your account has no recovery key. To confirm others and to read older messages, set up recovery in your other app. Then check again here.",
   "identityShownUndecided": "The set-up was interrupted. Keep the key you wrote down last. Whether it counts shows once the server answers.",
   "identityShownWorks": "The set-up was interrupted, but the key you wrote down last counts. Enter it to go on.",
-  "identityShownWorthless": "The key you wrote down last does not count. Cross it out. Next time you get a new one."
+  "identityShownWorthless": "The key you wrote down last does not count. Cross it out. Next time you get a new one.",
+  "paletteField": "Chat or command",
+  "paletteCount": "{count, plural, =1{1 entry} other{{count} entries}}",
+  "palettePlace": "{label}, {place} of {count}",
+  "paletteChat": "{name}, chat",
+  "paletteCommand": "{name}, command",
+  "paletteMessages": "Search messages for “{text}”",
+  "palettePeople": "New chat with “{text}”",
+  "paletteThrough": "with {name}",
+  "notPossible": "That is not possible any more.",
+  "commands": "Commands",
+  "searchMessages": "Messages",
+  "searchAllChats": "Show all {count}",
+  "searchLocal": "Searches the messages on this device. To go further back, search inside a chat.",
+  "searchPreparing": "Older messages are still being prepared for the search.",
+  "searchUnavailable": "The search in messages does not work right now. Chats are not affected.",
+  "searchHitSpoken": "{chat}, {sender}, {time}: {text}",
+  "findField": "Search this chat",
+  "findClose": "Close the search",
+  "findCount": "{place} of {count}",
+  "findCountSpoken": "Hit {place} of {count}",
+  "findNone": "No hits",
+  "findSince": "Searched back to {date}.",
+  "findAll": "Searched from the beginning.",
+  "findGap": "Something is missing in between.",
+  "findUnreadable": "{count, plural, =1{1 message cannot be read here.} other{{count} messages cannot be read here.}}",
+  "findOlder": "Load older",
+  "findLoading": "Loading older messages, so far back to {date}.",
+  "findFar": "This hit is further back than what is loaded.",
+  "findGo": "Go there",
+  "shortcutsHint": "Press a shortcut, then the new keys. Backspace removes it.",
+  "shortcutsSearch": "Find a command",
+  "shortcutsReset": "Reset all",
+  "shortcutsResetDone": "All shortcuts are back to the first ones.",
+  "shortcutsNotKept": "This could not be saved. It holds until the app is locked.",
+  "shortcutNone": "none",
+  "shortcutPress": "Press the keys",
+  "shortcutChange": "{name}, {keys}, change",
+  "shortcutChangeNone": "{name}, no shortcut, change",
+  "shortcutSet": "“{name}” is now on {keys}.",
+  "shortcutSwapped": "Swapped: “{name}” now has {keys}.",
+  "shortcutLost": "“{name}” has no shortcut now.",
+  "shortcutUnchanged": "Nothing changed.",
+  "shortcutRestore": "“{name}” back to {keys}",
+  "shortcutWaiting": "Nothing arrives? The system keeps some keys to itself.",
+  "shortcutTyping": "Please add {first} or {second}, otherwise it collides with typing.",
+  "shortcutTypesApple": "{keys} writes a character with this key. Add {more}.",
+  "shortcutTypes": "{keys} writes a character with this key, like AltGr. Use only one of the two.",
+  "shortcutEdits": "Text fields need these keys. Press others.",
+  "shortcutOwned": "The system uses these keys. Press others.",
+  "shortcutUnknown": "This key cannot be used. Press another one.",
+  "@palettePlace": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "place": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@findCount": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      },
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@findCountSpoken": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      },
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "@searchHitSpoken": {
+    "placeholders": {
+      "chat": {
+        "type": "String"
+      },
+      "sender": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      },
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "@shortcutTyping": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "@shortcutTypesApple": {
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      },
+      "more": {
+        "type": "String"
+      }
+    }
+  },
+  "@shortcutSet": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
+  "@shortcutSwapped": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
+  "@shortcutRestore": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
+  "@shortcutChange": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "keys": {
+        "type": "String"
+      }
+    }
+  }
 }
