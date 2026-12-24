@@ -18,6 +18,7 @@ typedef Call = ({
   String path,
   Uri url,
   Map<String, Object?> body,
+  Map<String, String> headers,
 });
 typedef Answer = FutureOr<(int, Object)> Function(Call call);
 
@@ -197,20 +198,30 @@ final class FakeServer extends BaseClient {
       body: bytes.isEmpty || request.url.path.endsWith('/media/v3/upload')
           ? {}
           : jsonDecode(utf8.decode(bytes)) as Map<String, Object?>,
+      headers: {...request.headers},
     );
     calls.add(call);
     if (call.path.endsWith('/media/v3/upload')) _uploaded = bytes;
     final override = overrides.entries
         .where((e) => call.path.startsWith(e.key))
         .firstOrNull;
-    final (status, body) =
-        await override?.value(call) ??
-        (_needsToken(call) && !_hasToken(request)
-            ? _unknownToken
-            : await _answer(call, request));
+    final aborted = request is Abortable
+        ? request.abortTrigger?.then<Never>(
+            (_) => throw RequestAbortedException(request.url),
+          )
+        : null;
+    aborted?.ignore();
+    final answer = Future(
+      () async =>
+          await override?.value(call) ??
+          (_needsToken(call) && !_hasToken(request)
+              ? _unknownToken
+              : await _answer(call, request)),
+    );
+    final (status, body) = await Future.any([answer, ?aborted]);
     return StreamedResponse(
       switch (body) {
-        final Stream<List<int>> stream => ByteStream(stream),
+        final Stream<List<int>> stream => ByteStream(_until(aborted, stream)),
         final Uint8List bytes => ByteStream.fromBytes(bytes),
         final String text => ByteStream.fromBytes(utf8.encode(text)),
         _ => ByteStream.fromBytes(utf8.encode(jsonEncode(body))),
@@ -220,6 +231,20 @@ final class FakeServer extends BaseClient {
       isRedirect: status ~/ 100 == 3,
       headers: {if (status ~/ 100 == 3) 'location': body as String},
     );
+  }
+
+  static Stream<List<int>> _until(
+    Future<Never>? aborted,
+    Stream<List<int>> stream,
+  ) async* {
+    final chunks = StreamIterator(stream);
+    try {
+      while (await Future.any([chunks.moveNext(), ?aborted])) {
+        yield chunks.current;
+      }
+    } finally {
+      unawaited(chunks.cancel());
+    }
   }
 
   bool _needsToken(Call call) =>

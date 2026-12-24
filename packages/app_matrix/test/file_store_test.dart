@@ -102,6 +102,7 @@ void main() {
     expect(await store.find(key('1')), isNull);
     source.addError(StateError('invented'));
     await expectLater(adding, throwsStateError);
+    unawaited(source.close());
     await store.cleaned;
     expect(await count('pieces'), 0);
     expect(await count('unfinished'), 0);
@@ -123,6 +124,7 @@ void main() {
     });
     source.addError(StateError('invented'));
     await expectLater(adding, throwsStateError);
+    unawaited(source.close());
   });
 
   test('a file deleted while it is written is not stored', () async {

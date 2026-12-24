@@ -94,6 +94,7 @@ final class NewAttachment {
     this.waveform = const [],
     this.blurhash,
     this.preview,
+    this.isCleaned = false,
   });
 
   final AttachmentKind kind;
@@ -110,6 +111,10 @@ final class NewAttachment {
 
   /// The small picture. For videos it comes from whoever can decode them.
   final AttachmentPreview? preview;
+
+  /// Nothing is left of the original but what can be seen. Otherwise it goes
+  /// out as it is, and can tell the place, the device and the author.
+  final bool isCleaned;
 }
 
 final class AttachmentPreview {

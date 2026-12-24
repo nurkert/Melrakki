@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/pictures.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 
 import 'support/matchers.dart';
 import 'support/pictures.dart';
@@ -49,4 +50,220 @@ void main() {
       );
     }
   });
+
+  Future<Uint8List> bytesOf(NewAttachment file) async =>
+      Uint8List.fromList(await file.bytes.expand((chunk) => chunk).toList());
+
+  /// Two halves of different colours, so that a wrong direction shows.
+  img.Image halves(int width, int height) {
+    final image = img.Image(width: width, height: height);
+    for (final pixel in image) {
+      pixel.x < width ~/ 2 ? pixel.setRgb(255, 0, 0) : pixel.setRgb(0, 0, 255);
+    }
+    return image;
+  }
+
+  img.ExifData hidden({int orientation = 1}) {
+    final exif = img.ExifData();
+    exif.imageIfd['ImageDescription'] = hiddenPlace;
+    exif.imageIfd['Model'] = 'invented device';
+    exif.imageIfd.orientation = orientation;
+    return exif;
+  }
+
+  Matcher saysNothing() => allOf(
+    isNot(contains(hiddenPlace)),
+    isNot(contains('invented device')),
+    isNot(contains('Exif')),
+  );
+
+  group('to send', () {
+    test('a photo is turned upright and says nothing else', () async {
+      final photo = halves(400, 200)..exif = hidden(orientation: 6);
+      final file = img.encodeJpg(photo);
+      expect(latin1.decode(file), contains(hiddenPlace));
+      for (final size in PictureSize.values) {
+        final sent = await preparedPicture(file, name: 'IMG_1.JPG', size: size);
+        expect((sent.width, sent.height), (200, 400));
+        expect(sent.isCleaned, isTrue);
+        expect(sent.name, 'IMG_1.JPG');
+        final bytes = await bytesOf(sent);
+        expect(latin1.decode(bytes), saysNothing());
+        final drawn = img.decodeJpg(bytes)!;
+        expect((drawn.width, drawn.height), (200, 400));
+        expect(drawn.getPixel(100, 20).r, greaterThan(200));
+        expect(drawn.getPixel(100, 380).b, greaterThan(200));
+      }
+    });
+
+    test('a large photo shrinks, and has a small preview', () async {
+      final file = img.encodeJpg(halves(4000, 3000));
+      for (final (size, width) in [
+        (PictureSize.small, 1280),
+        (PictureSize.normal, 2560),
+        (PictureSize.original, 4000),
+      ]) {
+        final sent = await preparedPicture(file, name: 'x.jpg', size: size);
+        expect((sent.width, sent.height), (width, width * 3 ~/ 4));
+        expect((sent.preview!.width, sent.preview!.height), (800, 600));
+        expect(img.decodeJpg(sent.preview!.bytes)!.width, 800);
+        final colours = await blurhashPicture(sent.blurhash!);
+        expect((colours.width, colours.height), (32, 32));
+        colours.dispose();
+      }
+    });
+
+    test('a picture with holes keeps them', () async {
+      final image = img.Image(width: 50, height: 40, numChannels: 4);
+      image.setPixelRgba(10, 10, 255, 0, 0, 255);
+      for (final size in PictureSize.values) {
+        final sent = await preparedPicture(
+          img.encodePng(image),
+          name: 'logo.png',
+          size: size,
+        );
+        final drawn = img.decodePng(await bytesOf(sent))!;
+        expect(drawn.getPixel(0, 0).a, 0);
+        expect(drawn.getPixel(10, 10).a, 255);
+      }
+    });
+
+    test('a comment in a PNG is gone', () async {
+      final sent = await preparedPicture(
+        base64Decode(pictureWithPlace),
+        name: 'x.png',
+        size: PictureSize.original,
+      );
+      expect((sent.width, sent.height, sent.name), (900, 600, 'x.png'));
+      expect(latin1.decode(await bytesOf(sent)), saysNothing());
+    });
+
+    for (final type in ['gif', 'webp']) {
+      test('an animated $type keeps every frame and its time', () async {
+        final film = img.Image(width: 60, height: 40)
+          ..loopCount = 3
+          ..frameDuration = 100;
+        img.fill(film, color: img.ColorRgb8(255, 0, 0));
+        for (var i = 1; i < 5; i++) {
+          final frame = img.Image(width: 60, height: 40)
+            ..frameDuration = 100 * (i + 1);
+          img.fill(frame, color: img.ColorRgb8(0, 50 * i, 255));
+          film.addFrame(frame);
+        }
+        film.exif = hidden();
+        var file = type == 'gif' ? img.encodeGif(film) : img.encodeWebP(film);
+        if (type == 'gif') {
+          // A comment, before the end of the file.
+          file = Uint8List.fromList([
+            ...file.sublist(0, file.length - 1),
+            0x21,
+            0xFE,
+            hiddenPlace.length,
+            ...latin1.encode(hiddenPlace),
+            0,
+            0x3B,
+          ]);
+        }
+        expect(latin1.decode(file), contains(hiddenPlace));
+        final sent = await preparedPicture(file, name: 'film.$type');
+        final bytes = await bytesOf(sent);
+        expect(latin1.decode(bytes), saysNothing());
+        expect((sent.width, sent.height, sent.name), (60, 40, 'film.$type'));
+        final codec = await instantiateImageCodec(bytes);
+        expect(codec.frameCount, 5);
+        expect(codec.repetitionCount, 3);
+        for (var i = 0; i < 5; i++) {
+          final frame = await codec.getNextFrame();
+          expect(frame.duration.inMilliseconds, 100 * (i + 1));
+          final pixels = (await frame.image.toByteData())!;
+          expect(pixels.getUint8(2), i == 0 ? lessThan(40) : greaterThan(215));
+          expect(pixels.getUint8(1), closeTo(50 * i, 25));
+          frame.image.dispose();
+        }
+        codec.dispose();
+      });
+    }
+
+    test('one that cannot be cleaned is refused, with the reason', () async {
+      Future<void> refuses(List<int> file, RefusalReason reason) => expectLater(
+        preparedPicture(Uint8List.fromList(file), name: 'x'),
+        failsBecause(reason),
+      );
+      await refuses(utf8.encode('<svg/>'), RefusalReason.invalidInput);
+      await refuses([], RefusalReason.invalidInput);
+      await refuses(base64Decode(hugePicture), RefusalReason.tooLong);
+      await refuses(
+        Uint8List(50000001)..setAll(0, [0xFF, 0xD8, 0xFF]),
+        RefusalReason.tooLong,
+      );
+      await refuses([
+        0xFF,
+        0xD8,
+        0xFF,
+        0xE0,
+        ...Uint8List(100),
+      ], RefusalReason.notSupported);
+      // As HEIC where the system has no decoder for it.
+      await refuses([
+        0,
+        0,
+        0,
+        24,
+        ...latin1.encode('ftypheic'),
+        ...Uint8List(100),
+      ], RefusalReason.notSupported);
+    });
+
+    test('the name ends as the file is', () async {
+      final photo = img.encodePng(halves(20, 20));
+      Future<String> name(String given) async => (await preparedPicture(
+        photo,
+        name: given,
+        size: PictureSize.small,
+      )).name;
+      expect(await name('/tmp/IMG.HEIC'), 'IMG.jpg');
+      expect(await name('a.b.jpeg'), 'a.b.jpeg');
+      expect(await name(''), 'picture.jpg');
+    });
+  });
+
+  test('a received picture is opened only if it is one', () async {
+    final photo = img.encodeJpg(halves(400, 200));
+    final codec = await openPicture(
+      _File(photo, AttachmentKind.picture),
+      longest: 100,
+    );
+    final image = (await codec.getNextFrame()).image;
+    expect((image.width, image.height), (100, 50));
+    image.dispose();
+    codec.dispose();
+    for (final file in [
+      _File(photo, AttachmentKind.file),
+      _File(base64Decode(hugePicture), AttachmentKind.picture),
+      _File(Uint8List(5), AttachmentKind.picture),
+    ]) {
+      await expectLater(
+        openPicture(file, longest: 100),
+        failsBecause(RefusalReason.invalidInput),
+      );
+    }
+  });
+}
+
+final class _File implements AttachmentFile {
+  _File(this._bytes, this.kind);
+
+  final Uint8List _bytes;
+  @override
+  final AttachmentKind kind;
+
+  @override
+  String? get type => null;
+  @override
+  int get size => _bytes.length;
+  @override
+  Future<Uint8List> read(int start, int length) async =>
+      Uint8List.sublistView(_bytes, start, start + length);
+  @override
+  Future<Uint8List> readAll() async => _bytes;
 }

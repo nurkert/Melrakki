@@ -334,6 +334,7 @@ void main() {
   test('killed while sending: nothing lost, doubled or readable', () async {
     const first = 'marker-arrived-without-answer';
     const second = 'marker-never-left';
+    const third = 'marker-of-a-file';
     final bob = await signIn(await register('bob'));
     final name = await register('alice');
     final storage = await newStorage();
@@ -353,6 +354,7 @@ void main() {
         idOf(bob),
         first,
         second,
+        third,
       ],
       environment: {'TMPDIR': temporary.path},
     );
@@ -392,6 +394,7 @@ void main() {
     final needles = [
       first,
       second,
+      third,
       name,
       testPassword,
       chat,
@@ -407,16 +410,29 @@ void main() {
     final timeline = await alice.openTimeline(chat);
     await timeline.message(second, Delivery.sent);
     await timeline.message(first, Delivery.sent);
+    bool isFile(Message m) =>
+        m.content is AttachmentContent && m.delivery == Delivery.sent;
+    final sent = (await timeline.shows((s) => s.messages.any(isFile))).messages
+        .firstWhere(isFile);
+    final own = await timeline.attachments.load(sent.id, AttachmentPart.full);
+    expect(utf8.decode(await own!.readAll()), startsWith('$third in the file'));
     await bob.sdkClient!.waitForRoomInSync(RoomId(chat), join: true);
-    expect(await typesOnServer(alice, chat), hasLength(2));
+    expect(await typesOnServer(alice, chat), hasLength(3));
     final atBob = await bob.openTimeline(chat);
-    expect(atBob.state.messages, hasLength(2));
+    expect(atBob.state.messages, hasLength(3));
 
     // Control: what the search looks for is there behind the encryption.
     await alice.close();
     accounts.remove(alice);
     final readable = await storage.dump();
-    for (final needle in [first, second, name, chat, 'syt_']) {
+    for (final needle in [
+      first,
+      second,
+      '$third in the file',
+      name,
+      chat,
+      'syt_',
+    ]) {
       expect(readable, contains(needle));
     }
     expect(readable, isNot(contains(testPassword)));
