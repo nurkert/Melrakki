@@ -20,7 +20,9 @@ Every message, email included, lands in a conversation with a person or a thing.
 
 ## Capabilities and Constraints
 - Native Matrix chats are the normal case and work without any bridge.
-- Bridges are loosely coupled and individually adaptable; mautrix first, others equally possible.
+- Bridges are loosely coupled and individually adaptable; mautrix first, others equally possible. A bridge is described by data, not by code for one service.
+- First supported: WhatsApp, Telegram, Signal, Instagram, Discord, LinkedIn and Messenger. Melrakki offers only what a bridge can do.
+- Connecting needs no change on the server: Melrakki talks to the bridge's bot in the background and shows native screens. The user chooses and confirms the bot once.
 - Private chats look like private chats; the bridge bot is not shown as a participant.
 - Senders can be assigned to topics and to any number of groups; Melrakki suggests rules after several similar mails.
 - No home-made cryptography, only established, reviewed libraries.

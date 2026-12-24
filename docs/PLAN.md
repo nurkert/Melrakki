@@ -1,6 +1,6 @@
 # <picture><source media="(prefers-color-scheme: dark)" srcset="../brand/headers/plan-dark.svg"><img src="../brand/headers/plan-light.svg" alt="Implementation plan" width="830"></picture><rp>Implementation plan</rp>
 
-As of 2026-12-23. Confirmed by the maintainer; progress is in `docs/STATUS.md`.
+As of 2026-12-24. Confirmed by the maintainer; progress is in `docs/STATUS.md`.
 
 ## 1. What Melrakki is
 
@@ -23,7 +23,7 @@ A Dart workspace of small packages. Dependencies only point inward to `app_core`
 | `app_core` | Domain model (conversation, person, message, object, capability), pure Dart interfaces |
 | `app_vault` | Keys, lock, encrypted database |
 | `app_matrix` | Adapter around the Matrix SDK, sync, verification, rooms, attachments |
-| `app_bridges` | Bridge adapters, capabilities, native login |
+| `app_bridges` | Finding bridges, connectors, profiles, capabilities, native sign-in |
 | `app_mail` | IMAP, SMTP, MIME, rendering, OpenPGP |
 | `app_streams` | Rules, suggestions, objects built from mails |
 | `app_ai` | Provider interface, local inference, transcription, model files. Created when stage 1b first needs it |
@@ -39,8 +39,9 @@ Pictures are read by Flutter and written by `image`; `mime` names the type of a 
 ### Matrix first, bridges around it
 
 - `app_matrix` knows no bridge and no service. `app_bridges` adds to a Matrix room what it knows about it: service, person, capabilities. Without that, a room is simply a Matrix chat.
+- `app_bridges` depends on `app_core` only. `app` hands it two narrow interfaces: one for chats (open a private chat, send, watch, delete, members, bridge markers), which `app_matrix` implements, and one for HTTPS.
 - A bridge can be connected, lose its connection or disappear at any time. Its chats keep their history and say what is missing; Matrix chats and mail notice nothing.
-- Interface, lanes, search and notices work with capabilities, so a further service needs no change there.
+- Interface, lanes, search and notices work with capabilities, so a further service needs no change there. A service is an open text value, never an enumeration or the key of stored data.
 - No Matrix feature is left out or weakened because a bridge lacks it. It is missing only in that bridge's chats.
 - A test starts the app without bridges and without mail and runs the checks of stages 1a and 1b.
 
@@ -91,28 +92,69 @@ The repository itself, meaning code, comments, commits, issues and documentation
 
 ## 3. Bridges that feel native
 
-### Interface
+### One interface, several ways to talk
 
-Each bridge reports **capabilities** instead of a name: `login`, `contacts`, `search`, `resolveIdentifier`, `createDm`, `createGroup`, `joinByLink`. The interface shows only what the bridge can do. There is no `if (whatsapp)` anywhere.
+Screens never know how Melrakki talks to a bridge. They see one **connector** per confirmed bridge, and every connector offers the same things:
 
-Adapters, in this order:
+- **Capabilities** instead of a name: ways to sign in, `contacts`, `search`, `resolveIdentifier`, `createDm`, `createGroup`, `joinByLink`, `communities`, `history`. What is missing is not offered; what is unknown is ignored. There is no `if (whatsapp)` anywhere.
+- **Status** as a stream: reachable or not, the accounts with their state, and how old this information is.
+- **Sign-in** as a stream of steps, see below. A closed screen finds its way back to the current step.
+- **Where secrets go:** straight to the bridge, into an encrypted chat, or into a readable one. The screen says it before the first entry.
 
-1. **Provisioning API (mautrix bridgev2).** Login (`/v4/login/...`: code, QR, form, cookies, WebAuthn), contacts, search, resolving numbers, creating direct chats and groups. If the bridge answers `M_UNRECOGNIZED`, fall back to v3.
-2. **Bot commands in the background**, for bridges without an API. A declarative profile (JSON) describes commands and reply patterns, so any third-party bridge can be connected without new code.
-3. **Plain Matrix** as the base case.
+| Way to talk | When | State |
+|---|---|---|
+| **Chat with the bridge's bot,** in the background, described by a profile | Always. It is enough by itself and needs no change on the server | First, stage 2 |
+| **Provisioning API** (mautrix bridgev2) over HTTPS; v4, and v3 if the bridge answers `M_UNRECOGNIZED` | Where it is reachable and names the confirmed bot | Second, stage 2, optional |
+| **A protocol of our own** | See "Bridges of our own" | Prepared, not built |
+
+Changing from the chat to the API needs no new sign-in, because both use the same bot and the same account IDs. The new address is confirmed once. A running sign-in never changes its way. A room without a bridge is plain Matrix.
+
+**What the bot chat cannot do well:**
+
+- Bots answer in English sentences without machine-readable fields. An update of the bridge can change them.
+- There is no contact list, and older messages do not load on demand.
+- For a web sign-in the bot names only the page, not the values it needs, so the profile carries them. Passkeys do not work.
+- Answers do not say which command they belong to, so there is one command at a time per bot.
+- The sign-in belongs to the person, not to the device: a second app can disturb it, and a restart of the bridge ends it silently.
+- Commands, answers and entered secrets pass through a Matrix room, see "Secrets in the bot chat".
+
+### Profiles: a bridge as data
+
+A profile is a JSON file, never code. It holds no flow chart, because the bot leads; it says what each reply means: a question, a QR code, a code, a web page, a list, a note, done, refused, failed or not supported. It also names the service, the usual names of the bot, the command prefix, the ways to sign in, the actions and how risky the use is for the account.
+
+- All mautrix bridgev2 bridges share one base profile. A service adds 10 to 40 lines. The old Discord bridge has a profile of its own, bound to the program and not to the service.
+- Profiles are checked against a schema. Patterns run on RE2, match a whole message and take effect only on messages of the confirmed bot. Inserted values are checked and contain no line breaks.
+- A profile contains no scripts and cannot name another recipient. Web pages need HTTPS and must lie within the listed domains.
+- An imported profile shows its commands, domains, requested values and recipient before activation. It could ask for the cookies of any site, so Melrakki says that only profiles from a trusted source belong here.
+
+**Adding a bridge** takes the smallest of these steps that is enough:
+
+1. **Nothing.** A bridgev2 bridge without a profile works through the base profile. Its logo, web sign-in and joining by link are missing.
+2. **A profile,** with recorded replies as its test. No line of Dart. Names, logos and colours of services are data too; an unknown service gets a neutral picture.
+3. **A connector,** where a bot cannot be described this way, for example because silence means success or the result arrives outside the chat. The profile language is not extended into a programming language for such cases.
+
+`docs/BRIDGES.md` explains all three with an example.
 
 ### What version 1 can do
 
-| | Login | Start chat | Create group | Join by link |
-|---|---|---|---|---|
-| WhatsApp | API | API | API | bot command |
-| Telegram | API | API | API | bot command |
-| Signal | API | API | API | not possible at present |
-| Instagram/Messenger | API | API | API | not possible at present |
+Six mautrix bridges are supported first: WhatsApp, Telegram, Signal, Instagram, Discord and LinkedIn. They serve as examples for others. Messenger follows with them, as planned. Through the bot chat:
 
-The table is checked against the pinned bridge versions at the start of stage 2. `docs/BRIDGES.md` then extends it with media, reactions, edits and threads.
+| | Sign in | Start chat | Create group | Join by link | Risk for the account |
+|---|---|---|---|---|---|
+| WhatsApp | QR code, phone number with pairing code | Phone number | Yes | Yes, shows the name first | Normal |
+| Telegram | Phone number, QR code | Number, user name, link | Yes | Yes, some groups only in the official app | Normal |
+| Signal | QR code | Number, user name, link | Yes | No | Low |
+| Instagram | Web page; name and password in newer versions | After a search | Yes, at least two others | No | Raised |
+| LinkedIn | Name and password with second factor; web page as fallback | After a search | Yes, at least two others | No | High |
+| Discord 0.7.7 | QR code; web page if a security check blocks it | No | No | No | High |
+| Messenger | Not examined yet | | | | Raised |
 
-Where joining is not possible, Melrakki recognizes the link, offers to open it in the service's own app, and shows the group once the bridge delivers it. It never shows a button that fails. WhatsApp shows the group name before joining; Telegram cannot, and Melrakki says so. If several WhatsApp logins exist, Melrakki says which one will join. If a service demands a web view, the link opens in the official app.
+The table comes from reading source code, not from looking at a server; the versions read are listed in 3a. The risk is a judgement based on the bridges' documentation. LinkedIn and Discord forbid this kind of use in their own rules and name restriction or termination of the account. The table is checked against the pinned versions at the start of stage 2. `docs/BRIDGES.md` then extends it with media, reactions, edits and threads.
+
+- **Discord** runs on the old generation of the framework. Its API accepts only a secret that acts for every user of the bridge, so Melrakki never asks for it and uses the bot chat alone. New private chats appear when a message arrives. Servers stay off until the person chooses them; the choice follows directly after the sign-in, and Melrakki never bridges a whole server on its own. A successor on bridgev2 is in development; when it answers, its flows are used without a new version of Melrakki.
+- **Instagram** left the program `mautrix-meta` after v26.07 and is a program of its own since then. Both are recognized by greeting and flows, because the old one calls itself "Meta".
+
+Where joining is not possible, Melrakki recognizes the link, offers to open it in the service's own app, and shows the group once the bridge delivers it. It never shows a button that fails. WhatsApp shows the group name before joining; Telegram cannot, and Melrakki says so. If several accounts exist at one service, Melrakki says which one will act. If a service demands a web view, the link opens in the official app.
 
 ### History without a fixed limit
 
@@ -122,13 +164,15 @@ Standard Matrix servers cannot insert older messages into an existing room, so a
 2. Scrolling past the oldest message asks the bridge for the next batch. Melrakki sorts it into the timeline by time and stores it in the vault. This also works for chats that were bridged long ago.
 3. "Load everything" does the same in the background, for example to make a chat fully searchable.
 
-**How:** the shared bridge framework (mautrix-go, MPL-2.0) already has `FetchMessages` with a cursor, and the source of all four bridges implements it backwards. Our small addition exposes it as `history` in the provisioning API, with the same sign-in as the rest. It is offered upstream first; until it is accepted, `server/` builds the pinned bridges with the patch.
+**How:** the shared bridge framework (mautrix-go, MPL-2.0) already has `FetchMessages` with a cursor, and the source of all bridgev2 bridges named above implements it backwards. Our small addition exposes it as `history` in the provisioning API, with the same sign-in as the rest. It is offered upstream first; until it is accepted, `server/` builds the pinned bridges with the patch.
+
+**Through the bot chat alone this does not work,** and neither does it with Discord 0.7.7. Steps 2 and 3 need the provisioning API and the addition. Without them the timeline ends with what the bridge imported, and its end says so.
 
 **What each service allows** sets the real limit, and the end of the timeline names it:
 
 | Service | Older messages |
 |---|---|
-| Telegram, Instagram/Messenger | Fetched from the service at any time |
+| Telegram, Instagram, Messenger, LinkedIn | Fetched from the service at any time |
 | WhatsApp | What the phone sent when linking (about 1 to 3 years with full sync), then on request from the phone while it is online |
 | Signal | Only the history transferred from the phone when linking; it must be accepted then, and the bridge must keep it. Media older than about 45 days is missing |
 
@@ -136,62 +180,156 @@ Standard Matrix servers cannot insert older messages into an existing room, so a
 
 **Proof in stage 2**, starting with Telegram, then WhatsApp: no gaps, no duplicates at the seam, no jump while scrolling. If the addition cannot be maintained, the fallback is to import everything the service offers when a chat is first bridged.
 
-### Finding and trusting a bridge
+### Choosing the bot
 
-**Trust.** Room state is a claim, not proof. A bridge counts only after the user has confirmed it once, by address and bot ID. Melrakki then calls `whoami` (v3; v4 where a bridge offers it, which the pinned versions do not) and stores bot ID, network and logins in the vault. Bridges without this API are confirmed by bot ID.
+Nobody has to dig out a bot. "Connect a service" shows the services, those with a bot found on the user's server first. There is no standard list of a server's bridges, so Melrakki collects evidence and writes to nobody while doing so:
 
-**Credential.** Melrakki sends a Matrix OpenID token (`openid:...`), which proves who the user is and gives no access to the Matrix account. It is not bound to one bridge: until it expires, whoever receives it can use it at the user's other bridges. A bridge keeps accepting a token it has checked for up to an hour longer, so one can stay usable for about two hours, and bridges may write it to their log when a check fails. A bridge outside the user's own server therefore gets one only after a warning that says this; without consent it is connected through bot commands. The access token is used only if a bridge on the user's own server rejects the OpenID token, and after a warning; third-party bridges never get it. HTTPS only, no redirects to another host, nothing logged.
+| Evidence | Worth |
+|---|---|
+| Bridge markers (`m.bridge`, `uk.half-shot.bridge`) in rooms the user is in, sent by the bot they name; sender and bot are on the user's own server | A hint. Anybody who may change a room can name himself as its bot. It is strong only together with a reserved name, and finds only bridges already in use |
+| The usual names from the profiles exist on the user's **own** server | Finds bots nobody has written to yet. An ordinary account looks the same. A refused lookup means "unknown", not "missing" |
+| The server says that the name is reserved for an application service (`M_EXCLUSIVE`) | Strong. Most servers with closed registration do not say it |
+| A private chat with it exists already | A hint; name and topic can be copied |
 
-**Profiles** for bridges without an API are data, never code. They are checked against a schema, reply patterns run on RE2, inserted values are escaped and contain no line breaks. An imported profile shows its commands before activation and cannot name other recipients or addresses. Commands go only to the confirmed bot, one at a time per room, with a timeout. An unknown reply is an error, never a success.
+- **One bot found:** a page with service, server, why Melrakki trusts it, and the sentence that whoever runs this server can read the chats that go through the bridge. Its button is the confirmation. If the bot has exactly the usual name from the profile on the user's own server, its full ID is behind the information symbol; otherwise it stands on the page.
+- **Several for one service:** all are shown with their use, such as the people one writes to there or "never used", and with the full ID below. Melrakki never chooses silently. Several can be connected at once, each with its own accounts.
+- **Use is counted only** for a bridge that is already confirmed, or in rooms whose other members fit the ghost pattern of a name the server reports as reserved. Otherwise an ordinary account could make itself look used. Without that proof the page says "not proven" instead of a number.
+- **None:** "Melrakki sees no bridge for this service on your server", with a link to the guide. The last resort is typing the bot's ID. A bot on another server or an ordinary account needs a second confirmation after a warning.
+- **Never a suggestion:** a match by display name, a bot on another server, or a bot that invites the user.
+- **Changing it later:** under "Services" the user connects another bot, sets which one is used for new chats, or removes one. Existing chats stay with the bridge that made them.
 
-**Service logins.** Codes, cookies and passwords go straight to the bridge, stay in memory only and are then discarded. Web logins use a temporary, isolated browser profile limited to the service's domains. Every login has a visible disconnect.
+**Trust.** Room state and a bot's greeting are claims, not proof. A bridge counts only after the user has confirmed it. The confirmed bridge is stored as a record with a random ID of its own, tied to the bot ID. If the bot later announces another service or its encryption identity changes, Melrakki stops and asks again.
+
+**First contact** happens only after the choice. Melrakki uses an existing private chat with the bot only if it is encrypted, has exactly the two members and lets the bot delete messages. Otherwise it opens a new encrypted one, which works beside the old one because of the prefix. Then it reads the greeting, and asks for version, prefix, accounts and ways to sign in, all without starting a sign-in. Where a bot has no harmless question for that, as with Discord, the profile names the ways. It always sends the prefix, because a second chat with the same bot otherwise stays silent. If accounts are connected already, they are shown and nothing has to be signed in.
+
+| What happens | What Melrakki says |
+|---|---|
+| The bot does not join | It does not exist or the bridge is not running; from outside this looks the same |
+| It joins and stays silent for about 10 seconds | The bridge probably cannot read encrypted chats. See "Secrets in the bot chat" |
+| It declines | The server does not allow this user to use the bridge |
+| It says that this device is not trusted | Leads to the verification of the device |
+
+Reading the markers for all rooms at start needs an entry in the SDK's list of important state. Its effect on the first sync is measured, see 3a.
+
+**The API, where it is reachable.** Melrakki calls `whoami`, and the bot ID in the answer must be the confirmed one. It sends a Matrix OpenID token (`openid:...`), which proves who the user is and gives no access to the Matrix account. The token is not bound to one bridge: until it expires, whoever receives it can use it at the user's other bridges. A bridge keeps accepting a token it has checked for up to an hour longer, so one can stay usable for about two hours, and bridges may write it to their log when a check fails. A bridge outside the user's own server therefore gets one only after a warning that says this; without consent the bot chat is used. The access token is used only if a bridge on the user's own server rejects the OpenID token, and after a warning; third-party bridges never get it. HTTPS only, no redirects to another host, nothing logged.
 
 ### Connecting a service: it just works
 
-Nobody ever copies a cookie, token or command. Where a service signs in on a web page (Instagram, Messenger, Facebook), connecting takes three steps: choose the service, sign in on its own page inside the app, done.
+Nobody ever writes to a bot or copies a cookie, token or command. Connecting takes three steps: choose the service, sign in on a native screen, done. Behind it Melrakki sends the commands and turns every answer into one of these steps:
 
-- **The bridge describes the login, the app carries it out.** A `cookies` step names the page, the values it needs and the address that means "signed in". Melrakki opens the page in an in-app browser window, waits until all required values exist and the address matches, sends them straight to the bridge, closes the window and shows the connected account. Nothing is hard-coded per service, so a new bridge flow works without an app update.
-- **Native controls for every other step:** QR code, pairing code, phone number, password and second factor appear as our own screens, never as a chat with a bot.
-- **Two-factor codes, security checks and cookie notices** happen on the service's own page, as the person knows them. An expired session offers "Sign in again" in the affected chat and keeps the history.
-- **Feedback at every moment:** loading, waiting for the service, connecting, importing chats, done. An error says what to do next in one sentence. Closing the window cancels cleanly on the bridge too.
-- **Safety:**
-  - The window always shows the real domain and accepts HTTPS only.
-  - Its profile is temporary, separate for each login and erased afterwards.
-  - Melrakki never reads or stores the password. The collected values go only to the confirmed bridge and never into logs or the database.
-  - Scripts supplied by the bridge run only in this window and only on the login's own domains. This is allowed solely for a bridge the user has confirmed.
-- **Honest notice before connecting:** the bridge can use this account like a signed-in browser, and the service may object to unofficial clients.
-- **Browser engine:** the system's engine on iOS, macOS, Android and Windows. Linux needs a prototype at the start of stage 2, because the available packages are young. Fallback there: finish the sign-in on another device with Melrakki; the bridge keeps the account for all of them.
+| Step | What the person sees |
+|---|---|
+| Ask | Phone number, code, name, password or a choice, with the right keyboard. The system may suggest phone numbers and one-time codes; passwords of a service are neither filled in nor offered for saving, because they would be filed under Melrakki. A refused entry keeps the question open and says why |
+| Ask something unknown | Clearly marked as a question of the server, with the bot's own label as plain text, hidden like a password. The page says that Melrakki never asks for its own keys there. An entry with the format of the Matrix recovery key or the vault's recovery key is not sent; the existing library functions check the format |
+| Show | QR code or pairing code, drawn by Melrakki from its content. A renewed code replaces the old one in place |
+| Web page | The service's own page in a window of Melrakki |
+| Passkey | The system's dialog; only through the API |
+| Wait | "Approve this in the app on your phone", or that the service is working |
+| Done, failed | The connected account, or one sentence that says what to do next |
+| Not supported | Another way to sign in, or the bot's chat |
 
-Tests: a simulated login page covers success, second factor, security check, cancel, expiry, a foreign domain and a missing value. After each run a search finds none of the values in files or logs. Instagram and Messenger are separate bridge programs of the same project; both are tested once by hand with a real account.
+- **The best way comes first.** Melrakki asks the bridge which ways it offers and puts the easiest for this device on top: on a phone a way without a QR code where there is one. The others stay one tap away; ways for experts are hidden behind "More".
+- **Done is proven, not read.** Melrakki reads the bridge's list of accounts before and after. A new sign-in counts only if a new account ID is there and connected; signing in again counts only if the same ID changed to connected. An account that was there before proves nothing.
+- **Feedback at every moment:** loading, waiting for the service, connecting, importing chats, done. Every step has a time limit, because a bot can fall silent.
+- **Cancel** ends the sign-in on the bridge too. Where a bridge cannot cancel, as with Discord's QR code, Melrakki hides the code and says that it runs out by itself. If a sign-in from another app is open, Melrakki asks before ending it.
+- **A lost sign-in,** for example after a restart of the bridge, is named as such and starts again with one tap.
+- **An expired session** offers "Sign in again" in the affected chats and keeps the history. Bridgev2 bots report this in a machine-readable field; Melrakki trusts it only from the confirmed bot. The page names the account that is meant and says that another one would replace it, because the bridge then signs the old one out at the service. If another ID comes back, Melrakki says so clearly.
+- **Every account** has a visible "Disconnect".
+- **Honest notice before connecting:** the bridge can use this account like a signed-in device, and the service may object to unofficial clients. For services with a high risk it says that they forbid it and may close the account.
+
+**QR code with the service's app on the same phone.** A phone cannot scan its own screen, and Signal's app on purpose does not link from an address or a picture in the photo library, so that nobody can be tricked into linking a stranger's device. Melrakki does not work around this. The code has to be on another screen for a moment:
+
+1. **Melrakki on another device of the user** shows the code there, large. The phone says "Look at your other device" and offers to open the service's app. Melrakki passes the code on end-to-end encrypted, to verified full devices only. With the bot chat the bot has already sent it to every cross-signed device, see "Secrets in the bot chat".
+2. **Any second phone, tablet or computer** photographs the code, and the service's app scans that picture. Melrakki explains this in three pictures, asks for a fresh code only once the other device is ready, and shows the seconds left. Signal's bridge renews the code every 45 seconds; a late scan uses the next one.
+3. **Later, at a computer.** Linking is needed once and then serves all devices, so Melrakki offers a reminder.
+
+This applies to every QR step on a phone, whatever the service.
+
+**Web sign-in.** The page opens in a window inside Melrakki, which waits until all required values exist and the address means "signed in", passes them to the bridge and closes. Page and requested values come from the API, or from the profile when the chat is used. The API names no list of allowed domains, and what it names is chosen by the bridge. Where a profile exists, its domains are therefore the limit for the API too, and anything outside is refused. For a service without a profile Melrakki shows page, domains and requested values before the window opens, as for an imported profile. Two-factor codes, security checks and cookie notices happen on the service's page, as the person knows them.
+
+- The window always shows the real domain, accepts HTTPS only and stays within the listed domains.
+- Its profile is temporary, separate for each sign-in and erased afterwards.
+- Melrakki never reads a password typed there. The collected values never go into logs.
+- Scripts come only from the API of a confirmed bridge and run only in this window and on the domains allowed above. The chat and profiles deliver none.
+- **Browser engine:** the system's engine on iOS, macOS, Android and Windows. Linux needs a prototype at the start of stage 2, because the available packages are young. The same prototype checks on every platform whether protected cookies and request headers can be read, which LinkedIn's web sign-in and Discord's need. Fallback: finish the sign-in on another device with Melrakki; the bridge keeps the account for all of them.
+
+### Secrets in the bot chat
+
+Through the API, codes, cookies and passwords go straight to the bridge, stay in memory only and are then discarded. Through the chat they are messages, and Melrakki treats them accordingly:
+
+- **Encrypted room.** Melrakki creates the chat with the bot encrypted. If the bridge cannot read that, it asks before using a readable room, also one that exists already, and warns again before a password, token or cookie that the server stores it in readable form. The answer is never remembered.
+- **Exactly two members.** Before every command and every secret Melrakki checks that only the user and the confirmed bot are in the room and nobody else is invited. Otherwise it stops. The one exception is `create-group`: bridgev2 makes a group out of the room the command is sent in and takes the ghosts there as members. Melrakki sends it only in a room it has just created, whose members are exactly the user, the confirmed bot and the chosen ghosts of that bridge, and never sends a secret there.
+- **Now or never.** An entry for a bot never enters the outbox, the offline queue or the undo window. It is sent at once, for the question that is still open, or discarded. Sent late, it would answer another question, or the bridge would take it for an unknown command and write its first word, often the whole password, to its log.
+- **Deleted at once.** Bots delete passwords, tokens and cookies, but not phone numbers, one-time codes and pairing codes, and only if the room gives them the right. Melrakki gives the bot that right when it creates the room and deletes every entry itself as well. The bot can repeat a refused entry in its answer, so Melrakki also deletes every message of the bot in a sign-in that contains an entered value, a QR code or a pairing code, and removes entered values from the bot's text before showing it anywhere. The IDs of messages still to be deleted are kept in the vault and tried again after a crash or a lost connection.
+- **Who can read along:** every cross-signed device of the user, also other Matrix clients and a workplace device. The bot sends its codes to all of them, and Melrakki cannot prevent that. It withholds the keys of its own messages in this room, and so all entered secrets, from devices that are not on the list of full devices, if the SDK allows it (same prototype as in "State across devices"). If there is a workplace device or withholding is not possible, Melrakki says so before the first code and offers the provisioning API where it is reachable.
+- **What remains:** the server keeps a deleted message for a while, with Synapse seven days by default, encrypted if the room is. Until the deletion, the user's other devices and the vault hold it too. The bridge keeps the session with the service. Its detailed log can contain QR and pairing codes, and the first word of an entry it did not expect. The page says that the entry is deleted after the sign-in; what remains stands behind the information symbol.
+- **Never elsewhere:** the chat with the bot is left out of search, notices, previews and logs.
+- **A trap:** a password whose first word is a command of the bot, such as "help", runs that command, whether in capitals or not, and the bot then does not delete it. Melrakki refuses to send it, explains why and offers another way. The list of words is the one in the profile, with all aliases, together with what the installed bot names in `help`, which leaves aliases out. A test builds the base list from the pinned source of the framework, so that a new version cannot add a word unnoticed.
+
+### When a reply is not understood
+
+- An unknown reply, a missing one or one in an unexpected order is never a success. Melrakki does not guess and does not repeat the command by itself.
+- The screen shows a clear notice, the bot's own text as plain text and as what the server said, never as the words of the service, and three ways on: try again, another way to sign in, or "Open the chat with the bot", where everything can be done by hand.
+- After a sign-in done by hand Melrakki reads the list of accounts and goes on from there.
+- A profile that does not fit the installed version says so under "Technical", with program and version, so that a report is easy. Nothing is sent automatically.
 
 ### The bot disappears
 
 The Matrix SDK does not evaluate the necessary markers, so our own `ConversationResolver` does:
 
-- A bot is hidden, ghosts are merged and a room appears as a private chat only if the bot is a confirmed one, `m.bridge` was sent by that bot, and every other member is the user, the bot or a known ghost.
-- Ghosts are known by the Matrix IDs the bridge returns, or by the ghost ID pattern on the bridge's own homeserver, confirmed once with the address. A member from another homeserver is never a ghost. If the pattern is unknown, everybody is shown.
+- A bot is hidden, ghosts are merged and a room appears as a private chat only if `m.bridge` was sent by a confirmed bot or by a ghost of the same bridge, and every other member is the user, that bot or a known ghost. Discord sends the marker as the ghost in private chats, and there the bot may not be in the room at all.
+- Ghosts are known by the Matrix IDs the bridge returns, or by the ghost ID pattern on the bridge's own homeserver, which comes from the profile and is confirmed together with the bot. A member from another homeserver is never a ghost. If the pattern is unknown, everybody is shown.
 - `io.element.functional_members` alone never hides anyone.
 - A private chat needs `com.beeper.room_type.v2` = `dm`. The older `com.beeper.room_type` is also `dm` for groups and counts only when exactly one ghost remains.
 - The user's own ghost comes from the bridge's reply for the user's own identifier or is confirmed once, never guessed from the name.
 - Hide management rooms and the bot's join messages.
-- The bot stays visible in the chat info under "Technical". An invisible participant would be a security problem.
+- The bot stays visible in the chat info under "Technical", and "Open the chat with the bot" is there and under "Services". An invisible participant would be a security problem.
 
-Tests: a stranger forges `m.bridge`, `functional_members` and the room type; nobody may be hidden.
+Tests: a stranger forges `m.bridge`, `functional_members` and the room type, also with the ID of the real bot in it; nobody may be hidden.
+
+### Bridges of our own (prepared, not built)
+
+Later the project may offer bridges of its own, perhaps forks of mautrix, that talk to Melrakki through a protocol instead of a chat, so that people can build their own decentralised server environments. This comes after 1.0. Only these decisions hold today, because changing them later would be expensive:
+
+- A bridge is a record with its own random ID. It is not a service, an address or a room, and there can be several per service.
+- Steps, capabilities and errors are our own types, with "not supported" for anything unknown. Nothing of mautrix or of a chat appears above the connector.
+- Trust sits above the connector. A new way to talk to a confirmed bridge is a new recipient and is confirmed again.
+- Accounts are stored under the bridge's own account ID, chats under the bridge record, so the way to talk can change without a new sign-in.
+- Such a bridge stays a separate program. Foreign AGPL code never enters the app, because our App Store exception covers only our own code. mautrix-go is MPL-2.0, the bridges are AGPL-3.0: whoever runs a changed one for others has to offer them its source.
+
+Transport, versions, tokens bound to one bridge, discovery and resuming are left open on purpose.
+
+### Tests for bridges
+
+- **Dialogues** per bridge and version are test data: recorded from the real programs up to the contact with the service, invented from there on, and marked as one or the other. A new bridge version is recorded again and compared before it is pinned.
+- **A simulated bot,** built on the unchanged framework with an invented service, plays complete sign-ins in CI: every step, wrong entries, renewed and expired codes, cancel, several accounts, start chat, group, search, expired session.
+- **Hostile and broken bots:** look-alikes, forged markers, a third member before a secret, silence, a late or doubled answer, a restart in the middle, a second app, a changed sentence that sounds like success, contact names with links and markup, endless lists, a web address outside the profile.
+- **Bots that lie or slip:** an ordinary account that names itself in a bridge marker; an old unencrypted chat with the bot; a bot that repeats secrets; a question for the recovery key; a restart between question and answer; an account that was there before; signing in again with another account; one member too many in the room for a new group; a page outside the profile that comes through the API; a manipulated workplace client that tries to read the chat.
+- **Web sign-in:** a simulated page covers success, second factor, security check, cancel, expiry, a foreign domain and a missing value.
+- After each run a search finds none of the entered secrets in files, in the app's or the bridge's log, or in messages of either side that are still in the room.
+- **Only the maintainer can confirm,** once per service with a real account: the sign-in with its real sentences and times, scanning a photographed code, second factors and security checks, private chats that look native, starting a chat and a group, joining by link, and signing out.
 
 ## 3a. Server contract
 
 `server/` holds a tested Compose setup with placeholder secrets and pinned versions. Integration tests run against exactly this setup. Other homeservers work as far as they report the features.
 
-**Required settings**
-- Bridges based on mautrix bridgev2. Messenger and Instagram are two separate programs, so four services need five bridges; provisioning API reachable over HTTPS; bridges can reach the homeserver's OpenID userinfo endpoint. From their point of view its name must resolve to a public address with a valid certificate, otherwise they refuse every token (prototype 5); this is checked on the existing server before stage 2. Double puppeting through an appservice registration.
-- Bridge encryption: `allow`, `default`, `require`, `self_sign` and `msc4190` on; `verification_levels` (`receive`, `send`, `share`) set to `cross-signed-tofu`. Synapse 1.141 or later supports `msc4190` directly; older versions also need `io.element.msc4190: true` in each bridge registration and `msc3202_device_masquerading: true` under `experimental_features`. The existing server is checked for this before stage 2.
-- `backfill.enabled` on and `max_initial_messages` set to about 2,000 **before the first bridge login**. For WhatsApp also `request_full_sync`; for Signal the history transfer is accepted when linking. Older messages load through `history` (see "History without a fixed limit").
+**Nothing has to change for the bot chat:** a running bridge that lets the user in is enough. The settings below make it safer and more complete; the provisioning API is optional.
+
+**The reference server gains** LinkedIn (v26.11 of 2026-11-16) and Discord (0.7.7 of 2026-08-16) at the start of stage 2, both pinned by digest and older than 14 days. It then has seven bridges: WhatsApp, Telegram, Signal, Instagram, LinkedIn, Discord and Messenger. The v26.12 versions follow once they are 14 days old and their dialogues are recorded. Without accounts the bridges answer only up to the contact with their service; the simulated bot covers the rest.
+
+**Versions whose source was read** for section 3: WhatsApp, Telegram and Signal v26.12, LinkedIn v26.11, Discord 0.7.7, the last release of the old generation, and Instagram v26.07, the last version inside `mautrix-meta`. That one is included because its bot introduces itself differently from its successor; a recorded dialogue covers it.
+
+**Settings**
+- Bridges based on mautrix bridgev2, except Discord, where no released version uses it. Messenger and Instagram are two separate programs. Double puppeting through an appservice registration.
+- Optional, for contacts, older messages and secrets that never enter a room: the provisioning API reachable over HTTPS. The bridges must then reach the homeserver's OpenID userinfo endpoint. From their point of view its name must resolve to a public address with a valid certificate, otherwise they refuse every token (prototype 5).
+- Bridge encryption: `allow`, `default`, `require`, `self_sign` and `msc4190` on; `verification_levels` (`receive`, `send`, `share`) set to `cross-signed-tofu`. Synapse 1.141 or later supports `msc4190` directly; older versions also need `io.element.msc4190: true` in each bridge registration and `msc3202_device_masquerading: true` under `experimental_features`. The existing server is checked for this before stage 2. Discord 0.7.7 has no `self_sign` (read in its source), see section 6.
+- `backfill.enabled` on and `max_initial_messages` set to about 2,000 **before the first bridge login**. For WhatsApp also `request_full_sync`; for Signal the history transfer is accepted when linking. For Discord the limits have other names and are 0 by default. Older messages load through `history` where the API is reachable (see "History without a fixed limit").
 - `max_event_delay_duration` set to 90 days for scheduled messages.
 - For push: one gateway, see 5e.
 
 **Sign-in** uses OAuth/OIDC in the system browser where the server offers it, otherwise a password.
 
-Melrakki checks what a client can see (server capabilities, encryption of new bridged rooms, reachability of the provisioning API) and lists what is missing under "Technical".
+Melrakki checks what a client can see (server capabilities, encryption of new bridged rooms, reachability of the provisioning API) and lists what is missing under "Technical". A missing API is shown as a possible improvement, not as a fault.
 
 The Matrix SDK has no sliding sync, so we use classic sync with lazy-loaded members. Prototype 4 measured this: with 1,000 rooms the SDK's defaults take 16 s until the list is usable and block the interface for up to 0.18 s. Stage 1a therefore uses the planned fallback, with medians between 10.9 and 13.8 s against a limit of 15 s. Single runs on a busy Mac took up to 15.8 s, so there is little margin:
 
@@ -434,7 +572,7 @@ Rules from prototype 9 and check C:
 - Each lane stores whether its first message is loaded. Until then it is drawn up to the oldest loaded row, so loading history changes nothing below.
 - Column 0 belongs to the main service.
 - A late message older than its lane's start is placed right after that start. A late finish never cuts off later messages of the lane.
-- Threads are accepted in every room. "Reply in thread" is offered in bridged chats only where the room reports the `thread` capability: WhatsApp announcement groups and Facebook community chats. Each Telegram topic is a room of its own.
+- Threads are accepted in every room. "Reply in thread" is offered in bridged chats only where the room reports the `thread` capability or the profile names it: WhatsApp announcement groups, Facebook community chats and, to be checked in stage 2, Discord. Each Telegram topic is a room of its own.
 - The SDK drops unread counts per thread, so Melrakki counts them from the receipts.
 
 ### Drawing lanes
@@ -584,7 +722,8 @@ Nobody should have to switch security on afterwards.
 - Room keys go only to cross-signed devices. If this excludes someone, Melrakki names the person and says why; they set up verification or the user verifies the device by hand. There is no exception per chat.
 - If a contact's identity changes, sending stops until the user confirms.
 - This needs `self_sign` on every bridge; Melrakki detects when it is missing.
-- A bridged message counts as authentic only if a cross-signed device of the confirmed bot encrypted it. Its label is "secured up to the bridge", never "end-to-end encrypted".
+- **Discord 0.7.7 cannot sign its device.** There is no exception for it: Melrakki sends it no keys until the user has verified the device by hand. Whether that is practical is tried at the start of stage 2, see section 13. Without encryption on the bridge its chats work, are marked as unencrypted and never count as authentic.
+- A bridged message counts as authentic only if a device of the confirmed bot encrypted it that is cross-signed or was verified by hand. Its label is "secured up to the bridge", never "end-to-end encrypted".
 - Melrakki's own device is verified before the first message. Setup also covers an identity reset that needs approval in the browser. On phones the app closes its content when it is left, and the lock has no exception for that: an approval on the account page of the server lasts, so the user returns and starts again with a new key; one that belongs to a single request has to be given on a computer. An identity that exists is never replaced without a clear question, whatever fails. "Later" is allowed; a notice above the chats then stays.
 
 Tests: contact without keys, unsigned device, changed identity, forged ghost message.
@@ -597,7 +736,7 @@ Tests check each of these defaults. If one changes, the build fails.
 
 **Notification code never opens the vault.** By default a locked iPhone shows only "New message". The opt-in for more uses a separate small encrypted store, readable after the first unlock of the device. It holds the message keys for new messages and an access token, because the push contains only an event ID and the message must be fetched. This is the one exception to "keys and tokens are gone", and the setting says that it weakens the lock. If the key for a message is not in this store, the notice stays neutral. Turning the option off, signing out and "Erase everything" delete the store.
 
-**Work in progress:** drafts are saved continuously. Messages in the undo window are already stored in the vault's outbox. Melrakki tries to send them before locking but never delays the lock for more than two seconds; whatever is not sent by then, including messages with unfinished uploads, stays in the outbox and goes out after the next unlock. A mail interrupted while sending is marked as described in section 4. Uploads pause.
+**Work in progress:** drafts are saved continuously. Messages in the undo window are already stored in the vault's outbox. Melrakki tries to send them before locking but never delays the lock for more than two seconds; whatever is not sent by then, including messages with unfinished uploads, stays in the outbox and goes out after the next unlock. Entries for a bridge's bot never enter the outbox, see section 3. A mail interrupted while sending is marked as described in section 4. Uploads pause.
 
 **Nothing leaks past the vault:**
 - Attachments are stored in chunks inside an encrypted database and decrypted in memory for playback, never to a temporary file or local port.
@@ -648,7 +787,7 @@ The **workplace profile** is chosen before sign-in and limits what the computer 
 - It is verified from the phone and never requests, accepts or stores the key backup key, the Matrix recovery key or cross-signing keys. The user's other Melrakki devices give secrets and older room keys only to devices on a list of full devices; unknown means no. The workplace device is never on it. Older messages stay locked there. Other Matrix clients of the user do not know this mark and may answer such requests; setup says so. A test sends these requests from a manipulated workplace client.
 - It keeps only selected chats and the chosen number of days. Message keys for other chats are discarded.
 - No mail accounts or PGP keys unless added one by one with a notice. No sync of people and rules, no cloud AI, no link previews.
-- It asks a confirmed bridge who its bot is, so chats look native, but has no bridge management.
+- The user can confirm a bridge there, so chats look native. It never writes to a bot and has no bridge management.
 - It locks after one minute and can be signed out from the phone.
 
 The app says: "Limits what is stored here. Someone who controls this computer while Melrakki is open can still act as you." The security guide mentions a second account for people who need real separation.
@@ -659,7 +798,7 @@ Bridges inevitably decrypt on the user's server. Melrakki states this openly in 
 
 ### State across devices
 
-Rules, merged people, topics, groups, order-card choices, drafts, pins, muted mail conversations, reminders and shortcuts sync through the user's Matrix account, encrypted on the device. The server sees only size and time of changes. Muting a Matrix chat is the exception: it uses push rules (see 5e), so the server can see which chats are muted.
+Confirmed bridges, rules, merged people, topics, groups, order-card choices, drafts, pins, muted mail conversations, reminders and shortcuts sync through the user's Matrix account, encrypted on the device. The server sees only size and time of changes. Muting a Matrix chat is the exception: it uses push rules (see 5e), so the server can see which chats are muted.
 
 - Only encryption from the Matrix SDK is used: a private encrypted room, or account data encrypted with a key from secret storage. The room is allowed only if its keys can be withheld from workplace devices, which are cross-signed and would otherwise receive them; if not, account data is used. A prototype in stage 1b decides, also measuring volume and recovery on a new device. Plain account data is never used for this.
 - Shortcuts sync per platform family, because the defaults differ. Appearance, push, lock timeout, lane columns and confirmed cloud consents stay per device.
@@ -668,7 +807,7 @@ Rules, merged people, topics, groups, order-card choices, drafts, pins, muted ma
 - A workplace device takes no part in this sync.
 - Melrakki can also write one encrypted export file with its own passphrase, including PGP keys if the user chooses.
 
-Sync starts in stage 1b with drafts, pins and shortcuts; people and rules join in stage 4.
+Sync starts in stage 1b with drafts, pins and shortcuts; confirmed bridges join in stage 2, people and rules in stage 4.
 
 Test: two clients edit offline, reconnect and reach the same state; the server's database contains no marker text.
 
@@ -693,9 +832,9 @@ Test: two clients edit offline, reconnect and reach the same state; the server's
 | Level | Content |
 |---|---|
 | Unit and property | Resolver, rules, MIME, lock states |
-| Fuzzing | Mail parser, HTML sanitizer, bridge responses |
+| Fuzzing | Mail parser, HTML sanitizer, bridge responses, bot replies and profiles |
 | Golden | Every component in light, dark, large text, per platform |
-| Integration | Real homeserver in Docker, simulated bridge with error cases, test mail server |
+| Integration | Real homeserver in Docker, simulated bridge and bot with error cases, recorded bot dialogues (see section 3), test mail server |
 | Security | Write marker text, lock, search all files: no hit allowed |
 | End to end | Sign in, write, lock, unlock on all platforms |
 
@@ -750,7 +889,7 @@ Test before the beta: an update from the previous build on macOS, including reje
 
 ### Store readiness
 
-**From the start:** store material uses no third-party names or logos. No bridge or bridge address is bundled. A build flag can remove the in-app bridge login as a fallback if Apple objects. Melrakki creates no accounts in 1.0.
+**From the start:** store material uses no third-party names or logos. No bridge, server or bot address is bundled; the app contains only profiles that describe how to talk to a bridge the user already has, with the usual names of its bot. A build flag can remove the in-app bridge login as a fallback if Apple objects. Melrakki creates no accounts in 1.0.
 
 **Until the beta** the maintainer and an invited team use internal TestFlight once the Apple account exists. Before that, Apple builds go only to the maintainer's own devices, installed directly (see section 10).
 
@@ -795,7 +934,7 @@ Every release publishes the complete matching source under the same tag. The app
 | **0 Foundation** | Workspace, CI, `brand.yaml` and `ids.yaml` with their checks, neutral domain, threat model, tokens, both languages, action layer, reference server. Prototypes: SQLCipher under the Matrix SDK, key slots, SDK without backup secrets, sync speed, OpenID token with all four bridges, PGP, mail rendering, glass, lanes. Checks: homeserver as a normal process on Apple runners, hosting of the Linux repositories, thread support in the Matrix SDK and the bridges | Pass criteria, including times for first sync and resume, are written down before each prototype starts. Every prototype and check has a written result: go, the fallback named in this plan, or, where none is named, a plan change the maintainer approves before stage 1a |
 | **1a Matrix core** | Sign-in, verification, key backup, vault, lock, encrypted chats, media, voice messages, replies, edits, deletion, reactions, receipts, new chats, invitations, groups and rooms, Matrix links, drafts, read position, pins, local search, shortcuts, palette, touch gestures, ignore and report, muting, local notices while Melrakki runs unlocked | The owner uses it daily for Matrix chats on iPhone, Mac and Linux. The file test finds no plain text |
 | **1b Full chat** | Threads, lanes, polls, stickers, GIFs, location, scheduled messages, link previews, transcription, workplace profile, encrypted sync | Features with a Matrix event are tested between two Melrakki clients and once against Element; local features have their own tests |
-| **2 Bridges** | Four bridges, sign-in through an in-app browser window, on-demand history, names from the system address book, server guide, `docs/BRIDGES.md` | Every supported entry passes against the simulated bridge in CI and once by hand. The bot appears only in the chat info |
+| **2 Bridges** | WhatsApp, Telegram, Signal, Instagram, Discord and LinkedIn, then Messenger. First: connector interface, profiles, choosing the bot, native sign-in through the bot chat, in-app browser window. Then: provisioning API and on-demand history where it is reachable, names from the system address book, server guide, `docs/BRIDGES.md`. Prototypes: browser window on every platform, Discord with encryption | Every supported entry passes against the simulated bot and bridge in CI and once by hand. All six work with the bot chat alone. A new bridgev2 bridge is added with a profile and no code. The bot appears only in the chat info and under "Services" |
 | **3a Mail** | Accounts, conversations per sender, sync, reading, writing, search | The acceptance list in section 4 passes. The owner replaces the current mail program for one account for two weeks |
 | **3b PGP and watcher** | OpenPGP, optional new-mail watcher | Mails work with Thunderbird and GnuPG in both directions; all EFAIL tests pass; the watcher's notice arrives at a test gateway without sender or subject. The check on a locked iPhone follows as soon as the Apple account exists, at the latest in stage 5 |
 | **4 Fusion** | People with suggestions from the system address book, topics, rules, order cards, classifiers | Fixed, invented sample mails give the expected cards; every merge and rule can be undone |
@@ -803,6 +942,7 @@ Every release publishes the complete matching source under the same tag. The app
 | **6 Release 0.1.0** | First public release of everything above. Internal security review, release pipeline, `.deb` files for amd64 and arm64 on GitHub Releases with checksums, SBOM and provenance | The tagged release is built by CI. The `.deb` files downloaded from GitHub install, start, update and are removed cleanly on current Debian stable and the two latest Ubuntu LTS versions. No open high finding. Everything still waiting for the maintainer is listed in the release notes |
 | **Later: 1.0** | External security review, stores | No open high finding |
 | **Later: agent** | Companion with approvals, see section 5d | Decided after 1.0; prototypes first |
+| **Later: own bridges** | A protocol of our own instead of the bot chat, perhaps forks of mautrix, see section 3 | Decided after 1.0; prepared in the connector interface, not built |
 | **Later: calls** | Voice and video calls that work with Element. LiveKit on the user's server. First step is a prototype for iOS, macOS and Linux | Decided after 1.0 |
 | **7 Windows and Android** | Polish and signed packages | End-to-end tests and a manual checklist pass on both |
 
@@ -821,17 +961,23 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 
 1. **SQLCipher beneath the Matrix SDK** is supported by the SDK but unproven by us on five platforms, hence the prototype first.
 2. **A locked iPhone cannot decrypt by default.** Notices stay neutral unless the user turns on the separate notification store for that device, which weakens the lock; see section 6.
-3. **Account bans** through unofficial bridges. Melrakki can warn, not prevent.
+3. **Account bans** through unofficial bridges, above all LinkedIn and Discord, which forbid this use. Melrakki can warn, not prevent.
 4. **Scope:** messenger and mail client are two products. Every stage must be usable on its own.
 5. **Apple may refuse in-app access to unofficial bridges.** Fallback: a build without bridge login, with bridges connected on the server.
 6. **Google may demand a costly assessment** before Gmail sign-in is open to everyone. We ask Google in writing, naming both the device-only client and the self-hosted watcher.
-7. **No Apple account yet, perhaps never.** Push and signing on Apple devices are proven late or stay open, see section 10.
+7. **Bots answer in sentences.** A bridge update can change them and stop the guided sign-in. Recorded dialogues show it before we pin a version; for a user who updates earlier, the notice and the open bot chat remain.
+8. **Discord depends on an old program** without signed encryption devices, with a CAPTCHA its QR sign-in cannot pass. Its successor has no release.
+9. **No Apple account yet, perhaps never.** Push and signing on Apple devices are proven late or stay open, see section 10.
 
 ## 12. Decided
 
 - Audience: own use first, later public as open source.
-- Server: own homeserver with full access. Provisioning API over HTTPS.
-- Bridges in the first version: WhatsApp, Signal, Telegram, Instagram/Messenger.
+- Server: own homeserver with full access.
+- Bridges in the first version: WhatsApp, Telegram, Signal, Instagram, Discord and LinkedIn, all with mautrix, and Messenger as planned before (2026-12-24; replaces the list without Discord and LinkedIn).
+- Bridges are used through the chat with their bot first, behind native screens, so nobody writes to a bot. The provisioning API is an optional better way and no longer a requirement (2026-12-24).
+- Bridges are loosely coupled: the mautrix bridges are the first examples, and further ones are easy to add (2026-12-24).
+- The user chooses in a native screen which bridge bot Melrakki talks to for a service. The sign-in is as native and as smart as possible (2026-12-24). Details in section 3.
+- Bridges of our own with their own protocol, perhaps forks of mautrix, are kept in mind in the design and not built now (2026-12-24).
 - Melrakki is first a Matrix client and an email client. New chats start on Matrix; bridges are a layer around it, connected while the app runs, and feel as native as possible (wish of the maintainer, 2026-12-23). Details in sections 2 and 5a.
 - Email directly over IMAP.
 - Push selectable per device, without content by default.
@@ -855,7 +1001,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - Homeserver: the existing Synapse stays; its settings are checked against the server contract (3a).
 - Desktop lock on private computers: 5 minutes without mouse or keyboard, so notices keep arriving during other work. Where Linux reports no idle time, the last use of Melrakki counts. The workplace profile locks 1 minute after the last use of Melrakki.
 - A locked desktop shows no notices; the phone does.
-- History has no fixed limit: the newest messages come at once, older ones load while scrolling, as far as the service delivers them.
+- History has no fixed limit: the newest messages come at once, older ones load while scrolling, as far as the service delivers them. This needs the provisioning API with our addition; through the bot chat alone the history ends with what the bridge imported.
 - Gmail: a private Google project for the maintainer, app password as fallback. Google's verification is decided before the public beta.
 - Mail passwords and PGP keys do not sync. PGP keys move with an encrypted backup file, offered when a key is created or imported.
 - Mail client in 1.0 leaves out answering invitations, S/MIME, POP3, Exchange, contact and calendar sync, and server-side filters. Answering invitations is the first candidate afterwards.
@@ -880,6 +1026,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 
 None of these blocks the start of stage 0.
 
+- Discord 0.7.7 and encryption: its bridge cannot sign its device. Verified by hand, unencrypted with a clear mark, or left until the successor is released: decided by the maintainer after the prototype at the start of stage 2.
 - Before the public beta the maintainer decides whether to ask Melrakki AB in writing if the name is a problem for them.
 - The neutral domain for permanent IDs and update addresses: chosen by the maintainer in stage 0, before the first build that stores real data.
 - Trademark registers (DPMA, EUIPO, WIPO) for the name: checked by the maintainer before the public beta.

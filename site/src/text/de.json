@@ -64,7 +64,7 @@
   },
   "server": {
     "title": "Deine Chats laufen auf deinem Server zusammen",
-    "text": "{short} baut auf Matrix auf, einem offenen Standard für Nachrichten. Für WhatsApp, Signal, Telegram, Instagram und Messenger brauchst du einen eigenen Matrix-Server mit Brücken. Das sind kleine Programme, die diese Dienste anbinden. Eine Anleitung dazu ist geplant.",
+    "text": "{short} baut auf Matrix auf, einem offenen Standard für Nachrichten. Für WhatsApp, Telegram, Signal, Instagram, Discord, LinkedIn und Messenger brauchst du einen eigenen Matrix-Server mit Brücken. Das sind kleine Programme, die diese Dienste anbinden. Eine Anleitung dazu ist geplant.",
     "bridges": "Brücken sind inoffiziell. Ein Dienst kann dein Konto deshalb sperren. {short} warnt dich davor, verhindern kann es das nicht. E‑Mails holt die App direkt aus deinem Postfach."
   },
   "security": {
