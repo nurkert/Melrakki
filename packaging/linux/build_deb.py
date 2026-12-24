@@ -16,7 +16,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 # Opened while the app runs, so dpkg-shlibdeps cannot see them. test_deb.sh notices a missing one.
-RUNTIME_PACKAGES = ["libegl1", "libgl1", "libgles2"]
+# The GStreamer packages play sound and video; parecord and pactl of pulseaudio-utils record.
+RUNTIME_PACKAGES = ["gstreamer1.0-libav", "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good",
+                    "libegl1", "libgl1", "libgles2", "pulseaudio-utils"]
 sys.path.insert(0, str(ROOT / "tool"))
 from generate_brand import load  # noqa: E402
 
