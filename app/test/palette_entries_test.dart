@@ -2,7 +2,7 @@
 import 'package:app/src/commands/palette_entries.dart';
 import 'package:app/src/search/hit_text.dart';
 import 'package:app_core/app_core.dart';
-import 'package:test/test.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   const chats = <PaletteChat>[
