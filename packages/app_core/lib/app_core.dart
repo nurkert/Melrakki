@@ -8,6 +8,7 @@ export 'src/actions/app_action.dart';
 export 'src/actions/key_combo.dart';
 export 'src/actions/keymap.dart';
 export 'src/chat/account.dart';
+export 'src/chat/attachment.dart';
 export 'src/chat/chat.dart';
 export 'src/chat/chat_link.dart';
 export 'src/chat/chat_settings.dart';

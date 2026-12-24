@@ -11,6 +11,9 @@ import 'package:vodozemac/vodozemac.dart' as vod;
 
 import 'action_queue.dart';
 import 'chat_overviews.dart';
+import 'file_crypto.dart';
+import 'file_store.dart';
+import 'file_transfers.dart';
 import 'links.dart';
 import 'matrix_client.dart';
 import 'matrix_directory.dart';
@@ -39,8 +42,12 @@ final class MatrixAccount implements ChatAccount {
     this._trust,
     this._workDatabase,
     this._work,
+    this._fileDatabase,
+    this._files,
     this._now,
     this._preparePicture,
+    this._crypto,
+    this._filePatience,
   );
 
   static const _keepEndedData = Duration(days: 7);
@@ -51,8 +58,12 @@ final class MatrixAccount implements ChatAccount {
   final TrustStore _trust;
   final Database _workDatabase;
   final WorkStore _work;
+  final Database _fileDatabase;
+  final FileStore _files;
   final DateTime Function() _now;
   final PreparePicture? _preparePicture;
+  final FileCrypto _crypto;
+  final Duration _filePatience;
 
   @override
   late final MatrixDirectory directory = MatrixDirectory(
@@ -94,12 +105,16 @@ final class MatrixAccount implements ChatAccount {
   /// Opens the account and continues its session without waiting for the
   /// server. When this fails, all data stays as it is.
   ///
-  /// The encryption library has to be loaded before. Without [preparePicture],
+  /// The encryption library has to be loaded before. [loadLibrary] does the same
+  /// in the helper isolates that encrypt and open files. Without [preparePicture],
   /// which the app takes from `pictures.dart`, no picture can be set.
   static Future<MatrixAccount> open({
     required OpenDatabase openDatabase,
     http.Client? httpClient,
     PreparePicture? preparePicture,
+    required LoadLibrary loadLibrary,
+    @visibleForTesting int fileBudget = FileStore.standardBudget,
+    @visibleForTesting Duration filePatience = FileTransfers.standardPatience,
     @visibleForTesting bool allowLoopbackHttp = false,
     DateTime Function() now = DateTime.now,
   }) => quietly(() async {
@@ -109,7 +124,12 @@ final class MatrixAccount implements ChatAccount {
     final opened = <Database>[];
     MatrixAccount? account;
     try {
-      for (final name in ['matrix', 'matrix_trust', 'matrix_work']) {
+      for (final name in [
+        'matrix',
+        'matrix_trust',
+        'matrix_work',
+        'matrix_files',
+      ]) {
         opened.add(await openDatabase(name));
         await _requireEncrypted(opened.last);
       }
@@ -120,13 +140,18 @@ final class MatrixAccount implements ChatAccount {
         await TrustStore.open(opened[1]),
         opened[2],
         await WorkStore.open(opened[2]),
+        opened[3],
+        await FileStore.open(opened[3], budget: fileBudget),
         now,
         preparePicture,
+        FileCrypto(loadLibrary),
+        filePatience,
       );
       await account._inTurn(account._resume);
       return account;
     } catch (_) {
       await account?._stop();
+      await account?._files.close();
       for (final database in opened) {
         await database.close();
       }
@@ -154,17 +179,26 @@ final class MatrixAccount implements ChatAccount {
     if (client.isLogged()) await _started(client);
   }
 
-  Future<MatrixClient> _newClient() async => MatrixClient(
-    store: await MatrixStore.init(_messages, _trust),
-    trust: _trust,
-    httpClient: _http,
-    waitForPassword: () {
-      _setState(AccountState.passwordNeeded);
-      return (_password = Completer()).future;
-    },
-    onEnded: _onEnded,
-    beforeSync: directory.beforeSync,
-  );
+  Future<MatrixClient> _newClient() async {
+    final files = FileTransfers(
+      _files,
+      _http,
+      _crypto,
+      patience: _filePatience,
+    );
+    return MatrixClient(
+      store: await MatrixStore.init(_messages, _trust, files),
+      trust: _trust,
+      files: files,
+      httpClient: _http,
+      waitForPassword: () {
+        _setState(AccountState.passwordNeeded);
+        return (_password = Completer()).future;
+      },
+      onEnded: _onEnded,
+      beforeSync: directory.beforeSync,
+    );
+  }
 
   /// Runs what begins or ends a session one after the other. Two at once would
   /// delete each other's data.
@@ -587,6 +621,7 @@ final class MatrixAccount implements ChatAccount {
     await MatrixStore.wipe(_messages);
     await _trust.clear();
     await _work.clear();
+    await _files.clear();
   }
 
   Future<void> _step(Future<void> Function() step) =>
@@ -780,6 +815,8 @@ final class MatrixAccount implements ChatAccount {
     await _trustDatabase.close();
     await _own.close();
     await _workDatabase.close();
+    await _files.close();
+    await _fileDatabase.close();
     unawaited(_states.close());
     unawaited(_chatUpdates.close());
     unawaited(_ignoredUpdates.close());

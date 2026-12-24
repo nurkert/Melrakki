@@ -438,11 +438,11 @@ void main() {
       });
     });
 
-    test('is only for own texts', () async {
+    test('is only for own messages that can be changed', () async {
       final other = text('from Bob', sender: bob);
       final own = event('m.room.message', {
-        'msgtype': 'm.image',
-        'body': 'x.png',
+        'msgtype': 'm.location',
+        'body': 'x',
       });
       final timeline = await chat([other, own]);
       for (final message in [other, own]) {

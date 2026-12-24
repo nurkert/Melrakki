@@ -661,10 +661,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     final message = ref
         .read(timelineProvider(widget.chatId))
         .find(target?.messageId);
-    final original = switch (message?.content) {
-      TextContent(:final text) => text,
-      _ => null,
-    };
+    final original = _words(message?.content);
     final comeBack =
         original != null && _drafts.hasChange(widget.chatId, original)
         ? _drafts.remember(widget.chatId)
@@ -686,8 +683,15 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     if (_said?.undo != null) _say(null);
   }
 
+  /// What an edit changes. Of an attachment that is what was written about it.
+  static String? _words(MessageContent? content) => switch (content) {
+    TextContent(:final text) => text,
+    AttachmentContent(:final caption) => caption,
+    _ => null,
+  };
+
   void _edit(Message message) {
-    if (message.content case TextContent(:final text)) {
+    if (_words(message.content) case final text?) {
       // What was refused is not lost.
       final failed = message.pending
           .where((c) => c.kind == ChangeKind.edit)
