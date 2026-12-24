@@ -14,11 +14,13 @@
 #include <gst/gst.h>
 #include <gst/video/video.h>
 
+#include <atomic>
 #include <cstring>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -96,6 +98,36 @@ void on_main(F function) {
       new F(std::move(function)), nullptr);
 }
 
+// Whether a part of GStreamer could lead away from the bytes we give it: some
+// files name another place that is to be played instead, on the disk or in the
+// network. Then the sender would learn who reads it, and when.
+bool leads_away(GstPluginFeature* feature) {
+  if (!GST_IS_ELEMENT_FACTORY(feature)) return false;
+  auto* factory = GST_ELEMENT_FACTORY(feature);
+  if (gst_element_factory_get_uri_type(factory) == GST_URI_SRC)
+    return !g_str_equal(gst_plugin_feature_get_name(feature), "appsrc");
+  const gchar* kind = gst_element_factory_get_metadata(factory, GST_ELEMENT_METADATA_KLASS);
+  // Lists such as HLS, and everything that talks to somebody.
+  return kind && (strstr(kind, "Adaptive") || strstr(kind, "Network"));
+}
+
+// For this process only; the list on the disk stays as it is.
+void stay_in_memory() {
+  GstRegistry* parts = gst_registry_get();
+  // A part comes back when the library it is in is loaded for another one.
+  g_signal_connect(parts, "feature-added",
+                   G_CALLBACK(+[](GstRegistry* all, GstPluginFeature* feature, gpointer) {
+                     if (leads_away(feature)) gst_registry_remove_feature(all, feature);
+                   }),
+                   nullptr);
+  GList* found = gst_registry_feature_filter(
+      parts, [](GstPluginFeature* feature, gpointer) -> gboolean { return leads_away(feature); },
+      FALSE, nullptr);
+  for (GList* item = found; item; item = item->next)
+    gst_registry_remove_feature(parts, GST_PLUGIN_FEATURE(item->data));
+  gst_plugin_feature_list_free(found);
+}
+
 int64_t number(FlValue* map, const char* key) {
   FlValue* value = fl_value_lookup_string(map, key);
   return value && fl_value_get_type(value) == FL_VALUE_TYPE_INT ? fl_value_get_int(value) : 0;
@@ -107,6 +139,9 @@ struct Player : std::enable_shared_from_this<Player> {
 
   int64_t id = 0;
   guint64 length = 0;
+  // How large a picture may be, and the longest side of a small one or 0.
+  int64_t largest_side = 0, most_pixels = 0, longest = 0;
+  std::atomic<bool> too_large{false};
   GstElement* playbin = nullptr;
   PlayerTexture* texture = nullptr;
   guint watch = 0;
@@ -156,7 +191,7 @@ struct Player : std::enable_shared_from_this<Player> {
     fl_method_channel_invoke_method(channel, method, arguments, nullptr, nullptr, nullptr);
   }
 
-  void fail(const char* reason) { send("failed", {}, reason); }
+  void fail(const char* reason) { send("failed", {}, too_large ? "unsupported" : reason); }
 
   // On GStreamer's threads.
   void need(guint size) {
@@ -265,7 +300,13 @@ struct Player : std::enable_shared_from_this<Player> {
     {
       std::lock_guard<std::mutex> guard(*texture->lock);
       size_t row = 4 * static_cast<size_t>(info.width);
-      texture->next->resize(row * info.height);
+      try {
+        texture->next->resize(row * info.height);
+      } catch (const std::bad_alloc&) {
+        // Nothing may be thrown through GStreamer.
+        gst_video_frame_unmap(&frame);
+        return GST_FLOW_ERROR;
+      }
       auto* from = static_cast<const uint8_t*>(GST_VIDEO_FRAME_PLANE_DATA(&frame, 0));
       for (int y = 0; y < info.height; y++)
         memcpy(texture->next->data() + y * row, from + y * GST_VIDEO_FRAME_PLANE_STRIDE(&frame, 0),
@@ -305,6 +346,10 @@ struct Player : std::enable_shared_from_this<Player> {
 
     g_autoptr(GstCaps) caps =
         gst_caps_from_string("video/x-raw,format=RGBA,pixel-aspect-ratio=1/1");
+    // GStreamer then makes it small and keeps its shape.
+    if (longest > 0)
+      gst_caps_set_simple(caps, "width", GST_TYPE_INT_RANGE, 1, static_cast<int>(longest),
+                          "height", GST_TYPE_INT_RANGE, 1, static_cast<int>(longest), nullptr);
     g_object_set(video, "caps", caps, "max-buffers", 2, nullptr);
     GstAppSinkCallbacks callbacks = {};
     callbacks.new_preroll = [](GstAppSink* sink, gpointer self) {
@@ -328,6 +373,7 @@ struct Player : std::enable_shared_from_this<Player> {
       }
     }
     g_signal_connect(playbin, "source-setup", G_CALLBACK(set_up_source), this);
+    g_signal_connect(playbin, "deep-element-added", G_CALLBACK(watch_decoder), this);
     g_autoptr(GstBus) bus = gst_element_get_bus(playbin);
     watch = gst_bus_add_watch(
         bus,
@@ -341,13 +387,25 @@ struct Player : std::enable_shared_from_this<Player> {
 
   static void set_up_source(GstElement*, GstElement* source, gpointer data) {
     auto* self = static_cast<Player*>(data);
-    g_object_set(source, "size", static_cast<gint64>(self->length), "stream-type",
-                 GST_APP_STREAM_TYPE_RANDOM_ACCESS, "format", GST_FORMAT_BYTES, nullptr);
+    bool is_first;
     {
       std::lock_guard<std::mutex> guard(self->lock);
-      gst_clear_object(&self->source);
-      self->source = GST_ELEMENT(gst_object_ref(source));
+      is_first = !self->source;
+      if (is_first && GST_IS_APP_SRC(source))
+        self->source = GST_ELEMENT(gst_object_ref(source));
+      else
+        is_first = false;
     }
+    if (!is_first) {
+      // The file leads somewhere, if only to itself.
+      std::weak_ptr<Player> weak = self->weak_from_this();
+      on_main([weak] {
+        if (auto player = weak.lock()) player->fail("damaged");
+      });
+      return;
+    }
+    g_object_set(source, "size", static_cast<gint64>(self->length), "stream-type",
+                 GST_APP_STREAM_TYPE_RANDOM_ACCESS, "format", GST_FORMAT_BYTES, nullptr);
     GstAppSrcCallbacks calls = {};
     calls.need_data = [](GstAppSrc*, guint size, gpointer s) {
       static_cast<Player*>(s)->need(size);
@@ -357,6 +415,42 @@ struct Player : std::enable_shared_from_this<Player> {
       return TRUE;
     };
     gst_app_src_set_callbacks(GST_APP_SRC(source), &calls, self, nullptr);
+  }
+
+  // On GStreamer's threads. Looks at the size of a picture before the decoder
+  // does, and once more behind it, because a file can say one and hold another.
+  static void watch_decoder(GstBin*, GstBin*, GstElement* element, gpointer data) {
+    GstElementFactory* factory = gst_element_get_factory(element);
+    if (!factory || !gst_element_factory_list_is_type(factory, GST_ELEMENT_FACTORY_TYPE_DECODER))
+      return;
+    for (const char* name : {"sink", "src"}) {
+      g_autoptr(GstPad) pad = gst_element_get_static_pad(element, name);
+      if (pad)
+        gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, check_size, data, nullptr);
+    }
+  }
+
+  static GstPadProbeReturn check_size(GstPad*, GstPadProbeInfo* info, gpointer data) {
+    GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
+    if (GST_EVENT_TYPE(event) != GST_EVENT_CAPS) return GST_PAD_PROBE_OK;
+    GstCaps* caps = nullptr;
+    gst_event_parse_caps(event, &caps);
+    const GstStructure* format = gst_caps_get_structure(caps, 0);
+    int width = 0, height = 0;
+    gst_structure_get_int(format, "width", &width);
+    gst_structure_get_int(format, "height", &height);
+    auto* self = static_cast<Player*>(data);
+    if (width <= self->largest_side && height <= self->largest_side &&
+        static_cast<int64_t>(width) * height <= self->most_pixels)
+      return GST_PAD_PROBE_OK;
+    // Without a format nothing goes on, and the error that follows is told as
+    // this one.
+    self->too_large = true;
+    std::weak_ptr<Player> weak = self->weak_from_this();
+    on_main([weak] {
+      if (auto player = weak.lock()) player->fail("unsupported");
+    });
+    return GST_PAD_PROBE_DROP;
   }
 
   void set_state(GstState state) {
@@ -522,6 +616,9 @@ void open(FlMethodCall* call, FlValue* arguments, int64_t id) {
   auto player = std::make_shared<Player>();
   player->id = id;
   player->length = MAX(0, number(arguments, "length"));
+  player->largest_side = number(arguments, "largestSide");
+  player->most_pixels = number(arguments, "mostPixels");
+  player->longest = number(arguments, "longest");
   FlValue* muted = fl_value_lookup_string(arguments, "muted");
   if (!player->open(muted && fl_value_get_bool(muted))) return respond(call, nullptr);
   players[id] = player;
@@ -598,6 +695,7 @@ void on_call(FlMethodChannel*, FlMethodCall* call, gpointer) {
       "player-start",
       [](gpointer) -> gpointer {
         gst_init_check(nullptr, nullptr, nullptr);
+        stay_in_memory();
         // Its messages can say something about a file.
         gst_debug_remove_log_function(gst_debug_log_default);
         for (const char* part : {"GStreamer", "GStreamer-App", "GStreamer-Audio", "GStreamer-Base",

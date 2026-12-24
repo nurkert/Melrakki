@@ -18,8 +18,9 @@ enum PlayerPhase {
 }
 
 enum PlayerProblem {
-  /// This system has no decoder for it, such as WebM on Apple. The file itself
-  /// may be fine and can still be saved.
+  /// This system has no decoder for it, such as WebM on Apple, or its picture
+  /// is larger than [MediaPlayer.largestSide] or [MediaPlayer.mostPixels]
+  /// allow. The file itself may be fine and can still be saved.
   unsupported,
 
   /// It is not what its type says, or broken.
@@ -38,7 +39,13 @@ enum PlayerProblem {
 /// Plays one file with the player of the system. It belongs to no widget, so
 /// sound goes on when the screen changes. Made by `AppPlayer.open`.
 final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
-  MediaPlayer._(this._source, this._isMuted, this._onPlay, this._onClosed);
+  MediaPlayer._(
+    this._source,
+    this._isMuted,
+    this._longest,
+    this._onPlay,
+    this._onClosed,
+  );
 
   /// The speeds that are offered. The pitch stays.
   static const speeds = [1.0, 1.5, 2.0];
@@ -46,6 +53,11 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
   /// How long the system's player may be neither reading nor moving on. Some
   /// damaged files leave it waiting for ever.
   static const patience = Duration(seconds: 4);
+
+  /// Enough for 8K. A file of a few hundred kilobytes can hold a picture that
+  /// takes gigabytes once it is unpacked.
+  static const largestSide = 8192;
+  static const mostPixels = 40 * 1000 * 1000;
   static const _look = Duration(milliseconds: 100);
   static const _bufferingAfter = Duration(milliseconds: 400);
 
@@ -54,6 +66,9 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
 
   MediaSource _source;
   final bool _isMuted;
+
+  /// The longest side that the picture gets. Null for the one it has.
+  final int? _longest;
   final void Function(MediaPlayer) _onPlay;
   final void Function(MediaPlayer) _onClosed;
   VoiceFile? _voice;
@@ -83,6 +98,7 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
   Future<void>? _seeking;
   Future<void>? _closing;
   final _opened = Completer<void>();
+  final _ended = Completer<void>();
 
   PlayerPhase get phase => _phase;
 
@@ -126,10 +142,11 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
   static MediaPlayer create(
     MediaSource source, {
     required bool isMuted,
+    int? longest,
     required void Function(MediaPlayer) onPlay,
     required void Function(MediaPlayer) onClosed,
   }) {
-    final player = MediaPlayer._(source, isMuted, onPlay, onClosed);
+    final player = MediaPlayer._(source, isMuted, longest, onPlay, onClosed);
     unawaited(player._open());
     return player;
   }
@@ -141,7 +158,7 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
       final readsOgg = await PlayerChannel.prepare();
       if (!_isOpen) return;
       if (_source.type == 'audio/ogg' && !readsOgg) {
-        final voice = await VoiceFile.open(_source);
+        final voice = await VoiceFile.open(_source, cancelled: _ended.future);
         if (!_isOpen) return await voice.close();
         _voice = voice;
         _source = voice.asWav;
@@ -151,6 +168,9 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
         'length': _source.length,
         'type': _source.type,
         'muted': _isMuted,
+        'largestSide': largestSide,
+        'mostPixels': mostPixels,
+        'longest': ?_longest,
       });
       if (!_isOpen) return;
       if (texture == null) return _fail(PlayerProblem.notAvailable);
@@ -302,6 +322,7 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
     _seekTarget = null;
     _textureId = null;
     _hasPicture = false;
+    if (!_ended.isCompleted) _ended.complete();
     if (!_opened.isCompleted) _opened.complete();
   }
 

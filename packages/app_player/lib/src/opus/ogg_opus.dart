@@ -21,10 +21,12 @@ const opusRate = 48000;
 const longestVoice = Duration(hours: 3);
 
 /// Reads a file at any place. Left and right are in turn, also for a file with
-/// one channel. [close] has to be called.
-final class OggOpusReader {
+/// one channel. [close] has to be called. If the isolate is ended before that,
+/// its memory is freed all the same.
+final class OggOpusReader implements Finalizable {
   /// Throws a [FormatException] if [file] is not Ogg/Opus.
   OggOpusReader(Uint8List file) : _file = malloc<Uint8>(max(1, file.length)) {
+    _memory.attach(this, _file.cast(), detach: this);
     _file.asTypedList(file.length).setAll(0, file);
     final error = malloc<Int>();
     try {
@@ -33,10 +35,13 @@ final class OggOpusReader {
       malloc.free(error);
     }
     if (_handle == nullptr) {
+      _memory.detach(this);
       malloc.free(_file);
       throw const FormatException('not Ogg/Opus');
     }
+    _handles.attach(this, _handle, detach: this);
     _samples = malloc<Int16>(_room);
+    _memory.attach(this, _samples.cast(), detach: this);
     length = native.fileTotal(_handle, -1);
     if (length <= 0 || length > longestVoice.inSeconds * opusRate) {
       close();
@@ -46,6 +51,13 @@ final class OggOpusReader {
 
   static const _room = 11520;
 
+  /// How many samples more than wanted are unpacked at most, for what a file
+  /// says wrongly about its times.
+  static const _spare = opusRate;
+
+  static final _handles = NativeFinalizer(native.fileFreeAddress);
+  static final _memory = NativeFinalizer(malloc.nativeFree);
+
   final Pointer<Uint8> _file;
   late final native.Handle _handle;
   late final Pointer<Int16> _samples;
@@ -54,7 +66,9 @@ final class OggOpusReader {
   late final int length;
 
   /// The [count] samples from [start] on. What is damaged or missing is
-  /// silent, so that everything behind it stays in its place.
+  /// silent, so that everything behind it stays in its place. The times come
+  /// from the file: one whose time stands still ends in silence, instead of
+  /// being unpacked as a whole for every question.
   Int16List read(int start, int count) {
     final result = Int16List(count * 2);
     if (native.fileTell(_handle) != start &&
@@ -62,11 +76,13 @@ final class OggOpusReader {
       return result;
     }
     var failures = 0;
-    while (true) {
+    var unpacked = 0;
+    while (unpacked < count + _spare) {
       final read = native.fileRead(_handle, _samples, _room);
       // The library goes on after a hole.
       if (read < 0 && ++failures < 100) continue;
       if (read <= 0) return result;
+      unpacked += read;
       final end = native.fileTell(_handle) - start;
       final from = max(0, end - read);
       final to = min(end, count);
@@ -80,9 +96,12 @@ final class OggOpusReader {
       }
       if (end >= count) return result;
     }
+    return result;
   }
 
   void close() {
+    _handles.detach(this);
+    _memory.detach(this);
     native.fileFree(_handle);
     malloc
       ..free(_samples)

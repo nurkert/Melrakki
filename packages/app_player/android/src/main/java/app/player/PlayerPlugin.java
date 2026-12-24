@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.media.MediaDataSource;
 import android.media.MediaMetadataRetriever;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.annotation.NonNull;
@@ -67,7 +68,14 @@ public final class PlayerPlugin implements FlutterPlugin, MethodChannel.MethodCa
     int id = call.<Integer>argument("id");
     if (call.method.equals("open")) {
       long length = call.<Number>argument("length").longValue();
-      One player = new One(id, length, Boolean.TRUE.equals(call.argument("muted")));
+      One player =
+          new One(
+              id,
+              length,
+              Boolean.TRUE.equals(call.argument("muted")),
+              call.<Integer>argument("largestSide"),
+              call.<Integer>argument("mostPixels"),
+              call.<Integer>argument("longest"));
       players.put(id, player);
       result.success(player.surface.id());
       return;
@@ -109,12 +117,21 @@ public final class PlayerPlugin implements FlutterPlugin, MethodChannel.MethodCa
     final ByteReader bytes;
     final ExoPlayer player;
     final TextureRegistry.SurfaceProducer surface = textures.createSurfaceProducer();
+    /** How large a picture may be. */
+    private final int largestSide;
+    private final int mostPixels;
+    /** The longest side of a small picture. Null for the whole one. */
+    private final Integer longest;
     private boolean isReady;
     private boolean isWanted;
     private boolean isClosed;
 
-    One(int id, long length, boolean isMuted) {
+    One(
+        int id, long length, boolean isMuted, int largestSide, int mostPixels, Integer longest) {
       this.id = id;
+      this.largestSide = largestSide;
+      this.mostPixels = mostPixels;
+      this.longest = longest;
       bytes = new ByteReader(channel, id, length);
       player = new ExoPlayer.Builder(context).build();
       player.addListener(this);
@@ -210,11 +227,37 @@ public final class PlayerPlugin implements FlutterPlugin, MethodChannel.MethodCa
       // Otherwise only the sound of it would play.
       if (tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO)) {
         send("failed", Map.of("reason", "unsupported"));
+        return;
       }
+      // Before the decoder starts.
+      for (Tracks.Group group : tracks.getGroups()) {
+        for (int i = 0; i < group.length; i++) {
+          Format format = group.getTrackFormat(i);
+          if (isTooLarge(format.width, format.height)) {
+            tooLarge();
+            return;
+          }
+        }
+      }
+    }
+
+    private boolean isTooLarge(int width, int height) {
+      return width > largestSide || height > largestSide || (long) width * height > mostPixels;
+    }
+
+    private void tooLarge() {
+      // Dart closes it, but only a moment later.
+      player.stop();
+      send("failed", Map.of("reason", "unsupported"));
     }
 
     @Override
     public void onVideoSizeChanged(@NonNull VideoSize size) {
+      // A file can say one size and hold another.
+      if (isTooLarge(size.width, size.height)) {
+        tooLarge();
+        return;
+      }
       if (size.width > 0) surface.setSize(size.width, size.height);
     }
 
@@ -247,8 +290,8 @@ public final class PlayerPlugin implements FlutterPlugin, MethodChannel.MethodCa
                 MediaMetadataRetriever retriever = new MediaMetadataRetriever();
                 try {
                   retriever.setDataSource(new RetrieverSource(bytes));
-                  picture = pixels(retriever.getFrameAtTime(0));
-                } catch (RuntimeException e) {
+                  picture = pixels(frame(retriever));
+                } catch (RuntimeException | OutOfMemoryError e) {
                   // No picture then.
                 } finally {
                   try {
@@ -262,6 +305,24 @@ public final class PlayerPlugin implements FlutterPlugin, MethodChannel.MethodCa
               },
               "player-picture")
           .start();
+    }
+
+    private Bitmap frame(MediaMetadataRetriever retriever) {
+      int width = number(retriever, MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+      int height = number(retriever, MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+      // This reader finds the size by itself, so it is asked too.
+      if (width <= 0 || height <= 0 || isTooLarge(width, height)) return null;
+      if (longest == null || Math.max(width, height) <= longest || Build.VERSION.SDK_INT < 27) {
+        return retriever.getFrameAtTime(0);
+      }
+      // Keeps the shape inside this square.
+      return retriever.getScaledFrameAtTime(
+          0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, longest, longest);
+    }
+
+    private int number(MediaMetadataRetriever retriever, int key) {
+      String value = retriever.extractMetadata(key);
+      return value == null ? 0 : Integer.parseInt(value);
     }
 
     private Map<String, Object> pixels(Bitmap frame) {

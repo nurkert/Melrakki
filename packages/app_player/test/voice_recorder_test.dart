@@ -1,70 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:app_player/app_player.dart';
 import 'package:app_player/src/opus/ogg_opus.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/microphone.dart';
 import 'support/sounds.dart';
-
-/// Gives generated samples.
-final class FakeMicrophone implements SampleSource {
-  FakeMicrophone({this.isAllowed = true, this.isThere = true, this.starting});
-
-  final bool isAllowed;
-  final bool isThere;
-
-  /// Holds [start] back.
-  final Future<void>? starting;
-  final calls = <String>[];
-  StreamController<Uint8List>? samples;
-  final _interruptions = StreamController<void>.broadcast(sync: true);
-  var resumes = true;
-
-  void speak(Int16List samples, {int piece = 3333}) {
-    // What comes after the end is lost, as in the real one.
-    bool isOpen() => !this.samples!.isClosed;
-    final bytes = samples.buffer.asUint8List();
-    for (var at = 0; isOpen() && at < bytes.length; at += piece) {
-      this.samples!.add(
-        bytes.sublist(at, at + piece < bytes.length ? at + piece : null),
-      );
-    }
-  }
-
-  void interrupt() => _interruptions.add(null);
-
-  @override
-  Stream<void> get interruptions => _interruptions.stream;
-
-  @override
-  Future<bool> requestPermission() async => isAllowed;
-
-  @override
-  Future<Stream<Uint8List>> start() async {
-    await starting;
-    calls.add('start');
-    if (!isThere) throw StateError('no device');
-    return (samples = StreamController(sync: true)).stream;
-  }
-
-  @override
-  Future<void> pause() async => calls.add('pause');
-
-  @override
-  Future<void> resume() async {
-    calls.add('resume');
-    if (!resumes) throw StateError('no device');
-  }
-
-  @override
-  Future<void> stop() async {
-    calls.add('stop');
-    // Like the real one, it hands out what is left first.
-    unawaited(samples?.close());
-  }
-}
 
 void main() {
   test('records Ogg/Opus with level and waveform', () async {
@@ -201,6 +143,39 @@ void main() {
     await cancelled;
     expect(recorder.phase, RecorderPhase.closed);
     expect(microphone.calls.last, 'stop');
+  });
+
+  test('stopping before it was started ends it', () async {
+    final microphone = FakeMicrophone();
+    final recorder = VoiceRecorder(microphone);
+    expect(await recorder.stop(), isNull);
+    expect(recorder.phase, RecorderPhase.closed);
+    // The user has let go already.
+    await recorder.start();
+    expect(recorder.phase, RecorderPhase.closed);
+    expect(microphone.calls, ['stop']);
+  });
+
+  test('says each time that it is about to listen', () async {
+    final microphone = FakeMicrophone();
+    final phases = <(RecorderPhase, int)>[];
+    late final VoiceRecorder recorder;
+    recorder = VoiceRecorder(
+      microphone,
+      onListening: () => phases.add((recorder.phase, microphone.calls.length)),
+    );
+    await recorder.start();
+    await recorder.pause();
+    await recorder.resume();
+    // Before the microphone runs, and once more when it does: something can
+    // begin to play in between.
+    expect(phases, [
+      (RecorderPhase.starting, 0),
+      (RecorderPhase.recording, 1),
+      (RecorderPhase.paused, 2),
+      (RecorderPhase.recording, 3),
+    ]);
+    await recorder.cancel();
   });
 
   test('without a sound there is no message', () async {

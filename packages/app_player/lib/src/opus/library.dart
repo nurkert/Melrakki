@@ -70,3 +70,7 @@ external int fileRead(Handle file, Pointer<Int16> samples, int room);
 
 @Native<Void Function(Handle)>(symbol: 'op_free')
 external void fileFree(Handle file);
+
+final fileFreeAddress = Native.addressOf<NativeFunction<Void Function(Handle)>>(
+  fileFree,
+);

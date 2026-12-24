@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -193,6 +195,95 @@ void main() {
       expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
     }
     expect(read, inInclusiveRange(50, 350));
+  });
+
+  group('a file whose time stands still', () {
+    // Ten minutes of sound that say again and again that they are the first
+    // second.
+    late final hostile = standingStill(
+      voiceFile(tone(const Duration(minutes: 10))),
+    );
+
+    test('is not unpacked as a whole for one second', () {
+      final watch = Stopwatch()..start();
+      final reader = OggOpusReader(hostile);
+      addTearDown(reader.close);
+      expect(reader.length, closeTo(3600 * opusRate, 1000));
+      final opened = watch.elapsedMicroseconds;
+      expect(reader.read(0, opusRate), hasLength(2 * opusRate));
+      final once = watch.elapsedMicroseconds - opened;
+      final honest = OggOpusReader(file);
+      addTearDown(honest.close);
+      watch.reset();
+      honest.read(0, opusRate);
+      // It took 600 times as long.
+      expect(once, lessThan(60 * watch.elapsedMicroseconds));
+    });
+
+    test('is let go within the time of a lock', () async {
+      final voice = await VoiceFile.open(source(hostile));
+      final waiting = [
+        expectLater(voice.waveform(), throwsA(isA<SourceFailed>())),
+        // Asked for in one piece, so nothing in between looks at messages.
+        expectLater(
+          voice.samples(Duration.zero, const Duration(minutes: 20)),
+          throwsA(isA<SourceFailed>()),
+        ),
+      ];
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final watch = Stopwatch()..start();
+      await voice.close();
+      expect(watch.elapsed, lessThan(const Duration(milliseconds: 1400)));
+      await Future.wait(waiting);
+    });
+  });
+
+  test('opening can be called off', () async {
+    final cancelled = Completer<void>();
+    final opening = VoiceFile.open(source(file), cancelled: cancelled.future);
+    cancelled.complete();
+    await expectLater(opening, throwsA(isA<SourceFailed>()));
+  });
+
+  test('a waveform that takes too long is given up', () async {
+    final voice = await VoiceFile.open(
+      source(voiceFile(tone(const Duration(minutes: 2)))),
+    );
+    addTearDown(voice.close);
+    await expectLater(
+      voice.waveform(100, const Duration(milliseconds: 1)),
+      throwsA(isA<TimeoutException>()),
+    );
+  });
+
+  test('ending the isolate by force frees the memory of the library', () async {
+    // In parts, so that little is left for Dart to free meanwhile.
+    final minute = tone(const Duration(minutes: 1));
+    final writer = OggOpusWriter();
+    for (var i = 0; i < 30; i++) {
+      writer.add(minute);
+    }
+    final large = writer.finish();
+    Future<void> round() async {
+      final voice = await VoiceFile.open(source(large));
+      final asked = expectLater(
+        voice.samples(Duration.zero, const Duration(minutes: 30)),
+        throwsA(isA<SourceFailed>()),
+      );
+      await voice.close(patience: Duration.zero);
+      await asked;
+    }
+
+    for (var i = 0; i < 5; i++) {
+      await round();
+    }
+    final before = ProcessInfo.currentRss;
+    for (var i = 0; i < 20; i++) {
+      await round();
+    }
+    // Each holds the packed file once more.
+    expect(large.length, greaterThan(3 * 1000 * 1000));
+    expect(ProcessInfo.currentRss - before, lessThan(10 * large.length));
   });
 
   test('a source may hand out its bytes in small pieces', () async {

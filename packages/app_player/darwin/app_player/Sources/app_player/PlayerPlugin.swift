@@ -43,11 +43,14 @@ public final class PlayerPlugin: NSObject, FlutterPlugin {
     }
     if call.method == "open" {
       guard let length = arguments["length"] as? NSNumber, let type = arguments["type"] as? String,
-        let muted = arguments["muted"] as? Bool
+        let muted = arguments["muted"] as? Bool,
+        let largestSide = arguments["largestSide"] as? Int,
+        let mostPixels = arguments["mostPixels"] as? Int
       else { return result(nil) }
       let player = Player(
-        id: id, length: length.int64Value, type: type, muted: muted, channel: channel,
-        textures: textures)
+        id: id, length: length.int64Value, type: type, muted: muted,
+        limit: Limit(side: largestSide, pixels: mostPixels),
+        longest: arguments["longest"] as? Int, channel: channel, textures: textures)
       players[id] = player
       return result(player.texture)
     }
@@ -97,6 +100,16 @@ public final class PlayerPlugin: NSObject, FlutterPlugin {
   }
 }
 
+/// How large a picture may be.
+private struct Limit {
+  let side: Int
+  let pixels: Int
+
+  func allows(_ width: Int, _ height: Int) -> Bool {
+    width <= side && height <= side && width * height <= pixels
+  }
+}
+
 /// One AVPlayer. Everything here runs on the main thread, apart from
 /// `copyPixelBuffer`, which Flutter calls on its raster thread.
 private final class Player: NSObject, FlutterTexture {
@@ -111,11 +124,11 @@ private final class Player: NSObject, FlutterTexture {
   private let textures: FlutterTextureRegistry
   private let item: AVPlayerItem
   private let player = AVPlayer()
-  private let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
-    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-    kCVPixelBufferMetalCompatibilityKey as String: true,
-    kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
-  ])
+  private let limit: Limit
+  /// The longest side of a small picture. Nil for the whole one.
+  private let longest: Int?
+  /// Nil until the size is known and allowed.
+  private var output: AVPlayerItemVideoOutput?
   private var speed: Float = 1
   private var isOver = false
   private var isReady = false
@@ -128,10 +141,12 @@ private final class Player: NSObject, FlutterTexture {
   private var picture: CVPixelBuffer?
 
   init(
-    id: Int, length: Int64, type: String, muted: Bool, channel: FlutterMethodChannel,
-    textures: FlutterTextureRegistry
+    id: Int, length: Int64, type: String, muted: Bool, limit: Limit, longest: Int?,
+    channel: FlutterMethodChannel, textures: FlutterTextureRegistry
   ) {
     self.id = id
+    self.limit = limit
+    self.longest = longest
     self.channel = channel
     self.textures = textures
     isMuted = muted
@@ -145,6 +160,10 @@ private final class Player: NSObject, FlutterTexture {
         // files. The key is not in Apple's headers; `tool/test_player.sh` shows
         // whether it still works.
         "AVURLAssetUsesNoPersistentCacheKey": true,
+        // A QuickTime file can name another place that is played instead, on the
+        // disk or in the network. Without this the sender would learn who reads
+        // it, and when.
+        AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue,
       ])
     // Before anything can load: otherwise about one of a thousand files fails
     // with "unsupported URL".
@@ -240,6 +259,8 @@ private final class Player: NSObject, FlutterTexture {
     let video = item.tracks.compactMap(\.assetTrack).first { $0.mediaType == .video }
     // Otherwise only the sound of it would play.
     if let video, !video.isDecodable { return send("failed", ["reason": "unsupported"]) }
+    // Before there is an output, so that no picture is unpacked for us.
+    guard let whole = pictureSize(video) else { return tooLarge() }
     isReady = true
     let size = item.presentationSize
     var turns = 0
@@ -253,8 +274,53 @@ private final class Player: NSObject, FlutterTexture {
         "turns": (turns + 4) % 4,
       ])
     if size == .zero { return }
+    let output = AVPlayerItemVideoOutput(pixelBufferAttributes: attributes(for: whole))
+    self.output = output
     item.add(output)
     look(for: 2)
+  }
+
+  /// The largest size that the file gives for its pictures. Nil if it is not
+  /// allowed.
+  private func pictureSize(_ video: AVAssetTrack?) -> CGSize? {
+    var width = item.presentationSize.width
+    var height = item.presentationSize.height
+    if let video {
+      // The names of the sides change with a turn. That is the same for a limit.
+      width = max(width, video.naturalSize.width)
+      height = max(height, video.naturalSize.height)
+      for case let format as CMFormatDescription in video.formatDescriptions {
+        let size = CMVideoFormatDescriptionGetDimensions(format)
+        width = max(width, CGFloat(size.width))
+        height = max(height, CGFloat(size.height))
+      }
+    }
+    // Compared as they are: a file can claim more than fits into an Int.
+    guard width <= CGFloat(limit.side), height <= CGFloat(limit.side),
+      limit.allows(Int(width), Int(height))
+    else { return nil }
+    return video?.naturalSize ?? item.presentationSize
+  }
+
+  private func attributes(for size: CGSize) -> [String: Any] {
+    var attributes: [String: Any] = [
+      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+      kCVPixelBufferMetalCompatibilityKey as String: true,
+      kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+    ]
+    let longer = max(size.width, size.height)
+    if let longest, longer > CGFloat(longest) {
+      let scale = CGFloat(longest) / longer
+      attributes[kCVPixelBufferWidthKey as String] = max(1, Int(size.width * scale))
+      attributes[kCVPixelBufferHeightKey as String] = max(1, Int(size.height * scale))
+    }
+    return attributes
+  }
+
+  private func tooLarge() {
+    isWanted = false
+    player.pause()
+    send("failed", ["reason": "unsupported"])
   }
 
   private func playingChanged() {
@@ -297,10 +363,17 @@ private final class Player: NSObject, FlutterTexture {
       timer?.invalidate()
       timer = nil
     }
+    guard let output else { return }
     let time = output.itemTime(forHostTime: CACurrentMediaTime())
     guard output.hasNewPixelBuffer(forItemTime: time),
       let new = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil)
     else { return }
+    // The file can say one size and hold another.
+    guard limit.allows(CVPixelBufferGetWidth(new), CVPixelBufferGetHeight(new)) else {
+      timer?.invalidate()
+      timer = nil
+      return tooLarge()
+    }
     lock.lock()
     picture = new
     lock.unlock()

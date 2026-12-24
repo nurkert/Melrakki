@@ -20,6 +20,7 @@ final class AppPlayer {
   final _voices = <VoiceFile>{};
   VoiceRecorder? _recorder;
   Future<void>? _closing;
+  final _closed = Completer<void>();
 
   /// Whether this version can play here at all. If not, a player fails with
   /// [PlayerProblem.notAvailable].
@@ -29,11 +30,15 @@ final class AppPlayer {
   /// [MediaPlayer.problem]. The caller closes the player.
   ///
   /// Of several that are not [isMuted] only one plays at a time.
-  MediaPlayer open(MediaSource source, {bool isMuted = false}) {
+  MediaPlayer open(MediaSource source, {bool isMuted = false}) =>
+      _open(source, isMuted: isMuted);
+
+  MediaPlayer _open(MediaSource source, {required bool isMuted, int? longest}) {
     _checkOpen();
     final player = MediaPlayer.create(
       source,
       isMuted: isMuted,
+      longest: longest,
       onPlay: _pauseOthers,
       onClosed: _players.remove,
     );
@@ -59,7 +64,12 @@ final class AppPlayer {
     _checkOpen();
     _pauseOthers(null);
     unawaited(_recorder?.cancel());
-    return _recorder = VoiceRecorder(_microphone(), limit: limit);
+    return _recorder = VoiceRecorder(
+      _microphone(),
+      limit: limit,
+      // Also something that was started since.
+      onListening: () => _pauseOthers(null),
+    );
   }
 
   /// Reads an Ogg/Opus file without playing it, and returns [bars] values from
@@ -68,7 +78,7 @@ final class AppPlayer {
     _checkOpen();
     VoiceFile? voice;
     try {
-      voice = await VoiceFile.open(source);
+      voice = await VoiceFile.open(source, cancelled: _closed.future);
       if (_closing != null) return null;
       _voices.add(voice);
       return await voice.waveform(bars);
@@ -86,7 +96,8 @@ final class AppPlayer {
     MediaSource source, {
     int longest = 800,
   }) async {
-    final player = open(source, isMuted: true);
+    // The system makes it small, so that a large one is not copied here.
+    final player = _open(source, isMuted: true, longest: longest);
     try {
       await player.opened;
       if (player.phase != PlayerPhase.ready || player.size.isEmpty) return null;
@@ -118,14 +129,18 @@ final class AppPlayer {
 
   /// Ends everything at once, for good, and gives the microphone back. Takes
   /// less than the two seconds that a lock has, also if a player hangs.
-  Future<void> closeAll() => _closing ??=
-      Future.wait([
-            for (final player in [..._players]) player.close(),
-            for (final voice in [..._voices]) voice.close(),
-            ?_recorder?.cancel(),
-          ])
-          .then((_) {}, onError: (_) {})
-          .timeout(const Duration(milliseconds: 1700), onTimeout: () {});
+  Future<void> closeAll() => _closing ??= _closeAll();
+
+  Future<void> _closeAll() {
+    _closed.complete();
+    return Future.wait([
+          for (final player in [..._players]) player.close(),
+          for (final voice in [..._voices]) voice.close(),
+          ?_recorder?.cancel(),
+        ])
+        .then((_) {}, onError: (_) {})
+        .timeout(const Duration(milliseconds: 1700), onTimeout: () {});
+  }
 }
 
 Future<ui.Image> _drawn(

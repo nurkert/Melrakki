@@ -56,8 +56,13 @@ enum RecorderProblem {
 
 /// Records one voice message in memory. Belongs to no widget.
 final class VoiceRecorder extends ChangeNotifier {
-  VoiceRecorder(this._source, {this.limit = const Duration(minutes: 15)})
-    : assert(limit > Duration.zero && limit <= longestVoice);
+  /// [onListening] is called right before the microphone begins or goes on,
+  /// and once more when it has: nothing should be heard then.
+  VoiceRecorder(
+    this._source, {
+    this.limit = const Duration(minutes: 15),
+    this._onListening,
+  }) : assert(limit > Duration.zero && limit <= longestVoice);
 
   /// How long a step of [levels] is.
   static const step = Duration(milliseconds: 100);
@@ -66,6 +71,7 @@ final class VoiceRecorder extends ChangeNotifier {
 
   final SampleSource _source;
   final Duration limit;
+  final void Function()? _onListening;
 
   var _phase = RecorderPhase.starting;
   RecorderProblem? _problem;
@@ -100,6 +106,8 @@ final class VoiceRecorder extends ChangeNotifier {
   Future<void> start() => _starting ??= _start();
 
   Future<void> _start() async {
+    // Stopped or cancelled already.
+    if (_isOver) return;
     try {
       if (!await _source.requestPermission()) {
         return await _fail(RecorderProblem.notAllowed);
@@ -112,6 +120,7 @@ final class VoiceRecorder extends ChangeNotifier {
       _interruptions = _source.interruptions.listen((_) {
         if (_phase == RecorderPhase.recording) _enter(RecorderPhase.paused);
       });
+      _onListening?.call();
       final samples = await _source.start();
       _samples = samples.listen(
         _take,
@@ -139,6 +148,7 @@ final class VoiceRecorder extends ChangeNotifier {
   Future<void> resume() async {
     if (_phase != RecorderPhase.paused) return;
     try {
+      _onListening?.call();
       await _source.resume();
       if (_phase == RecorderPhase.paused) _enter(RecorderPhase.recording);
     } catch (_) {
@@ -147,17 +157,21 @@ final class VoiceRecorder extends ChangeNotifier {
     }
   }
 
-  /// Ends the recording and hands it out. Null if there is nothing, or if it
-  /// was cancelled.
+  /// Ends the recording and hands it out. Null if there is nothing, if it was
+  /// cancelled, or if it was never started.
   Future<VoiceRecording?> stop() async {
     await _starting;
     if (_isOver) return null;
+    final encoder = _encoder;
+    if (encoder == null) {
+      await cancel();
+      return null;
+    }
     // Before the phase changes: the last samples come while it stops.
     await _release();
     if (_isOver) return null;
     if (_rest.isNotEmpty) _encode(_rest.takeBytes());
     final duration = this.duration;
-    final encoder = _encoder!;
     _enter(RecorderPhase.closed);
     final bytes = await encoder.finish();
     if (bytes == null || duration == Duration.zero) return null;
@@ -227,6 +241,7 @@ final class VoiceRecorder extends ChangeNotifier {
 
   void _enter(RecorderPhase next) {
     _phase = next;
+    if (next == RecorderPhase.recording) _onListening?.call();
     notifyListeners();
   }
 }

@@ -12,11 +12,12 @@ import 'loudness.dart';
 /// in memory as a whole, the samples never are: a minute of them takes 11 MB.
 /// All work is done in an isolate of its own. [close] has to be called.
 final class VoiceFile {
-  VoiceFile._(this._worker, this._messages, this._samples);
+  VoiceFile._(this._isolate, this._worker, this._messages, this._samples);
 
   /// Three hours as voices are recorded take a tenth of it.
   static const largest = 64 * 1024 * 1024;
 
+  final Isolate _isolate;
   final SendPort _worker;
   final Stream<Object?> _messages;
 
@@ -31,25 +32,34 @@ final class VoiceFile {
       Duration(microseconds: _samples * 1000000 ~/ opusRate);
 
   /// Throws a [FormatException] for what is not Ogg/Opus, and [SourceFailed].
-  static Future<VoiceFile> open(MediaSource source) async {
+  /// The second one also if [cancelled] completes before it is open.
+  static Future<VoiceFile> open(
+    MediaSource source, {
+    Future<void>? cancelled,
+  }) async {
     if (source.length > largest) throw const FormatException('too large');
+    var isCancelled = false;
+    final end = cancelled?.then<Object?>((_) => isCancelled = true);
     final file = await source.read(0, source.length);
+    if (isCancelled) throw const SourceFailed();
     final port = ReceivePort();
     final messages = port.asBroadcastStream();
     final first = messages.first;
-    await Isolate.spawn(
+    final isolate = await Isolate.spawn(
       _work,
       (port.sendPort, TransferableTypedData.fromList([file])),
       onExit: port.sendPort,
       // Heard, so that nothing is printed.
       onError: port.sendPort,
     );
-    final answer = await first;
-    if (answer is! (SendPort, int)) {
+    final answer = await Future.any([first, ?end]);
+    if (isCancelled || answer is! (SendPort, int)) {
+      isolate.kill(priority: Isolate.immediate);
       port.close();
+      if (isCancelled) throw const SourceFailed();
       throw const FormatException('not Ogg/Opus');
     }
-    final voice = VoiceFile._(answer.$1, messages, answer.$2);
+    final voice = VoiceFile._(isolate, answer.$1, messages, answer.$2);
     voice._answers = messages.listen((message) {
       if (message is (int, Object)) {
         voice._waiting.remove(message.$1)?.complete(message.$2);
@@ -66,8 +76,12 @@ final class VoiceFile {
   }
 
   /// [bars] values from 0 to [loudest], each for the same part of the time.
-  Future<List<int>> waveform([int bars = 100]) async =>
-      await _ask((bars,)) as List<int>;
+  /// Three hours take about 20 seconds on a computer. Throws a
+  /// [TimeoutException] after [limit]; the work itself ends with [close].
+  Future<List<int>> waveform([
+    int bars = 100,
+    Duration limit = const Duration(minutes: 1),
+  ]) async => await _ask((bars,)).timeout(limit) as List<int>;
 
   /// Left and right in turn, at 48,000 a second. Silence behind the end.
   Future<Int16List> samples(Duration start, Duration length) async {
@@ -116,16 +130,23 @@ final class VoiceFile {
     return answer.future;
   }
 
-  /// Everything still asked for fails. Completes when the memory is free.
-  Future<void> close() => _closing ??= () async {
-    final ended = _messages.firstWhere(
-      (message) => message == null,
-      orElse: () => null,
-    );
-    _worker.send(null);
-    await ended;
-    await _answers.cancel();
-  }();
+  /// Everything still asked for fails. Completes when the memory is free. If
+  /// the work does not end within [patience], it is cut off.
+  Future<void> close({Duration patience = const Duration(milliseconds: 800)}) =>
+      _closing ??= () async {
+        final ended = _messages.firstWhere(
+          (message) => message == null,
+          orElse: () => null,
+        );
+        _worker.send(null);
+        final timer = Timer(
+          patience,
+          () => _isolate.kill(priority: Isolate.immediate),
+        );
+        await ended;
+        timer.cancel();
+        await _answers.cancel();
+      }();
 }
 
 /// Two channels with two bytes each.

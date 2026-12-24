@@ -21,15 +21,26 @@ make -f lavfi -i "$picture" -f lavfi -i "$tone" -ac 1 -pix_fmt yuv420p -c:v libx
 make -display_rotation 90 -i "$work/mp4" -c copy -movflags +faststart -f mp4 "$work/turned"
 make -f lavfi -i "$picture" -f lavfi -i "$tone" -ac 1 -pix_fmt yuv420p -c:v libvpx-vp9 -g 10 \
   -c:a libopus -b:a 24k -metadata "$title" -f webm "$work/webm"
+# Three black pictures that take 368 MB each once they are unpacked.
+black='color=black:size=9600x9600:rate=10:duration=0.3'
+make -f lavfi -i "$black" -pix_fmt yuv420p -c:v libx264 -preset ultrafast -f mp4 "$work/largeMp4"
+make -f lavfi -i "$black" -pix_fmt yuv420p -c:v libvpx-vp9 -deadline realtime -cpu-used 8 \
+  -f webm "$work/largeWebm"
 {
   echo '// SPDX-License-Identifier: AGPL-3.0-or-later'
   echo '// Written by packages/app_player/tool/make_media.sh. All of it is generated.'
   echo "import 'dart:convert';"
+  echo "import 'dart:io';"
   echo "import 'dart:typed_data';"
   for name in mp3 m4a mp4 turned webm; do
     printf "\nfinal Uint8List %sFile = base64.decode(\n" "$name"
     base64 < "$work/$name" | tr -d '\n' | fold -w 74 | sed "s/.*/  '&'/"
     printf '\n);\n'
+  done
+  for name in largeMp4 largeWebm; do
+    printf "\nfinal Uint8List %sFile = Uint8List.fromList(gzip.decode(base64.decode(\n" "$name"
+    gzip -9nc "$work/$name" | base64 | tr -d '\n' | fold -w 74 | sed "s/.*/  '&'/"
+    printf '\n)));\n'
   done
 } > app/integration_test/support/media.g.dart
 dart format app/integration_test/support/media.g.dart > /dev/null

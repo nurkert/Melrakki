@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/microphone.dart';
 import 'support/sounds.dart';
 
 /// Answers like the native side of the plugin.
@@ -135,6 +136,8 @@ void main() {
       'length': 1000,
       'type': 'audio/mpeg',
       'muted': false,
+      'largestSide': 8192,
+      'mostPixels': 40000000,
     });
     await system.ready(idOf(player));
     await player.opened;
@@ -383,6 +386,48 @@ void main() {
     await app.closeAll();
   });
 
+  test('nothing plays into a recording, in any order', () async {
+    final permission = Completer<void>();
+    final app = AppPlayer(
+      microphone: () => FakeMicrophone(starting: permission.future),
+    );
+    final player = app.open(memory());
+    await pumpEventQueue();
+    await system.ready(idOf(player));
+    final recorder = app.record();
+    final started = recorder.start();
+    // While the microphone is not ready yet.
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await player.play();
+    expect(player.isPlaying, isTrue);
+    permission.complete();
+    await started;
+    expect(recorder.phase, RecorderPhase.recording);
+    expect(player.isPlaying, isFalse);
+
+    await player.play();
+    expect(recorder.phase, RecorderPhase.paused);
+    expect(player.isPlaying, isTrue);
+    await recorder.resume();
+    expect(recorder.phase, RecorderPhase.recording);
+    expect(player.isPlaying, isFalse);
+    await app.closeAll();
+  });
+
+  test('closeAll ends a hostile voice message as well', () async {
+    system = FakeSystem(readsOgg: false);
+    final file = standingStill(voiceFile(tone(const Duration(minutes: 5))));
+    final voice = MediaSource.memory(file, type: 'audio/ogg');
+    final bars = app.waveform(voice);
+    final player = app.open(voice);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final watch = Stopwatch()..start();
+    await app.closeAll();
+    expect(watch.elapsed, lessThan(const Duration(milliseconds: 1500)));
+    expect(player.phase, PlayerPhase.closed);
+    expect(await bars, isNull);
+  });
+
   test('closeAll ends everything, for good', () async {
     final players = [for (var i = 0; i < 3; i++) await opened()];
     final late = app.open(memory());
@@ -466,6 +511,7 @@ void main() {
       await pumpEventQueue();
       final id = system.opened.single['id']! as int;
       expect(system.opened.single['muted'], isTrue);
+      expect(system.opened.single['longest'], 800);
       await system.ready(id, width: 2, height: 4, turns: 1);
       final image = (await wanted)!;
       expect((image.width, image.height), (2, 4));
