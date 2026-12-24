@@ -32,7 +32,8 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - **Surface:** `Glass` (frosted, solid; refracting follows; solid where text has to be read on it), `ScrollEdge`, `Split` (list beside or before what is open)
 - **Controls:** `Button` (primary, secondary, danger, quiet, icon), `TextLink`, `Segmented`, `SwitchRow`, `Spinner` (`LateSpinner` where it is usually fast), `Tooltip` with the shortcut, `CountButton`, `Row` (something to open or do in a dialog, with what is set now), `Choices` (a few choices with what follows from each); later `Slider`
 - **People:** `Avatar`, `ServiceBadge`, `ServiceMark`, `ConversationTile`, `TitlePill` (opens everything about the chat), `ComparedPictures`, `Readers`, `PersonRow` and `SectionLabel` for dialogs, `PersonChip` (somebody who was chosen), `Request` (somebody waits for an answer); later `PinnedTile`
-- **Timeline:** `TimelineView`, `Bubble`, `Quote`, `MessageNote`, `DayLabel`, `NewLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Album`, `Poll`, `LaneGutter`, `LaneHead`, `JoiningLane`
+- **Timeline:** `TimelineView`, `Bubble`, `Quote`, `MessageNote`, `DayLabel`, `NewLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Poll`, `LaneGutter`, `LaneHead`, `JoiningLane`
+- **Pictures and files:** `Picture` with `PictureRoom`, `PictureTag`, `PictureButton` and `PictureProblem`, `Album`, `FileRow`, `Viewer` (one picture in large), `DropTarget`
 - **Reactions:** `Reactions`, `MessageMenu` with the row of symbols, `EmojiPicker`
 - **Connecting:** later `ScanCode`, `PairingCode`, `StepList`, `ServicePage`, `ChoiceRow`
 - **Input:** `TextField`, `SearchField`, `Composer`, `ReplyBar`, `TextMenu`; later `ChannelButton`
@@ -66,6 +67,21 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - The scroll edge is 28 px high, at the top and at the bottom. It covers no more, or it would smear dark bubbles.
 
 The draft shows call buttons in the header. Version 1.0 leaves them out; they return with calls.
+
+## Pictures and files
+
+- The room of a picture comes from the size its message names, before anything is loaded, so nothing moves later: at most 380 high, never larger than the picture, at least large enough for a finger. Until it is there its colours fill the room, then it fades in once. What is long or wide is cut in the chat and says "Long" or "Wide".
+- Pictures that somebody sent one after the other are one bubble: rows of one to three that fill the width, in the order of reading, up to ten. Each has its own menu, name and answer; the caption and the time belong to all.
+- A file is a quiet row: a symbol for its kind, the name and the size. A long name is shortened in the middle, because its end says what it is.
+- Loading and sending show a ring with a cross in it, and a percentage in words where it lasts. A ring that would show only for a moment does not appear.
+- Every problem is one sentence with a way on, such as "Try again". On a small picture it is a symbol, and the sentence is read out and shows in large.
+- What came unencrypted in an encrypted chat says so on the picture itself. Where a stranger wrote, a picture waits behind "Load" with its size.
+- Symbols and words on a picture stand on `mediaOverlay`, so that they can be read on any picture.
+- An animated picture plays three times in the chat, then rests with the word "Moving". In large it goes on and the space bar stops it. With reduced motion it never starts by itself.
+- **In large** a picture grows out of its place and goes back into it; if the place is gone, it fades. The ground is the colour of the window, so that opening it is not a change of world. Two fingers, the wheel, a double click and the keys zoom towards the point that is meant. A swipe to the side or an arrow key leads through all pictures of the chat, a swipe up or down puts it away. A long page begins at its top, wide enough to be read. A tap hides the controls. The lock removes it like everything else.
+- **Before sending** everything chosen, pasted or dropped is shown once more, with a caption, the order and the size "Small", "Normal" or "Original". What goes out unchanged is said in place, with what it can tell. What the server does not take is said there too, before anything is loaded up.
+- While files hang over the window, the conversation is one large target that names the chat. The window takes them only where something can be sent.
+- Saving, sharing and opening elsewhere are the only ways out, each a choice of its own. A program is never opened, only saved, after a sentence about what it can do.
 
 ## People and chats
 

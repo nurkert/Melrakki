@@ -502,7 +502,7 @@ Tests: access refused, limited and withdrawn; one number in two entries; numbers
 
 ## 5a. Chat features from the start
 
-- **Media:** photo albums, videos, files, full-screen view, selectable compression; metadata such as location is removed before sending. Pictures are always drawn again. Videos and other files go out as they are, and the app says before sending that they can tell place, device and author.
+- **Media:** photo albums, videos, files, full-screen view, selectable compression; metadata such as location is removed before sending. Everything that is chosen, pasted or dropped is shown before it goes out, with caption, order and size. Pictures are always drawn again. Videos and other files go out as they are, and the app says before sending that they can tell place, device and author.
 - **Voice:** recording with waveform, 1x, 1.5x and 2x, playback continues after switching chats, on-device transcription.
 - **Playing and recording** never leave memory: no temporary file, no local port. No published package does that everywhere, so one small plugin of our own hands the bytes to the player of the system: AVPlayer, GStreamer, Media3 and Media Foundation. Voice messages are written and, where the system cannot read them, read with the Opus library. WebM does not play on Apple systems; Melrakki says so and offers to save the file. Results and limits are in [prototype 11](prototypes/11-playback.md); Windows is still open there.
 - **Conversation:** replies, threads, reactions, editing, deleting, read receipts, typing indicator, polls, location, scheduled messages, stickers, GIFs, link previews, search.
@@ -740,7 +740,8 @@ Tests check each of these defaults. If one changes, the build fails.
 
 **Nothing leaks past the vault:**
 - Attachments are stored in chunks inside an encrypted database and decrypted in memory for playback, never to a temporary file or local port.
-- Opening a file in another program is an explicit export. A picture, video or sound gets the extension of the type its first bytes say, not the one of its sender: a web page can begin like a picture. Melrakki deletes its copy on lock and on start.
+- Opening a file in another program is an explicit export. A picture, video or sound gets the extension of the type its first bytes say, not the one of its sender: a web page can begin like a picture. Melrakki deletes its copy on lock and on start. A program, by its extension or its first bytes, is never opened: the app says what it can do and only saves it. On Windows the copy carries the mark of a file from the internet.
+- Opened pictures stay in memory only while they are on the screen, and up to 64 MB of those seen last. They go with the lock and when the system needs memory.
 - One-time codes use the system's sensitive clipboard flag and expiry where offered.
 - The logger accepts event codes only. There is no automatic crash upload.
 - Swap and hibernation rely on the system's disk encryption. Melrakki says so and recommends it.

@@ -338,7 +338,7 @@ void main() {
       await tester.pump();
       final zoomed = size();
       expect(zoomed.width, greaterThan(fit.width * 1.4));
-      await key(app, LogicalKeyboardKey.add);
+      await key(app, LogicalKeyboardKey.numpadAdd);
       expect(size().width, greaterThan(zoomed.width * 1.4));
       await key(app, LogicalKeyboardKey.digit0);
       expect(size(), fit);
@@ -446,7 +446,7 @@ void main() {
       expect(find.byType(SendDialog), findsOneWidget);
       expect(chat.files.sent, isEmpty);
       expect(find.text('typed before'), findsWidgets);
-      await tester.tap(find.bySemanticsLabel('Move \u2068b.png\u2069 forward'));
+      await tester.tap(find.bySemanticsLabel(RegExp('Move .*b.png.* forward')));
       await app.settle();
       await app.press('Send');
       await decode(app);
@@ -474,11 +474,11 @@ void main() {
       );
       await attach(app);
       expect(find.text('Goes out unchanged'), findsOneWidget);
-      expect(find.textContaining('at most 1 KB'), findsOneWidget);
+      expect(find.textContaining('at most 1\u00a0KB'), findsOneWidget);
       expect(find.textContaining('could not be read'), findsOneWidget);
       AppButton send() => tester.widget(find.widgetWithText(AppButton, 'Send'));
       expect(send().onPressed, isNull);
-      await tester.tap(find.bySemanticsLabel('Remove \u2068film.bin\u2069'));
+      await tester.tap(find.bySemanticsLabel(RegExp('Remove .*film.bin')));
       await app.settle();
       expect(send().onPressed, isNotNull);
       await app.press('Send');

@@ -5,6 +5,7 @@ import 'dart:ui';
 
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/pictures.dart';
+import 'package:flutter/painting.dart' show HSLColor;
 
 /// Invented landscapes, painted here. Nobody has to be asked for them.
 enum Scene { lake, dunes, forest, evening, snow }
@@ -115,32 +116,35 @@ Uint8List movingGif({int side = 16}) {
   return bytes.takeBytes();
 }
 
+Color _hsl(double hue, double saturation, double lightness) =>
+    HSLColor.fromAHSL(1, hue, saturation, lightness).toColor();
+
 void _paint(Canvas canvas, Size size, Scene scene) {
   final (sky, sun, hills) = switch (scene) {
     Scene.lake => (
-      const [Color(0xFF9CC9E3), Color(0xFFE9F3F2)],
-      const Color(0xFFFFF6DA),
-      const [Color(0xFF7FA3AE), Color(0xFF4F7F86), Color(0xFF2C5A63)],
+      [_hsl(202, 0.56, 0.75), _hsl(174, 0.29, 0.93)],
+      _hsl(45, 1.0, 0.93),
+      [_hsl(194, 0.22, 0.59), _hsl(188, 0.26, 0.42), _hsl(190, 0.38, 0.28)],
     ),
     Scene.dunes => (
-      const [Color(0xFFF6D9A8), Color(0xFFFBEBD0)],
-      const Color(0xFFFFFBEF),
-      const [Color(0xFFE3B47A), Color(0xFFCF9457), Color(0xFFA96B3C)],
+      [_hsl(38, 0.81, 0.81), _hsl(38, 0.84, 0.9)],
+      _hsl(45, 1.0, 0.97),
+      [_hsl(33, 0.65, 0.68), _hsl(31, 0.56, 0.58), _hsl(26, 0.48, 0.45)],
     ),
     Scene.forest => (
-      const [Color(0xFFCFE2D4), Color(0xFFF3F6E9)],
-      const Color(0xFFFFFFF2),
-      const [Color(0xFF86A98C), Color(0xFF4F7C5C), Color(0xFF274B39)],
+      [_hsl(136, 0.25, 0.85), _hsl(74, 0.42, 0.94)],
+      _hsl(60, 1.0, 0.97),
+      [_hsl(130, 0.17, 0.59), _hsl(137, 0.22, 0.4), _hsl(150, 0.32, 0.22)],
     ),
     Scene.evening => (
-      const [Color(0xFF43406E), Color(0xFFF1A27A)],
-      const Color(0xFFFFE1B0),
-      const [Color(0xFF7A5676), Color(0xFF4B3A5E), Color(0xFF251F3C)],
+      [_hsl(244, 0.26, 0.34), _hsl(20, 0.81, 0.71)],
+      _hsl(37, 1.0, 0.85),
+      [_hsl(307, 0.17, 0.41), _hsl(268, 0.24, 0.3), _hsl(252, 0.32, 0.18)],
     ),
     Scene.snow => (
-      const [Color(0xFFBBD2EA), Color(0xFFF4F8FC)],
-      const Color(0xFFFFFFFF),
-      const [Color(0xFFDCE7F1), Color(0xFFB9CBDD), Color(0xFF8AA3BD)],
+      [_hsl(211, 0.53, 0.83), _hsl(210, 0.57, 0.97)],
+      _hsl(0, 0.0, 1.0),
+      [_hsl(209, 0.43, 0.9), _hsl(210, 0.35, 0.8), _hsl(211, 0.28, 0.64)],
     ),
   };
   final all = Offset.zero & size;

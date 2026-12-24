@@ -140,24 +140,6 @@ class _AppPictureState extends State<AppPicture> {
   }
 }
 
-/// A thin line inside the edge, so that a white picture ends somewhere.
-class AppPictureEdge extends StatelessWidget {
-  const AppPictureEdge({super.key, this.radius, required this.child});
-
-  final BorderRadiusGeometry? radius;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    position: DecorationPosition.foreground,
-    decoration: BoxDecoration(
-      border: Border.all(color: AppTheme.of(context).colors.separator),
-      borderRadius: radius,
-    ),
-    child: child,
-  );
-}
-
 /// Something said about a picture in its corner: how long it is, or that it
 /// came without encryption.
 class AppPictureTag extends StatelessWidget {
