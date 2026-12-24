@@ -1,6 +1,8 @@
 # Prototype 11: playback and recording
 
-**Verdict: open.** The criteria below were written on 2026-12-23, before any test. They are not changed afterwards; if one turns out to be wrong, the result says so and gives the reason.
+**Verdict: go** for one small plugin of our own on the players of the operating system, plus the Opus library for recording. Proven by running on macOS and Linux. On Android and iOS it only builds, and for Windows nothing was built. WebM does not play on Apple systems.
+
+The criteria below were written on 2026-12-23, before any test, and are unchanged.
 
 ## Question
 
@@ -29,3 +31,135 @@ Which libraries play video and sound and record voice messages on iOS, macOS, Li
 | 17 | macOS sandbox | Works in a sandboxed app without extra rights, apart from the microphone |
 
 Test media are made with `ffmpeg` from generated tones and pictures. No sound is played aloud and no microphone is opened: recording is fed by generated samples.
+
+## Recommendation
+
+| Platform | Video | Sound | Own code reads the bytes through |
+|---|---|---|---|
+| macOS, iOS | AVPlayer | AVPlayer; Ogg/Opus from macOS 15.4 and iOS 18.4, before that through the Opus library | `AVAssetResourceLoader` |
+| Linux | GStreamer, `playbin3` | the same | `appsrc`, random access |
+| Android | Media3 ExoPlayer | the same | a `DataSource` |
+| Windows (not built) | Media Foundation, `IMFMediaEngineEx` | the same; Ogg/Opus through the Opus library | `IMFByteStream` |
+
+- **One plugin, one interface.** Dart sees the same small player everywhere: open a source, play, pause, seek, speed, position. The source is a Dart callback `read(offset, length)`, which decrypts the chunks it needs.
+- **Recording:** the package `record` delivers samples as a stream, and libopusenc with libopus writes Ogg/Opus into memory. Both only on a background isolate.
+- **Opus library:** libopus, libogg, libopusenc and opusfile, together 0.6 MB, called through Dart FFI. opusfile reads voice messages into samples for the waveform on every platform. The same samples, with a WAV header in front, are the voice message for a system player without Ogg.
+- **WebM on Apple:** the player reports an error within 8 ms. The app then says that this system cannot play the format and offers to save the file. This is a limit we accept; libmpv could close it later at 20 MB and at our own expense for updates.
+
+### Why not a ready-made package
+
+No published Flutter package plays from a callback and keeps everything in memory:
+
+| Package | Why it is out |
+|---|---|
+| media_kit 1.2.6 | `Media.memory` writes a temporary file; no access to libmpv's stream callback. Bundles libmpv from 2023 |
+| audioplayers 6.8.1 | Writes bytes to a temporary file on iOS, macOS and Linux |
+| just_audio 0.10.6 | Serves its own sources through an HTTP server on a local port |
+| video_player 2.14.1 | No own source |
+| fvp 0.41.0 | Built on an SDK whose source we did not find |
+| flutter_soloud 5.6.1 | Sound only. From memory it writes AAC to a temporary file on Linux and Android, by its source. @@SOLOUD |
+
+libmpv itself, through `stream_cb`, was tried as well: it plays every format including WebM and survived 300 damaged files. It adds about 20 MB for one processor, over the limit of 15, and brings FFmpeg, whose fixes we would have to ship. It stays the fallback.
+
+## Libraries it needs
+
+As of 2026-12-24. The Flutter part is our own code.
+
+| Library | Version | Licence | Who maintains it | Native code, how a fix arrives |
+|---|---|---|---|---|
+| AVFoundation, Media Foundation | system | system | Apple, Microsoft | none in the app; system updates |
+| GStreamer | 1.26 in Debian trixie | LGPL-2.1+ | GStreamer project | none in the app; the distribution's updates. Its libav plugin uses FFmpeg |
+| Media3 ExoPlayer | 1.11.1, 2026-09-11 | Apache-2.0 | Google | Java code only; the codecs belong to the system. Updates with our app |
+| libopus | 1.6.1, January 2026 | BSD-3 | Xiph | in the app; we ship fixes |
+| libogg | 1.3.6, June 2025 | BSD-3 | Xiph | in the app |
+| libopusenc | 0.3, January 2026 | BSD-3 | Xiph | in the app; only writes |
+| opusfile | commit `6dfd29e`, after 0.12 of 2020 | BSD-3 | Xiph | in the app; parses what others send |
+| record | 7.2.0, 2026-11-11, with record_darwin 2.0.0 | BSD-3 | one main maintainer | small platform code. record_darwin 2.0.1 is of 2026-12-23 and too young before 2027-01-06 |
+
+- **opusfile misses criterion 15:** its last release is of 2020 and has CVE-2022-47021, which is fixed only in later commits. So a commit is pinned. Speaking for it: commits until March 2026, it is part of OSS-Fuzz, and 20,000 damaged files with address and undefined-behaviour checks (libogg and opusfile checked, libopus not) found nothing.
+- **Alternatives to opusfile:** libogg and libopus alone would leave the header and the skipped samples at the start to a parser of our own, which our rules forbid. The Dart package `ogg_caf_converter` 0.4.1 (BSD-2, one maintainer) repacks Ogg as CAF in memory in 41 ms per minute, and macOS 27 plays the result. It is the second choice: we found no reliable statement about which older systems play such CAF files, and it gives no samples for the waveform.
+- **Our `.deb` must depend on** the GStreamer packages base, good and libav. GStreamer published many security advisories in 2026, so a Flatpak must follow its runtime closely.
+- **App Store:** nothing in the Apple build is under GPL, LGPL or AGPL.
+
+## Setup
+
+- MacBook with Apple M1 Max, 32 GB, macOS 27.0.1, Xcode 27.3, Flutter 3.50.2. Release build, sandboxed, without the network right, muted.
+- Linux: Debian trixie container (arm64), Xvfb, software rendering and decoding, sound into a null output.
+- Android: release build for arm64. iOS: builds for simulator and device, unsigned. No simulator runtime was installed, so neither ran.
+- Media: generated tones and test pictures. Recording: generated samples.
+- Code: `prototypes/playback/`; how to rerun it is in its README.
+
+## Results
+
+| # | Criterion | macOS | Linux |
+|---|---|---|---|
+| 1 | Nothing leaves memory | **pass** | @@L1 |
+| 2 | Source | **pass**, a 456 MB video in ranges | **pass** |
+| 3 | Sound formats | **pass** on macOS 27; before 15.4 only through WAV | **pass**; ADTS reports no length |
+| 4 | Video formats | **fails for WebM**; H.264 with the index at either end and HEVC pass | **pass**, all of them |
+| 5 | Recording | **pass** | library not run there |
+| 6 | Speed | **pass** | @@L6 |
+| 7 | Seeking | time passes; **position fails for MP3** | @@L7 |
+| 8 | Changing the chat | **pass**: the player belongs to no widget, sound was measured without one | same |
+| 9 | Waveform | **pass**, 98 ms | not run |
+| 10 | Start | **pass** | **pass** |
+| 11 | Load | **pass** | not measured |
+| 12 | Package size | **pass**, 0.6 MB plus a small plugin | **pass**, players come from the system |
+| 13 | Platforms | runs | runs. Android and iOS build; **Windows open** |
+| 14 | Licence | **pass** | **pass** |
+| 15 | Maintenance | **pass** except opusfile, see above | same |
+| 16 | Broken files | **pass** | @@L16 |
+| 17 | macOS sandbox | **pass** | |
+
+### Numbers
+
+| Measured | macOS | Linux container |
+|---|---|---|
+| Start, sound, median | 125 to 131 ms; the first one after the launch 211 to 223 ms | 17 to 58 ms |
+| Start, video, median | 224 to 240 ms | 73 to 90 ms |
+| Seek, sound, median | 127 to 139 ms, at most 156 | 5 to 15 ms |
+| Seek, video, median | 176 to 228 ms, at most 243 | H.264 264 to 300 ms, at most 394; HEVC 311, at most 486; VP9 113 |
+| Position after 24 seeks | Ogg within 0.07 s, M4A within 0.08 s, **MP3 up to 0.26 s off, 12 of 24 over 0.1 s** | @@LSEEK |
+| Speed 1, 1.5, 2 | 1.000, 1.500, 2.000; 440 Hz within 0.01 % | 0.999, 1.499, 1.999; @@LPITCH |
+| Load | voice 0.6 % of a core, 1080p 5 % plus 2 % in the system's decoder | not measured |
+| Memory, 456 MB video for two minutes | from 97 to at most 152 MB, 127 MB read | not measured |
+| Damaged files | 270: no crash, no hang | @@LBROKEN |
+
+macOS mixes all sound in `coreaudiod`, which used 8 to 11 % of a core for all programs together; our part of it is unknown and not counted. The Linux times come from a container without a sound card and must not be compared with the Mac.
+
+**Recording and Opus**, on the Mac: one minute of samples becomes 189 KB of Ogg/Opus, mono, in 0.25 s from 24 kHz and 0.75 s from 48 kHz. FFmpeg reads it without a warning at 60.0065 s, and AVPlayer plays it. The waveform of one minute takes 98 ms on an isolate. Of 3,000 damaged files 1,486 were read and 1,514 refused, the slowest in 94 ms.
+
+@@WAV
+
+### How "no file, no port" was checked
+
+- **macOS:** the app has no network right. Its open files and sockets were read several times a second (234 to 913 looks per run): never a socket, and no file except the masked test media, a window state file and Metal's caches. Then its container, the user's temporary and cache folders and `/private/tmp` were searched for pieces of the media: nothing. Two files planted on purpose were found every time, so the search works.
+- **Not covered on macOS:** a file that lives for less than the time between two looks, and swap, which macOS encrypts.
+- **Linux:** @@LSTRACE
+
+## Faults found on the way
+
+- **Apple, rare slow start:** with pieces of 256 KB, about one in 600 voice messages started only after 9 s, because AVFoundation lost the second piece and asked again. Now a piece is 4 MB, so a voice message fits into one. @@CHUNK
+- **Linux, exact amounts:** the MP4 reader hangs or fails unless `appsrc` gets exactly as many bytes as it asked for.
+- **Linux, a hang with a damaged WebM:** GStreamer reads the file inside a seek. On the main thread that waits for itself, because the bytes come from there. All such calls now run on a thread of their own.
+
+## What the next stage must know
+
+- **Limit for samples in memory:** mono WAV needs 5.8 MB per minute, stereo 11.5. A voice message of 15 minutes, Element's limit, needs 86 MB. Above that the app should decode in ranges.
+- **MP3:** seeking may be off by up to 0.3 s. That is acceptable for music files; voice messages are never MP3.
+- **Test on every platform:** a wrong answer of the callback shows only as a hang. The damaged files belong into the automatic tests.
+- **Signal:** the bridge converts Ogg to AAC itself and needs `ffmpeg` on the server for it. This belongs into the server setup.
+- **Android:** the size of the whole test app is 14.2 MB for one processor; the share of Media3 was not separated.
+- **Playing on when the app is in the background** needs the audio mode on iOS and a media service on Android. Neither is part of this check.
+- Nothing here contradicts section 12 of the plan.
+
+## Not tested
+
+- **Windows, entirely.** The table names the interfaces from Microsoft's documentation only.
+- **iOS and Android were built, never started.**
+- Real phones, an Intel Mac, Linux on x86-64, Linux with a real sound or graphics card.
+- **macOS 12 to 15.3 and iOS 15 to 18.3.** That they lack Ogg/Opus is taken from WebKit's release notes; the WAV route was tried on macOS 27 only.
+- **A real microphone.** `record` was read, not run: permission, interruption by a call, Bluetooth headsets and echo are open.
+- Audible sound: everything was muted, and nobody listened.
+- Real voice messages from Element, WhatsApp or Signal; the files imitate their settings.
+- Calls through the app's real encrypted storage; the prototype's source hides its bytes only with a fixed pattern.
