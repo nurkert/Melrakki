@@ -34,8 +34,9 @@ if [ "$(uname -s)" = Darwin ]; then
   DYLD_INSERT_LIBRARIES="$tracer" "$program/MacOS/app" >"$log" 2>&1 &
 else
   (cd app && flutter build linux --debug --target integration_test/player_test.dart)
-  # With -D the app is our child and gets the signal that ends it.
-  strace -D -f --seccomp-bpf -qq -s 200 -e trace=open,openat,openat2,creat,bind,connect -o "$calls" \
+  # With -D the app is our child and gets the signal that ends it. -Y names the
+  # threads, and GStreamer names those after its parts.
+  strace -D -f -Y --seccomp-bpf -qq -s 200 -e trace=open,openat,openat2,creat,bind,connect -o "$calls" \
     "$(echo app/build/linux/*/debug/bundle/app)" >"$log" 2>&1 &
 fi
 app=$!
@@ -46,7 +47,29 @@ until grep -q 'All tests passed!\|Some tests failed' "$log"; do
   sleep 1
 done
 [ -z "${tracer:-}" ] || rm -f "$tracer"
+# An app that is gone says itself how it ended.
+status=
+if ! kill -0 "$app" 2>/dev/null; then
+  status=0
+  wait "$app" 2>/dev/null || status=$?
+  app=
+fi
 stop
-grep -v '^TRACE \|^$' "$log" || true
+grep -v '^TRACE \|^CASE \|^$' "$log" || true
+if ! grep -q 'All tests passed!\|Some tests failed' "$log"; then
+  if [ -z "$status" ]; then
+    echo "The app gave no result within $seconds seconds."
+  elif [ "$status" -gt 128 ]; then
+    echo "The app is gone: signal $((status - 128)), SIG$(kill -l "$((status - 128))")."
+  else
+    echo "The app is gone: it ended itself with status $status."
+  fi
+  echo "Last case: $(grep '^CASE ' "$log" | tail -n 1 || true)"
+  # Which thread it was, and which library was opened last. Never what was read.
+  if [ -e "$calls" ]; then
+    grep -E -- '--- SIG(SEGV|BUS|ILL|FPE|ABRT|TRAP|SYS) ' "$calls" | head -n 3 || true
+    grep -E '\.so[.0-9]*"' "$calls" | grep -v '= -1 ' | tail -n 3 || true
+  fi
+fi
 grep -q 'All tests passed!' "$log" || exit 1
 python3 tool/check_writes.py "$log" "$calls"

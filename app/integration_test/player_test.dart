@@ -12,6 +12,7 @@ import 'dart:typed_data';
 import 'package:app_player/app_player.dart';
 import 'package:app_player/src/opus/ogg_opus.dart';
 import 'package:app_player/src/voice/voice_file.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -375,6 +376,11 @@ void main() {
     for (var i = 0; i < 80; i++) {
       final type = types[i % types.length];
       var bytes = Uint8List.fromList(files[type]!);
+      // For tool/test_player.sh, which tells the last one if the app is gone.
+      debugPrintSynchronously(
+        'CASE damaged file $i: $type, '
+        '${['cut', 'random', 'bytes changed at the start', 'bytes changed anywhere'][i % 4]}',
+      );
       switch (i % 4) {
         case 0:
           bytes = bytes.sublist(0, 1 + random.nextInt(bytes.length - 1));
@@ -406,6 +412,42 @@ void main() {
     // Still in order afterwards.
     await ready(source('video/mp4'));
   });
+
+  test('many videos that break off, several at a time', () async {
+    // Closing while the system's player still works on a damaged file is the
+    // hardest moment for it, and a fault there takes the whole app with it.
+    final random = Random(7);
+    final answers = <String, int>{};
+    var next = 0;
+    Future<void> playSome() async {
+      while (next < 300) {
+        final i = next++;
+        final type = i.isEven ? 'video/webm' : 'video/mp4';
+        final whole = files[type]!;
+        final length = 1 + random.nextInt(whole.length - 1);
+        debugPrintSynchronously(
+          'CASE cut video $i: $type, $length of ${whole.length} bytes',
+        );
+        final player = app.open(
+          source(type, whole.sublist(0, length)),
+          isMuted: true,
+        );
+        await player.opened;
+        if (player.phase == PlayerPhase.ready) {
+          await player.play();
+          await player.seek(const Duration(seconds: 1));
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+        }
+        final answer = player.problem?.name ?? 'plays';
+        answers.update(answer, (n) => n + 1, ifAbsent: () => 1);
+        await player.close();
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 8; i++) playSome()]);
+    debugPrint('cut: $answers');
+    await ready(source('video/mp4'));
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('leaves nothing on the disk', () async {
     // Only what is left afterwards. Files that are gone again, and ports, are
