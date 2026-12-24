@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:app/src/chats/session_providers.dart';
+import 'package:app/src/chats/timeline_controller.dart';
 import 'package:app/src/home/conversation_view.dart';
 import 'package:app/src/home/message_dialogs.dart';
 import 'package:app/src/people/chat_dialog.dart';
@@ -731,15 +732,107 @@ void main() {
       final first = await loads();
       expect(first, inInclusiveRange(20, 30));
       expect(await loads(), first);
+      // Further only if somebody asks for it.
+      expect(find.textContaining('could not be loaded'), findsOneWidget);
+      await app.tap(find.text('Try again'));
+      expect(await loads(), first + 20);
       // What was typed stays and can be sent.
-      expect(find.byType(AppReplyBar), findsNothing);
       expect(find.text('half a thought'), findsOneWidget);
+      await app.tap(find.text('Send without reference'));
+      expect(timeline.calls, contains('send half a thought'));
+      expect(find.byType(AppReplyBar), findsNothing);
+      expect(typed(tester), isEmpty);
+    });
+  }
+
+  group('the message of a draft', () {
+    late FakeTimeline timeline;
+    final away = message('the question', sender: anna);
+
+    /// Enough of them, so that the list itself loads nothing.
+    Future<AppTester> openDraft(
+      WidgetTester tester, {
+      bool isEdit = false,
+      required void Function() prepare,
+    }) async {
+      timeline = FakeTimeline(
+        [for (var i = 0; i < 60; i++) message('line $i')],
+        older: [away],
+      );
+      prepare();
+      final app = await open(tester, standard()..timelines['b'] = timeline);
+      final drafts = content(app).read(draftsProvider)..keep('b', 'before');
+      isEdit
+          ? drafts.edit('b', away.id, 'half a thought')
+          : drafts.reply('b', away.id);
+      if (!isEdit) drafts.keep('b', 'half a thought');
+      await app.tap(tile('Ben'));
+      return app;
+    }
+
+    testApp('that could not be loaded can be tried again', (tester) async {
+      final app = await openDraft(
+        tester,
+        prepare: () => timeline.failure = AccountFailure.unreachable,
+      );
+      expect(timeline.calls, ['loadOlder']);
+      expect(find.textContaining('could not be loaded'), findsWidgets);
+      expect(find.text('Is being fetched …'), findsNothing);
+      await app.tap(
+        find.descendant(
+          of: find.byType(AppReplyBar),
+          matching: find.text('Try again'),
+        ),
+      );
+      expect(find.textContaining('could not be loaded'), findsNothing);
+      expect(
+        tester.widget<AppReplyBar>(find.byType(AppReplyBar)).text,
+        'the question',
+      );
       await app.tap(composer);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await app.settle();
-      expect(timeline.calls, contains(contains('half a thought')));
+      expect(timeline.calls.last, 'send half a thought > ${away.id}');
     });
-  }
+
+    testApp('says so when another search has ended its own', (tester) async {
+      final slow = Completer<void>();
+      final app = await openDraft(
+        tester,
+        prepare: () => timeline.delay = slow.future,
+      );
+      expect(find.text('Is being fetched …'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+      timeline.older = [];
+      content(app).read(timelineProvider('b').notifier).stopSearch();
+      slow.complete();
+      await app.settle();
+      expect(find.text('Is being fetched …'), findsNothing);
+      await app.tap(find.text('Send without reference'));
+      expect(timeline.calls.last, 'send half a thought');
+      expect(find.byType(AppReplyBar), findsNothing);
+    });
+
+    testApp('that is edited becomes a new one only when asked', (tester) async {
+      final app = await openDraft(
+        tester,
+        isEdit: true,
+        prepare: () => timeline.failure = AccountFailure.unreachable,
+      );
+      await app.tap(find.text('Make it a new message'));
+      expect(find.byType(AppReplyBar), findsNothing);
+      // Nothing is sent: what was typed before is in it as well.
+      expect(typed(tester), 'before\nhalf a thought');
+      expect(timeline.calls.where((c) => c.startsWith('send')), isEmpty);
+    });
+
+    testApp('that is nowhere is said to be missing', (tester) async {
+      await openDraft(tester, prepare: () => timeline.older = [message('x')]);
+      expect(find.textContaining('This message is not here'), findsOneWidget);
+      expect(find.byType(AppReplyBar), findsNothing);
+      expect(typed(tester), 'half a thought');
+    });
+  });
 
   testApp('nothing waits in a chat that has ended', (tester) async {
     final app = await open(
