@@ -74,16 +74,38 @@ EncodedPicture? encodeAnimation(TransferableTypedData bytes, String type) {
       ..exif = ExifData()
       ..iccProfile = null
       ..textData = null;
+    _clearUnseen(frame);
   }
   final first = Image.from(image, noAnimation: true).convert(numChannels: 4);
   return _withPreview(
     first,
     type == 'image/gif'
         ? encodeGif(image)
-        : encodeWebP(image, lossless: false, quality: 85),
+        : encodeWebP(image, exact: false, lossless: false, quality: 85),
     type,
     isTransparent: _isTransparent(first.toUint8List()),
   );
+}
+
+/// Takes away the colours of what is fully transparent, and those of a table
+/// that no pixel has.
+void _clearUnseen(Image frame) {
+  final data = frame.toUint8List();
+  if (frame.palette case final shared?) {
+    final isUsed = List.filled(256, false);
+    for (final index in data) {
+      isUsed[index] = true;
+    }
+    final own = shared.clone(); // other frames can have the same one
+    for (var i = 0; i < own.numColors; i++) {
+      if (!isUsed[i] || own.getAlpha(i) == 0) own.setRgb(i, 0, 0, 0);
+    }
+    frame.data!.palette = own;
+  } else if (frame.numChannels == 4) {
+    for (var i = 0; i < data.length; i += 4) {
+      if (data[i + 3] == 0) data.fillRange(i, i + 3, 0);
+    }
+  }
 }
 
 EncodedPicture _withPreview(

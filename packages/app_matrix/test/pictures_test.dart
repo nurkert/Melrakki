@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -187,6 +188,58 @@ void main() {
       });
     }
 
+    test('a film keeps no colours that nobody can see', () async {
+      final film = img.Image(width: 64, height: 64, numChannels: 4)
+        ..frameDuration = 100;
+      film.addFrame(
+        img.Image(width: 64, height: 64, numChannels: 4)..frameDuration = 100,
+      );
+      for (final frame in film.frames) {
+        for (final p in frame) {
+          p.setRgba(250, 0, 0, p.x < 32 ? 0 : 255);
+        }
+      }
+      final sent = await preparedPicture(img.encodeWebP(film), name: 'x.webp');
+      final bytes = await bytesOf(sent);
+      final preview = sent.preview?.bytes;
+      for (final frame in [
+        ...img.decodeWebP(bytes)!.frames,
+        if (preview != null) img.decodePng(preview)!,
+      ]) {
+        expect(frame.getPixel(48, 32).r, greaterThan(200));
+        final hidden = frame.getPixel(8, 32);
+        expect((hidden.r, hidden.g, hidden.b, hidden.a), (0, 0, 0, 0));
+      }
+    });
+
+    test('nor one that is only in its table', () async {
+      const text = 'invented place 12.34 N, dev';
+      final film = img.Image(
+        width: 20,
+        height: 20,
+        withPalette: true,
+      );
+      film.addFrame(img.Image.from(film));
+      for (final frame in film.frames) {
+        final palette = frame.palette!..setRgb(1, 250, 0, 0);
+        for (var i = 0; i < text.length; i += 3) {
+          final [r, g, b] = text.codeUnits.sublist(i, i + 3);
+          palette.setRgb(100 + i ~/ 3, r, g, b);
+        }
+        for (final p in frame) {
+          p.index = 1;
+        }
+      }
+      final file = img.encodeGif(film);
+      expect(latin1.decode(file), contains(text));
+      final bytes = await bytesOf(await preparedPicture(file, name: 'x.gif'));
+      expect(latin1.decode(bytes), isNot(contains(text)));
+      for (final frame in img.decodeGif(bytes)!.frames) {
+        final p = frame.getPixel(5, 5);
+        expect((p.r, p.g, p.b), (250, 0, 0));
+      }
+    });
+
     test('one that cannot be cleaned is refused, with the reason', () async {
       Future<void> refuses(List<int> file, RefusalReason reason) => expectLater(
         preparedPicture(Uint8List.fromList(file), name: 'x'),
@@ -253,6 +306,9 @@ void main() {
       _File(photo, AttachmentKind.file),
       _File(base64Decode(hugePicture), AttachmentKind.picture),
       _File(Uint8List(5), AttachmentKind.picture),
+      // Few bytes, and frames that would take 400 MB each.
+      _File(emptyFilm(10000, 10000), AttachmentKind.picture),
+      _File(emptyFilm(2001, 2000), AttachmentKind.picture),
     ]) {
       await expectLater(
         openPicture(file, longest: 100),
@@ -260,10 +316,37 @@ void main() {
       );
     }
   });
+
+  test('a film is opened, and one picture after the other', () async {
+    var reading = 0;
+    var most = 0;
+    final file = _File(
+      emptyFilm(2000, 2000),
+      AttachmentKind.picture,
+      onRead: () async {
+        most = max(most, ++reading);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        reading--;
+      },
+    );
+    final codecs = await Future.wait([
+      for (var i = 0; i < 4; i++) openPicture(file, longest: 100),
+    ]);
+    expect(most, 1);
+    codecs.first.dispose();
+    await expectLater(codecs.first.getNextFrame(), throwsStateError);
+    for (final codec in codecs.skip(1)) {
+      expect(codec.frameCount, 2);
+      (await codec.getNextFrame()).image.dispose();
+      codec.dispose();
+    }
+  });
 }
 
 final class _File implements AttachmentFile {
-  _File(this._bytes, this.kind);
+  _File(this._bytes, this.kind, {this._onRead});
+
+  final Future<void> Function()? _onRead;
 
   final Uint8List _bytes;
   @override
@@ -277,5 +360,26 @@ final class _File implements AttachmentFile {
   Future<Uint8List> read(int start, int length) async =>
       Uint8List.sublistView(_bytes, start, start + length);
   @override
-  Future<Uint8List> readAll() async => _bytes;
+  Future<Uint8List> readAll() async {
+    await _onRead?.call();
+    return _bytes;
+  }
+}
+
+/// A GIF of two frames with one pixel each, on a canvas of any size.
+Uint8List emptyFilm(int width, int height) {
+  const frame = [
+    ...[0x21, 0xF9, 4, 0, 10, 0, 0, 0],
+    ...[0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0],
+    ...[2, 2, 0x44, 1, 0],
+  ];
+  return Uint8List.fromList([
+    ...latin1.encode('GIF89a'),
+    ...[width % 256, width ~/ 256, height % 256, height ~/ 256],
+    ...[0x80, 0, 0],
+    ...[0, 0, 0, 255, 255, 255],
+    ...frame,
+    ...frame,
+    0x3B,
+  ]);
 }

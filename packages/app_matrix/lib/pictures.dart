@@ -22,6 +22,14 @@ const _maxBytes = 50 * 1000 * 1000;
 /// A small file can claim to be a huge picture.
 const _maxPixels = 100 * 1000 * 1000;
 
+/// For pictures that others sent. Each pixel takes four bytes, for a JPEG only
+/// after it was made smaller.
+const _maxReceivedJpeg = 50 * 1000 * 1000;
+const _maxReceived = 25 * 1000 * 1000;
+
+/// Flutter keeps a whole frame of an animation, and never makes it smaller.
+const _maxReceivedFrame = 4 * 1000 * 1000;
+
 /// Four bytes for each are in memory while one is prepared.
 const _maxDrawnPixels = 50 * 1000 * 1000;
 
@@ -97,7 +105,7 @@ Future<EncodedPicture> _encode(
   Codec? codec;
   Image? image;
   try {
-    codec = await _open(file, size._longest, _maxDrawnPixels);
+    codec = await _open(file, size._longest, maxDrawn: _maxDrawnPixels);
     if (codec.frameCount > 1) {
       final sent = TransferableTypedData.fromList([file]);
       final encoded = await Isolate.run(() => encodeAnimation(sent, type));
@@ -142,17 +150,68 @@ String _withExtension(String name, String type) {
 }
 
 /// Opens a picture that was received, at most [longest] pixels on a side. The
-/// caller has to dispose the result. Fails if [file] is not a picture, or one
-/// that is too large to be drawn.
+/// frames of an animation keep their size. The caller has to dispose the result.
+/// Fails if [file] is not a picture, or one that is too large to be drawn.
+///
+/// Whatever is on the screen, only one picture is opened or decoded at a time.
 Future<Codec> openPicture(AttachmentFile file, {required int longest}) async {
   if (file.kind != AttachmentKind.picture || file.size > _maxBytes) {
     throw _refused;
   }
-  final bytes = await file.readAll();
-  try {
-    return await _open(bytes, longest);
-  } catch (_) {
-    throw _refused;
+  return _inTurn(() async {
+    final bytes = await file.readAll();
+    final (:type, kind: _) = typeOf(bytes, AttachmentKind.picture);
+    final maxPixels = type == 'image/jpeg' ? _maxReceivedJpeg : _maxReceived;
+    var pixels = 0;
+    try {
+      final codec = await _open(
+        bytes,
+        longest,
+        maxPixels: maxPixels,
+        onSize: (width, height) => pixels = width * height,
+      );
+      if (codec.frameCount > 1 && pixels > _maxReceivedFrame) {
+        codec.dispose();
+        throw _refused;
+      }
+      return _CodecInTurn(codec);
+    } catch (_) {
+      throw _refused;
+    }
+  });
+}
+
+Future<void> _turn = Future.value();
+
+Future<T> _inTurn<T>(Future<T> Function() work) {
+  final result = _turn.then((_) => work());
+  _turn = result.then<void>((_) {}, onError: (_) {});
+  return result;
+}
+
+/// Flutter decodes a picture only when its frame is asked for.
+final class _CodecInTurn implements Codec {
+  _CodecInTurn(this._codec);
+
+  final Codec _codec;
+  var _isDisposed = false;
+
+  @override
+  int get frameCount => _codec.frameCount;
+
+  @override
+  int get repetitionCount => _codec.repetitionCount;
+
+  @override
+  Future<FrameInfo> getNextFrame() => _inTurn(() async {
+    if (_isDisposed) throw StateError('Disposed');
+    return _codec.getNextFrame();
+  });
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    _codec.dispose();
   }
 }
 
@@ -176,15 +235,18 @@ Future<Image> blurhashPicture(String blurhash) async {
 /// Looks at the size before anything is decoded.
 Future<Codec> _open(
   Uint8List file,
-  int longest, [
+  int longest, {
+  int maxPixels = _maxPixels,
   int maxDrawn = _maxPixels,
-]) async {
+  void Function(int width, int height)? onSize,
+}) async {
   const tooLarge = AccountException.refused(RefusalReason.tooLong);
   if (file.length > _maxBytes) throw tooLarge;
   return instantiateImageCodecWithSize(
     await ImmutableBuffer.fromUint8List(file),
     getTargetSize: (width, height) {
-      if (width * height > _maxPixels) throw tooLarge;
+      if (width * height > maxPixels) throw tooLarge;
+      onSize?.call(width, height);
       final scale = min(
         longest / max(width, height),
         sqrt(maxDrawn / (width * height)),
