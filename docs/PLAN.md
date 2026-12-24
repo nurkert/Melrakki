@@ -366,6 +366,7 @@ Tests: access refused, limited and withdrawn; one number in two entries; numbers
 
 - **Media:** photo albums, videos, files, full-screen view, selectable compression; metadata such as location is removed before sending. Pictures are always drawn again. Videos and other files go out as they are, and the app says before sending that they can tell place, device and author.
 - **Voice:** recording with waveform, 1x, 1.5x and 2x, playback continues after switching chats, on-device transcription.
+- **Playing and recording** never leave memory: no temporary file, no local port. No published package does that everywhere, so one small plugin of our own hands the bytes to the player of the system: AVPlayer, GStreamer, Media3 and Media Foundation. Voice messages are written and, where the system cannot read them, read with the Opus library. WebM does not play on Apple systems; Melrakki says so and offers to save the file. Results and limits are in [prototype 11](prototypes/11-playback.md); Windows is still open there.
 - **Conversation:** replies, threads, reactions, editing, deleting, read receipts, typing indicator, polls, location, scheduled messages, stickers, GIFs, link previews, search.
 - **Calls** come after 1.0 (see section 10). Until then the app shows no call buttons.
 
@@ -873,6 +874,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - OpenPGP is Sequoia-PGP alone. Mails in the format only GnuPG uses show a clear notice (result of prototype 6, 2026-12-23).
 - In a chat, single lanes can be looked at, shown alone or hidden, so that one conversation reads as the other person sees it (wish of the maintainer, 2026-12-23). Details in section 5b.
 - The product, the project and the repository are called **Melrakki Messenger**; package files are called `melrakki-messenger`. Where space is short, such as under the app icon, and in running text it is "Melrakki" (decided on 2026-12-23).
+- Video and sound play through the systems' own players behind one small plugin, voice messages through the Opus library, everything in memory (result of prototype 11, 2026-12-24). The Linux packages depend on GStreamer's base, good and libav packages.
 
 ## 13. Open
 
