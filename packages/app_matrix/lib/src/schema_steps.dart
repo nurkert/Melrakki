@@ -7,7 +7,9 @@ import 'package:sqflite_common/sqlite_api.dart';
 typedef SchemaStep = Future<void> Function(Transaction t);
 
 /// Brings a database to the version `steps.length`, all in one transaction.
-/// Throws [AccountFailure.startFailed] for a newer one and changes nothing.
+/// Throws [AccountFailure.startFailed] for a newer one and changes nothing in
+/// it. If the newer app was killed, SQLite may still move its journal into the
+/// file when the database closes: other bytes, the same content.
 Future<void> takeSteps(Database db, List<SchemaStep> steps) async {
   final version =
       (await db.rawQuery('PRAGMA user_version')).single.values.single! as int;

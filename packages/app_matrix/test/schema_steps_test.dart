@@ -175,6 +175,53 @@ void main() {
         );
         expect(_bytes(storage), before);
       });
+
+      test(
+        'keeps what a newer app that was killed left in the journal',
+        () async {
+          await loadLibrary();
+          await (await storage.openAccount()).close();
+          final (left, copy) = await storage.inspect(store.file, (db) async {
+            await db.transaction((t) async {
+              await t.execute('CREATE TABLE later (value TEXT)');
+              await t.insert('later', {'value': 'of the newer app'});
+              await t.execute(
+                'PRAGMA user_version = ${store.steps.length + 1}',
+              );
+            });
+            return (storage.snapshot(), storage.snapshot());
+          });
+          addTearDown(left.delete);
+          addTearDown(copy.delete);
+          final before = _bytes(left);
+          expect(before['${store.file}.db-wal'], isNotEmpty);
+          await expectLater(
+            left.openAccount(),
+            failsWith(AccountFailure.startFailed),
+          );
+          // SQLite may have moved the journal into the file. All else is as it
+          // was, and so is what the database holds.
+          Map<String, List<int>> others(Map<String, List<int>> files) => {
+            for (final MapEntry(:key, :value) in files.entries)
+              if (!key.startsWith('${store.file}.db')) key: value,
+          };
+          expect(others(_bytes(left)), others(before));
+          Future<Object> content(Storage at) => at.inspect(
+            store.file,
+            (db) async => [
+              await versionOf(db),
+              await schemaOf(db),
+              await rowsOf(db),
+            ],
+          );
+          final after = await content(left);
+          expect(after, await content(copy));
+          expect((after as List).first, store.steps.length + 1);
+          expect((after.last as Map)['later'], [
+            {'value': 'of the newer app'},
+          ]);
+        },
+      );
     });
   }
 
@@ -331,28 +378,31 @@ void main() {
       expect(halfWritten, greaterThan(5));
     }, timeout: const Timeout(Duration(minutes: 3)));
 
-    test('at any moment, also while the end is written', () async {
+    test('at any moment, also around the end of the transaction', () async {
       await writeSample();
-      final random = Random(1);
-      final sinceBegin = Stopwatch();
+      final since = Stopwatch();
 
-      /// Kills it [after] it began. Null if it finished before.
-      Future<bool?> run(Duration? after) async {
+      /// Kills it [after] it said [line]. Null if it finished before.
+      Future<bool?> run(String line, Duration? after) async {
         final copy = storage.snapshot();
         try {
           final process = await start(copy, 'sample', 1 << 30);
           process.stderr.drain<void>().ignore();
-          final output = process.stdout.asBroadcastStream();
-          await output.first;
-          sinceBegin
+          final lines = process.stdout
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())
+              .asBroadcastStream();
+          await lines.firstWhere((l) => l == line);
+          since
             ..reset()
             ..start();
           if (after != null) {
-            await Future<void>.delayed(after);
+            // A timer counts whole milliseconds, which is too coarse here.
+            while (since.elapsed < after) {}
             process.kill(ProcessSignal.sigkill);
           }
           final code = await process.exitCode;
-          sinceBegin.stop();
+          since.stop();
           expect(code, anyOf(0, -9));
           final isNew = await copy.inspect('sample', isWhole);
           if (code == 0) expect(isNew, isTrue);
@@ -362,14 +412,31 @@ void main() {
         }
       }
 
-      await run(null);
-      final longest = sinceBegin.elapsedMilliseconds;
-      final results = [
-        await run(Duration.zero),
-        for (var i = 0; i < 40; i++)
-          await run(Duration(milliseconds: random.nextInt(longest))),
-      ];
-      expect(results, contains(false));
+      await run('begins', null);
+      final longest = since.elapsedMicroseconds;
+      final random = Random(1);
+      for (var i = 0; i < 20; i++) {
+        await run('begins', Duration(microseconds: random.nextInt(longest)));
+      }
+
+      // Goes later while the old version is left and earlier otherwise, faster
+      // as long as nothing changes. So it finds the moment that decides on any
+      // machine, and most kills come close to it.
+      const shortest = Duration(microseconds: 200);
+      var after = Duration.zero;
+      var stride = shortest;
+      final results = <bool?>[];
+      for (var i = 0; i < 40; i++) {
+        final result = await run('ends', after);
+        final isEarly = result == false;
+        final wasEarly = results.isEmpty || results.last == false;
+        stride = isEarly == wasEarly ? stride * 2 : shortest;
+        after += isEarly ? stride : -stride;
+        if (after < Duration.zero) after = Duration.zero;
+        results.add(result);
+      }
+      // Kills on both sides of that moment.
+      expect(results, containsAll([false, true]));
     }, timeout: const Timeout(Duration(minutes: 3)));
   });
 }

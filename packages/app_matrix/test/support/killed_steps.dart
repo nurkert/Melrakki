@@ -15,12 +15,14 @@ import 'package:sqflite_common/sqlite_api.dart';
 
 typedef Point = Future<void> Function();
 
-/// Calls [_point] before every statement and before the end of a transaction.
+/// Calls [_point] before every statement and before the end of a transaction,
+/// and [_ends] right before that end is written.
 final class SteppedDatabase implements Database {
-  SteppedDatabase(this._db, this._point);
+  SteppedDatabase(this._db, this._point, this._ends);
 
   final Database _db;
   final Point _point;
+  final Point _ends;
 
   @override
   Future<T> transaction<T>(
@@ -29,6 +31,7 @@ final class SteppedDatabase implements Database {
   }) => _db.transaction((t) async {
     final result = await action(_SteppedTransaction(t, _point));
     await _point();
+    await _ends();
     return result;
   }, exclusive: exclusive);
 
@@ -106,13 +109,17 @@ Future<void> main(List<String> arguments) async {
     await Completer<void>().future;
   }
 
+  Future<void> say(String line) {
+    stdout.writeln(line);
+    return stdout.flush();
+  }
+
   final db = await EncryptedDatabase.open(
     '$folder/$store.db',
     await testKey(base64Decode(key)),
   );
-  final stepped = SteppedDatabase(db, point);
-  stdout.writeln('begins');
-  await stdout.flush();
+  final stepped = SteppedDatabase(db, point, () => say('ends'));
+  await say('begins');
   switch (store) {
     case 'work':
       await WorkStore.open(stepped);
