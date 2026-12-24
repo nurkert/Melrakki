@@ -187,13 +187,11 @@ class _ChatDialogState extends ConsumerState<ChatDialog> {
         .personIn(widget.chatId);
     if (person == null) return null;
     final id = person.userId;
-    // Without a key there may be a new one, which only the timeline knows.
-    final isNew =
-        person.key == null &&
-        ref
-            .watch(timelineProvider(widget.chatId))
-            .changedIdentities
-            .any((i) => i.userId == id);
+    // It can change while somebody looks at this.
+    final isNew = ref
+        .watch(timelineProvider(widget.chatId))
+        .changedIdentities
+        .any((i) => i.userId == id);
     final known =
         ref.watch(contactsProvider)[id] ??
         state.members.where((m) => m.person.id == id).firstOrNull?.person;

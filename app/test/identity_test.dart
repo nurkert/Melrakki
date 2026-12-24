@@ -656,12 +656,18 @@ void main() {
     final (app, identity) = await open(tester, allDone);
     identity.person = const PersonIdentity(
       userId: ben,
-      key: null,
-      isCompared: false,
+      key: 'oldkey12',
+      isCompared: true,
     );
     await app.tap(find.text('Ben'));
     await app.tap(find.byType(AppTitlePill));
-    expect(find.widgetWithText(AppRow, 'None yet'), findsOneWidget);
+    expect(find.widgetWithText(AppRow, 'Compared'), findsOneWidget);
+    // While the details are open.
+    identity.person = const PersonIdentity(
+      userId: ben,
+      key: null,
+      isCompared: false,
+    );
     app.account.timelines['a']!.issues = const [
       RecipientIssue(
         ben,
@@ -671,6 +677,7 @@ void main() {
       ),
     ];
     await app.settle();
+    expect(find.text('Compared'), findsNothing);
     await app.tap(find.widgetWithText(AppRow, 'Identity'));
     expect(find.byType(IdentityDialog), findsOneWidget);
     expect(find.text('Compare with pictures'), findsNothing);
