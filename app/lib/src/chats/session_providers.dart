@@ -5,6 +5,9 @@ import 'dart:typed_data';
 import 'package:app_core/app_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../media/chosen_files.dart';
+import '../media/file_drops.dart';
+import '../media/system_files.dart';
 import '../shared/chat_names.dart';
 import '../shared/failure_text.dart';
 import '../start/local_store.dart';
@@ -351,6 +354,21 @@ final class RecentEmoji {
 /// A picture that was chosen for a chat while the app was covered: on a phone
 /// the system's chooser can lie on it like another app.
 final waitingPictureProvider = Provider<WaitingPicture>(
+  (_) => throw StateError('the vault is locked'),
+);
+
+/// Files that come from the system or go to it.
+final systemFilesProvider = Provider<SystemFiles>(
+  (_) => throw StateError('the vault is locked'),
+);
+
+/// Files that somebody drags over the window.
+final fileDropsProvider = Provider<FileDrops>(
+  (_) => throw StateError('the vault is locked'),
+);
+
+/// Chosen files that are not sent yet.
+final waitingFilesProvider = Provider<WaitingFiles>(
   (_) => throw StateError('the vault is locked'),
 );
 

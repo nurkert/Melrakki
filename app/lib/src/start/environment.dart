@@ -13,6 +13,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../brand.g.dart';
+import '../media/file_drops.dart';
+import '../media/system_files.dart';
 import 'data_directory.dart';
 import 'system_links.dart';
 
@@ -26,6 +28,8 @@ final class AppEnvironment {
     this.openLink = _openLink,
     this.pickPicture = _pickPicture,
     this.links,
+    this.files = const SystemFiles(),
+    this.drops,
     this.uptime = timeSinceBoot,
     this.policy = LockPolicy.personal,
     this.computerLocks,
@@ -41,6 +45,10 @@ final class AppEnvironment {
 
   /// Null listens to the system.
   final SystemLinks? links;
+  final SystemFiles files;
+
+  /// Null listens to the system.
+  final FileDrops? drops;
   final Duration Function() uptime;
   final LockPolicy policy;
 

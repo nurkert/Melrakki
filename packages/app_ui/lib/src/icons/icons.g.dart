@@ -1102,6 +1102,15 @@ abstract final class AppIcons {
       fill: false,
     ),
   ]);
+  static final above = AppIconData('above', [
+    IconLayer(
+      Path()
+        ..moveTo(5.5, 14.5)
+        ..lineTo(12, 8)
+        ..lineTo(18.5, 14.5),
+      fill: false,
+    ),
+  ]);
   static final clip = AppIconData('clip', [
     IconLayer(
       Path()

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:app/src/app.dart';
+import 'package:app/src/media/file_drops.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
 import 'package:app/src/start/system_links.dart';
@@ -19,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_account.dart';
+import 'fake_system_files.dart';
 
 const testPassphrase = 'four invented test words';
 
@@ -76,6 +78,10 @@ final class AppTester {
   /// Instead of [picked], for a choice that takes its time.
   Future<Uint8List?>? picking;
   final links = SystemLinks.silent();
+
+  /// Files from the system and to it.
+  final files = FakeSystemFiles();
+  final drops = FileDrops.silent();
 
   /// Null is the real one.
   Duration Function()? uptime;
@@ -169,6 +175,8 @@ final class AppTester {
                 },
                 pickPicture: () async => await picking ?? picked,
                 links: links,
+                files: files,
+                drops: drops,
                 uptime: () => (uptime ?? timeSinceBoot)(),
                 policy: policy,
                 computerLocks: computerLocks.stream,

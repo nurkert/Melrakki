@@ -3,6 +3,8 @@ import 'dart:async';
 
 import 'package:app_core/app_core.dart';
 
+import 'fake_attachments.dart';
+
 const anna = '@anna:example.org';
 const ben = '@ben:example.org';
 const mira = '@mira:example.org';
@@ -122,9 +124,8 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     _show();
   }
 
-  /// No screen shows files yet.
   @override
-  ChatAttachments get attachments => throw UnimplementedError();
+  late final FakeAttachments attachments = FakeAttachments(this);
 
   static const everything = ChatRights(
     canSend: true,
@@ -528,7 +529,7 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
       final old = _stored(messageId)!;
       _replace(
         old,
-        _with(old, content: TextContent(text), delivery: Delivery.sending),
+        _with(old, content: _reworded(old, text), delivery: Delivery.sending),
       );
       _settle();
       return _show();

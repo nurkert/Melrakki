@@ -24,7 +24,32 @@ final class AppBubbleLink {
   final VoidCallback onPressed;
 }
 
-/// One text message.
+/// Pictures or a file in a bubble, above the text.
+@immutable
+final class AppBubbleMedia {
+  const AppBubbleMedia({
+    required this.width,
+    required this.builder,
+    this.isFlush = false,
+    this.speaks = false,
+  });
+
+  /// How wide it is where at most [widest] is free. The bubble is as wide.
+  final double Function(double widest) width;
+
+  /// May be built twice at the same time: in the conversation and above it in
+  /// the menu of the message. So it holds no global keys.
+  final Widget Function(BuildContext context, double width) builder;
+
+  /// Whether it goes up to the edge, as pictures do.
+  final bool isFlush;
+
+  /// Whether a screen reader finds parts in it, such as those of an album.
+  /// Otherwise the label of the message says everything.
+  final bool speaks;
+}
+
+/// One message.
 class AppBubble extends StatefulWidget {
   const AppBubble({
     super.key,
@@ -35,6 +60,7 @@ class AppBubble extends StatefulWidget {
     this.isQuiet = false,
     this.isPending = false,
     this.quote,
+    this.media,
     this.mark,
     this.onMark,
     this.reactions,
@@ -50,6 +76,7 @@ class AppBubble extends StatefulWidget {
     required this.semanticLabel,
   });
 
+  /// Can be empty beside [media].
   final String text;
   final bool isMine;
 
@@ -68,6 +95,7 @@ class AppBubble extends StatefulWidget {
 
   /// The message that this one answers, see [AppQuote].
   final AppQuote? quote;
+  final AppBubbleMedia? media;
 
   /// Said about the text at its end, such as "edited", and what a press on it
   /// opens.
@@ -189,7 +217,8 @@ class _AppBubbleState extends State<AppBubble> {
         radius: AppRadii.xl,
         child: AnimatedOpacity(
           key: _look,
-          opacity: isPending ? 0.62 : 1,
+          // A picture shows itself how far it is.
+          opacity: isPending && widget.media == null ? 0.62 : 1,
           duration: theme.duration(AppDurations.base),
           child: AppBubbleLook(widget),
         ),
@@ -234,7 +263,8 @@ class _AppBubbleState extends State<AppBubble> {
     final spoken = Semantics(
       container: true,
       label: widget.semanticLabel,
-      excludeSemantics: true,
+      excludeSemantics: !(widget.media?.speaks ?? false),
+      explicitChildNodes: widget.media?.speaks ?? false,
       focusable: true,
       focused: widget.isFocused,
       onTap: onMenu == null ? null : () => onMenu(place),
@@ -399,16 +429,27 @@ class _AppBubbleLookState extends State<AppBubbleLook> {
 
   @override
   Widget build(BuildContext context) {
-    final AppBubble(:isMine, :isLast, :isQuiet, :quote) = widget.bubble;
+    final AppBubble(:isMine, :isLast, :isQuiet, :quote, :media) = widget.bubble;
     final theme = AppTheme.of(context);
     final colors = theme.colors;
     final corner = theme.radius(AppRadii.xl).topLeft;
     final point = isLast ? theme.radius(AppRadii.xs).topLeft : corner;
+    final corners = BorderRadiusDirectional.only(
+      topStart: corner,
+      topEnd: corner,
+      bottomStart: isMine ? corner : point,
+      bottomEnd: isMine ? point : corner,
+    );
     final color = isQuiet
         ? colors.textMuted
         : isMine
         ? colors.onAccent
         : colors.text;
+    final ground = isQuiet
+        ? null
+        : isMine
+        ? colors.accent
+        : colors.bubbleTheirs;
     final small = theme.text(
       AppTextSizes.caption,
       // On the dark bubble the muted colour would be hard to read.
@@ -418,23 +459,70 @@ class _AppBubbleLookState extends State<AppBubbleLook> {
       _text(small),
       style: theme.text(AppTextSizes.body, color: color),
     );
+    if (media != null) {
+      final hasText =
+          widget.bubble.text.isNotEmpty || widget.bubble.mark != null;
+      return Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(color: ground, borderRadius: corners),
+        // A white picture ends somewhere too.
+        foregroundDecoration: media.isFlush && !hasText && quote == null
+            ? BoxDecoration(
+                border: Border.all(color: colors.separator),
+                borderRadius: corners,
+              )
+            : null,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final side = media.isFlush ? 0.0 : 10.0;
+            final width = media.width(box.maxWidth - 2 * side);
+            return SizedBox(
+              width: width + 2 * side,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (quote != null)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        6,
+                        6,
+                        6,
+                        media.isFlush ? 6 : 0,
+                      ),
+                      child: ExcludeSemantics(child: quote),
+                    ),
+                  Padding(
+                    padding: media.isFlush
+                        ? EdgeInsets.zero
+                        : EdgeInsets.fromLTRB(side, 10, side, hasText ? 0 : 10),
+                    child: media.builder(context, width),
+                  ),
+                  if (hasText)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        14,
+                        theme.space(8),
+                        14,
+                        theme.space(10),
+                      ),
+                      child: ExcludeSemantics(child: text),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+    }
     return Container(
       padding: quote == null
           ? EdgeInsets.fromLTRB(16, theme.space(9), 16, theme.space(10))
           : EdgeInsets.fromLTRB(6, 6, 6, theme.space(10)),
       decoration: BoxDecoration(
-        color: isQuiet
-            ? null
-            : isMine
-            ? colors.accent
-            : colors.bubbleTheirs,
+        color: ground,
         border: isQuiet ? Border.all(color: colors.separator) : null,
-        borderRadius: BorderRadiusDirectional.only(
-          topStart: corner,
-          topEnd: corner,
-          bottomStart: isMine ? corner : point,
-          bottomEnd: isMine ? point : corner,
-        ),
+        borderRadius: corners,
       ),
       child: quote == null
           ? text

@@ -66,7 +66,7 @@ class AppPicture extends StatefulWidget {
     this.colours,
     this.isCut = true,
     this.alignment = Alignment.center,
-    this.ground,
+    this.hasGround = true,
   });
 
   final ui.Image? image;
@@ -76,8 +76,9 @@ class AppPicture extends StatefulWidget {
   final bool isCut;
   final Alignment alignment;
 
-  /// Behind it. Null is the colour of an empty field.
-  final Color? ground;
+  /// Whether an empty field is behind it, which also shows through a picture
+  /// with holes.
+  final bool hasGround;
 
   @override
   State<AppPicture> createState() => _AppPictureState();
@@ -86,10 +87,13 @@ class AppPicture extends StatefulWidget {
 class _AppPictureState extends State<AppPicture> {
   late bool _wasThere = widget.image != null;
 
+  /// The picture is there completely, and may have holes.
+  late bool _isDone = _wasThere;
+
   @override
   void didUpdateWidget(AppPicture old) {
     super.didUpdateWidget(old);
-    if (widget.image == null) _wasThere = false;
+    if (widget.image == null) _wasThere = _isDone = false;
   }
 
   @override
@@ -99,11 +103,11 @@ class _AppPictureState extends State<AppPicture> {
     // Without motion it is simply there: a fade in every bubble is a lot.
     final fade = _wasThere ? Duration.zero : theme.duration(AppDurations.base);
     return ColoredBox(
-      color: widget.ground ?? theme.colors.fill,
+      color: widget.hasGround ? theme.colors.fill : const Color(0x00000000),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (colours != null)
+          if (colours != null && !_isDone)
             RawImage(
               image: colours,
               fit: BoxFit.fill,
@@ -113,6 +117,9 @@ class _AppPictureState extends State<AppPicture> {
             opacity: image == null ? 0 : 1,
             duration: fade,
             curve: Curves.easeOut,
+            onEnd: () {
+              if (widget.image != null) setState(() => _isDone = true);
+            },
             child: image == null
                 ? null
                 : RawImage(
@@ -350,11 +357,15 @@ class AppPictureButton extends StatelessWidget {
 class AppPictureProblem extends StatelessWidget {
   const AppPictureProblem({
     super.key,
+    this.icon,
     required this.text,
     this.action,
     this.onPressed,
     this.color,
   });
+
+  /// Null is the sign for a warning.
+  final AppIconData? icon;
 
   final String text;
   final String? action;
@@ -368,13 +379,14 @@ class AppPictureProblem extends StatelessWidget {
     final theme = AppTheme.of(context);
     final color = this.color ?? theme.colors.text;
     return Center(
+      heightFactor: 1,
       // On a small picture with large text it can be moved.
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(10),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AppIcon(AppIcons.warning, color: color),
+            AppIcon(icon ?? AppIcons.warning, color: color),
             const SizedBox(height: 4),
             Text(
               text,

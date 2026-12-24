@@ -154,20 +154,26 @@ String _withExtension(String name, String type) {
 /// Fails if [file] is not a picture, or one that is too large to be drawn.
 ///
 /// Whatever is on the screen, only one picture is opened or decoded at a time.
-Future<Codec> openPicture(AttachmentFile file, {required int longest}) async {
+/// A still one has at most [maxPixels], which is four bytes of memory each.
+Future<Codec> openPicture(
+  AttachmentFile file, {
+  required int longest,
+  int maxPixels = _maxReceivedJpeg,
+}) async {
   if (file.kind != AttachmentKind.picture || file.size > _maxBytes) {
     throw _refused;
   }
   return _inTurn(() async {
     final bytes = await file.readAll();
     final (:type, kind: _) = typeOf(bytes, AttachmentKind.picture);
-    final maxPixels = type == 'image/jpeg' ? _maxReceivedJpeg : _maxReceived;
+    final mostClaimed = type == 'image/jpeg' ? _maxReceivedJpeg : _maxReceived;
     var pixels = 0;
     try {
       final codec = await _open(
         bytes,
         longest,
-        maxPixels: maxPixels,
+        maxPixels: mostClaimed,
+        maxDrawn: maxPixels,
         onSize: (width, height) => pixels = width * height,
       );
       if (codec.frameCount > 1 && pixels > _maxReceivedFrame) {

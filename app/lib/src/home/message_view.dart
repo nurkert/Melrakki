@@ -2,16 +2,24 @@
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../chats/emoji.dart';
 import '../chats/timeline_rows.dart';
+import '../media/attachment_status.dart';
+import '../media/attachment_texts.dart';
+import '../media/message_media.dart';
 import '../shared/chat_texts.dart';
 import '../shared/links.dart';
 
 /// What can be done with the messages of a conversation.
 abstract interface class MessageActions {
-  void openMenu(Message message, Rect place);
+  /// Of an album all of it is meant, unless the menu is for [one] picture.
+  void openMenu(Message message, Rect place, {bool one = false});
+
+  /// Its picture in large, or what can be done with its file.
+  void openAttachment(Message message);
 
   /// Only the symbols, beside the message.
   void openReactions(Message message, Rect place);
@@ -28,12 +36,14 @@ abstract interface class MessageActions {
   void takeBack(String id);
 }
 
-/// One message with everything that belongs to it.
-class MessageView extends StatelessWidget {
+/// One message or album with everything that belongs to it.
+class MessageView extends ConsumerWidget {
   const MessageView({
     super.key,
+    required this.chatId,
     required this.row,
-    required this.isGone,
+    required this.gone,
+    this.chosen,
     required this.startsNew,
     required this.endsBlock,
     required this.now,
@@ -47,10 +57,14 @@ class MessageView extends StatelessWidget {
     required this.actions,
   });
 
+  final String chatId;
   final MessageRow row;
 
-  /// Deleted for the eye, while that can still be undone.
-  final bool isGone;
+  /// IDs of what is deleted for the eye, while that can still be undone.
+  final Set<String> gone;
+
+  /// In an album, the key of the message that the keyboard is at.
+  final String? chosen;
 
   /// The line above the first unread message, and the end before it.
   final bool startsNew;
@@ -75,7 +89,7 @@ class MessageView extends StatelessWidget {
   static const _mostReactions = 8;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final texts = AppLocalizations.of(context);
     final theme = AppTheme.of(context);
     final message = row.message;
@@ -83,16 +97,29 @@ class MessageView extends StatelessWidget {
     final isMine = message.isMine;
     final isFirst = row.isFirst || startsNew;
     final isLast = row.isLast || endsBlock;
-    final isText = message.content is TextContent && !isGone;
+    final messages = row.messages;
+    final isAlbum = row.album.isNotEmpty;
+    final isGone = messages.every((m) => gone.contains(m.id));
+    final file = switch (message.content) {
+      final AttachmentContent content when !isGone => content,
+      _ => null,
+    };
+    final isText = file != null || message.content is TextContent && !isGone;
     final isDeleted = isGone || message.content is RedactedContent;
-    final failed = message.delivery == Delivery.failed;
+    final refused = [
+      for (final m in messages)
+        if (m.delivery == Delivery.failed) m,
+    ];
+    final failed = refused.isNotEmpty;
     // What waits is about this device. In a chat that has ended nothing does.
     final changes = {
       if (isMember)
-        for (final change in message.pending)
-          if (change.delivery == Delivery.sending) change.kind,
+        for (final m in messages)
+          for (final change in m.pending)
+            if (change.delivery == Delivery.sending) change.kind,
     };
-    final isSending = isMember && message.delivery == Delivery.sending;
+    final isSending =
+        isMember && messages.any((m) => m.delivery == Delivery.sending);
     final isGoing = isGone || changes.contains(ChangeKind.delete);
     final time = texts.clock(context, message.time);
     // In a chat without encryption the header says it once for all, and a text
@@ -113,7 +140,19 @@ class MessageView extends StatelessWidget {
         ? texts.messageRestored
         : null;
     final state = failed
-        ? texts.sendFailed
+        ? file == null
+              ? texts.sendFailed
+              : texts.sendProblem(
+                  ref
+                      .watch(
+                        attachmentStatusProvider((
+                          chatId: chatId,
+                          messageKey: refused.first.key,
+                          part: AttachmentPart.full,
+                        )),
+                      )
+                      ?.problem,
+                )
         : isGoing
         ? texts.deleteWaits
         : isSending
@@ -121,7 +160,19 @@ class MessageView extends StatelessWidget {
         : null;
     final text = isGone
         ? texts.contentDeleted
-        : texts.words(message, ownId: ownId);
+        : file?.caption ?? texts.words(message, ownId: ownId);
+    // What a screen reader says instead of the pictures.
+    final spoken = file == null
+        ? text
+        : [
+            if (isAlbum)
+              texts.album(messages)
+            else if (file.kind == AttachmentKind.file)
+              texts.fileName(file),
+            if (!isAlbum) texts.fileFacts(file),
+            if (text.isNotEmpty) text,
+            if (messages.any(_cameUnencrypted)) texts.attachmentUnencrypted,
+          ].join('. ');
     final answered = isDeleted ? null : message.replyTo;
     final quoted = answered == null
         ? null
@@ -133,11 +184,11 @@ class MessageView extends StatelessWidget {
         : changes.contains(ChangeKind.edit)
         ? texts.editWaits
         : texts.edited;
-    final reactions = isDeleted ? const <Reaction>[] : message.reactions;
+    final reactions = isDeleted ? const <Reaction>[] : _merged(messages);
     // Below a message of somebody else in a chat with one person, or with
     // their own, it would say nothing new.
     final readers = [
-      for (final receipt in message.readBy)
+      for (final receipt in messages.expand((m) => m.readBy))
         if (receipt.person.id != message.senderId &&
             (isMine || !(chat?.isDirect ?? false)))
           receipt,
@@ -154,7 +205,10 @@ class MessageView extends StatelessWidget {
           : null,
       warns: failed || doubt != null || hidden != null,
       atEnd: isMine,
-      actions: [if (failed) ..._again(texts, message.id, texts.takeBack)],
+      actions: [
+        if (failed)
+          ..._again(texts, [for (final m in refused) m.id], texts.takeBack),
+      ],
     );
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -186,6 +240,26 @@ class MessageView extends StatelessWidget {
                     isQuiet: quotedMessage?.content is! TextContent,
                     onAccent: isMine && isText,
                     onPressed: () => actions.showAnswered(message),
+                  ),
+            media: isDeleted
+                ? null
+                : mediaOf(
+                    row,
+                    chatId: chatId,
+                    gone: gone,
+                    chosen: chosen,
+                    hasText: text.isNotEmpty,
+                    presses: (
+                      onOpen: actions.openAttachment,
+                      onRetry: (m) => actions.retry(m.id),
+                      onTakeBack: (m) => actions.takeBack(m.id),
+                    ),
+                    onMenu: (m) {
+                      final place = AppBubble.placeBelow(context);
+                      if (place != null) {
+                        actions.openMenu(m, place, one: true);
+                      }
+                    },
                   ),
             mark: mark,
             onMark: edit == null ? null : () => actions.openDetails(message),
@@ -223,11 +297,13 @@ class MessageView extends StatelessWidget {
             onMenu: isGone ? null : (place) => actions.openMenu(message, place),
             menuHint: texts.messageMenu,
             onReply: canReply ? () => actions.reply(message) : null,
-            onDoublePress: canReact
+            onDoublePress: canReact && file == null
                 ? () => actions.toggleReaction(message, heart)
                 : null,
             spokenActions: {
               if (canReply) texts.actionReply: () => actions.reply(message),
+              if (file != null && !isAlbum)
+                texts.attachmentOpen: () => actions.openAttachment(message),
               if (quoted != null)
                 texts.actionShowAnswered: () => actions.showAnswered(message),
               if (edit != null)
@@ -241,7 +317,7 @@ class MessageView extends StatelessWidget {
                 ? texts.sender(message)
                 : null,
             semanticLabel: [
-              texts.messageSpoken(texts.author(message), time, text),
+              texts.messageSpoken(texts.author(message), time, spoken),
               if (quoted != null)
                 quotedMessage == null
                     ? quoted
@@ -254,9 +330,9 @@ class MessageView extends StatelessWidget {
             ].join('. '),
             reactions: reactions.isEmpty
                 ? null
-                : _reactions(texts, message, reactions),
+                : _reactions(texts, messages, reactions),
           ),
-          for (final change in message.pending)
+          for (final change in messages.expand((m) => m.pending))
             if (change.delivery == Delivery.failed && !isGone)
               AppMessageNote(
                 text: texts.failedChange(change),
@@ -264,7 +340,7 @@ class MessageView extends StatelessWidget {
                 warns: true,
                 atEnd: isMine,
                 actions: isMember
-                    ? _again(texts, change.id, texts.changeDrop)
+                    ? _again(texts, [change.id], texts.changeDrop)
                     : const [],
               ),
           if (readers.isEmpty || isGone)
@@ -302,19 +378,55 @@ class MessageView extends StatelessWidget {
     );
   }
 
-  List<Widget> _again(AppLocalizations texts, String id, String drop) => [
-    AppTextLink(label: texts.retry, onPressed: () => actions.retry(id)),
-    AppTextLink(label: drop, onPressed: () => actions.takeBack(id)),
+  List<Widget> _again(
+    AppLocalizations texts,
+    List<String> ids,
+    String drop,
+  ) => [
+    AppTextLink(
+      label: texts.retry,
+      onPressed: () => ids.forEach(actions.retry),
+    ),
+    AppTextLink(label: drop, onPressed: () => ids.forEach(actions.takeBack)),
   ];
+
+  static bool _cameUnencrypted(Message m) => switch (m.content) {
+    AttachmentContent(:final cameUnencrypted) => cameUnencrypted,
+    _ => false,
+  };
+
+  /// What was said to any picture of an album.
+  static List<Reaction> _merged(List<Message> messages) {
+    if (messages.length == 1) return messages.first.reactions;
+    final merged = <String, Reaction>{};
+    for (final reaction in messages.expand((m) => m.reactions)) {
+      final before = merged[reaction.symbol];
+      merged[reaction.symbol] = before == null
+          ? reaction
+          : Reaction(
+              reaction.symbol,
+              {
+                for (final p in [...before.people, ...reaction.people]) p.id: p,
+              }.values.toList(),
+              isMine: before.isMine || reaction.isMine,
+            );
+    }
+    return merged.values.toList();
+  }
 
   Widget _reactions(
     AppLocalizations texts,
-    Message message,
+    List<Message> messages,
     List<Reaction> reactions,
   ) {
+    // An own one is taken back where it is, a new one goes to the first.
+    Message about(String symbol) => messages.firstWhere(
+      (m) => m.reactions.any((r) => r.symbol == symbol && r.isMine),
+      orElse: () => messages.first,
+    );
     final waiting = {
       if (isMember)
-        for (final change in message.pending)
+        for (final change in messages.expand((m) => m.pending))
           if (change.kind == ChangeKind.reaction &&
               change.delivery == Delivery.sending)
             change.text,
@@ -322,7 +434,7 @@ class MessageView extends StatelessWidget {
     final more = reactions.length - _mostReactions;
     return AppReactions(
       arriving: arriving,
-      onDetails: () => actions.openDetails(message),
+      onDetails: () => actions.openDetails(messages.first),
       more: more > 0 ? more : 0,
       moreLabel: texts.reactionsMore(more),
       reactions: [
@@ -343,7 +455,10 @@ class MessageView extends StatelessWidget {
             },
             people: texts.reactors(reaction, ownId: ownId, shared: sharedNames),
             onPressed: canReact
-                ? () => actions.toggleReaction(message, reaction.symbol)
+                ? () => actions.toggleReaction(
+                    about(reaction.symbol),
+                    reaction.symbol,
+                  )
                 : null,
           ),
       ],

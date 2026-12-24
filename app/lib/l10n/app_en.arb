@@ -934,7 +934,6 @@
       }
     }
   },
-  "attachmentLoading": "Loading",
   "attachmentLoadingShare": "Loading, {percent} %",
   "@attachmentLoadingShare": {
     "placeholders": {
@@ -953,17 +952,6 @@
   },
   "attachmentStop": "Stop loading",
   "attachmentOpen": "Open",
-  "attachmentPlace": "{at} of {count}",
-  "@attachmentPlace": {
-    "placeholders": {
-      "at": {
-        "type": "int"
-      },
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "attachmentTile": "{kind}, {at} of {count}",
   "@attachmentTile": {
     "placeholders": {
@@ -989,7 +977,6 @@
   "sendProblemTooLarge": "Not sent: too large for your server",
   "sendProblemRefused": "Not sent: your server does not take this file",
   "sendProblemDevice": "Not sent: this device could not read the file",
-  "viewerTitle": "Picture",
   "viewerPrevious": "Older picture",
   "viewerNext": "Newer picture",
   "viewerPlay": "Move the picture",
@@ -1026,7 +1013,6 @@
   "attachPhotos": "Photos",
   "attachCamera": "Camera",
   "attachFilesEntry": "Files",
-  "attachReading": "Files are being read …",
   "attachUnreadable": "{count, plural, =1{A file could not be read.} other{{count} files could not be read.}}",
   "@attachUnreadable": {
     "placeholders": {
@@ -1132,14 +1118,6 @@
       }
     }
   },
-  "sendLater": "Move {name} back",
-  "@sendLater": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "sendMore": "Add more",
   "sendPreparing": "Being prepared: {at} of {count}",
   "@sendPreparing": {
@@ -1154,7 +1132,6 @@
   },
   "sendFailedHere": "The files could not be read any more. Choose them again.",
   "sendBlocked": "Remove what is too large to go on.",
-  "menuFile": "File",
   "menuDeleteAll": "Delete all {count}",
   "@menuDeleteAll": {
     "placeholders": {

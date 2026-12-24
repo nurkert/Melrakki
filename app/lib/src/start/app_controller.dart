@@ -9,6 +9,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../chats/session_providers.dart';
+import '../media/chosen_files.dart';
+import '../media/file_drops.dart';
+import '../media/system_files.dart';
 import 'appearance.dart';
 import 'environment.dart';
 import 'local_store.dart';
@@ -87,7 +90,9 @@ final class AppController extends Notifier<AppPhase> {
   /// a passphrase is checked there is no session yet that could listen.
   StreamSubscription<void>? _computerLocks;
   SystemLinks? _links;
+  FileDrops? _drops;
   final _picture = WaitingPicture();
+  final _files = WaitingFiles();
   final _lockSignals = StreamController<void>.broadcast(sync: true);
   int _signals = 0;
 
@@ -100,6 +105,7 @@ final class AppController extends Notifier<AppPhase> {
       unawaited(_computerLocks?.cancel());
       unawaited(_lockSignals.close());
       _picture.dispose();
+      _files.dispose();
     });
     return const Starting();
   }
@@ -125,6 +131,7 @@ final class AppController extends Notifier<AppPhase> {
               // Without the signal the time limit still holds.
             }, onError: (_) {});
     await ref.read(appearanceProvider.notifier).restore();
+    unawaited(_forgetCopies());
     try {
       // First, so that a broken build is noticed before there is a vault.
       await environment.loadLibraries();
@@ -140,6 +147,15 @@ final class AppController extends Notifier<AppPhase> {
     } catch (_) {
       reportEvent(AppEvent.startFailed);
       state = const StartFailed();
+    }
+  }
+
+  /// What was opened elsewhere is not protected there. Nobody waits for this.
+  Future<void> _forgetCopies() async {
+    try {
+      await ref.read(environmentProvider).files.forgetCopies();
+    } catch (_) {
+      // The next lock or start tries again.
     }
   }
 
@@ -194,6 +210,7 @@ final class AppController extends Notifier<AppPhase> {
     }
     _session = session;
     _picture.unlock();
+    _files.unlock();
     session.addUnfinishedWork(_finishWork);
     final autoLock = _autoLock = AutoLock(
       _Target(this, session),
@@ -263,6 +280,9 @@ final class AppController extends Notifier<AppPhase> {
       pickPicture: ref.read(environmentProvider).pickPicture,
       links: _links ??= ref.read(environmentProvider).links ?? SystemLinks(),
       picture: _picture,
+      systemFiles: ref.read(environmentProvider).files,
+      drops: _drops ??= ref.read(environmentProvider).drops ?? FileDrops(),
+      files: _files,
       closesWhenLeft: _closesWhenLeft,
     );
     state = Unlocked(content.container);
@@ -297,6 +317,8 @@ final class AppController extends Notifier<AppPhase> {
     _events = null;
     _session = null;
     _picture.lock();
+    _files.lock();
+    unawaited(_forgetCopies());
     _hide(Locked(_ways));
   }
 
@@ -344,6 +366,9 @@ final class _Content {
     required Future<Uint8List?> Function() pickPicture,
     required SystemLinks links,
     required WaitingPicture picture,
+    required SystemFiles systemFiles,
+    required FileDrops drops,
+    required WaitingFiles files,
     required bool closesWhenLeft,
   }) : container = ProviderContainer(
          overrides: [
@@ -353,6 +378,9 @@ final class _Content {
            pickPictureProvider.overrideWithValue(pickPicture),
            systemLinksProvider.overrideWithValue(links),
            waitingPictureProvider.overrideWithValue(picture),
+           systemFilesProvider.overrideWithValue(systemFiles),
+           fileDropsProvider.overrideWithValue(drops),
+           waitingFilesProvider.overrideWithValue(files),
            closesWhenLeftProvider.overrideWithValue(closesWhenLeft),
          ],
        ) {
