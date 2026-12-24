@@ -4,7 +4,9 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:app_core/app_core.dart';
+import 'package:app_player/app_player.dart';
 import 'package:app_ui/app_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -20,12 +22,13 @@ import 'attachment_texts.dart';
 import 'handing_out.dart';
 import 'moving_picture.dart';
 import 'picture_store.dart';
+import 'sound_views.dart';
+import 'viewer_video.dart';
 
 /// Whether a message has something that can be shown large.
 bool isVisual(Message message) => switch (message.content) {
-  AttachmentContent(kind: AttachmentKind.picture) => true,
-  AttachmentContent(kind: AttachmentKind.video, :final hasPreview) =>
-    hasPreview,
+  AttachmentContent(:final kind) =>
+    kind == AttachmentKind.picture || kind == AttachmentKind.video,
   _ => false,
 };
 
@@ -57,6 +60,9 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
   /// Kept for the way back, if the message goes meanwhile.
   Message? _last;
   bool _isPlaying = true;
+
+  /// The one that is shown, if it is a film that was begun.
+  ViewerVideo? _video;
   WayOut? _running;
   String? _said;
   Timer? _saying;
@@ -68,15 +74,39 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
   void initState() {
     super.initState();
     _lift(_key);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _load();
+      // Whoever opens a film wants to see it. One that comes while turning the
+      // pages waits for a press.
+      final message = mounted
+          ? ref.read(timelineProvider(widget.chatId)).find(_key)
+          : null;
+      if (message != null && _isVideo(message)) _toggleVideo();
+    });
   }
 
   @override
   void dispose() {
     _saying?.cancel();
+    _video?.dispose();
     final places = _places;
     scheduleMicrotask(() => places.lifted = null);
     super.dispose();
+  }
+
+  static bool _isVideo(Message message) => switch (message.content) {
+    AttachmentContent(kind: AttachmentKind.video) => true,
+    _ => false,
+  };
+
+  void _toggleVideo() {
+    final watch = _watch(AttachmentPart.full);
+    final video = _video ??= ViewerVideo(
+      _key,
+      app: ref.read(playerProvider),
+      load: watch.load,
+    )..addListener(() => setState(() {}));
+    unawaited(video.toggle());
   }
 
   void _lift(String key) {
@@ -121,7 +151,9 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
   );
 
   void _onMove(String key) {
+    _video?.dispose();
     setState(() {
+      _video = null;
       _key = key;
       _isPlaying = true;
       _look = _nothingYet;
@@ -197,6 +229,18 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
         part: part,
       )),
     );
+    // Its own file, which nobody loads before it is played.
+    final full = isVideo
+        ? ref.watch(
+            attachmentStatusProvider((
+              chatId: widget.chatId,
+              messageKey: message.key,
+              part: AttachmentPart.full,
+            )),
+          )
+        : null;
+    final video = _video;
+    final player = video?.player;
     final older = at > 0 ? all[at - 1] : null;
     final newer = at >= 0 && at < all.length - 1 ? all[at + 1] : null;
     final system = ref.watch(systemFilesProvider);
@@ -215,13 +259,17 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
     AppViewerPicture picture(Message m, {bool isCurrent = false}) =>
         AppViewerPicture(
           id: m.key,
-          pixels: claimedSize(m.content as AttachmentContent),
+          pixels: isCurrent && (player?.hasPicture ?? false)
+              // What the sender says about it counts only until then.
+              ? player!.size
+              : claimedSize(m.content as AttachmentContent),
           builder: (context) => _LargePicture(
             key: ValueKey(m.key),
             chatId: widget.chatId,
             message: m,
             isCurrent: isCurrent,
             isPlaying: _isPlaying,
+            player: isCurrent ? player : null,
             onLook: (look) {
               if (m.key == _key) setState(() => _look = look);
             },
@@ -268,7 +316,9 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
               )
             : null,
         caption: content.caption,
-        status: _status(texts, message, content, status, part),
+        status: isVideo
+            ? _videoStatus(texts, message, full)
+            : _status(texts, message, content, status, part),
         notice: switch (_said) {
           final said? => AppToast(
             text: said,
@@ -280,7 +330,21 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
         closeLabel: texts.close,
         olderLabel: texts.viewerPrevious,
         newerLabel: texts.viewerNext,
-        onSpace: isMoving ? togglePlay : null,
+        onSpace: isVideo
+            ? _toggleVideo
+            : isMoving
+            ? togglePlay
+            : null,
+        keys: {
+          // The other pictures are at the page keys then.
+          if (video != null && video.isOpen) ...{
+            LogicalKeyboardKey.arrowLeft: () => video.stepBy(-1),
+            LogicalKeyboardKey.arrowRight: () => video.stepBy(1),
+            LogicalKeyboardKey.keyM: video.toggleSound,
+          },
+        },
+        hidesControls: video?.isPlaying ?? false,
+        track: video != null && video.isOpen ? _track(texts, video) : null,
         actions: [
           if (isMoving)
             AppViewerAction(
@@ -321,6 +385,83 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
     );
   }
 
+  Widget _track(AppLocalizations texts, ViewerVideo video) {
+    final player = video.player!;
+    final length = player.duration;
+    return ValueListenableBuilder(
+      valueListenable: player.position,
+      builder: (context, at, _) => AppPlayerBar(
+        value: shareAt(at, length),
+        time: texts.length(at),
+        length: length == null ? '' : texts.length(length),
+        texts: texts.place(at, length),
+        isPlaying: player.isPlaying,
+        playLabel: player.isPlaying ? texts.playPause : texts.playPlay,
+        onPlay: _toggleVideo,
+        onSeek: length == null ? null : video.seek,
+        onStep: video.stepBy,
+        isMuted: player.isMuted,
+        soundLabel: player.isMuted ? texts.playSoundOn : texts.playSoundOff,
+        onSound: video.toggleSound,
+      ),
+    );
+  }
+
+  /// In the middle of a film: the way to begin, how far it is, or why it
+  /// cannot be seen.
+  Widget? _videoStatus(
+    AppLocalizations texts,
+    Message message,
+    AttachmentStatus? file,
+  ) {
+    final video = _video;
+    final system = ref.read(systemFilesProvider);
+    if (video?.problem case final problem?) {
+      final leaves =
+          worksElsewhere(problem) || problem == PlayerProblem.damaged;
+      return _Card(
+        child: AppPictureProblem(
+          icon: AppIcons.video,
+          text: texts.playProblem(problem, system),
+          action: leaves ? texts.keeping(system) : texts.tryAgain,
+          onPressed: leaves
+              ? () => unawaited(_handOut(message, keepingOn(system)))
+              : _toggleVideo,
+        ),
+      );
+    }
+    if (video != null && video.isLoading) {
+      return AppPictureButton(
+        icon: AppIcons.close,
+        label: texts.attachmentStop,
+        isRunning: true,
+        progress: shareOf(file?.progress),
+        onPressed: _watch(AttachmentPart.full).cancel,
+      );
+    }
+    final player = video?.player;
+    if (player != null && !player.hasEnded) {
+      // Paused, the way on is below. Nothing lies on the picture.
+      return player.phase == PlayerPhase.opening || player.isBuffering
+          ? const AppLateSpinner()
+          : null;
+    }
+    if (file?.problem case final problem? when file?.progress == null) {
+      return _Card(
+        child: AppPictureProblem(
+          text: texts.loadProblem(problem),
+          action: canTryAgain(problem) ? texts.tryAgain : null,
+          onPressed: _toggleVideo,
+        ),
+      );
+    }
+    return AppPictureButton(
+      icon: AppIcons.play,
+      label: texts.playPlay,
+      onPressed: _toggleVideo,
+    );
+  }
+
   Widget? _status(
     AppLocalizations texts,
     Message message,
@@ -328,19 +469,6 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
     AttachmentStatus? status,
     AttachmentPart part,
   ) {
-    if (content.kind == AttachmentKind.video) {
-      final system = ref.read(systemFilesProvider);
-      return _Card(
-        child: AppPictureProblem(
-          icon: AppIcons.video,
-          text: texts.viewerVideo,
-          action: system.canOpen ? texts.exportOpenWith : texts.exportShare,
-          onPressed: () => unawaited(
-            _handOut(message, system.canOpen ? WayOut.open : WayOut.share),
-          ),
-        ),
-      );
-    }
     if (status?.problem case final problem?
         when status?.progress == null && !_look.isSeen) {
       return _Card(
@@ -458,6 +586,7 @@ class _LargePicture extends ConsumerStatefulWidget {
     required this.message,
     required this.isCurrent,
     required this.isPlaying,
+    required this.player,
     required this.onLook,
   });
 
@@ -465,6 +594,9 @@ class _LargePicture extends ConsumerStatefulWidget {
   final Message message;
   final bool isCurrent;
   final bool isPlaying;
+
+  /// Of a film that was begun.
+  final MediaPlayer? player;
 
   /// Called whenever it changes, for the current one.
   final ValueChanged<_Look> onLook;
@@ -591,6 +723,9 @@ class _LargePictureState extends ConsumerState<_LargePicture> {
           ? 4096
           : math.min(pixels.longestSide.ceil(), _longest);
       _open(full, AttachmentPart.full, math.max(1, longest));
+    }
+    if (widget.player case final player? when player.hasPicture) {
+      return Center(child: MediaPicture(player));
     }
     final large = _large;
     Widget draw(ui.Image? image) => AppPicture(

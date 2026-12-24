@@ -14,7 +14,7 @@
   "actionReact": "React",
   "actionReply": "Reply",
   "actionEditLastMessage": "Edit your last message",
-  "actionPlayVoiceMessage": "Play voice message",
+  "actionPlayVoiceMessage": "Play or pause a voice message",
   "actionOpenLastMail": "Open the latest mail",
   "actionOpenAppearance": "Appearance",
   "actionToggleBrightness": "Light or dark",
@@ -1204,7 +1204,6 @@
   "viewerNext": "Newer picture",
   "viewerPlay": "Play",
   "viewerPause": "Pause",
-  "viewerVideo": "Videos cannot be played here yet.",
   "viewerOnlySmall": "Only the small version is here.",
   "exportSaveAs": "Save as …",
   "exportShare": "Share",
@@ -1423,5 +1422,103 @@
         "type": "int"
       }
     }
-  }
+  },
+  "actionRecordVoiceMessage": "Record a voice message",
+  "actionPlaybackSpeed": "Change the playing speed",
+  "actionShowPlaying": "Go to what is playing",
+  "actionStopPlaying": "Stop playing",
+  "playPlay": "Play",
+  "playPause": "Pause",
+  "playPosition": "Position",
+  "playSeconds": "{count, plural, =1{1 second} other{{count} seconds}}",
+  "@playSeconds": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "playMinutes": "{count, plural, =1{1 minute} other{{count} minutes}}",
+  "@playMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "playHours": "{count, plural, =1{1 hour} other{{count} hours}}",
+  "@playHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "playPlace": "{place} of {length}",
+  "@playPlace": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      },
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "playSpeed": "{speed}x",
+  "@playSpeed": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "playSpeedLabel": "Speed: {speed} times",
+  "@playSpeedLabel": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "playUnheard": "not heard yet",
+  "playShow": "Go to the message",
+  "playUnsupported": "This device cannot play this format. You can save the file and open it elsewhere.",
+  "playUnsupportedShare": "This device cannot play this format. You can share the file and open it elsewhere.",
+  "playNotAvailable": "{appName} cannot play anything on this system yet. You can save the file and open it elsewhere.",
+  "@playNotAvailable": {
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
+  "playDamaged": "The file is damaged and cannot be played.",
+  "playGaveUp": "Playing has stopped. Try again.",
+  "playSoundOff": "Sound off",
+  "playSoundOn": "Sound on",
+  "voiceRecording": "Recording a voice message",
+  "voiceStarting": "Waiting for the microphone",
+  "voicePaused": "Recording paused",
+  "voiceUnsent": "Voice message, not sent yet",
+  "voiceGoOn": "Go on recording",
+  "voicePause": "Pause recording",
+  "voiceDiscard": "Discard the voice message",
+  "voiceSend": "Send the voice message",
+  "voiceSlide": "Slide to discard",
+  "voiceDiscarded": "Voice message discarded",
+  "voiceLeft": "The recording ends in {time}. You can send it then and begin a new one.",
+  "@voiceLeft": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "voiceFull": "Longer than this is not possible. You can send it and begin a new one.",
+  "voiceCut": "The microphone is gone. What was recorded is still here.",
+  "voiceNotAllowed": "The microphone is not allowed. You can change that in the settings of the system.",
+  "voiceNoMicrophone": "No microphone can be used now.",
+  "voiceFailed": "The recording could not be written.",
+  "voiceNotSent": "The voice message could not be sent. It is still here."
 }

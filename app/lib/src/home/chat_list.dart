@@ -11,6 +11,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
 import '../chats/session_providers.dart';
 import '../identity/identity_note.dart';
+import '../media/sound_views.dart';
 import '../notices/notices_dialog.dart';
 import '../people/requests.dart';
 import '../search/search_controller.dart';
@@ -216,6 +217,8 @@ class _ChatListState extends ConsumerState<ChatList> {
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
                 child: search,
               ),
+            if (!isNarrow)
+              const PlayingBar(padding: EdgeInsets.fromLTRB(12, 0, 12, 10)),
             const _ConnectionNote(),
             if (!isSearching) const IdentityNote(),
             if (!isSearching) const NoticesNote(),
@@ -257,6 +260,9 @@ class _ChatListState extends ConsumerState<ChatList> {
                 ],
               ),
             ),
+            // An open chat lies above this and has its own.
+            if (isNarrow && ref.watch(openChatProvider) == null)
+              const PlayingBar(padding: EdgeInsets.fromLTRB(14, 8, 14, 0)),
             if (isNarrow)
               // Near the thumb.
               Padding(

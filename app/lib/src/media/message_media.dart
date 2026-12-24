@@ -11,6 +11,7 @@ import '../chats/timeline_rows.dart';
 import 'attachment_picture.dart';
 import 'attachment_status.dart';
 import 'attachment_texts.dart';
+import 'sound_views.dart';
 
 /// What stands in the bubble of a message with a file, or of an album. Null for
 /// every other message.
@@ -69,6 +70,22 @@ AppBubbleMedia? mediaOf(
     _ => false,
   };
   if (!isSeen) {
+    if (content.kind == AttachmentKind.voice) {
+      return AppBubbleMedia(
+        speaks: true,
+        width: (widest) => math.min(widest, 320),
+        builder: (context, width) =>
+            VoiceView(chatId: chatId, message: message, presses: presses),
+      );
+    }
+    if (content.kind == AttachmentKind.sound) {
+      return AppBubbleMedia(
+        speaks: true,
+        width: (widest) => math.min(widest, 300),
+        builder: (context, width) =>
+            SoundView(chatId: chatId, message: message, presses: presses),
+      );
+    }
     return AppBubbleMedia(
       width: (widest) => math.min(widest, 300),
       builder: (context, width) =>
@@ -96,11 +113,23 @@ class FileRowView extends ConsumerWidget {
     required this.chatId,
     required this.message,
     required this.presses,
+    this.play,
+    this.track,
+    this.problem,
+    this.action,
   });
 
   final String chatId;
   final Message message;
   final AttachmentPresses presses;
+
+  /// See [AppFileRow], for what can be played.
+  final AppPlayButton? play;
+  final Widget? track;
+
+  /// Why it could not be played, and what works instead.
+  final String? problem;
+  final AppFileAction? action;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -135,12 +164,15 @@ class FileRowView extends ConsumerWidget {
               : texts.attachmentLoadingShare((share * 100).floor()),
           warning: problem != null
               ? texts.loadProblem(problem)
-              : content.cameUnencrypted
-              ? texts.attachmentUnencrypted
-              : null,
+              : this.problem ??
+                    (content.cameUnencrypted
+                        ? texts.attachmentUnencrypted
+                        : null),
           onAccent: message.isMine,
           isRunning: progress != null,
           progress: share,
+          play: play,
+          track: track,
           action: failed && status?.problem == AttachmentProblem.tooLarge
               ? null
               : failed
@@ -149,7 +181,7 @@ class FileRowView extends ConsumerWidget {
                   texts.retry,
                   () => presses.onRetry(message),
                 )
-              : progress != null
+              : progress != null && !(play?.isLoading ?? false)
               ? AppFileAction(
                   AppIcons.close,
                   isOnWay ? texts.takeBack : texts.attachmentStop,
@@ -159,7 +191,7 @@ class FileRowView extends ConsumerWidget {
                             .read(attachmentStatusProvider(place).notifier)
                             .cancel(),
                 )
-              : null,
+              : action,
         ),
       ),
     );

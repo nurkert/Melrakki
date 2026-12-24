@@ -13,7 +13,7 @@ SOURCE = ROOT / "docs/design/icons.json"
 TARGET = ROOT / "packages/app_ui/lib/src/icons/icons.g.dart"
 # Short names of the draft that would not be clear in code.
 NAMES = {"find": "search", "x": "close", "all": "replyAll", "fwd": "forward", "arch": "archive", "mode": "moon",
-         "news": "newspaper", "down": "chevronDown", "up": "send", "rule": "rules", "eyeoff": "eyeOff", "belloff": "bellOff", "shieldopen": "shieldOpen", "next": "chevron", "finger": "fingerprint", "E-Mail": "mail"}
+         "news": "newspaper", "down": "chevronDown", "up": "send", "rule": "rules", "eyeoff": "eyeOff", "belloff": "bellOff", "soundoff": "soundOff", "shieldopen": "shieldOpen", "next": "chevron", "finger": "fingerprint", "E-Mail": "mail"}
 COUNT = {"M": 2, "L": 2, "H": 1, "V": 1, "C": 6, "S": 4, "A": 7, "Z": 0}
 
 

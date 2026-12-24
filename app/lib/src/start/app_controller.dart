@@ -13,6 +13,7 @@ import '../chats/session_providers.dart';
 import '../commands/shortcuts.dart';
 import '../media/chosen_files.dart';
 import '../media/file_drops.dart';
+import '../media/recording.dart';
 import '../media/system_files.dart';
 import '../notices/notice_center.dart';
 import '../notices/system_notices.dart';
@@ -439,18 +440,30 @@ final class _Content {
   final LocalStore _store;
   final AppPlayer _player;
   late final StreamSubscription<void> _states;
+  bool _isOver = false;
+  Future<void> _finishing = Future.value();
 
   /// Without a parent: nothing in it can be kept by the rest of the app.
   final ProviderContainer container;
 
   /// At once: nothing is shown or heard any more.
   void end() {
+    if (_isOver) return;
+    _isOver = true;
+    // The microphone is off at once, and what was said is not lost.
+    if (container.exists(recordingProvider)) {
+      _finishing = container.read(recordingProvider.notifier).finish();
+    }
     unawaited(_player.closeAll());
     container.dispose();
   }
 
   Future<void> close() async {
     end();
+    // A microphone that hangs does not hold back the lock.
+    await _finishing
+        .then((_) {}, onError: (_) {})
+        .timeout(const Duration(seconds: 1), onTimeout: () {});
     // What is typed is safe before anything can take long.
     await _store.flush();
     // A message that is being stored ends here, and then its draft can go.

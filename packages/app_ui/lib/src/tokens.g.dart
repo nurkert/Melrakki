@@ -407,6 +407,7 @@ abstract final class AppDurations {
   static const hint = Duration(milliseconds: 500);
   static const spin = Duration(milliseconds: 900);
   static const glow = Duration(milliseconds: 1600);
+  static const linger = Duration(milliseconds: 2600);
   static const undo = Duration(milliseconds: 5000);
   static const typing = Duration(milliseconds: 80);
   static const wait = Duration(milliseconds: 8000);
