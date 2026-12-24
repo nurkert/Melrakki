@@ -73,9 +73,9 @@ The product name may have to change, for example after a trademark objection. So
 ### Stored data
 
 - Melrakki and the Matrix SDK use separate database files in the same vault, each with its own schema version.
-- Every Melrakki record has a random stable ID, account ID, version, change time, device and deletion marker from the first schema. Tables for mail locations and queued mail changes are part of the first schema draft.
+- Every Melrakki record that is or may be shared between devices has a random stable ID, account ID, version, change time, device and deletion marker from the first schema. Left out are tables that can be made again from the messages or belong to one device for good: transcripts, the note of which thread a message is in, and the columns of the lanes. Tables for mail locations and queued mail changes are part of the first schema draft.
 - All queries, searches, rules, notices and consents go through an account scope enforced in `app_vault`. Tests with two accounts check that nothing crosses. Version 1 shows one Matrix account and any number of mail accounts; the schema allows more.
-- Migrations are numbered, forward only and transactional. An encrypted copy is kept until the first successful start. A build that meets a newer schema refuses to open it and changes nothing.
+- Migrations are numbered, forward only and transactional. The number is given when a branch is merged, so that two branches never use the same one. An encrypted copy is kept until the first successful start. A build that meets a newer schema refuses to open it and changes nothing.
 - CI migrates an encrypted sample database from every released version. The search index may be rebuilt; drafts, rules, people and keys may not be lost.
 
 ### Languages
