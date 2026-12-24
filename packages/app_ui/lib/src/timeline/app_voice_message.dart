@@ -366,10 +366,14 @@ class AppVoiceMessage extends StatelessWidget {
                   ExcludeSemantics(
                     child: Row(
                       children: [
-                        Text(
-                          time,
-                          style: countingStyle(
-                            theme.text(AppTextSizes.caption, color: muted),
+                        Flexible(
+                          child: Text(
+                            time,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: countingStyle(
+                              theme.text(AppTextSizes.caption, color: muted),
+                            ),
                           ),
                         ),
                         AnimatedOpacity(
