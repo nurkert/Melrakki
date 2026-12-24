@@ -79,7 +79,9 @@ def main():
             "Comment=Chats and email in one place", "Comment[de]=Chats und E-Mail an einem Ort",
             f"Exec={package}", f"Icon={app_id}", "Terminal=false",
             "Categories=Network;InstantMessaging;Email;", "Keywords=Matrix;Chat;Mail;",
-            f"StartupWMClass={app_id}", "StartupNotify=true", ""]))
+            f"StartupWMClass={app_id}", "StartupNotify=true",
+            # Lists the app in the notification settings of GNOME before its first notice.
+            "X-GNOME-UsesNotifications=true", ""]))
         icons = ROOT / "app/linux/icons"
         hicolor = tree / "usr/share/icons/hicolor"
         for size in (48, 128, 256, 512):
