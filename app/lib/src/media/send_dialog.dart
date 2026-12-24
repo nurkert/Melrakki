@@ -180,6 +180,8 @@ class _SendDialogState extends ConsumerState<SendDialog> {
         rethrow;
       }
     }
+    // Said here if it is gone, and not somewhere on its way out.
+    await file.read(0, 1);
     return NewAttachment(
       kind: file.kind == AttachmentKind.picture
           ? AttachmentKind.file

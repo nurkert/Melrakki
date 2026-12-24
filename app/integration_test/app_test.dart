@@ -23,6 +23,7 @@ import 'package:app_matrix/testing.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:app_vault/testing.dart' show testKey;
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -189,7 +190,6 @@ void main() {
       drawing.path,
     ]);
     await app.waitFor(find.byType(SendDialog));
-    drawing.deleteSync();
     await tester.enterText(
       find.descendant(
         of: find.byType(SendDialog),
@@ -199,9 +199,11 @@ void main() {
     );
     await app.press('Send');
     await app.waitFor(find.byType(SendDialog), isGone: true);
+    // What waits to be sent is in the vault, and needs the file no longer.
+    drawing.deleteSync();
     await app.waitFor(find.text('$marker caption'));
     await app.waitFor(find.text('Waiting to be sent'), isGone: true);
-    await app.waitFor(find.textContaining('Sending, '), isGone: true);
+    await app.waitFor(find.textContaining('Being sent, '), isGone: true);
     expect(find.textContaining('Not sent'), findsNothing);
     final got = await app.waitForFile(() => ben.loadFile('$marker.png'));
     expect(got.sublist(1, 4), 'PNG'.codeUnits);
@@ -262,7 +264,7 @@ void main() {
     expect(find.byType(AppRequest), findsNothing);
     // Back to the other chat, which is below it.
     await app.step(LogicalKeyboardKey.arrowDown);
-    await app.waitFor(find.text('$marker one'));
+    await app.waitFor(find.text('$marker.txt'));
 
     // Both compare who they are.
     await app.tap(find.byType(AppTitlePill));
@@ -287,18 +289,24 @@ void main() {
     _expectNothingReadable([...names, ...keys, passphrase]);
 
     await app.unlock();
-    await app.waitFor(find.text('$marker one'));
-    await app.waitFor(find.text('$marker two'));
+    await app.waitFor(find.text('$marker.txt'));
+    await app.scrollTo(find.text('$marker two'), -60);
+    await app.scrollTo(find.text('$marker one'), -60);
     expect(find.text('$marker draft'), findsOneWidget);
     // Also while it is open.
     _expectNothingReadable([...names, ...keys, passphrase]);
 
+    await app.scrollTo(find.text('$marker.txt'), 60);
+
     // From the group, which is above or below it, to a message in this chat.
     await app.step(LogicalKeyboardKey.arrowUp);
-    if (find.text('$marker one').evaluate().isNotEmpty) {
+    final isHere = find.byWidgetPredicate(
+      (w) => w is AppFileRow && w.name == '$marker.txt',
+    );
+    if (isHere.evaluate().isNotEmpty) {
       await app.step(LogicalKeyboardKey.arrowDown);
     }
-    await app.waitFor(find.text('$marker one'), isGone: true);
+    await app.waitFor(isHere, isGone: true);
     await app.shortcut(LogicalKeyboardKey.keyF, shift: true);
     await app.type(find.byType(AppSearchField), '$marker tw');
     await app.tap(find.byType(AppSearchHit));
@@ -351,8 +359,9 @@ void main() {
     await app.press('Unlock');
     await app.waitFor(find.text('That passphrase is not right.'));
     await app.unlock();
-    await app.waitFor(find.text('$marker one'));
-    await app.waitFor(find.text('$marker two'));
+    await app.waitFor(find.text('$marker.txt'));
+    await app.scrollTo(find.text('$marker two'), -60);
+    await app.scrollTo(find.text('$marker one'), -60);
     expect(find.text('$marker draft'), findsOneWidget);
     final timeline = await app.openChat();
     for (final (name, words) in [('', 'there'), (' back', 'back')]) {
@@ -520,6 +529,16 @@ final class _App {
     }
     fail('the message with the file did not come');
   }
+
+  /// Turns the wheel until a message of the open chat is there.
+  Future<void> scrollTo(Finder message, double by) => waitForValue(() {
+    if (message.evaluate().isNotEmpty) return true;
+    final center = tester.getCenter(find.byType(AppTimelineView));
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(position: center, scrollDelta: Offset(0, by)),
+    );
+    return null;
+  });
 
   Future<void> waitFor(Finder finder, {bool isGone = false}) =>
       waitForValue(() => finder.evaluate().isEmpty == isGone ? true : null);

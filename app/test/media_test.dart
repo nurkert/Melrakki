@@ -2,6 +2,8 @@
 //
 // What can be done with pictures and files, and what is said about them.
 
+import 'dart:io';
+
 import 'package:app/src/media/attachment_dialog.dart';
 import 'package:app/src/media/attachment_picture.dart';
 import 'package:app/src/media/chosen_files.dart';
@@ -584,6 +586,23 @@ void main() {
         held: LogicalKeyboardKey.controlLeft,
       );
       expect(find.text('some words'), findsOneWidget);
+    });
+
+    test('says so if a file is gone before it is sent', (tester) async {
+      final app = await open(tester, one);
+      final folder = Directory.systemTemp.createTempSync('app-');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final file = File('${folder.path}/plan.pdf')..writeAsBytesSync([1, 2]);
+      final plan = (await tester.runAsync(() => ChosenFile.at(file.path)))!;
+      app.files.chosen = (files: [plan], unreadable: 0);
+      await attach(app);
+      file.deleteSync();
+      await app.press('Send');
+      await decode(app);
+      expect(find.byType(SendDialog), findsOneWidget);
+      expect(find.textContaining('could not be read any more'), findsOneWidget);
+      expect(find.textContaining('That did not work'), findsNothing);
+      expect(chat.files.sent, isEmpty);
     });
 
     testWidgets('comes back after a phone has covered the app', (tester) async {
