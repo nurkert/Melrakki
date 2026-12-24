@@ -46,7 +46,7 @@ void main() {
     folder.createSync(recursive: true);
   });
 
-  testWidgets('first run', skip: isSecondRun, (tester) async {
+  _testApp('first run', skip: isSecondRun, (tester) async {
     final names = [
       for (final n in ['anna', 'ben']) await _register(n),
     ];
@@ -230,7 +230,7 @@ void main() {
     note.writeAsStringSync('done');
   });
 
-  testWidgets('second run', skip: !isSecondRun, (tester) async {
+  _testApp('second run', skip: !isSecondRun, (tester) async {
     final app = _App(tester);
     await app.start();
     expect(app.phase, isA<Locked>());
@@ -266,6 +266,13 @@ void main() {
     folder.deleteSync(recursive: true);
   });
 }
+
+/// Without a tree for screen readers from the start, as in the app itself.
+/// [testWidgets] keeps one by default. Somebody who switches it on later then
+/// gets from Flutter only what changes from there, and the desktop never shows
+/// it or crashes.
+void _testApp(String name, WidgetTesterCallback run, {required bool skip}) =>
+    testWidgets(name, run, skip: skip, semanticsEnabled: false);
 
 final _primary = Platform.isMacOS
     ? LogicalKeyboardKey.metaLeft

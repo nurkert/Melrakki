@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Watches the app of tool/test_real_app.sh as VoiceOver would, while the test
-// runs. Every text field needs a name, of its own or of a group around it, and
-// the names in the arguments must all have been seen before a file appears that
-// says the test is over:
+// Watches the app of tool/test_real_app.sh as VoiceOver would, from its start
+// to its end, also while it locks and dialogs open. Every text field needs a
+// name, of its own or of a group around it, and the names in the arguments must
+// all have been seen before a file appears that says the test is over:
 //   check_accessibility <folder of the app> <file> <name>...
-//
-// It stops once it has seen them all: Flutter 3.50.2 crashes if somebody reads
-// the tree while the test takes it down (FlutterPlatformNodeDelegate::ChildAtIndex).
 //
 // Widget tests cannot find this: the framework names the fields, and the part
 // of Flutter for macOS drops it.
@@ -55,7 +52,7 @@ func running() -> [pid_t] {
 }
 
 var unnamed = 0
-while !missing.isEmpty, !FileManager.default.fileExists(atPath: over) {
+while !FileManager.default.fileExists(atPath: over) {
   var names: [String?] = []
   for pid in running() {
     let app = AXUIElementCreateApplication(pid)
