@@ -45,6 +45,7 @@ class MessageView extends StatelessWidget {
     required this.canReact,
     required this.arriving,
     this.found,
+    this.isCurrentHit = false,
     required this.actions,
   });
 
@@ -73,6 +74,9 @@ class MessageView extends StatelessWidget {
 
   /// What somebody searches for in this chat now.
   final SearchQuery? found;
+
+  /// The hit that the search is at.
+  final bool isCurrentHit;
   final MessageActions actions;
 
   /// More would hide the conversation behind them.
@@ -180,6 +184,7 @@ class MessageView extends StatelessWidget {
             isLast: isLast,
             isPending: isSending || isGoing,
             isFocused: AppTimelineView.isFocused(context),
+            isCurrentHit: isCurrentHit,
             quote: quoted == null
                 ? null
                 : AppQuote(

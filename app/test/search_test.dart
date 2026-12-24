@@ -197,6 +197,71 @@ void main() {
       expect(find.textContaining('does not work right now'), findsOneWidget);
     });
 
+    testApp('says when new messages are missing', (tester) async {
+      final app = await _open(tester, _sample().account);
+      app.account.search.status = const SearchStatus(SearchReadiness.behind);
+      await tester.enterText(_listField, 'nowhere');
+      await app.settle();
+      expect(find.textContaining('New messages are missing'), findsOneWidget);
+    });
+
+    testApp('looks behind pages without a hit before it says "nothing"', (
+      tester,
+    ) async {
+      final app = await _open(tester, _sample().account);
+      app.account.search.emptyPages = 3;
+      await tester.enterText(_listField, 'zebra number');
+      await app.settle();
+      expect(find.byType(AppSearchHit), findsNWidgets(3));
+      expect(find.text('Nothing on this device matches.'), findsNothing);
+      await tester.enterText(_listField, 'nowhere');
+      await app.settle();
+      expect(find.text('Nothing on this device matches.'), findsOneWidget);
+    });
+
+    testApp('one letter: says that messages need two', (tester) async {
+      final app = await _open(tester, _sample().account);
+      await tester.enterText(_listField, 'q');
+      await app.settle();
+      expect(find.text('Nothing on this device matches.'), findsNothing);
+      expect(
+        find.text('Messages are searched from two letters on.'),
+        findsOneWidget,
+      );
+    });
+
+    testApp('whoever types at a result goes on in the field', (tester) async {
+      final app = await _open(tester, _sample().account);
+      await tester.enterText(_listField, 'zebr');
+      await app.settle();
+      await _keys(app, LogicalKeyboardKey.arrowDown);
+      expect(_hasFocus(tester, _listField), isFalse);
+      await _keys(app, LogicalKeyboardKey.keyA);
+      final field = tester.widget<EditableText>(_listField).controller;
+      expect(field.text, 'zebra');
+      expect(field.selection, const TextSelection.collapsed(offset: 5));
+      expect(_hasFocus(tester, _listField), isTrue);
+      await _keys(app, LogicalKeyboardKey.arrowDown);
+      await _keys(app, LogicalKeyboardKey.backspace);
+      expect(field.text, 'zebr');
+      expect(_hasFocus(tester, _listField), isTrue);
+      // A shortcut is no text.
+      await _keys(app, LogicalKeyboardKey.arrowDown);
+      await _keys(app, LogicalKeyboardKey.keyX, [LogicalKeyboardKey.altLeft]);
+      expect(field.text, 'zebr');
+    });
+
+    testApp('its keys again take the text for the next one', (tester) async {
+      final app = await _open(tester, _sample().account);
+      await tester.enterText(_listField, 'zebra');
+      await app.settle();
+      await _keys(app, LogicalKeyboardKey.keyF, [_control, _shift]);
+      expect(
+        tester.widget<EditableText>(_listField).controller.selection,
+        const TextSelection(baseOffset: 0, extentOffset: 5),
+      );
+    });
+
     testApp('a deleted message is gone at once, and back after undo', (
       tester,
     ) async {
@@ -289,6 +354,101 @@ void main() {
       expect(bar(tester).count, '3 of 3');
     });
 
+    testApp('one ring stays around the hit it is at', (tester) async {
+      final sample = _sample();
+      final short = [for (var i = 0; i < 4; i++) message('a zebra $i')];
+      sample.account.timelines['a'] = FakeTimeline(short);
+      sample.account.search.hits = [
+        for (final (i, m) in short.indexed)
+          hit('a zebra $i', chatId: 'a', messageId: m.id),
+      ];
+      final app = await openBar(tester, sample.account);
+      List<String> ringed() => [
+        for (final bubble in tester.widgetList<AppBubble>(
+          find.byType(AppBubble),
+        ))
+          if (bubble.isCurrentHit) bubble.text,
+      ];
+      await tester.pump(const Duration(seconds: 3));
+      expect(ringed(), ['a zebra 0']);
+      await _keys(app, LogicalKeyboardKey.enter);
+      await tester.pump(const Duration(seconds: 3));
+      expect(ringed(), ['a zebra 1']);
+      await _keys(app, LogicalKeyboardKey.escape);
+      expect(ringed(), isEmpty);
+    });
+
+    testApp('says that older messages are still being prepared', (
+      tester,
+    ) async {
+      final sample = _sample();
+      final search = sample.account.search;
+      final hits = search.hits;
+      search
+        ..hits = []
+        ..status = const SearchStatus(
+          SearchReadiness.preparing,
+          waiting: 90000,
+        );
+      final app = await openBar(tester, sample.account);
+      expect(bar(tester).count, 'No hits');
+      expect(find.text('Searched from the beginning.'), findsNothing);
+      expect(find.textContaining('still being prepared'), findsOneWidget);
+      // It looks again by itself.
+      search
+        ..hits = hits
+        ..status = const SearchStatus(SearchReadiness.ready);
+      await app.settle();
+      expect(bar(tester).count, '1 of 3');
+      expect(find.textContaining('still being prepared'), findsNothing);
+    });
+
+    testApp('Esc closes it from its buttons and from the composer', (
+      tester,
+    ) async {
+      final app = await openBar(tester, _sample().account);
+      await _keys(app, LogicalKeyboardKey.tab);
+      expect(_hasFocus(tester, _findField), isFalse);
+      await _keys(app, LogicalKeyboardKey.escape);
+      expect(find.byType(AppFindBar), findsNothing);
+      expect(_hasFocus(tester, _composer), isTrue);
+
+      await _keys(app, LogicalKeyboardKey.keyF, [_control]);
+      await app.tap(_composer);
+      expect(_hasFocus(tester, _composer), isTrue);
+      await _keys(app, LogicalKeyboardKey.escape);
+      expect(find.byType(AppFindBar), findsNothing);
+      expect(find.byType(AppComposer), findsOneWidget);
+    });
+
+    testApp('its keys again take the text for the next one', (tester) async {
+      final app = await openBar(tester, _sample().account);
+      await _keys(app, LogicalKeyboardKey.keyF, [_control]);
+      expect(
+        tester.widget<EditableText>(_findField).controller.selection,
+        const TextSelection(baseOffset: 0, extentOffset: 5),
+      );
+    });
+
+    for (final size in [phone, desktop]) {
+      testApp('one step back of the system ends only the search, '
+          '${size.width.round()} wide', (tester) async {
+        final app = await _open(tester, _sample().account, size: size);
+        await app.tap(find.text('Ben Brandt').first);
+        await app.tap(find.byType(AppTitlePill));
+        await app.tap(find.text('Search this chat'));
+        expect(_findField, findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await app.settle();
+        expect(_findField, findsNothing);
+        expect(find.byType(AppComposer), findsOneWidget);
+        if (size == desktop) return;
+        await tester.binding.handlePopRoute();
+        await app.settle();
+        expect(find.byType(AppComposer), findsNothing);
+      }, platform: TargetPlatform.android);
+    }
+
     testApp('the oldest hit lies below what the bar says', (tester) async {
       final sample = _sample();
       final short = sample.ben.take(6).toList();
@@ -373,7 +533,8 @@ void main() {
       expect(bar(tester).count, 'No hits');
       expect(
         find.text(
-          'Searched back to March 3, 2026. Something is missing in between. '
+          'Searched back to March 3, 2026. '
+          'Some messages from this time are not on this device. '
           '2 messages cannot be read here.',
         ),
         findsOneWidget,
@@ -433,7 +594,7 @@ void main() {
       final app = await openBar(tester, sample.account);
       expect(find.textContaining('further back'), findsOneWidget);
       expect(timeline.calls, isNot(contains('loadOlder')));
-      await app.press('Go there');
+      await app.press('Go to message');
       await app.settle();
       expect(find.textContaining('zebra long ago'), findsWidgets);
       expect(find.textContaining('further back'), findsNothing);

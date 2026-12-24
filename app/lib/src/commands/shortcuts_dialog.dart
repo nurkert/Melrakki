@@ -59,7 +59,9 @@ class _ShortcutsDialogState extends ConsumerState<ShortcutsDialog> {
     if (!mounted) return;
     _recording = action;
     _shortcuts.isRecording = action != null;
-    _say(null);
+    _say(
+      action == null ? null : _texts.shortcutRecording(_texts.action(action)),
+    );
   }
 
   void _change(Keymap next, String said) {
@@ -138,9 +140,10 @@ class _ShortcutsDialogState extends ConsumerState<ShortcutsDialog> {
   String _refusal(ComboProblem? problem, Set<KeyModifier> held) {
     final texts = _texts;
     final strong = _modifier(KeyModifier.primary);
-    final other = _modifier(
-      isApplePlatform ? KeyModifier.control : KeyModifier.alt,
-    );
+    final other = _texts.modifiers({
+      if (isApplePlatform) KeyModifier.primary,
+      KeyModifier.alt,
+    }, onApple: isApplePlatform).join();
     return switch (problem) {
       null => texts.shortcutUnknown,
       ComboProblem.collidesWithTyping => texts.shortcutTyping(strong, other),
@@ -224,6 +227,8 @@ class _ShortcutsDialogState extends ConsumerState<ShortcutsDialog> {
                       label: texts.shortcutsSearch,
                       clearLabel: texts.searchClear,
                       touch: isTouchPlatform,
+                      // The keyboard of a phone would cover the commands.
+                      autofocus: !isTouchPlatform,
                     ),
                   ],
                 ],
@@ -289,7 +294,9 @@ class _ShortcutsDialogState extends ConsumerState<ShortcutsDialog> {
               onPressed: () => _restore(action),
             ),
           AppKeyRecorder(
-            label: keys.isEmpty
+            label: _recording == action
+                ? '$name, ${texts.shortcutPress}'
+                : keys.isEmpty
                 ? texts.shortcutChangeNone(name)
                 : texts.shortcutChange(name, keys.join(' ')),
             keys: keys,

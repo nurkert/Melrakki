@@ -166,7 +166,8 @@ List<PaletteTarget> paletteEntries(
   return [
     for (final entry in found)
       if (left[entry.kind]-- > 0) entry.target,
-    MessagesTarget(typed),
+    // One letter is too little to look for in messages.
+    if (!SearchQuery(typed).isTooShort) MessagesTarget(typed),
     PeopleTarget(typed),
   ];
 }

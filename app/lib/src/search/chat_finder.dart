@@ -19,6 +19,7 @@ final class FinderView {
     this.hasMore = false,
     this.at = -1,
     this.reach,
+    this.readiness = SearchReadiness.ready,
     this.isWaiting = false,
     this.hasFailed = false,
     this.isFar = false,
@@ -37,6 +38,9 @@ final class FinderView {
 
   /// Null where nobody knows, as in a chat the user is out of.
   final ChatReach? reach;
+
+  /// Until it is [SearchReadiness.ready], there can be more hits.
+  final SearchReadiness readiness;
 
   /// The answer to what is typed now is not here yet.
   final bool isWaiting;
@@ -60,6 +64,7 @@ final class FinderView {
     bool? hasMore,
     int? at,
     ChatReach? Function()? reach,
+    SearchReadiness? readiness,
     bool? isWaiting,
     bool? hasFailed,
     bool? isFar,
@@ -71,6 +76,7 @@ final class FinderView {
     hasMore: hasMore ?? this.hasMore,
     at: at ?? this.at,
     reach: reach == null ? this.reach : reach(),
+    readiness: readiness ?? this.readiness,
     isWaiting: isWaiting ?? this.isWaiting,
     hasFailed: hasFailed ?? this.hasFailed,
     isFar: isFar ?? this.isFar,
@@ -101,7 +107,16 @@ final class ChatFinder extends Notifier<FinderView?> {
 
   @override
   FinderView? build() {
+    final search = ref.watch(accountProvider).search;
+    final updates = search.statuses.listen((next) {
+      final view = state;
+      if (view == null || view.readiness == next.readiness) return;
+      state = view.copyWith(readiness: next.readiness);
+      // More can be found now.
+      if (next.readiness == SearchReadiness.ready) refresh();
+    });
     ref
+      ..onDispose(() => unawaited(updates.cancel()))
       ..watch(userIdProvider)
       ..onDispose(_stop)
       ..listen(openChatProvider, (_, next) {
@@ -119,8 +134,11 @@ final class ChatFinder extends Notifier<FinderView?> {
   void open(String chatId) {
     if (state?.chatId == chatId) return;
     _stop();
-    state = FinderView(chatId: chatId);
+    state = FinderView(chatId: chatId, readiness: _readiness);
   }
+
+  SearchReadiness get _readiness =>
+      ref.read(accountProvider).search.status.readiness;
 
   void close() {
     _stop();
@@ -133,7 +151,7 @@ final class ChatFinder extends Notifier<FinderView?> {
     _stop();
     final isTooShort = SearchQuery(text).isTooShort;
     state = isTooShort
-        ? FinderView(chatId: view.chatId, text: text)
+        ? FinderView(chatId: view.chatId, text: text, readiness: _readiness)
         // The old hits stay until the new ones are here.
         : view.copyWith(text: text, isWaiting: true, isLoading: false);
     if (isTooShort) return;
@@ -201,6 +219,7 @@ final class ChatFinder extends Notifier<FinderView?> {
       hasMore: hits?.hasMore ?? false,
       at: at,
       reach: () => reach,
+      readiness: search.status.readiness,
       isWaiting: false,
       hasFailed:
           hits == null ||

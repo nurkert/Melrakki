@@ -32,6 +32,16 @@ Future<PaletteTarget?> showPalette(BuildContext context) {
   );
 }
 
+/// Longer texts are shown with their beginning and their end.
+const _longest = 60;
+
+/// What somebody typed or pasted, short enough for one row.
+String _short(String text) {
+  final all = text.replaceAll(RegExp(r'\s+'), ' ').characters;
+  if (all.length <= _longest) return all.string;
+  return '${all.take(_longest * 2 ~/ 3)}…${all.takeLast(_longest ~/ 3 - 1)}';
+}
+
 class _Palette extends ConsumerWidget {
   const _Palette({required this.possible});
 
@@ -63,6 +73,8 @@ class _Palette extends ConsumerWidget {
     ];
     final quiet = AppTheme.of(context).colors.textMuted;
     Widget symbol(AppIconData icon) => AppIcon(icon, color: quiet);
+    // A narrow row leaves its whole width to the name.
+    final isSheet = AppDialog.isSheet(context);
     // The keys that are bound now.
     final keymap = ActionScope.keymapOf(context);
 
@@ -71,20 +83,19 @@ class _Palette extends ConsumerWidget {
         case ChatTarget(:final chatId, :final through):
           final chat = byId[chatId]!;
           final name = texts.chatName(chat);
+          final address = namesakes[chatId];
           final note = through == null
               ? null
               : texts.paletteThrough(foreignName(through));
           return AppPaletteEntry(
             value: target,
             title: name,
-            text: namesakes[chatId],
-            note: note,
+            text: isSheet && note != null
+                ? [?address, note].join('\n')
+                : address,
+            note: isSheet ? null : note,
             leading: ChatAvatar(chat: chat, size: 30),
-            label: [
-              texts.paletteChat(name),
-              ?namesakes[chatId],
-              ?note,
-            ].join(', '),
+            label: [texts.paletteChat(name), ?address, ?note].join(', '),
           );
         case CommandTarget(:final action):
           final name = texts.action(action);
@@ -95,7 +106,7 @@ class _Palette extends ConsumerWidget {
           return AppPaletteEntry(
             value: target,
             title: name,
-            note: texts.actionGroup(action.group),
+            note: isSheet ? null : texts.actionGroup(action.group),
             shortcut: keys,
             leading: symbol(iconOf(action)),
             label: [
@@ -104,17 +115,19 @@ class _Palette extends ConsumerWidget {
             ].join(', '),
           );
         case MessagesTarget(:final text):
-          final title = texts.paletteMessages(text);
+          final title = texts.paletteMessages(_short(text));
           return AppPaletteEntry(
             value: target,
+            isWayOn: true,
             title: title,
             leading: symbol(AppIcons.search),
             label: title,
           );
         case PeopleTarget(:final text):
-          final title = texts.palettePeople(text);
+          final title = texts.palettePeople(_short(text));
           return AppPaletteEntry(
             value: target,
+            isWayOn: true,
             title: title,
             leading: symbol(AppIcons.edit),
             label: title,
@@ -130,8 +143,7 @@ class _Palette extends ConsumerWidget {
           title: texts.actionOpenPalette,
           field: texts.paletteField,
           close: texts.close,
-          nothing: texts.searchNothing,
-          count: texts.paletteCount,
+          nothing: texts.paletteNothing,
           place: texts.palettePlace,
         ),
         entriesFor: (text) => [

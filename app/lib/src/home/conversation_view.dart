@@ -307,7 +307,8 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     ref
       ..listen(accountStateProvider, (_, _) => _checkRead())
       ..listen(heldUnreadProvider, (_, _) => _checkRead())
-      ..listen(jumpProvider, (_, _) => _jump());
+      ..listen(jumpProvider, (_, _) => _jump())
+      ..listen(chatFinderProvider, (last, next) => _onFinder(last, next));
     if (view.isOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _jump());
     }
@@ -430,7 +431,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
                       onHeight: (height) => setState(() => _bar = height),
                       child: FindBar(
                         focusNode: _findFocus,
-                        onClose: _closeFinder,
+                        onClose: _finder.close,
                       ),
                     )
                   : Row(
@@ -486,7 +487,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             bottom: 12 + media.viewInsets.bottom + safe.bottom,
             child: AppMeasured(
               onHeight: (height) => setState(() => _bottom = height),
-              child: _footer(texts, view, ending),
+              child: _footer(texts, view, ending, isFinding: finder != null),
             ),
           ),
         ],
@@ -588,6 +589,8 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             canReply: view.canReply(message),
             canReact: view.canReact(message),
             found: found,
+            isCurrentHit:
+                found != null && _focused == null && message.id == finder!.id,
             arriving: _arriving?.key == message.key ? _arriving!.symbol : null,
             actions: this,
           );
@@ -806,13 +809,16 @@ class _ConversationViewState extends ConsumerState<ConversationView>
 
   void _openFinder() {
     _finder.open(widget.chatId);
-    _findFocus.requestFocus();
+    takeTextField(_findFocus);
   }
 
-  /// The view stays where it is.
-  void _closeFinder() {
-    _finder.close();
-    if (!isTouchPlatform) _composerFocus.requestFocus();
+  /// The view stays where it is, whoever closed the search.
+  void _onFinder(FinderView? last, FinderView? next) {
+    final isClosed = last?.chatId == widget.chatId && next == null;
+    if (!isClosed || isTouchPlatform) return;
+    if (ref.read(openChatProvider) == widget.chatId) {
+      _composerFocus.requestFocus();
+    }
   }
 
   /// At the last hit the bar grows, and the hit may not lie below it.
@@ -1147,8 +1153,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   Widget _footer(
     AppLocalizations texts,
     TimelineView view,
-    ChatEnding? ending,
-  ) {
+    ChatEnding? ending, {
+    required bool isFinding,
+  }) {
     if (view.isOpen ? !view.state.isMember : ending != null) {
       return _ended(texts, ending);
     }
@@ -1235,7 +1242,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             },
             onArrowUp: ownLast == null ? null : () => _edit(ownLast),
             onEscape: target == null
-                ? null
+                ? (isFinding ? _finder.close : null)
                 : () => _keepChange(() => _drafts.clearTarget(widget.chatId)),
             // An answer waits until its message is here.
             onSend: view.canSend && (target == null || isReady)

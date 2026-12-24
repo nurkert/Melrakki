@@ -133,7 +133,11 @@ class _FindBarState extends ConsumerState<FindBar> {
       return (null, null);
     }
     final note = [
-      if (reach.isComplete)
+      if (view.readiness == SearchReadiness.preparing)
+        texts.searchPreparing
+      else if (view.readiness == SearchReadiness.behind)
+        texts.searchBehind
+      else if (reach.isComplete)
         texts.findAll
       else if (reach.since case final since?)
         texts.findSince(day(since)),

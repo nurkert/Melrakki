@@ -55,7 +55,20 @@ void main() {
             time: day.subtract(Duration(days: days)),
           ),
       ];
-      app.account = account;
+      app.account = account
+        ..chats = [
+          ...account.chats,
+          chat(
+            'h',
+            name: 'Caretakers of all stairs',
+            people: [
+              'Mira',
+              'Maximiliane Alexandra von Hohenlohe-Langenburg (Hausverwaltung)',
+            ],
+            isDirect: false,
+            last: message('Thank you!', time: day),
+          ),
+        ];
       await app.start(
         locale: look.locale,
         size: look.size,
@@ -92,6 +105,9 @@ void main() {
         await tester.enterText(field, 'raclette in the Harz');
         await app.settle();
         await app.picture('palette-3-${look.name}');
+        await tester.enterText(field, 'hohenlohe');
+        await app.settle();
+        await app.picture('palette-4-${look.name}');
       });
 
       testWidgets('list search', variant: platform, (tester) async {
@@ -114,6 +130,9 @@ void main() {
         await tester.enterText(field, 'zebra');
         await app.settle();
         await app.picture('search-3-${look.name}');
+        await tester.enterText(field, 'q');
+        await app.settle();
+        await app.picture('search-4-${look.name}');
       });
 
       testWidgets('search in a chat', variant: platform, (tester) async {
@@ -150,6 +169,12 @@ void main() {
         await tester.enterText(field, 'zebra');
         await app.settle();
         await app.picture('find-3-${look.name}');
+        app.account.search.status = const SearchStatus(
+          SearchReadiness.preparing,
+          waiting: 4200,
+        );
+        await app.settle();
+        await app.picture('find-4-${look.name}');
         expect(container(tester).read(openChatProvider), 'a');
       });
 

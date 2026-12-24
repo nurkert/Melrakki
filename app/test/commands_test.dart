@@ -234,6 +234,86 @@ void main() {
       expect(find.text('zoe'), findsOneWidget);
     });
 
+    testApp('one letter leads to people only', (tester) async {
+      final app = await _open(tester);
+      await _openPalette(app, 'q');
+      expect(find.text('New chat with “q”'), findsOneWidget);
+      expect(find.textContaining('Search messages for'), findsNothing);
+    });
+
+    testApp('shortens what was pasted', (tester) async {
+      final app = await _open(tester);
+      final pasted = 'begin ${'middle ' * 150}end';
+      await _openPalette(app, pasted);
+      final title = tester
+          .widget<Text>(find.textContaining('Search messages for'))
+          .data!;
+      expect(title.length, lessThan(90));
+      expect(title, allOf(contains('begin'), contains('…'), contains('end”')));
+      await app.tap(find.textContaining('Search messages for'));
+      expect(app.account.search.calls, ['find ${pasted.trim()}']);
+    });
+
+    testApp('says what Enter takes, and when nothing was found', (
+      tester,
+    ) async {
+      final said = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler(
+        SystemChannels.accessibility,
+        (message) async {
+          if (message case {'data': {'message': final String text}}) {
+            said.add(text);
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger
+            .setMockDecodedMessageHandler<Object?>(
+              SystemChannels.accessibility,
+              null,
+            ),
+      );
+      final app = await _open(tester);
+      await _openPalette(app, 'mira');
+      await tester.pump(AppDurations.hint);
+      expect(said.last, 'Mira, chat, 1 of 4');
+      await _type(app, 'zebra');
+      await tester.pump(AppDurations.hint);
+      expect(
+        said.last,
+        'No chat or command matches. Search messages for “zebra”, 1 of 2',
+      );
+    });
+
+    testApp('a long name of a member leaves the chat its title', (
+      tester,
+    ) async {
+      const name =
+          'Maximiliane Alexandra von Hohenlohe-Langenburg (Hausverwaltung)';
+      final app = await _open(
+        tester,
+        size: const Size(360, 740),
+        account: FakeAccount(
+          chats: [
+            chat('c', name: 'Cabin', people: ['Mira', name], isDirect: false),
+          ],
+        ),
+      );
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _keysless(app, 'Account');
+      await app.tap(find.text('Commands'));
+      await app.settle();
+      await _type(app, 'hohenlohe');
+      final title = find.descendant(of: _palette, matching: find.text('Cabin'));
+      expect(tester.getSize(title).width, greaterThan(40));
+      expect(
+        tester.getTopLeft(find.textContaining('Maximiliane')).dy,
+        greaterThan(tester.getTopLeft(title).dy),
+      );
+    }, platform: TargetPlatform.android);
+
     testApp('locking closes it', (tester) async {
       final app = await _open(tester);
       await _openPalette(app, 'mira');
@@ -268,6 +348,32 @@ void main() {
       await app.settle();
       expect(find.byType(ShortcutsDialog), findsOneWidget);
     }
+
+    testApp('the keyboard is in its filter', (tester) async {
+      final app = await _open(tester);
+      await openEditor(app);
+      tester.testTextInput.enterText('mute');
+      await app.settle();
+      expect(recorder(AppAction.muteChat), findsOneWidget);
+      expect(recorder(AppAction.openPalette), findsNothing);
+    });
+
+    testApp('says that it records, and how that ends', (tester) async {
+      final app = await _open(tester);
+      await openEditor(app);
+      await app.tap(recorder(AppAction.openPalette));
+      expect(
+        find.text(
+          'Press the new keys for “Find and run anything”. '
+          'Esc cancels, Backspace removes the shortcut.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<AppKeyRecorder>(recorder(AppAction.openPalette)).label,
+        'Find and run anything, Press the keys',
+      );
+    });
 
     testApp('a new combination works at once, everywhere', (tester) async {
       final app = await _open(tester);

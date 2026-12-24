@@ -21,6 +21,7 @@ import '../identity/identity_screen.dart';
 import '../people/chat_dialog.dart';
 import '../people/contact_dialog.dart';
 import '../people/matrix_link_dialog.dart';
+import '../search/chat_finder.dart';
 import '../shared/action_button.dart';
 import '../shared/picture.dart';
 import '../sign_in/sign_in_screen.dart';
@@ -128,7 +129,7 @@ class _ChatsState extends ConsumerState<_Chats> {
     if (AppSplit.isNarrow(context)) open.open(null);
     // The list takes no focus before it is visible again.
     WidgetsBinding.instance
-      ..addPostFrameCallback((_) => _searchFocus.requestFocus())
+      ..addPostFrameCallback((_) => takeTextField(_searchFocus))
       ..scheduleFrame();
   }
 
@@ -169,6 +170,7 @@ class _ChatsState extends ConsumerState<_Chats> {
     VoidCallback? unlessDialog(VoidCallback action) =>
         _isCovered ? null : action;
     void newChat() => unawaited(_open(const NewChatDialog()));
+    final isFinding = ref.watch(chatFinderProvider.select((f) => f != null));
     final target = _target();
     final actions = ref.read(chatToastProvider.notifier);
     VoidCallback? about(void Function(Chat chat) action) =>
@@ -197,6 +199,9 @@ class _ChatsState extends ConsumerState<_Chats> {
       },
       child: AppSplit(
         onBack: () => open.open(null),
+        onBackInside: isFinding
+            ? ref.read(chatFinderProvider.notifier).close
+            : null,
         list: ChatList(searchFocus: _searchFocus),
         detail: openId == null
             ? null

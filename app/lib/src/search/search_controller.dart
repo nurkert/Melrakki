@@ -123,6 +123,31 @@ final class SearchResults extends Notifier<SearchView> {
     _timer = Timer(delay, () => unawaited(_ask()));
   }
 
+  /// At least [limit] hits, if there are so many: a page can be empty although
+  /// there are more behind it.
+  Future<SearchPage> _find(
+    SearchQuery query, {
+    SearchCursor? after,
+    required int limit,
+    required int asked,
+  }) async {
+    final hits = <SearchHit>[];
+    var next = after;
+    do {
+      final page = await _search.find(
+        query,
+        after: next,
+        limit: limit - hits.length,
+      );
+      hits.addAll(page.hits);
+      next = page.next;
+    } while (next != null &&
+        hits.length < limit &&
+        ref.mounted &&
+        asked == _asked);
+    return SearchPage(hits, next: next);
+  }
+
   Future<void> _ask() async {
     final asked = ++_asked;
     final query = SearchQuery(ref.read(chatSearchProvider));
@@ -130,7 +155,11 @@ final class SearchResults extends Notifier<SearchView> {
     final count = state.query == query ? state.hits.length : 0;
     SearchPage? page;
     try {
-      page = await _search.find(query, limit: count < _page ? _page : count);
+      page = await _find(
+        query,
+        limit: count < _page ? _page : count,
+        asked: asked,
+      );
     } on Object {
       // Said below the chats, which are not affected.
     }
@@ -153,7 +182,7 @@ final class SearchResults extends Notifier<SearchView> {
     state = state.copyWith(isWaiting: true);
     SearchPage? page;
     try {
-      page = await _search.find(query, after: next, limit: _page);
+      page = await _find(query, after: next, limit: _page, asked: asked);
     } on Object {
       // What is there stays.
     }

@@ -32,6 +32,9 @@ final class FakeSearch with FakeCalls implements MessageSearch {
   /// Newest first.
   List<SearchHit> hits = [];
 
+  /// So many pages without a hit come first, as the real search can give them.
+  int emptyPages = 0;
+
   /// By chat. Others are complete.
   final reach = <String, ChatReach>{};
 
@@ -71,7 +74,8 @@ final class FakeSearch with FakeCalls implements MessageSearch {
     // As it was when somebody asked: a slow answer is an old one.
     final all = _matching(query, chatId: chatId, senderId: senderId);
     await call('find ${query.text}');
-    final start = after?.position ?? 0;
+    final start = after?.position ?? -emptyPages;
+    if (start < 0) return SearchPage(const [], next: SearchCursor(start + 1));
     final end = start + limit;
     return SearchPage(
       all.skip(start).take(limit).toList(),

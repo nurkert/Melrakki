@@ -103,6 +103,22 @@ class _ChatListState extends ConsumerState<ChatList> {
         : KeyEventResult.ignored;
   }
 
+  /// The keyboard was at a result.
+  void _typeOn(String? character) {
+    final text = character == null
+        ? _search.text.characters.skipLast(1).string
+        : '${_search.text}$character';
+    widget.searchFocus.requestFocus();
+    // At once: a field that gets the keyboard marks all of its text, and the
+    // next key would take its place.
+    FocusManager.instance.applyFocusChangesIfNeeded();
+    _search.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    ref.read(chatSearchProvider.notifier).search(text);
+  }
+
   /// If the chat was open already, nothing else takes the keyboard there.
   void _toComposer() {
     if (isTouchPlatform) return;
@@ -219,6 +235,7 @@ class _ChatListState extends ConsumerState<ChatList> {
                       scroll: _searchScroll,
                       results: _results,
                       onLeave: widget.searchFocus.requestFocus,
+                      onType: _typeOn,
                     ),
                   if (isNarrow)
                     const Positioned(

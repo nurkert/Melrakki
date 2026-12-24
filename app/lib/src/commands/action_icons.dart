@@ -19,9 +19,7 @@ AppIconData iconOf(AppAction action) => switch (action) {
   AppAction.scrollUp ||
   AppAction.scrollToTop ||
   AppAction.nextHit => AppIcons.above,
-  AppAction.focusComposer ||
-  AppAction.newConversation ||
-  AppAction.editLastMessage => AppIcons.edit,
+  AppAction.newConversation || AppAction.editLastMessage => AppIcons.edit,
   AppAction.nextLane ||
   AppAction.previousLane ||
   AppAction.highlightLane => AppIcons.rules,
@@ -44,7 +42,7 @@ AppIconData iconOf(AppAction action) => switch (action) {
   AppAction.openIgnored => AppIcons.eyeOff,
   AppAction.toggleBrightness => AppIcons.moon,
   AppAction.lock => AppIcons.lock,
-  AppAction.openShortcuts => AppIcons.keys,
+  AppAction.focusComposer || AppAction.openShortcuts => AppIcons.keys,
   AppAction.minimizeWindow => AppIcons.minimize,
   AppAction.toggleFullScreen => AppIcons.maximize,
 };

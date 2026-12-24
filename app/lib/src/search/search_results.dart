@@ -26,6 +26,7 @@ class SearchResultsView extends ConsumerStatefulWidget {
     required this.scroll,
     required this.results,
     required this.onLeave,
+    required this.onType,
   });
 
   final bool isNarrow;
@@ -36,6 +37,9 @@ class SearchResultsView extends ConsumerStatefulWidget {
 
   /// The keyboard goes back to the field.
   final VoidCallback onLeave;
+
+  /// Somebody types on: the character goes to the field. Null for Backspace.
+  final ValueChanged<String?> onType;
 
   /// Moves the keyboard by one result. Without one it goes to the first.
   static bool moveIn(FocusNode results, int by) {
@@ -67,6 +71,15 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
   /// For this text only.
   String? _showsAllFor;
 
+  /// Keys that write nothing also come as characters.
+  static final _control = RegExp(r'^[\x00-\x1F\x7F]*$');
+
+  /// Then it is a shortcut.
+  static bool get _isHeld {
+    final keys = HardwareKeyboard.instance;
+    return keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed;
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     switch (event.logicalKey) {
@@ -76,8 +89,14 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
         if (!SearchResultsView.moveIn(node, -1)) widget.onLeave();
       case LogicalKeyboardKey.escape:
         widget.onLeave();
+      case LogicalKeyboardKey.backspace when !_isHeld:
+        widget.onType(null);
       default:
-        return KeyEventResult.ignored;
+        final character = event.character;
+        if (_isHeld || character == null || _control.hasMatch(character)) {
+          return KeyEventResult.ignored;
+        }
+        widget.onType(character);
     }
     return KeyEventResult.handled;
   }
@@ -153,12 +172,17 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
       if (isEmpty)
         (
           'nothing',
-          () => Semantics(liveRegion: true, child: line(texts.searchNothing)),
+          () => Semantics(
+            liveRegion: true,
+            child: line(isLong ? texts.searchNothing : texts.searchTooShort),
+          ),
         ),
       if (view.isUnavailable)
         ('unavailable', () => line(texts.searchUnavailable))
       else if (view.readiness == SearchReadiness.preparing)
         ('preparing', () => line(texts.searchPreparing))
+      else if (view.readiness == SearchReadiness.behind)
+        ('behind', () => line(texts.searchBehind))
       else if (isLong && (!view.isWaiting || hits.isNotEmpty))
         ('reach', () => line(texts.searchLocal)),
     ];
@@ -171,9 +195,16 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
         container: true,
         explicitChildNodes: true,
         label: texts.search,
-        child: NotificationListener<ScrollUpdateNotification>(
-          onNotification: (scroll) {
-            if (scroll.metrics.extentAfter < scroll.metrics.viewportDimension) {
+        child: NotificationListener<Notification>(
+          onNotification: (event) {
+            final metrics = switch (event) {
+              ScrollUpdateNotification(:final metrics) => metrics,
+              // Also where all of them fit, so that nobody can scroll.
+              ScrollMetricsNotification(:final metrics) => metrics,
+              _ => null,
+            };
+            if (metrics != null &&
+                metrics.extentAfter < metrics.viewportDimension) {
               unawaited(ref.read(searchResultsProvider.notifier).loadMore());
             }
             return false;

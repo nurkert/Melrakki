@@ -895,7 +895,7 @@
   "identityShownWorks": "The set-up was interrupted, but the key you wrote down last counts. Enter it to go on.",
   "identityShownWorthless": "The key you wrote down last does not count. Cross it out. Next time you get a new one.",
   "paletteField": "Chat or command",
-  "paletteCount": "{count, plural, =1{1 entry} other{{count} entries}}",
+  "paletteNothing": "No chat or command matches.",
   "palettePlace": "{label}, {place} of {count}",
   "paletteChat": "{name}, chat",
   "paletteCommand": "{name}, command",
@@ -908,6 +908,8 @@
   "searchAllChats": "Show all {count}",
   "searchLocal": "Searches the messages on this device. To go further back, search inside a chat.",
   "searchPreparing": "Older messages are still being prepared for the search.",
+  "searchBehind": "New messages are missing from the search right now. It is tried again by itself.",
+  "searchTooShort": "Messages are searched from two letters on.",
   "searchUnavailable": "The search in messages does not work right now. Chats are not affected.",
   "searchHitSpoken": "{chat}, {sender}, {time}: {text}",
   "findField": "Search this chat",
@@ -917,12 +919,12 @@
   "findNone": "No hits",
   "findSince": "Searched back to {date}.",
   "findAll": "Searched from the beginning.",
-  "findGap": "Something is missing in between.",
+  "findGap": "Some messages from this time are not on this device.",
   "findUnreadable": "{count, plural, =1{1 message cannot be read here.} other{{count} messages cannot be read here.}}",
   "findOlder": "Load older",
   "findLoading": "Loading older messages, so far back to {date}.",
   "findFar": "This hit is further back than what is loaded.",
-  "findGo": "Go there",
+  "findGo": "Go to message",
   "shortcutsHint": "Press a shortcut, then the new keys. Backspace removes it.",
   "shortcutsSearch": "Find a command",
   "shortcutsReset": "Reset all",
@@ -930,6 +932,7 @@
   "shortcutsNotKept": "This could not be saved. It holds until the app is locked.",
   "shortcutNone": "none",
   "shortcutPress": "Press the keys",
+  "shortcutRecording": "Press the new keys for “{name}”. Esc cancels, Backspace removes the shortcut.",
   "shortcutChange": "{name}, {keys}, change",
   "shortcutChangeNone": "{name}, no shortcut, change",
   "shortcutSet": "“{name}” is now on {keys}.",
@@ -1039,6 +1042,13 @@
         "type": "String"
       },
       "keys": {
+        "type": "String"
+      }
+    }
+  },
+  "@shortcutRecording": {
+    "placeholders": {
+      "name": {
         "type": "String"
       }
     }

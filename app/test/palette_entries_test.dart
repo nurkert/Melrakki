@@ -69,12 +69,16 @@ void main() {
     ('unterh', ['newConversation', 'muteChat']),
     ('sperren', ['lock']),
     ('zebra', <String>[]),
-    ('( * "', <String>[]),
   ]) {
     test('"$text" finds $expected', () {
       expect(found(text), [...expected, ...ways]);
     });
   }
+
+  test('too little for messages leads to people only', () {
+    expect(found('( * "'), ['people']);
+    expect(found('z'), ['people']);
+  });
 
   test('recent use decides between equals, not against a clear match', () {
     expect(found('s').take(2), ['muteChat', 'lock']);
