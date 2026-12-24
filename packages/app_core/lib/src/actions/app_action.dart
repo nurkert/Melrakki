@@ -84,6 +84,25 @@ enum AppAction {
   const AppAction(this.group, this._defaultCombo, {String? apple})
     : _appleCombo = apple ?? _defaultCombo;
 
+  /// Not built yet. Such an action keeps its keys, but nobody is shown it:
+  /// a command that never works would be a promise nobody keeps.
+  static const _planned = {
+    nextLane,
+    previousLane,
+    highlightLane,
+    finishLane,
+    playVoiceMessage,
+    openLastMail,
+    openAppearance,
+  };
+
+  /// Whether some screen has this action.
+  bool get isOffered => !_planned.contains(this);
+
+  /// About the window, so there is nothing to do on a phone.
+  bool get isForWindow =>
+      this == closeWindow || this == minimizeWindow || this == toggleFullScreen;
+
   final ActionGroup group;
   final String _defaultCombo;
 

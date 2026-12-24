@@ -7,6 +7,7 @@ library;
 export 'src/actions/action_registry.dart';
 export 'src/actions/app_action.dart';
 export 'src/actions/key_combo.dart';
+export 'src/actions/key_rules.dart';
 export 'src/actions/keymap.dart';
 export 'src/chat/account.dart';
 export 'src/chat/chat.dart';
