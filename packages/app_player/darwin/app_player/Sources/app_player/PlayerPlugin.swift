@@ -139,7 +139,13 @@ private final class Player: NSObject, FlutterTexture {
     // The scheme is unknown to the system, so every byte is asked from us.
     let asset = AVURLAsset(
       url: URL(string: "vault://media/\(id)")!,
-      options: [AVURLAssetPreferPreciseDurationAndTimingKey: type.hasPrefix("audio/")])
+      options: [
+        AVURLAssetPreferPreciseDurationAndTimingKey: type.hasPrefix("audio/"),
+        // Without it, AVFoundation writes what it gets from us to temporary
+        // files. The key is not in Apple's headers; `tool/test_player.sh` shows
+        // whether it still works.
+        "AVURLAssetUsesNoPersistentCacheKey": true,
+      ])
     // Before anything can load: otherwise about one of a thousand files fails
     // with "unsupported URL".
     asset.resourceLoader.setDelegate(loader, queue: .main)
@@ -254,11 +260,18 @@ private final class Player: NSObject, FlutterTexture {
   private func playingChanged() {
     if isOver { return }
     switch player.timeControlStatus {
-    case .playing: player.automaticallyWaitsToMinimizeStalling = true
-    case .paused where isWanted && isReady:
+    case .playing:
+      // Setting it tells us that it plays once more, without an end if it is
+      // set each time. Nothing else would then run on this thread.
+      if !player.automaticallyWaitsToMinimizeStalling {
+        player.automaticallyWaitsToMinimizeStalling = true
+      }
+    // While it starts after a jump it can say paused for a moment, with its rate
+    // already set. A real pause has none.
+    case .paused where isWanted && isReady && player.rate == 0:
       if player.automaticallyWaitsToMinimizeStalling {
         // Not by us, so by a call or by headphones that were taken off.
-        isWanted = false
+        pause()
         send("paused")
       } else {
         // Ran dry before it began.

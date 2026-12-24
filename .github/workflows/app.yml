@@ -43,7 +43,7 @@ jobs:
         run: sh tool/use_rust.sh
       - run: |
           sudo apt-get install -qq --no-install-recommends xvfb xauth dbus-x11 \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav strace
       - run: sh tool/with_homeserver.sh dbus-run-session -- xvfb-run -a sh tool/test_real_app.sh
       - run: dbus-run-session -- xvfb-run -a sh tool/test_player.sh
 

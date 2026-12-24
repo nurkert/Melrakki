@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The real players of the system with generated files, without a sound:
+// The real players of the system with generated files, without a sound.
+// `sh tool/test_player.sh` also checks that no file is written and no port
+// opened; to look at one test alone:
 //   cd app && flutter test integration_test/player_test.dart -d macos
-// On Linux without a screen, put xvfb-run before it.
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -15,8 +16,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'support/files_with.dart';
 import 'support/media.g.dart';
-import 'support/open_files.dart';
 
 const length = Duration(seconds: 3);
 final isApple = Platform.isMacOS || Platform.isIOS;
@@ -308,24 +309,9 @@ void main() {
     await ready(source('video/mp4'));
   });
 
-  test('writes no file and opens no port', () async {
-    // The watch itself works.
-    final check = OpenFiles();
-    final written = File('${Directory.systemTemp.path}/written-by-test');
-    final open = written.openSync(mode: FileMode.write);
-    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-    check.stop();
-    open.closeSync();
-    written.deleteSync();
-    final port = server.port;
-    await server.close();
-    expect(check.found, contains(endsWith('written-by-test')));
-    expect(check.found, contains('port $port'));
-
-    // What the first start of a player leaves, such as compiled shaders.
-    await (await ready(source('video/mp4'))).close();
-    final watched = OpenFiles();
+  test('leaves nothing on the disk', () async {
+    // Only what is left afterwards. Files that are gone again, and ports, are
+    // found by tool/test_player.sh.
     for (final type in files.keys) {
       if (type == 'video/webm' && isApple) continue;
       final player = await ready(source(type));
@@ -335,10 +321,6 @@ void main() {
     }
     await app.firstPicture(source('video/mp4'));
     await app.waveform(source('audio/ogg'));
-    watched.stop();
-    debugPrint('looked ${watched.looks} times, opened: ${watched.found}');
-    expect(watched.looks, greaterThan(200));
-    expect(watched.found.where((name) => name.startsWith('port')), isEmpty);
 
     final pieces = [
       Uint8List.fromList('MARKER-7f3a91c2'.codeUnits),
@@ -368,11 +350,5 @@ void main() {
     final found = filesWith(pieces, folders);
     expect(found, contains(endsWith('planted-by-test')));
     expect(found.where((path) => !path.endsWith('planted-by-test')), isEmpty);
-    // And none of those that were open and are still there.
-    for (final name in watched.found) {
-      final file = File(name.substring('file '.length));
-      if (!file.existsSync()) continue;
-      expect(filesWith(pieces, [file.parent]), everyElement(endsWith('test')));
-    }
   });
 }

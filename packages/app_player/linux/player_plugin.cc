@@ -598,6 +598,15 @@ void on_call(FlMethodChannel*, FlMethodCall* call, gpointer) {
       "player-start",
       [](gpointer) -> gpointer {
         gst_init_check(nullptr, nullptr, nullptr);
+        // Its messages can say something about a file.
+        gst_debug_remove_log_function(gst_debug_log_default);
+        for (const char* part : {"GStreamer", "GStreamer-App", "GStreamer-Audio", "GStreamer-Base",
+                                 "GStreamer-PbUtils", "GStreamer-Tag", "GStreamer-Video"}) {
+          g_log_set_handler(
+              part,
+              static_cast<GLogLevelFlags>(G_LOG_LEVEL_MASK | G_LOG_FLAG_FATAL | G_LOG_FLAG_RECURSION),
+              [](const gchar*, GLogLevelFlags, const gchar*, gpointer) {}, nullptr);
+        }
         on_main([] {
           start = Start::kDone;
           for (FlMethodCall* call : early) {
