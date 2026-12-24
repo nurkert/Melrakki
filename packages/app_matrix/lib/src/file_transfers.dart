@@ -172,7 +172,7 @@ final class FileTransfers {
       final lanes = size <= largestUnasked ? _small : _large;
       return await lanes.run(() async {
         if (transfer.aborted.isCompleted) return null;
-        final pieces = await _download(
+        final (:bytes, size: announced) = await _download(
           key,
           remote,
           transfer,
@@ -180,15 +180,19 @@ final class FileTransfers {
               ? largest
               : min(size, largest),
         );
-        if (remote.secret case (:final key, :final iv, :final hash)) {
-          pieces.add(
-            await _crypto.decrypt(pieces, key: key, iv: iv, hash: hash) ??
-                (throw const _Problem(AttachmentProblem.damaged)),
-          );
-        }
+        final secret = remote.secret;
+        if (secret == null) return store.add(key, bytes);
+        final opened = await _crypto.decrypt(
+          bytes,
+          announced,
+          key: secret.key,
+          iv: secret.iv,
+          hash: secret.hash,
+        );
+        if (opened == null) throw const _Problem(AttachmentProblem.damaged);
         // The message can be deleted, or the session over by now.
         if (transfer.aborted.isCompleted) return null;
-        return store.add(key, Stream.fromIterable(pieces));
+        return store.add(key, Stream.value(opened));
       });
     } catch (e) {
       if (!transfer.aborted.isCompleted) {
@@ -214,8 +218,9 @@ final class FileTransfers {
         _ => isUpload ? AttachmentProblem.refused : AttachmentProblem.missing,
       };
 
-  /// At most [limit] bytes, whatever the server announces.
-  Future<List<Uint8List>> _download(
+  /// At most [limit] bytes, whatever the server announces. The size is only
+  /// what it says.
+  Future<({Stream<Uint8List> bytes, int size})> _download(
     FileKey key,
     RemotePart remote,
     _Transfer transfer,
@@ -248,35 +253,37 @@ final class FileTransfers {
         continue;
       }
       if (response.statusCode != 200) await _fail(response);
-      if ((response.contentLength ?? 0) > limit) {
+      final size = response.contentLength ?? 0;
+      if (size > limit) {
         unawaited(response.stream.listen((_) {}).cancel());
         throw const _Problem(AttachmentProblem.tooLarge);
       }
-      return _read(response, limit, (done) {
-        if (transfer.advance(done)) _changed(key);
-      });
+      return (
+        bytes: _read(response, limit, (done) {
+          if (transfer.advance(done)) _changed(key);
+        }),
+        size: size,
+      );
     }
   }
 
-  static Future<List<Uint8List>> _read(
+  static Stream<Uint8List> _read(
     http.StreamedResponse response,
     int limit, [
     void Function(int done)? onProgress,
-  ]) async {
-    final pieces = <Uint8List>[];
+  ]) async* {
     var size = 0;
     await for (final chunk in response.stream.timeout(_patience)) {
       size += chunk.length;
       if (size > limit) throw const _Problem(AttachmentProblem.tooLarge);
-      pieces.add(chunk is Uint8List ? chunk : Uint8List.fromList(chunk));
+      yield chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
       onProgress?.call(size);
     }
-    return pieces;
   }
 
   static Future<Uint8List> _readError(http.StreamedResponse response) async {
     final bytes = BytesBuilder(copy: false);
-    (await _read(response, _maxError)).forEach(bytes.add);
+    await _read(response, _maxError).forEach(bytes.add);
     return bytes.takeBytes();
   }
 
@@ -422,7 +429,7 @@ final class FileTransfers {
       throw const _Problem(AttachmentProblem.tooLarge);
     }
     final encrypted = isEncrypted
-        ? await _crypto.encrypt(await store.readPieces(file).toList())
+        ? await _crypto.encrypt(store.readPieces(file), file.size)
         : null;
     if (transfer.aborted.isCompleted) throw http.RequestAbortedException();
     // The server learns nothing about an encrypted file but its size.

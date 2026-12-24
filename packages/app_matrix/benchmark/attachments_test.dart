@@ -5,13 +5,17 @@
 @Timeout(Duration(minutes: 20))
 library;
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
+import 'package:app_matrix/app_matrix.dart';
 import 'package:app_matrix/pictures.dart';
 import 'package:app_matrix/src/file_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 
 import '../test/support/fake_server.dart';
@@ -19,50 +23,134 @@ import '../test/support/storage.dart';
 
 const mega = 1024 * 1024;
 
+/// A server that keeps files on the disk, so that only the memory of the app is
+/// measured.
+final class _DiskServer extends http.BaseClient {
+  _DiskServer(this._file);
+
+  final File _file;
+  final server = FakeServer();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final path = request.url.path;
+    if (path.endsWith('/media/v3/upload')) {
+      final sink = _file.openWrite();
+      await sink.addStream(request.finalize());
+      await sink.close();
+      return http.StreamedResponse(
+        Stream.value(utf8.encode('{"content_uri":"mxc://example.test/a"}')),
+        200,
+      );
+    }
+    return path.contains('/media/download/')
+        ? http.StreamedResponse(_file.openRead(), 200)
+        : server.send(request);
+  }
+}
+
+/// The highest use of memory while [work] runs, above the one before.
+Future<int> _growth(Future<void> Function() work) async {
+  final before = ProcessInfo.currentRss;
+  var most = before;
+  final timer = Timer.periodic(const Duration(milliseconds: 2), (_) {
+    final now = ProcessInfo.currentRss;
+    if (now > most) most = now;
+  });
+  await work();
+  timer.cancel();
+  if (ProcessInfo.maxRss > most) most = ProcessInfo.maxRss;
+  return (most - before) ~/ mega;
+}
+
 void main() {
   setUpAll(loadLibrary);
 
-  String memory() =>
-      '${ProcessInfo.currentRss ~/ mega} MB now, '
-      '${ProcessInfo.maxRss ~/ mega} MB at most';
+  // The memory of a process does not shrink: each of these in its own, with
+  // --name, sending before loading. FOLDER keeps the file in between.
+  final folder = Platform.environment['FOLDER'];
+  for (final isEncrypted in [true, false]) {
+    for (final size in [1, 20, 100]) {
+      final what = '$size MB ${isEncrypted ? 'encrypted' : 'plain'}';
+      final file = File('$folder/$what');
+      final source = File('$folder/$what.json');
 
-  for (final size in [1, 20, 100]) {
-    test('$size MB in an encrypted chat', () async {
-      final server = FakeServer();
-      final storage = await Storage.temporary();
-      final account = await storage.openAccount(httpClient: server);
-      await account.signInTo(server);
-      await account.receiveChat(server, [text('first')], state: [encryption()]);
-      final timeline = await account.openTimeline(roomId);
-      print('$size MB, before: ${memory()}');
-      final time = Stopwatch()..start();
-      await timeline.attachments.send([
-        NewAttachment(
-          kind: AttachmentKind.file,
-          name: 'x.bin',
-          bytes: Stream.fromIterable([
-            for (var i = 0; i < size * 16; i++) Uint8List(mega ~/ 16),
-          ]),
-        ),
-      ]);
-      print('$size MB, stored: ${time.elapsedMilliseconds} ms, ${memory()}');
-      await timeline.shows(
-        (s) => s.messages.any((m) => m.delivery == Delivery.sent),
-      );
-      print('$size MB, sent: ${time.elapsedMilliseconds} ms, ${memory()}');
-      final message = timeline.state.messages.first;
-      final file = (await timeline.attachments.load(
-        message.id,
-        AttachmentPart.full,
-      ))!;
-      time.reset();
-      for (var i = 0; i < 100; i++) {
-        await file.read((size * mega * i) ~/ 100, 64 * 1024);
+      Future<(ChatTimeline, MatrixAccount, Storage)> open(
+        List<Map<String, Object?>> timeline,
+      ) async {
+        final network = _DiskServer(file);
+        final storage = await Storage.temporary();
+        final account = await storage.openAccount(httpClient: network);
+        await account.signInTo(network.server);
+        await account.receiveChat(
+          network.server,
+          timeline,
+          state: [if (isEncrypted) encryption()],
+        );
+        return (await account.openTimeline(roomId), account, storage);
       }
-      print('$size MB, 64 KB read: ${time.elapsedMicroseconds ~/ 100} us');
-      await account.close();
-      storage.delete();
-    });
+
+      test('send $what', skip: folder == null, () async {
+        final (timeline, account, storage) = await open([text('first')]);
+        final time = Stopwatch()..start();
+        late final int stored;
+        final growth = await _growth(() async {
+          await timeline.attachments.send([
+            NewAttachment(
+              kind: AttachmentKind.file,
+              name: 'x.bin',
+              bytes: Stream.fromIterable(
+                Iterable.generate(size * 16, (_) => Uint8List(mega ~/ 16)),
+              ),
+            ),
+          ]);
+          stored = time.elapsedMilliseconds;
+          await timeline.shows(
+            (s) => s.messages.first.delivery == Delivery.sent,
+          );
+        });
+        print(
+          'send $what: stored after $stored ms, sent after '
+          '${time.elapsedMilliseconds} ms, $growth MB of memory more',
+        );
+        await account.close();
+        final rows = await storage.inspect(
+          'matrix_files',
+          (db) => db.query('files'),
+        );
+        source.writeAsStringSync(rows.single['source']! as String);
+        storage.delete();
+      });
+
+      test('load $what', skip: folder == null, () async {
+        final remote = jsonDecode(source.readAsStringSync());
+        final (timeline, account, storage) = await open([
+          event('m.room.message', {
+            'msgtype': 'm.file',
+            'body': 'x.bin',
+            'info': {'size': size * mega},
+            isEncrypted ? 'file' : 'url': remote,
+          }),
+        ]);
+        final id = timeline.state.messages.single.id;
+        final time = Stopwatch()..start();
+        late final AttachmentFile loaded;
+        final growth = await _growth(() async {
+          loaded = (await timeline.attachments.load(id, AttachmentPart.full))!;
+        });
+        print(
+          'load $what: ${time.elapsedMilliseconds} ms, '
+          '$growth MB of memory more',
+        );
+        time.reset();
+        for (var i = 0; i < 100; i++) {
+          await loaded.read((size * mega * i) ~/ 100, 64 * 1024);
+        }
+        print('read 64 KB of $what: ${time.elapsedMicroseconds ~/ 100} us');
+        await account.close();
+        storage.delete();
+      });
+    }
   }
 
   test('opening with 2 GB of files', () async {

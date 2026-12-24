@@ -102,10 +102,16 @@ void main() {
       )).chatId;
       final link = await alice.directory.linkTo(chat);
       await bob.directory.join(link);
-      await until(
-        alice.chatUpdates,
-        () => alice.chats,
-        (chats) => chats.any((c) => c.people.isNotEmpty),
+      await eventually(
+        'Bob at Alice',
+        () async =>
+            alice.sdkClient!
+                    .getRoomById(RoomId(chat))!
+                    .summary
+                    .mJoinedMemberCount ==
+                2
+            ? true
+            : null,
       );
       final atAlice = await alice.openTimeline(chat);
       final atBob = await bob.openTimeline(chat);
@@ -162,6 +168,9 @@ void main() {
           .getRoomById(RoomId(chat))!
           .getEventById(EventId(second.id));
       expect(event!.attachmentMxcUrl, isNot(other!.attachmentMxcUrl));
+      // The SDK's own function opens it, as other apps with the SDK do.
+      final opened = await event.downloadAndDecryptAttachment();
+      expect(opened.bytes, bytes);
       if (isEncrypted) {
         final address = await event.attachmentMxcUrl!.getDownloadUri(
           bob.sdkClient!,
@@ -206,13 +215,16 @@ void main() {
     });
   }
 
-  test('another app reads ours, and we read its files', () async {
+  test('files of another app', () async {
     final (alice, _) = await signIn('alice');
     final name = await register('carol');
     final carol = await otherDevice(name);
     others.add(carol);
     final chat = await alice.createChat([carol.userID!]);
-    await carol.waitForRoomInSync(RoomId(chat), invite: true);
+    await eventually(
+      'the invitation',
+      () async => carol.getRoomById(RoomId(chat)),
+    );
     await carol.joinRoom(RoomId(chat));
     await carol.waitForRoomInSync(RoomId(chat), join: true);
     final atAlice = await alice.openTimeline(chat);

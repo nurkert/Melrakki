@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:matrix/matrix.dart';
@@ -9,11 +11,12 @@ import 'package:matrix/matrix.dart';
 /// function: every helper isolate loads it for itself.
 typedef LoadLibrary = Future<void> Function();
 
-/// Encrypts and opens files with the SDK's own functions, away from the
-/// interface: 100 MB take about a tenth of a second each.
+/// Encrypts and opens files with the SDK's own functions, in helper isolates.
 ///
-/// One after the other: the SDK takes and gives a file only as a whole, so it
-/// is in memory about three times for a moment.
+/// The SDK takes and gives a file only as a whole, and its library copies it
+/// three more times: 100 MB need 400 MB for a tenth of a second. So the pieces
+/// go to the helper one after the other, never together through the interface,
+/// and only one helper works at a time.
 final class FileCrypto {
   FileCrypto(this._load);
 
@@ -28,48 +31,25 @@ final class FileCrypto {
 
   /// With a new key each time, so that nobody can see that two files are the
   /// same.
-  ///
-  /// Takes the [pieces] of the file out of their list, so that they do not stay
-  /// in memory meanwhile.
-  Future<EncryptedFile> encrypt(List<Uint8List> pieces) {
-    final load = _load;
-    final sent = TransferableTypedData.fromList(pieces);
-    pieces.clear();
-    return _inTurn(() => _encrypt(load, sent));
-  }
+  Future<EncryptedFile> encrypt(Stream<Uint8List> pieces, int size) =>
+      _run(pieces, size, encryptFile);
 
-  /// Null if it is not the file that belongs to the [hash]. Takes the [pieces]
-  /// as [encrypt] does.
+  /// Null if it is not the file that belongs to the [hash]. The [size] is only
+  /// expected.
   Future<Uint8List?> decrypt(
-    List<Uint8List> pieces, {
+    Stream<Uint8List> pieces,
+    int size, {
     required String key,
     required String iv,
     required String hash,
-  }) {
-    final load = _load;
-    final sent = TransferableTypedData.fromList(pieces);
-    pieces.clear();
-    return _inTurn(() => _decrypt(load, sent, key, iv, hash));
-  }
+  }) => _run(pieces, size, _opener(key, iv, hash));
 
-  // Static, so that the closures for the helper isolate capture nothing else.
-  static Future<EncryptedFile> _encrypt(
-    LoadLibrary load,
-    TransferableTypedData bytes,
-  ) => Isolate.run(() async {
-    await load();
-    return encryptFile(bytes.materialize().asUint8List());
-  });
-
-  static Future<Uint8List?> _decrypt(
-    LoadLibrary load,
-    TransferableTypedData bytes,
+  // Static, so that the function for the helper holds nothing else.
+  static Future<Uint8List?> Function(Uint8List) _opener(
     String key,
     String iv,
     String hash,
-  ) => Isolate.run(() async {
-    await load();
-    final data = bytes.materialize().asUint8List();
+  ) => (data) async {
     // The library takes these lengths only.
     if (_lengthOf(key) != 32 || _lengthOf(iv) != 16) return null;
     try {
@@ -79,7 +59,7 @@ final class FileCrypto {
     } on FormatException {
       return null;
     }
-  });
+  };
 
   static int? _lengthOf(String text) {
     try {
@@ -87,6 +67,62 @@ final class FileCrypto {
     } on FormatException {
       return null;
     }
+  }
+
+  Future<R> _run<R>(
+    Stream<Uint8List> pieces,
+    int size,
+    Future<R> Function(Uint8List data) work,
+  ) async {
+    final port = ReceivePort();
+    final answers = StreamIterator<Object?>(port);
+    // Whatever goes wrong there comes as another answer than expected.
+    Future<T> next<T>() async =>
+        await answers.moveNext() && answers.current is T
+        ? answers.current as T
+        : throw StateError('The helper has ended');
+    final helper = await Isolate.spawn(
+      _help<R>,
+      (port.sendPort, _load, size, work),
+      onError: port.sendPort,
+      onExit: port.sendPort,
+    );
+    try {
+      final input = await next<SendPort>();
+      await pieces.forEach(input.send);
+      final (result,) = await _inTurn(() {
+        input.send(null);
+        return next<(R,)>();
+      });
+      return result;
+    } finally {
+      helper.kill();
+      port.close();
+    }
+  }
+
+  static Future<void> _help<R>(
+    (SendPort, LoadLibrary, int, Future<R> Function(Uint8List)) job,
+  ) async {
+    final (answer, load, size, work) = job;
+    final input = ReceivePort();
+    answer.send(input.sendPort);
+    var data = Uint8List(size);
+    var length = 0;
+    await for (final piece in input.cast<Uint8List?>()) {
+      if (piece == null) break;
+      final end = length + piece.length;
+      if (end > data.length) {
+        data = Uint8List(max(end, 2 * data.length))..setAll(0, data);
+      }
+      data.setAll(length, piece);
+      length = end;
+    }
+    await load();
+    final result = await work(
+      length == data.length ? data : Uint8List.sublistView(data, 0, length),
+    );
+    Isolate.exit(answer, (result,));
   }
 }
 
