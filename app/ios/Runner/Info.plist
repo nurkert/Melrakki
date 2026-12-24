@@ -46,6 +46,8 @@
 	<string>For a picture that you take for a chat.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlocks your messages and mail on this device.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>For voice messages that you record.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>For a picture that you choose for a chat.</string>
 	<key>UIApplicationSceneManifest</key>

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
+import 'package:app_player/app_player.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../commands/recent_commands.dart';
@@ -48,6 +49,12 @@ final openLinkProvider = Provider<Future<bool> Function(Uri)>(
 
 /// Lets somebody choose a picture. Null if they did not.
 final pickPictureProvider = Provider<Future<Uint8List?> Function()>(
+  (_) => throw StateError('the vault is locked'),
+);
+
+/// Plays and records. It belongs to no chat, so sound goes on when another one
+/// is opened, and ends with the lock.
+final playerProvider = Provider<AppPlayer>(
   (_) => throw StateError('the vault is locked'),
 );
 

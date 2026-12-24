@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
+import 'package:app_player/app_player.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -304,6 +305,7 @@ final class AppController extends Notifier<AppPhase> {
       shortcuts: _shortcuts,
       openLink: ref.read(environmentProvider).openLink,
       pickPicture: ref.read(environmentProvider).pickPicture,
+      player: ref.read(environmentProvider).openPlayer(),
       links: _links ??= ref.read(environmentProvider).links ?? SystemLinks(),
       notices: _notices!,
       picture: _picture,
@@ -362,7 +364,7 @@ final class AppController extends Notifier<AppPhase> {
     state = next;
     _shortcuts.close();
     // After the state, so that no widget looks at a container that has ended.
-    _content?.container.dispose();
+    _content?.end();
   }
 }
 
@@ -398,6 +400,7 @@ final class _Content {
   _Content(
     this._account,
     this._store, {
+    required this._player,
     required AppShortcuts shortcuts,
     required Future<bool> Function(Uri) openLink,
     required Future<Uint8List?> Function() pickPicture,
@@ -415,6 +418,7 @@ final class _Content {
            shortcutsProvider.overrideWithValue(shortcuts),
            openLinkProvider.overrideWithValue(openLink),
            pickPictureProvider.overrideWithValue(pickPicture),
+           playerProvider.overrideWithValue(_player),
            systemLinksProvider.overrideWithValue(links),
            systemNoticesProvider.overrideWithValue(notices),
            waitingPictureProvider.overrideWithValue(picture),
@@ -433,18 +437,27 @@ final class _Content {
 
   final ChatAccount _account;
   final LocalStore _store;
+  final AppPlayer _player;
   late final StreamSubscription<void> _states;
 
   /// Without a parent: nothing in it can be kept by the rest of the app.
   final ProviderContainer container;
 
-  Future<void> close() async {
+  /// At once: nothing is shown or heard any more.
+  void end() {
+    unawaited(_player.closeAll());
     container.dispose();
+  }
+
+  Future<void> close() async {
+    end();
     // What is typed is safe before anything can take long.
     await _store.flush();
     // A message that is being stored ends here, and then its draft can go.
     await _account.close();
     await _states.cancel();
     await _store.close();
+    // It has begun first and has a limit of its own.
+    await _player.closeAll();
   }
 }

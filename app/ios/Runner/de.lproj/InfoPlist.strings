@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 "NSCameraUsageDescription" = "Für ein Bild, das du für eine Unterhaltung aufnimmst.";
 "NSFaceIDUsageDescription" = "Entsperrt deine Nachrichten und Mails auf diesem Gerät.";
+"NSMicrophoneUsageDescription" = "Für Sprachnachrichten, die du aufnimmst.";
 "NSPhotoLibraryUsageDescription" = "Für ein Bild, das du für eine Unterhaltung auswählst.";

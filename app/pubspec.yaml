@@ -14,6 +14,7 @@ dependencies:
   app_core: any
   app_mail: any
   app_matrix: any
+  app_player: any
   app_streams: any
   app_ui: any
   app_vault: any
