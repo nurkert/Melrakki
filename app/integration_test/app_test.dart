@@ -225,6 +225,51 @@ void main() {
     // Also while it is open.
     _expectNothingReadable([...names, ...keys, passphrase]);
 
+    // From the group, which is above or below it, to a message in this chat.
+    await app.step(LogicalKeyboardKey.arrowUp);
+    if (find.text('$marker one').evaluate().isNotEmpty) {
+      await app.step(LogicalKeyboardKey.arrowDown);
+    }
+    await app.waitFor(find.text('$marker one'), isGone: true);
+    await app.shortcut(LogicalKeyboardKey.keyF, shift: true);
+    await app.type(find.byType(AppSearchField), '$marker tw');
+    await app.tap(find.byType(AppSearchHit));
+    await app.waitFor(
+      find.descendant(
+        of: find.byType(AppBubble),
+        matching: find.text('$marker two'),
+      ),
+    );
+    // And from one to the next in it.
+    await app.shortcut(LogicalKeyboardKey.keyF);
+    await app.type(find.byType(AppFindBar), marker);
+    Future<void> isAt(int place) => app.waitForValue(
+      () =>
+          tester
+              .widget<AppFindBar>(find.byType(AppFindBar))
+              .count
+              .startsWith('$place of ')
+          ? true
+          : null,
+    );
+    await isAt(1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await isAt(2);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.waitFor(find.byType(AppFindBar), isGone: true);
+    expect(find.text('$marker draft'), findsOneWidget);
+    _expectNothingReadable([...names, ...keys, passphrase]);
+
+    // Other keys for the palette, for the second run as well.
+    await app.shortcut(LogicalKeyboardKey.keyK);
+    await app.type(_palette, 'keyboard shortcuts');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await app.tap(find.byType(AppKeyRecorder));
+    await app.shortcut(LogicalKeyboardKey.keyJ, shift: true);
+    await app.waitFor(find.textContaining('is now on'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.waitFor(find.byType(AppDialog), isGone: true);
+
     await ben.close();
     await app.end();
     note.writeAsStringSync('done');
@@ -247,6 +292,12 @@ void main() {
     await app.waitFor(find.text('Waiting to be sent'), isGone: true);
     expect(find.text('Not sent'), findsNothing);
 
+    // The keys that were changed in the first run.
+    await app.shortcut(LogicalKeyboardKey.keyJ, shift: true);
+    await app.waitFor(_palette);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.waitFor(_palette, isGone: true);
+
     // The backup has every key, so nothing is lost and nothing asked.
     await app.shortcut(LogicalKeyboardKey.keyA, shift: true);
     await app.press('Sign out');
@@ -266,6 +317,8 @@ void main() {
     folder.deleteSync(recursive: true);
   });
 }
+
+final _palette = find.byWidgetPredicate((w) => w is AppPalette);
 
 final _primary = Platform.isMacOS
     ? LogicalKeyboardKey.metaLeft
@@ -405,6 +458,18 @@ final class _App {
 
   Future<void> press(String label) =>
       tap(find.widgetWithText(AppButton, label));
+
+  /// Into the field of [place], once it is there.
+  Future<void> type(Finder place, String text) async {
+    final field = find.descendant(
+      of: place,
+      matching: find.byType(EditableText),
+    );
+    await waitFor(field);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(field, text);
+    await tester.pump(const Duration(milliseconds: 400));
+  }
 
   Future<void> send(String text) async {
     await tester.enterText(find.byType(EditableText).last, text);
