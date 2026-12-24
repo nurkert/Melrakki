@@ -142,6 +142,35 @@ Future<void> formatsRun() async {
   }
 }
 
+/// Opens the voice files again and again and names every slow start.
+Future<void> startsRun(int rounds) async {
+  final all = <int>[];
+  for (var round = 0; round < rounds; round++) {
+    for (final name in ['voice.ogg', 'voice.m4a', 'voice.mp3']) {
+      final source = await MaskedAsset(name, formats[name]!).inMemory();
+      final watch = Stopwatch()..start();
+      final player = await open(source);
+      final opened = watch.elapsedMilliseconds;
+      await player.play();
+      final asked = watch.elapsedMilliseconds;
+      var ready = 0;
+      await until(() async {
+        if (ready == 0 && settled(player)) ready = watch.elapsedMilliseconds;
+        return await player.position() > Duration.zero;
+      }, seconds: 30);
+      final time = watch.elapsedMilliseconds;
+      all.add(time);
+      if (time > 500) {
+        result('slow: round $round $name opened=$opened asked=$asked ready=$ready playing=$time');
+      }
+      await close(player);
+    }
+  }
+  all.sort();
+  result('${all.length} starts: median ${all[all.length ~/ 2]} ms, '
+      '99 % ${all[all.length * 99 ~/ 100]} ms, slowest ${all.last} ms');
+}
+
 /// How far the position moves in five seconds of real time, per speed.
 Future<void> ratesRun() async {
   for (final name in ['voice.ogg', 'voice.m4a', 'voice.mp3', 'h264_front.mp4']) {
@@ -253,6 +282,8 @@ Future<void> main() async {
     switch (arguments[0]) {
       case 'formats':
         await formatsRun();
+      case 'starts':
+        await startsRun(int.parse(arguments[1]));
       case 'rates':
         await ratesRun();
       case 'broken':

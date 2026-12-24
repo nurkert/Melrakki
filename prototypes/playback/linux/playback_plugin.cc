@@ -91,9 +91,13 @@ struct Player : std::enable_shared_from_this<Player> {
   PlaybackTexture* texture = nullptr;
   std::mutex lock;
   // The source is set by GStreamer's threads, `offset` is where it reads on,
-  // and `turn` changes with every jump, so late answers are dropped.
+  // and `turn` changes with every jump, so late answers are dropped. `piece`
+  // is the part of the file read last: the MP4 parser asks for a few bytes at
+  // a time and wants exactly as many as it asked for.
   GstElement* source = nullptr;
-  guint64 offset = 0;
+  guint64 offset = 0, piece_at = 0;
+  guint wanted = 0;
+  std::vector<uint8_t> piece;
   int turn = 0;
   bool asked = false;
   double rate = 1;
@@ -111,21 +115,46 @@ struct Player : std::enable_shared_from_this<Player> {
 
   // Called by GStreamer's threads.
   void need(guint size) {
-    std::lock_guard<std::mutex> guard(lock);
-    if (asked) return;
-    asked = true;
-    guint64 from = offset;
-    int now = turn;
-    if (from >= static_cast<guint64>(length)) {
-      gst_app_src_end_of_stream(GST_APP_SRC(source));
-      asked = false;
-      return;
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      wanted = size == G_MAXUINT || size == 0 ? 64 * 1024 : size;
     }
-    guint count = CLAMP(size, 64 * 1024, 256 * 1024);
-    std::weak_ptr<Player> weak = weak_from_this();
-    on_main([weak, from, count, now] {
-      if (auto self = weak.lock()) self->ask(from, count, now);
-    });
+    feed();
+  }
+
+  // Hands out what was asked for, or asks Dart for it first.
+  void feed() {
+    GstElement* target;
+    GstBuffer* buffer = nullptr;
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      if (!source || wanted == 0 || asked) return;
+      guint64 end = MIN(offset + wanted, static_cast<guint64>(length));
+      if (offset < end) {
+        if (offset < piece_at || end > piece_at + piece.size()) {
+          asked = true;
+          guint64 from = offset;
+          guint count = MIN(MAX(end - offset, 256 * 1024), length - offset);
+          int now = turn;
+          std::weak_ptr<Player> weak = weak_from_this();
+          on_main([weak, from, count, now] {
+            if (auto self = weak.lock()) self->ask(from, count, now);
+          });
+          return;
+        }
+        buffer = gst_buffer_new_memdup(piece.data() + (offset - piece_at), end - offset);
+        GST_BUFFER_OFFSET(buffer) = offset;
+        offset = end;
+      }
+      wanted = 0;
+      target = GST_ELEMENT(gst_object_ref(source));
+    }
+    // Not under the lock: this may ask for more at once.
+    if (buffer)
+      gst_app_src_push_buffer(GST_APP_SRC(target), buffer);
+    else
+      gst_app_src_end_of_stream(GST_APP_SRC(target));
+    gst_object_unref(target);
   }
 
   void jump(guint64 to) {
@@ -133,11 +162,13 @@ struct Player : std::enable_shared_from_this<Player> {
     offset = to;
     turn++;
     asked = false;
+    wanted = 0;
   }
 
   void ask(guint64 from, guint count, int now) {
     struct Call {
       std::weak_ptr<Player> player;
+      guint64 from;
       int turn;
     };
     g_autoptr(FlValue) arguments = fl_value_new_map();
@@ -152,33 +183,28 @@ struct Player : std::enable_shared_from_this<Player> {
               fl_method_channel_invoke_method_finish(FL_METHOD_CHANNEL(object), result, nullptr);
           FlValue* value =
               response ? fl_method_response_get_result(response, nullptr) : nullptr;
-          if (auto self = call->player.lock()) self->answer(value, call->turn);
+          if (auto self = call->player.lock()) self->answer(value, call->from, call->turn);
         },
-        new Call{weak_from_this(), now});
+        new Call{weak_from_this(), from, now});
   }
 
-  void answer(FlValue* value, int asked_in) {
-    GstElement* target;
-    GstBuffer* buffer = nullptr;
+  void answer(FlValue* value, guint64 from, int asked_in) {
+    bool good = value && fl_value_get_type(value) == FL_VALUE_TYPE_UINT8_LIST &&
+                fl_value_get_length(value) > 0;
     {
       std::lock_guard<std::mutex> guard(lock);
       if (asked_in != turn || !source) return;
       asked = false;
-      target = GST_ELEMENT(gst_object_ref(source));
-      if (value && fl_value_get_type(value) == FL_VALUE_TYPE_UINT8_LIST &&
-          fl_value_get_length(value) > 0) {
-        size_t size = fl_value_get_length(value);
-        buffer = gst_buffer_new_memdup(fl_value_get_uint8_list(value), size);
-        GST_BUFFER_OFFSET(buffer) = offset;
-        offset += size;
+      if (good) {
+        const uint8_t* bytes = fl_value_get_uint8_list(value);
+        piece.assign(bytes, bytes + fl_value_get_length(value));
+        piece_at = from;
       }
+      // A short answer means the file ends here.
+      if (!good || from + piece.size() < MIN(offset + wanted, static_cast<guint64>(length)))
+        length = from + (good ? piece.size() : 0);
     }
-    // Not under the lock: this may ask for more at once.
-    if (buffer)
-      gst_app_src_push_buffer(GST_APP_SRC(target), buffer);
-    else
-      gst_app_src_end_of_stream(GST_APP_SRC(target));
-    gst_object_unref(target);
+    feed();
   }
 
   GstFlowReturn picture(GstAppSink* sink) {

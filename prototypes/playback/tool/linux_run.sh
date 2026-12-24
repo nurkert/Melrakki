@@ -3,8 +3,9 @@
 # Inside the container: builds the test app, measures, and watches every call
 # that opens a file or a socket. linux_run.sh RUN..., such as formats rates
 set -euo pipefail
+export PUB_CACHE=/work/pub-cache
 program=/work/host/build/linux/$(uname -m | sed 's/aarch64/arm64/;s/x86_64/x64/')/release/bundle/playback_host
-[ -x "$program" ] || (cd /work/host && flutter build linux --release > /work/build.log 2>&1) || { tail -40 /work/build.log; exit 1; }
+[ -x "$program" ] || (cd /work/host && flutter pub get > /dev/null && flutter build linux --release > /work/build.log 2>&1) || { tail -40 /work/build.log; exit 1; }
 export GST_REGISTRY=/work/registry.bin
 gst-inspect-1.0 > /dev/null 2>&1 || true
 for run in "$@"; do

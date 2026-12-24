@@ -76,6 +76,11 @@ temporary = Path(subprocess.run(["getconf", "DARWIN_USER_TEMP_DIR"], capture_out
 home = Path.home()
 places = [temporary, temporary.parent / "C", Path("/private/tmp"), home / "Library/Caches",
           home / "Library/Containers/org.example.playbackHost", home / "Library/Containers/org.example.playback_host"]
+# Two files planted on purpose, one with a single piece out of the middle, show
+# that the search would notice.
+planted = [temporary / "planted-piece", home / "Library/Containers/org.example.playbackHost/Data/tmp/planted-title"]
+planted[0].write_bytes(b"x" * 5000 + needles[5] + b"x" * 5000)
+planted[1].write_bytes(b"x" * 5000 + needles[0])
 searched, hits = 0, []
 for place in places:
     for folder, _, names in os.walk(place, onerror=lambda e: None):
@@ -90,4 +95,8 @@ for place in places:
             searched += 1
             if any(n in data for n in needles):
                 hits.append(str(path))
+for path in planted:
+    print("planted file found:", str(path) in hits)
+    path.unlink()
+    hits = [x for x in hits if x != str(path)]
 print(f"searched {searched} files changed since the start; with content of the media: {hits or 'none'}")

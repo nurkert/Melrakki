@@ -18,6 +18,9 @@ print("memory files:", len([c for c in calls if c.startswith("memfd")]))
 for name in ("bind", "listen", "accept"):
     print(name + ":", sorted({c.strip() for c in calls if c.startswith(name)}) or "none")
 print("connect:", sorted({c.strip() for c in calls if c.startswith("connect")}) or "none")
+# Planted on purpose, to show that the search would notice.
+planted = Path("/tmp/planted")
+planted.write_bytes(b"x" * 5000 + needles[5] + b"x" * 5000)
 start, hits, searched = os.stat("/work/start").st_mtime, [], 0
 for top in ("/tmp", "/root", "/home", "/var", "/run", "/dev/shm", "/work"):
     for folder, _, names in os.walk(top):
@@ -32,4 +35,7 @@ for top in ("/tmp", "/root", "/home", "/var", "/run", "/dev/shm", "/work"):
             searched += 1
             if any(n in data for n in needles):
                 hits.append(str(path))
+print("planted file found:", str(planted) in hits)
+planted.unlink()
+hits = [x for x in hits if x != str(planted)]
 print(f"searched {searched} changed files; with content of the media:", hits or "none")
