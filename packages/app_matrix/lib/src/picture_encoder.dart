@@ -133,8 +133,3 @@ bool _isTransparent(Uint8List rgba) {
   }
   return false;
 }
-
-/// [side] pixels in a square of colours, as [Pixels] are. The text has to be a
-/// blurhash, as in [AttachmentContent.blurhash].
-Uint8List decodeBlurhash(String text, int side) =>
-    BlurHash.decode(text).toImage(side, side).toUint8List();

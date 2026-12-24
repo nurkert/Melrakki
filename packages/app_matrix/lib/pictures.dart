@@ -12,6 +12,7 @@ import 'dart:ui';
 
 import 'package:app_core/app_core.dart';
 
+import 'src/blurhash.dart';
 import 'src/media_types.dart';
 import 'src/picture_encoder.dart';
 
@@ -156,9 +157,11 @@ Future<Codec> openPicture(AttachmentFile file, {required int longest}) async {
 }
 
 /// The colours of [AttachmentContent.blurhash] as a small square, to be
-/// stretched over the place of the picture. The caller has to dispose it.
-Future<Image> blurhashPicture(String blurhash) {
+/// stretched over the place of the picture. The caller has to dispose it. Fails
+/// if it is none.
+Future<Image> blurhashPicture(String blurhash) async {
   const side = 32;
+  if (!isBlurhash(blurhash)) throw _refused;
   final result = Completer<Image>();
   decodeImageFromPixels(
     decodeBlurhash(blurhash, side),
@@ -178,23 +181,20 @@ Future<Codec> _open(
 ]) async {
   const tooLarge = AccountException.refused(RefusalReason.tooLong);
   if (file.length > _maxBytes) throw tooLarge;
-  ImmutableBuffer? buffer;
-  ImageDescriptor? descriptor;
-  try {
-    buffer = await ImmutableBuffer.fromUint8List(file);
-    descriptor = await ImageDescriptor.encoded(buffer);
-    final ImageDescriptor(:width, :height) = descriptor;
-    if (width * height > _maxPixels) throw tooLarge;
-    final scale = min(
-      longest / max(width, height),
-      sqrt(maxDrawn / (width * height)),
-    );
-    return await descriptor.instantiateCodec(
-      targetWidth: scale < 1 ? (width * scale).ceil() : width,
-      targetHeight: scale < 1 ? (height * scale).ceil() : height,
-    );
-  } finally {
-    descriptor?.dispose();
-    buffer?.dispose();
-  }
+  return instantiateImageCodecWithSize(
+    await ImmutableBuffer.fromUint8List(file),
+    getTargetSize: (width, height) {
+      if (width * height > _maxPixels) throw tooLarge;
+      final scale = min(
+        longest / max(width, height),
+        sqrt(maxDrawn / (width * height)),
+      );
+      return scale < 1
+          ? TargetImageSize(
+              width: (width * scale).ceil(),
+              height: (height * scale).ceil(),
+            )
+          : const TargetImageSize();
+    },
+  );
 }

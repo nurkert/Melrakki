@@ -12,7 +12,8 @@ typedef LoadLibrary = Future<void> Function();
 /// Encrypts and opens files with the SDK's own functions, away from the
 /// interface: 100 MB take about a tenth of a second each.
 ///
-/// One after the other, as each holds its file several times in memory.
+/// One after the other: the SDK takes and gives a file only as a whole, so it
+/// is in memory about three times for a moment.
 final class FileCrypto {
   FileCrypto(this._load);
 
@@ -27,21 +28,27 @@ final class FileCrypto {
 
   /// With a new key each time, so that nobody can see that two files are the
   /// same.
-  Future<EncryptedFile> encrypt(Uint8List bytes) {
+  ///
+  /// Takes the [pieces] of the file out of their list, so that they do not stay
+  /// in memory meanwhile.
+  Future<EncryptedFile> encrypt(List<Uint8List> pieces) {
     final load = _load;
-    final sent = TransferableTypedData.fromList([bytes]);
+    final sent = TransferableTypedData.fromList(pieces);
+    pieces.clear();
     return _inTurn(() => _encrypt(load, sent));
   }
 
-  /// Null if it is not the file that belongs to the [hash].
+  /// Null if it is not the file that belongs to the [hash]. Takes the [pieces]
+  /// as [encrypt] does.
   Future<Uint8List?> decrypt(
-    Uint8List bytes, {
+    List<Uint8List> pieces, {
     required String key,
     required String iv,
     required String hash,
   }) {
     final load = _load;
-    final sent = TransferableTypedData.fromList([bytes]);
+    final sent = TransferableTypedData.fromList(pieces);
+    pieces.clear();
     return _inTurn(() => _decrypt(load, sent, key, iv, hash));
   }
 

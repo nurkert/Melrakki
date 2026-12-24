@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/src/attachment_event.dart';
+import 'package:app_matrix/src/blurhash.dart';
 import 'package:app_matrix/src/media_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -221,6 +222,24 @@ void main() {
     expect(hash('LEHV6nWB2yk8pyo0adR*.7kCMdnö'), isNull);
     expect(hash(''), isNull);
     expect(hash('~' * 100000), isNull);
+    expect(hash('~${'0' * 43}'), isNull); // 2 x 10 parts
+    // Of all first letters and lengths only the 81 that fit, and none of them
+    // is a surprise for the library.
+    var count = 0;
+    for (var letter = 0x21; letter < 0x7F; letter++) {
+      for (var length = 0; length < 200; length++) {
+        for (final filler in ['0', '~']) {
+          final text = '${String.fromCharCode(letter)}${filler * length}';
+          if (hash(text) == null) continue;
+          count++;
+          expect(decodeBlurhash(text, 4), hasLength(4 * 4 * 4));
+        }
+      }
+    }
+    expect(count, 2 * 81);
+    for (final text in ['', '~' * 100000, '000001x']) {
+      expect(() => decodeBlurhash(text, 4), throwsFormatException);
+    }
   });
 
   test('the caption is an own text, also after a change', () {

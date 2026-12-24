@@ -499,7 +499,7 @@ void main() {
         file(bytes, name: 'secret-name.jpg'),
       ]);
       await timeline.shows(
-        (s) => s.messages.where((m) => m.delivery == Delivery.sent).length == 2,
+        (s) => s.messages.every((m) => m.delivery == Delivery.sent),
       );
       final files = server.files.values.toList();
       expect(files, hasLength(2));

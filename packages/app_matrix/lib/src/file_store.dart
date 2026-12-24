@@ -193,6 +193,15 @@ final class FileStore {
     return result;
   }
 
+  /// The whole file, one piece after the other. Fails if it is deleted
+  /// meanwhile.
+  Stream<Uint8List> readPieces(StoredFile file) async* {
+    for (var start = 0; start < file.size; start += pieceSize) {
+      yield await read(file, start, pieceSize) ??
+          (throw const AccountException.refused(RefusalReason.notFound));
+    }
+  }
+
   /// It goes later than others now. An hour more or less does not matter, and
   /// saves a write for each picture that is shown again.
   Future<void> markUsed(StoredFile file) {

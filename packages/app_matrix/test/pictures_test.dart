@@ -171,7 +171,10 @@ void main() {
         expect((sent.width, sent.height, sent.name), (60, 40, 'film.$type'));
         final codec = await instantiateImageCodec(bytes);
         expect(codec.frameCount, 5);
-        expect(codec.repetitionCount, 3);
+        final before = await instantiateImageCodec(file);
+        expect(codec.repetitionCount, before.repetitionCount);
+        expect(codec.repetitionCount, greaterThan(0));
+        before.dispose();
         for (var i = 0; i < 5; i++) {
           final frame = await codec.getNextFrame();
           expect(frame.duration.inMilliseconds, 100 * (i + 1));
@@ -225,6 +228,15 @@ void main() {
       expect(await name('a.b.jpeg'), 'a.b.jpeg');
       expect(await name(''), 'picture.jpg');
     });
+  });
+
+  test('no colours come from what is no blurhash', () async {
+    for (final text in ['', 'x', '~' * 100000, 'LEHV6nWB2yk8pyo0adR*.7kCMdn']) {
+      await expectLater(
+        blurhashPicture(text),
+        failsBecause(RefusalReason.invalidInput),
+      );
+    }
   });
 
   test('a received picture is opened only if it is one', () async {

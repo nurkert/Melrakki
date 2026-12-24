@@ -2,6 +2,7 @@
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
 
+import 'blurhash.dart';
 import 'links.dart';
 import 'media_types.dart';
 import 'untrusted.dart';
@@ -51,8 +52,12 @@ AttachmentKind? _kindOf(Map<String, Object?> content) =>
       _ => null,
     };
 
+/// Not the SDK's function, which prints what it finds wrong.
 Map<String, Object?> _map(Map<String, Object?> content, String key) =>
-    content.tryGetMap<String, Object?>(key) ?? const {};
+    switch (content[key]) {
+      final Map<String, Object?> map => map,
+      _ => const {},
+    };
 
 /// The attachment that the [content] of a message describes, or null if it has
 /// none.
@@ -94,7 +99,7 @@ AttachmentContent? attachmentIn(
     hasPreview:
         content[waitingFiles] is String && info['thumbnail_info'] is Map ||
         remotePart(content, AttachmentPart.preview) != null,
-    blurhash: blurhash is String && _isBlurhash(blurhash) ? blurhash : null,
+    blurhash: blurhash is String && isBlurhash(blurhash) ? blurhash : null,
     cameUnencrypted: isChatEncrypted && content['url'] is String,
   );
 }
@@ -213,18 +218,6 @@ List<int> _waveform(Object? values) {
   ];
 }
 
-const _digits =
-    r'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
-    r'#$%*+,-.:;=?@[]^_{|}~';
-
-/// Whether [text] has the letters of a blurhash and as many as it says.
-bool _isBlurhash(String text) {
-  if (text.length < 6 || text.length > 166) return false;
-  if (!text.split('').every(_digits.contains)) return false;
-  final sides = _digits.indexOf(text[0]);
-  return text.length == 4 + 2 * (sides % 9 + 1) * (sides ~/ 9 + 1);
-}
-
 /// The content of the message that is to carry [file], stored as [id].
 Map<String, Object?> contentFor(
   NewAttachment file, {
@@ -253,7 +246,7 @@ Map<String, Object?> contentFor(
       'w': ?file.width,
       'h': ?file.height,
       'duration': ?milliseconds,
-      if (blurhash != null && _isBlurhash(blurhash)) _blurhash: blurhash,
+      if (blurhash != null && isBlurhash(blurhash)) _blurhash: blurhash,
       if (preview != null)
         'thumbnail_info': {
           'mimetype': typeOf(preview.bytes, AttachmentKind.picture).type,
