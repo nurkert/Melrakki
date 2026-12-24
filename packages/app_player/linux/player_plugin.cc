@@ -1,0 +1,622 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Hands the calls of lib/src/player_channel.dart to GStreamer. Three kinds of
+// threads meet here:
+// - the main thread, with Flutter's channels and with every Player's fields
+//   that are not named otherwise,
+// - one worker for each player, on which every call runs that can wait for
+//   bytes; on the main thread it would wait for itself,
+// - GStreamer's own, which ask for bytes and hand over pictures.
+#include "include/app_player/player_plugin.h"
+
+#include <gst/app/gstappsink.h>
+#include <gst/app/gstappsrc.h>
+#include <gst/gst.h>
+#include <gst/video/video.h>
+
+#include <cstring>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+// The picture that Flutter draws.
+G_DECLARE_FINAL_TYPE(PlayerTexture, player_texture, PLAYER, TEXTURE, FlPixelBufferTexture)
+
+struct _PlayerTexture {
+  FlPixelBufferTexture parent;
+  std::mutex* lock;
+  // The raster thread reads `shown` while the decoder fills `next`.
+  std::vector<uint8_t>* next;
+  std::vector<uint8_t>* shown;
+  uint32_t width, height, shown_width, shown_height;
+  bool fresh;
+};
+
+G_DEFINE_TYPE(PlayerTexture, player_texture, fl_pixel_buffer_texture_get_type())
+
+// Under the lock.
+static void take_fresh(PlayerTexture* self) {
+  if (!self->fresh) return;
+  std::swap(self->next, self->shown);
+  self->shown_width = self->width;
+  self->shown_height = self->height;
+  self->fresh = false;
+}
+
+static gboolean copy_pixels(FlPixelBufferTexture* base, const uint8_t** out, uint32_t* width,
+                            uint32_t* height, GError**) {
+  auto* self = PLAYER_TEXTURE(base);
+  std::lock_guard<std::mutex> guard(*self->lock);
+  take_fresh(self);
+  static const uint8_t nothing[4] = {0, 0, 0, 0};
+  bool empty = self->shown->empty();
+  *out = empty ? nothing : self->shown->data();
+  *width = empty ? 1 : self->shown_width;
+  *height = empty ? 1 : self->shown_height;
+  return TRUE;
+}
+
+static void player_texture_finalize(GObject* object) {
+  auto* self = PLAYER_TEXTURE(object);
+  delete self->lock;
+  delete self->next;
+  delete self->shown;
+  G_OBJECT_CLASS(player_texture_parent_class)->finalize(object);
+}
+
+static void player_texture_class_init(PlayerTextureClass* type) {
+  FL_PIXEL_BUFFER_TEXTURE_CLASS(type)->copy_pixels = copy_pixels;
+  G_OBJECT_CLASS(type)->finalize = player_texture_finalize;
+}
+
+static void player_texture_init(PlayerTexture* self) {
+  self->lock = new std::mutex;
+  self->next = new std::vector<uint8_t>;
+  self->shown = new std::vector<uint8_t>;
+}
+
+namespace {
+
+FlMethodChannel* channel;
+FlTextureRegistrar* textures;
+
+// Runs a function on the main thread.
+template <typename F>
+void on_main(F function) {
+  g_idle_add_full(
+      G_PRIORITY_DEFAULT,
+      [](gpointer data) -> gboolean {
+        std::unique_ptr<F> f(static_cast<F*>(data));
+        (*f)();
+        return G_SOURCE_REMOVE;
+      },
+      new F(std::move(function)), nullptr);
+}
+
+int64_t number(FlValue* map, const char* key) {
+  FlValue* value = fl_value_lookup_string(map, key);
+  return value && fl_value_get_type(value) == FL_VALUE_TYPE_INT ? fl_value_get_int(value) : 0;
+}
+
+struct Player : std::enable_shared_from_this<Player> {
+  // The least that is asked for at a time.
+  static constexpr guint64 kPiece = 256 * 1024;
+
+  int64_t id = 0;
+  guint64 length = 0;
+  GstElement* playbin = nullptr;
+  PlayerTexture* texture = nullptr;
+  guint watch = 0;
+  bool ready = false, closed = false, has_picture = false;
+  int turns = 0;
+
+  // Only on the worker.
+  double speed = 1;
+  GThreadPool* worker = nullptr;
+
+  // Under the lock: the source is set by GStreamer's threads, `offset` is
+  // where it reads on, and `turn` changes with every jump, so late answers are
+  // dropped. `piece` is the part of the file read last: the MP4 reader asks
+  // for a few bytes at a time and wants exactly as many as it asked for.
+  std::mutex lock;
+  GstElement* source = nullptr;
+  guint64 offset = 0, piece_at = 0;
+  guint wanted = 0;
+  std::vector<uint8_t> piece;
+  int turn = 0;
+  bool asked = false, over = false;
+
+  struct Job {
+    std::shared_ptr<Player> player;
+    std::function<void()> task;
+  };
+
+  void work(std::function<void()> task) {
+    g_thread_pool_push(worker, new Job{shared_from_this(), std::move(task)}, nullptr);
+  }
+
+  static void run_job(gpointer data, gpointer) {
+    auto* job = static_cast<Job*>(data);
+    job->task();
+    // The last reference has to go on the main thread.
+    on_main([job] { delete job; });
+  }
+
+  void send(const char* method, const std::map<std::string, int64_t>& values = {},
+            const char* reason = nullptr) {
+    if (closed) return;
+    g_autoptr(FlValue) arguments = fl_value_new_map();
+    fl_value_set_string_take(arguments, "id", fl_value_new_int(id));
+    for (auto& [key, value] : values)
+      fl_value_set_string_take(arguments, key.c_str(), fl_value_new_int(value));
+    if (reason) fl_value_set_string_take(arguments, "reason", fl_value_new_string(reason));
+    fl_method_channel_invoke_method(channel, method, arguments, nullptr, nullptr, nullptr);
+  }
+
+  void fail(const char* reason) { send("failed", {}, reason); }
+
+  // On GStreamer's threads.
+  void need(guint size) {
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      wanted = size == G_MAXUINT || size == 0 ? 64 * 1024 : size;
+    }
+    feed();
+  }
+
+  // Hands out what was asked for, or asks Dart for it first. On any thread.
+  void feed() {
+    GstElement* target;
+    GstBuffer* buffer = nullptr;
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      if (!source || wanted == 0 || asked) return;
+      guint64 end = MIN(offset + wanted, length);
+      if (over) end = offset;
+      if (offset < end) {
+        if (offset < piece_at || end > piece_at + piece.size()) {
+          asked = true;
+          guint64 from = offset;
+          guint64 count = MIN(MAX(end - offset, kPiece), length - offset);
+          int now = turn;
+          std::weak_ptr<Player> weak = weak_from_this();
+          on_main([weak, from, count, now] {
+            if (auto self = weak.lock()) self->ask(from, count, now);
+          });
+          return;
+        }
+        buffer = gst_buffer_new_memdup(piece.data() + (offset - piece_at), end - offset);
+        GST_BUFFER_OFFSET(buffer) = offset;
+        offset = end;
+      }
+      wanted = 0;
+      target = GST_ELEMENT(gst_object_ref(source));
+    }
+    // Not under the lock: this may ask for more at once.
+    if (buffer)
+      gst_app_src_push_buffer(GST_APP_SRC(target), buffer);
+    else
+      gst_app_src_end_of_stream(GST_APP_SRC(target));
+    gst_object_unref(target);
+  }
+
+  // On GStreamer's threads or the worker.
+  void jump(guint64 to) {
+    std::lock_guard<std::mutex> guard(lock);
+    offset = to;
+    turn++;
+    asked = false;
+    wanted = 0;
+  }
+
+  void ask(guint64 from, guint64 count, int now) {
+    if (closed) return;
+    struct Call {
+      std::weak_ptr<Player> player;
+      guint64 from, count;
+      int turn;
+    };
+    g_autoptr(FlValue) arguments = fl_value_new_map();
+    fl_value_set_string_take(arguments, "id", fl_value_new_int(id));
+    fl_value_set_string_take(arguments, "start", fl_value_new_int(from));
+    fl_value_set_string_take(arguments, "length", fl_value_new_int(count));
+    fl_method_channel_invoke_method(
+        channel, "read", arguments, nullptr,
+        [](GObject* object, GAsyncResult* result, gpointer data) {
+          std::unique_ptr<Call> call(static_cast<Call*>(data));
+          g_autoptr(FlMethodResponse) response =
+              fl_method_channel_invoke_method_finish(FL_METHOD_CHANNEL(object), result, nullptr);
+          FlValue* value = response ? fl_method_response_get_result(response, nullptr) : nullptr;
+          if (auto self = call->player.lock())
+            self->answer(value, call->from, call->count, call->turn);
+        },
+        new Call{weak_from_this(), from, count, now});
+  }
+
+  void answer(FlValue* value, guint64 from, guint64 count, int asked_in) {
+    // Dart gives all of it or nothing, and says why itself.
+    bool good = value && fl_value_get_type(value) == FL_VALUE_TYPE_UINT8_LIST &&
+                fl_value_get_length(value) == count;
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      if (asked_in != turn || !source) return;
+      asked = false;
+      if (good) {
+        const uint8_t* bytes = fl_value_get_uint8_list(value);
+        piece.assign(bytes, bytes + count);
+        piece_at = from;
+      } else {
+        over = true;
+      }
+    }
+    feed();
+  }
+
+  // On GStreamer's threads.
+  GstFlowReturn show(GstSample* sample) {
+    GstVideoInfo info;
+    GstVideoFrame frame;
+    if (!gst_video_info_from_caps(&info, gst_sample_get_caps(sample)) ||
+        !gst_video_frame_map(&frame, &info, gst_sample_get_buffer(sample), GST_MAP_READ))
+      return GST_FLOW_ERROR;
+    {
+      std::lock_guard<std::mutex> guard(*texture->lock);
+      size_t row = 4 * static_cast<size_t>(info.width);
+      texture->next->resize(row * info.height);
+      auto* from = static_cast<const uint8_t*>(GST_VIDEO_FRAME_PLANE_DATA(&frame, 0));
+      for (int y = 0; y < info.height; y++)
+        memcpy(texture->next->data() + y * row, from + y * GST_VIDEO_FRAME_PLANE_STRIDE(&frame, 0),
+               row);
+      texture->width = info.width;
+      texture->height = info.height;
+      texture->fresh = true;
+    }
+    gst_video_frame_unmap(&frame);
+    std::weak_ptr<Player> weak = weak_from_this();
+    on_main([weak] {
+      auto self = weak.lock();
+      if (!self || self->closed) return;
+      fl_texture_registrar_mark_texture_frame_available(textures, FL_TEXTURE(self->texture));
+      if (self->has_picture) return;
+      self->has_picture = true;
+      self->send("picture");
+    });
+    return GST_FLOW_OK;
+  }
+
+  // False if a part of GStreamer is not installed.
+  bool open(bool muted) {
+    texture = PLAYER_TEXTURE(g_object_new(player_texture_get_type(), nullptr));
+    fl_texture_registrar_register_texture(textures, FL_TEXTURE(texture));
+    worker = g_thread_pool_new(run_job, nullptr, 1, FALSE, nullptr);
+    playbin = gst_element_factory_make("playbin3", nullptr);
+    GstElement* video = gst_element_factory_make("appsink", nullptr);
+    // Keeps the pitch when the speed changes.
+    GstElement* pitch = gst_element_factory_make("scaletempo", nullptr);
+    if (playbin) gst_object_ref_sink(playbin);
+    if (!playbin || !video || !pitch) {
+      if (video) gst_object_unref(gst_object_ref_sink(video));
+      if (pitch) gst_object_unref(gst_object_ref_sink(pitch));
+      return false;
+    }
+
+    g_autoptr(GstCaps) caps =
+        gst_caps_from_string("video/x-raw,format=RGBA,pixel-aspect-ratio=1/1");
+    g_object_set(video, "caps", caps, "max-buffers", 2, nullptr);
+    GstAppSinkCallbacks callbacks = {};
+    callbacks.new_preroll = [](GstAppSink* sink, gpointer self) {
+      g_autoptr(GstSample) sample = gst_app_sink_pull_preroll(sink);
+      return sample ? static_cast<Player*>(self)->show(sample) : GST_FLOW_EOS;
+    };
+    callbacks.new_sample = [](GstAppSink* sink, gpointer self) {
+      g_autoptr(GstSample) sample = gst_app_sink_pull_sample(sink);
+      return sample ? static_cast<Player*>(self)->show(sample) : GST_FLOW_EOS;
+    };
+    gst_app_sink_set_callbacks(GST_APP_SINK(video), &callbacks, this, nullptr);
+
+    g_object_set(playbin, "uri", "appsrc://", "video-sink", video, "audio-filter", pitch, nullptr);
+    // Sound and pictures only: no subtitles, and never a file as a buffer.
+    gst_util_set_object_arg(G_OBJECT(playbin), "flags", "video+audio+soft-volume");
+    if (muted) {
+      GstElement* none = gst_element_factory_make("fakesink", nullptr);
+      if (none) {
+        g_object_set(none, "sync", TRUE, nullptr);
+        g_object_set(playbin, "audio-sink", none, nullptr);
+      }
+    }
+    g_signal_connect(playbin, "source-setup", G_CALLBACK(set_up_source), this);
+    g_autoptr(GstBus) bus = gst_element_get_bus(playbin);
+    watch = gst_bus_add_watch(
+        bus,
+        [](GstBus*, GstMessage* message, gpointer self) {
+          return static_cast<Player*>(self)->message(message);
+        },
+        this);
+    set_state(GST_STATE_PAUSED);
+    return true;
+  }
+
+  static void set_up_source(GstElement*, GstElement* source, gpointer data) {
+    auto* self = static_cast<Player*>(data);
+    g_object_set(source, "size", static_cast<gint64>(self->length), "stream-type",
+                 GST_APP_STREAM_TYPE_RANDOM_ACCESS, "format", GST_FORMAT_BYTES, nullptr);
+    {
+      std::lock_guard<std::mutex> guard(self->lock);
+      gst_clear_object(&self->source);
+      self->source = GST_ELEMENT(gst_object_ref(source));
+    }
+    GstAppSrcCallbacks calls = {};
+    calls.need_data = [](GstAppSrc*, guint size, gpointer s) {
+      static_cast<Player*>(s)->need(size);
+    };
+    calls.seek_data = [](GstAppSrc*, guint64 to, gpointer s) -> gboolean {
+      static_cast<Player*>(s)->jump(to);
+      return TRUE;
+    };
+    gst_app_src_set_callbacks(GST_APP_SRC(source), &calls, self, nullptr);
+  }
+
+  void set_state(GstState state) {
+    work([this, state] {
+      if (gst_element_set_state(playbin, state) == GST_STATE_CHANGE_FAILURE)
+        // The bus knows more, if it is not only the state.
+        on_main([self = shared_from_this()] { self->fail("damaged"); });
+    });
+  }
+
+  // On the main thread, in the order in which GStreamer sent them.
+  gboolean message(GstMessage* message) {
+    switch (GST_MESSAGE_TYPE(message)) {
+      case GST_MESSAGE_ERROR: {
+        g_autoptr(GError) error = nullptr;
+        gst_message_parse_error(message, &error, nullptr);
+        fail(reason_of(error));
+        break;
+      }
+      case GST_MESSAGE_ELEMENT: {
+        // Otherwise only the sound of a video would play.
+        const GstStructure* what = gst_message_get_structure(message);
+        const GstCaps* caps = nullptr;
+        if (what && gst_structure_has_name(what, "missing-plugin") &&
+            gst_structure_get(what, "detail", GST_TYPE_CAPS, &caps, nullptr) && caps) {
+          bool is_video = !gst_caps_is_empty(caps) && !gst_caps_is_any(caps) &&
+                          g_str_has_prefix(
+                              gst_structure_get_name(gst_caps_get_structure(caps, 0)), "video/");
+          gst_caps_unref(const_cast<GstCaps*>(caps));
+          if (is_video) fail("unsupported");
+        }
+        break;
+      }
+      case GST_MESSAGE_TAG: {
+        g_autoptr(GstTagList) tags = nullptr;
+        gst_message_parse_tag(message, &tags);
+        g_autofree gchar* turn = nullptr;
+        if (gst_tag_list_get_string(tags, GST_TAG_IMAGE_ORIENTATION, &turn) &&
+            g_str_has_prefix(turn, "rotate-"))
+          turns = (atoi(turn + strlen("rotate-")) / 90) % 4;
+        break;
+      }
+      case GST_MESSAGE_EOS:
+        send("ended");
+        break;
+      case GST_MESSAGE_ASYNC_DONE:
+        if (!ready) {
+          ready = true;
+          work([this] {
+            gint64 duration = -1;
+            if (!gst_element_query_duration(playbin, GST_FORMAT_TIME, &duration)) duration = -1;
+            on_main([self = shared_from_this(), duration] { self->tell_ready(duration); });
+            if (speed != 1) apply(-1);
+          });
+        }
+        break;
+      default:
+        break;
+    }
+    return G_SOURCE_CONTINUE;
+  }
+
+  void tell_ready(gint64 duration) {
+    int64_t width, height;
+    {
+      std::lock_guard<std::mutex> guard(*texture->lock);
+      width = texture->width;
+      height = texture->height;
+    }
+    if (turns % 2) std::swap(width, height);
+    send("ready", {{"ms", duration < 0 ? -1 : duration / GST_MSECOND},
+                   {"width", width},
+                   {"height", height},
+                   {"turns", turns}});
+  }
+
+  // Only the kind: a text could say something about the file.
+  static const char* reason_of(const GError* error) {
+    if (g_error_matches(error, GST_STREAM_ERROR, GST_STREAM_ERROR_CODEC_NOT_FOUND) ||
+        g_error_matches(error, GST_CORE_ERROR, GST_CORE_ERROR_MISSING_PLUGIN))
+      return "unsupported";
+    if (g_error_matches(error, GST_STREAM_ERROR, GST_STREAM_ERROR_TYPE_NOT_FOUND))
+      return "unrecognized";
+    return "damaged";
+  }
+
+  // On the worker.
+  int64_t position() {
+    gint64 now = 0;
+    gst_element_query_position(playbin, GST_FORMAT_TIME, &now);
+    return now / GST_MSECOND;
+  }
+
+  // On the worker. GStreamer sets speed and position with the same call.
+  void apply(int64_t milliseconds) {
+    if (milliseconds < 0) milliseconds = position();
+    gst_element_seek(playbin, speed, GST_FORMAT_TIME,
+                     static_cast<GstSeekFlags>(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
+                     GST_SEEK_TYPE_SET, milliseconds * GST_MSECOND, GST_SEEK_TYPE_NONE, 0);
+  }
+
+  // The picture that is shown, not turned.
+  FlValue* pixels() {
+    std::lock_guard<std::mutex> guard(*texture->lock);
+    take_fresh(texture);
+    if (texture->shown->empty()) return fl_value_new_null();
+    FlValue* map = fl_value_new_map();
+    fl_value_set_string_take(map, "width", fl_value_new_int(texture->shown_width));
+    fl_value_set_string_take(map, "height", fl_value_new_int(texture->shown_height));
+    fl_value_set_string_take(map, "row", fl_value_new_int(4 * texture->shown_width));
+    fl_value_set_string_take(map, "isBgra", fl_value_new_bool(FALSE));
+    fl_value_set_string_take(
+        map, "pixels", fl_value_new_uint8_list(texture->shown->data(), texture->shown->size()));
+    return map;
+  }
+
+  // Calls `done` on the main thread once GStreamer has stopped. Until then the
+  // job holds the player, so that its callbacks stay valid.
+  void close(std::function<void()> done) {
+    if (watch) g_source_remove(watch);
+    watch = 0;
+    closed = true;
+    GstElement* target = nullptr;
+    {
+      // Ends a read that nobody answers any more.
+      std::lock_guard<std::mutex> guard(lock);
+      over = true;
+      if (source) target = GST_ELEMENT(gst_object_ref(source));
+    }
+    if (target) {
+      gst_app_src_end_of_stream(GST_APP_SRC(target));
+      gst_object_unref(target);
+    }
+    work([this, done] {
+      if (playbin) gst_element_set_state(playbin, GST_STATE_NULL);
+      on_main(done);
+    });
+  }
+
+  ~Player() {
+    gst_clear_object(&source);
+    gst_clear_object(&playbin);
+    if (worker) g_thread_pool_free(worker, FALSE, FALSE);
+    fl_texture_registrar_unregister_texture(textures, FL_TEXTURE(texture));
+    g_clear_object(&texture);
+  }
+};
+
+std::map<int64_t, std::shared_ptr<Player>> players;
+
+void respond(FlMethodCall* call, FlValue* result) {
+  fl_method_call_respond_success(call, result, nullptr);
+}
+
+void reset(FlMethodCall* call) {
+  for (auto& [id, player] : players) player->close([] {});
+  players.clear();
+  g_autoptr(FlValue) reads_ogg = fl_value_new_bool(TRUE);
+  respond(call, reads_ogg);
+}
+
+void open(FlMethodCall* call, FlValue* arguments, int64_t id) {
+  auto player = std::make_shared<Player>();
+  player->id = id;
+  player->length = MAX(0, number(arguments, "length"));
+  FlValue* muted = fl_value_lookup_string(arguments, "muted");
+  if (!player->open(muted && fl_value_get_bool(muted))) return respond(call, nullptr);
+  players[id] = player;
+  g_autoptr(FlValue) texture = fl_value_new_int(fl_texture_get_id(FL_TEXTURE(player->texture)));
+  respond(call, texture);
+}
+
+// Once GStreamer has started.
+void handle(FlMethodCall* call) {
+  const std::string method = fl_method_call_get_name(call);
+  if (method == "reset") return reset(call);
+  FlValue* arguments = fl_method_call_get_args(call);
+  int64_t id = number(arguments, "id");
+  if (method == "open") return open(call, arguments, id);
+  auto found = players.find(id);
+  if (found == players.end()) return respond(call, nullptr);
+  std::shared_ptr<Player> player = found->second;
+  if (method == "play") {
+    player->set_state(GST_STATE_PLAYING);
+  } else if (method == "pause") {
+    player->set_state(GST_STATE_PAUSED);
+  } else if (method == "speed") {
+    double speed = fl_value_get_float(fl_value_lookup_string(arguments, "value"));
+    bool ready = player->ready;
+    Player* self = player.get();
+    player->work([self, speed, ready] {
+      self->speed = speed;
+      if (ready) self->apply(-1);
+    });
+  } else if (method == "picture") {
+    g_autoptr(FlValue) picture = player->pixels();
+    return respond(call, picture);
+  } else if (method == "seek" || method == "position") {
+    int64_t to = method == "seek" ? number(arguments, "ms") : -1;
+    g_object_ref(call);
+    Player* self = player.get();
+    player->work([self, call, to] {
+      if (to >= 0) {
+        self->apply(to);
+        // Until it is there, the old position would be told.
+        gst_element_get_state(self->playbin, nullptr, nullptr, 2 * GST_SECOND);
+      }
+      int64_t now = self->position();
+      on_main([call, now] {
+        g_autoptr(FlValue) result = fl_value_new_int(now);
+        respond(call, result);
+        g_object_unref(call);
+      });
+    });
+    return;
+  } else if (method == "close") {
+    players.erase(found);
+    g_object_ref(call);
+    return player->close([call] {
+      respond(call, nullptr);
+      g_object_unref(call);
+    });
+  }
+  respond(call, nullptr);
+}
+
+// The first start after an installation looks at every part of GStreamer, which
+// can take seconds. So it runs beside the interface, and calls wait for it.
+enum class Start { kNone, kRunning, kDone };
+Start start = Start::kNone;
+std::vector<FlMethodCall*> early;
+
+void on_call(FlMethodChannel*, FlMethodCall* call, gpointer) {
+  if (start == Start::kDone) return handle(call);
+  early.push_back(FL_METHOD_CALL(g_object_ref(call)));
+  if (start == Start::kRunning) return;
+  start = Start::kRunning;
+  g_thread_unref(g_thread_new(
+      "player-start",
+      [](gpointer) -> gpointer {
+        gst_init_check(nullptr, nullptr, nullptr);
+        on_main([] {
+          start = Start::kDone;
+          for (FlMethodCall* call : early) {
+            handle(call);
+            g_object_unref(call);
+          }
+          early.clear();
+        });
+        return nullptr;
+      },
+      nullptr));
+}
+
+}  // namespace
+
+void player_plugin_register_with_registrar(FlPluginRegistrar* registrar) {
+  textures = fl_plugin_registrar_get_texture_registrar(registrar);
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  channel = fl_method_channel_new(fl_plugin_registrar_get_messenger(registrar), "app/player",
+                                  FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(channel, on_call, nullptr, nullptr);
+}

@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
+import 'dart:math';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'media_player.dart';
+import 'media_source.dart';
+import 'voice/sample_source.dart';
+import 'voice/voice_file.dart';
+import 'voice/voice_recorder.dart';
+
+/// Everything that plays and records. There is one while the vault is open,
+/// and [closeAll] ends it with the lock.
+final class AppPlayer {
+  AppPlayer({this._microphone = Microphone.new});
+
+  final SampleSource Function() _microphone;
+  final _players = <MediaPlayer>{};
+  final _voices = <VoiceFile>{};
+  VoiceRecorder? _recorder;
+  Future<void>? _closing;
+
+  /// Whether this version can play here at all. If not, a player fails with
+  /// [PlayerProblem.notAvailable].
+  bool get isAvailable => MediaPlayer.isAvailable;
+
+  /// Opens a file. It never throws for what is wrong with the file: see
+  /// [MediaPlayer.problem]. The caller closes the player.
+  ///
+  /// Of several that are not [isMuted] only one plays at a time.
+  MediaPlayer open(MediaSource source, {bool isMuted = false}) {
+    _checkOpen();
+    final player = MediaPlayer.create(
+      source,
+      isMuted: isMuted,
+      onPlay: _pauseOthers,
+      onClosed: _players.remove,
+    );
+    _players.add(player);
+    return player;
+  }
+
+  void _checkOpen() {
+    if (_closing != null) throw StateError('closed');
+  }
+
+  void _pauseOthers(MediaPlayer? playing) {
+    // Otherwise the message would have it in the background.
+    if (playing != null) unawaited(_recorder?.pause());
+    for (final other in _players) {
+      if (other != playing) unawaited(other.pause());
+    }
+  }
+
+  /// A new voice message. What plays is paused, and an unfinished recording is
+  /// thrown away. The caller has to [VoiceRecorder.start] it.
+  VoiceRecorder record({Duration limit = const Duration(minutes: 15)}) {
+    _checkOpen();
+    _pauseOthers(null);
+    unawaited(_recorder?.cancel());
+    return _recorder = VoiceRecorder(_microphone(), limit: limit);
+  }
+
+  /// Reads an Ogg/Opus file without playing it, and returns [bars] values from
+  /// 0 to [loudest]. Null if it cannot be read.
+  Future<List<int>?> waveform(MediaSource source, {int bars = 100}) async {
+    _checkOpen();
+    VoiceFile? voice;
+    try {
+      voice = await VoiceFile.open(source);
+      if (_closing != null) return null;
+      _voices.add(voice);
+      return await voice.waveform(bars);
+    } on Exception {
+      return null;
+    } finally {
+      _voices.remove(voice);
+      await voice?.close();
+    }
+  }
+
+  /// The first picture of a video, at most [longest] pixels on a side and the
+  /// right way round. Null if there is none. The caller disposes it.
+  Future<ui.Image?> firstPicture(
+    MediaSource source, {
+    int longest = 800,
+  }) async {
+    final player = open(source, isMuted: true);
+    try {
+      await player.opened;
+      if (player.phase != PlayerPhase.ready || player.size.isEmpty) return null;
+      final picture = await _shown(player);
+      return picture == null
+          ? null
+          : await _drawn(
+              picture,
+              // Android gives it the right way round.
+              picture['isTurned'] == true ? 0 : player.quarterTurns,
+              longest,
+            );
+    } on Exception {
+      return null;
+    } finally {
+      await player.close();
+    }
+  }
+
+  Future<Map<Object?, Object?>?> _shown(MediaPlayer player) async {
+    // Some systems have the picture a moment after the rest.
+    for (var i = 0; i < 40; i++) {
+      final picture = await player.picture().timeout(MediaPlayer.patience);
+      if (picture != null || player.phase != PlayerPhase.ready) return picture;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    return null;
+  }
+
+  /// Ends everything at once, for good, and gives the microphone back. Takes
+  /// less than the two seconds that a lock has, also if a player hangs.
+  Future<void> closeAll() => _closing ??=
+      Future.wait([
+            for (final player in [..._players]) player.close(),
+            for (final voice in [..._voices]) voice.close(),
+            ?_recorder?.cancel(),
+          ])
+          .then((_) {}, onError: (_) {})
+          .timeout(const Duration(milliseconds: 1700), onTimeout: () {});
+}
+
+Future<ui.Image> _drawn(
+  Map<Object?, Object?> picture,
+  int quarterTurns,
+  int longest,
+) async {
+  final width = picture['width']! as int;
+  final height = picture['height']! as int;
+  final buffer = await ui.ImmutableBuffer.fromUint8List(
+    picture['pixels']! as Uint8List,
+  );
+  final descriptor = ui.ImageDescriptor.raw(
+    buffer,
+    width: width,
+    height: height,
+    rowBytes: picture['row']! as int,
+    pixelFormat: picture['isBgra']! as bool
+        ? ui.PixelFormat.bgra8888
+        : ui.PixelFormat.rgba8888,
+  );
+  final scale = min(1, longest / max(width, height));
+  final codec = await descriptor.instantiateCodec(
+    targetWidth: max(1, (width * scale).round()),
+    targetHeight: max(1, (height * scale).round()),
+  );
+  final image = (await codec.getNextFrame()).image;
+  codec.dispose();
+  descriptor.dispose();
+  buffer.dispose();
+  if (quarterTurns == 0) return image;
+  final isLying = quarterTurns.isOdd;
+  final w = isLying ? image.height : image.width;
+  final h = isLying ? image.width : image.height;
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder)
+    ..translate(w / 2, h / 2)
+    ..rotate(quarterTurns * pi / 2)
+    ..translate(-image.width / 2, -image.height / 2)
+    ..drawImage(image, ui.Offset.zero, ui.Paint());
+  final drawing = recorder.endRecording();
+  final turned = await drawing.toImage(w, h);
+  drawing.dispose();
+  image.dispose();
+  return turned;
+}
