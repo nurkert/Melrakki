@@ -32,8 +32,25 @@ final class Storage {
   Future<Database> open(String name) =>
       EncryptedDatabase.open('${directory.path}/$name.db', key);
 
+  Database? _index;
+
+  /// The search index in the file [name].
+  Future<SearchIndex> openIndex(String name) => EncryptedSearchIndex.open(
+    () async => _index = await open(name),
+    () async {
+      await _index?.close();
+      for (final end in ['', '-wal', '-shm']) {
+        final file = File('${directory.path}/$name.db$end');
+        if (file.existsSync()) file.deleteSync();
+      }
+      return _index = await open(name);
+    },
+  );
+
+  /// Without [openSearchIndex] it has the usual one.
   Future<MatrixAccount> openAccount({
     http.Client? httpClient,
+    OpenSearchIndex? openSearchIndex,
     PreparePicture? preparePicture,
     DateTime Function() now = DateTime.now,
     int fileBudget = 1000 * 1000 * 1000,
@@ -41,6 +58,7 @@ final class Storage {
     Future<void> Function() load = loadLibrary,
   }) => MatrixAccount.open(
     openDatabase: open,
+    openSearchIndex: openSearchIndex ?? openIndex,
     httpClient: httpClient,
     preparePicture: preparePicture,
     allowLoopbackHttp: true,
@@ -49,6 +67,22 @@ final class Storage {
     filePatience: filePatience,
     loadLibrary: load,
   );
+
+  /// Waits until the search of [account] knows every change of the messages.
+  Future<void> isIndexed(MatrixAccount account) async {
+    for (var i = 0; i < 1000; i++) {
+      if (account.search.status.readiness == SearchReadiness.ready) {
+        // A connection of its own, which only reads.
+        final left = await inspect(
+          'matrix',
+          (db) => db.query('search_changes'),
+        );
+        if (left.isEmpty) return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    throw StateError('The index is not ready');
+  }
 
   /// What would be left if the program was killed now.
   Storage snapshot() {
@@ -79,6 +113,7 @@ final class Storage {
       'matrix',
       'matrix_trust',
       'matrix_work',
+      'matrix_search',
       'matrix_files',
     ]) {
       await inspect(name, (db) async {

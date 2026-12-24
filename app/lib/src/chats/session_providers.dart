@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:app_core/app_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../commands/recent_commands.dart';
 import '../media/chosen_files.dart';
 import '../media/file_drops.dart';
 import '../media/system_files.dart';
@@ -92,11 +93,12 @@ final class ChatSearch extends Notifier<String> {
   void search(String text) => state = text;
 }
 
-/// The chats whose name or people match the search.
+/// The chats whose name or people match the search, with or without the points
+/// and accents of their letters.
 final shownChatsProvider = Provider<List<Chat>>((ref) {
-  final words = ref
-      .watch(chatSearchProvider)
-      .toLowerCase()
+  final text = ref.watch(chatSearchProvider);
+  final query = SearchQuery(text);
+  final words = SearchText.fold(text)
       .split(RegExp(r'\s+'))
       .where((word) => word.isNotEmpty)
       .toList();
@@ -104,8 +106,9 @@ final shownChatsProvider = Provider<List<Chat>>((ref) {
   if (words.isEmpty) return chats;
   return [
     for (final chat in chats)
-      if ([?chat.name, ...chat.people].join(' ').toLowerCase() case final names
-          when words.every(names.contains))
+      if ([?chat.name, ...chat.people].join(' ') case final names
+          when words.every(SearchText.fold(names).contains) ||
+              query.matches(names))
         chat,
   ];
 });
@@ -122,8 +125,12 @@ final class OpenChat extends Notifier<String?> {
     return ref.watch(localStoreProvider)[_name];
   }
 
-  void open(String? id) {
-    if (id != null) ref.read(chatSearchProvider.notifier).search('');
+  /// Ends the search in the list, unless it [keepsSearch].
+  void open(String? id, {bool keepsSearch = false}) {
+    if (id != null) {
+      ref.read(recentUseProvider).addChat(id);
+      if (!keepsSearch) ref.read(chatSearchProvider.notifier).search('');
+    }
     state = id;
     ref.read(localStoreProvider)[_name] = id;
     // Whoever comes back to a chat reads it. Last, so that the one that is
@@ -317,9 +324,9 @@ final class Jump extends Notifier<({String chatId, String id})?> {
   }
 
   /// Opens the chat, at a message if one is named.
-  void open(String chatId, {String? messageId}) {
+  void open(String chatId, {String? messageId, bool keepsSearch = false}) {
     state = messageId == null ? null : (chatId: chatId, id: messageId);
-    ref.read(openChatProvider.notifier).open(chatId);
+    ref.read(openChatProvider.notifier).open(chatId, keepsSearch: keepsSearch);
   }
 
   /// Only one view goes there, and only once.

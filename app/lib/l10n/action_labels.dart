@@ -26,6 +26,9 @@ extension ActionLabels on AppLocalizations {
     AppAction.muteChat => actionMuteChat,
     AppAction.chatDetails => actionChatDetails,
     AppAction.attachFiles => actionAttachFiles,
+    AppAction.searchChat => actionSearchChat,
+    AppAction.nextHit => actionNextHit,
+    AppAction.previousHit => actionPreviousHit,
     AppAction.previousMessage => actionPreviousMessage,
     AppAction.nextMessage => actionNextMessage,
     AppAction.copyMessage => actionCopyMessage,
@@ -59,26 +62,31 @@ extension ActionLabels on AppLocalizations {
     AppAction.toggleFullScreen => actionToggleFullScreen,
   };
 
+  /// The names of [held] on a keyboard of this system.
+  List<String> modifiers(Set<KeyModifier> held, {required bool onApple}) => [
+    // Apple's order in menus.
+    for (final modifier
+        in onApple
+            ? const [
+                KeyModifier.control,
+                KeyModifier.alt,
+                KeyModifier.shift,
+                KeyModifier.primary,
+              ]
+            : KeyModifier.values)
+      if (held.contains(modifier))
+        switch (modifier) {
+          KeyModifier.primary => onApple ? '⌘' : keyControl,
+          KeyModifier.control => onApple ? '⌃' : keyControl,
+          KeyModifier.alt => onApple ? '⌥' : keyAlt,
+          KeyModifier.shift => onApple ? '⇧' : keyShift,
+        },
+  ];
+
   /// The keys of [combo] as they stand on a keyboard of this system.
   List<String> keys(KeyCombo? combo, {required bool onApple}) => [
     if (combo != null) ...[
-      // Apple's order in menus.
-      for (final modifier
-          in onApple
-              ? const [
-                  KeyModifier.control,
-                  KeyModifier.alt,
-                  KeyModifier.shift,
-                  KeyModifier.primary,
-                ]
-              : KeyModifier.values)
-        if (combo.modifiers.contains(modifier))
-          switch (modifier) {
-            KeyModifier.primary => onApple ? '⌘' : keyControl,
-            KeyModifier.control => onApple ? '⌃' : keyControl,
-            KeyModifier.alt => onApple ? '⌥' : keyAlt,
-            KeyModifier.shift => onApple ? '⇧' : keyShift,
-          },
+      ...modifiers(combo.modifiers, onApple: onApple),
       switch (combo.key) {
         'ArrowUp' => '↑',
         'ArrowDown' => '↓',

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:app/l10n/generated/app_localizations.dart';
+import 'package:app/src/commands/shortcuts.dart';
 import 'package:app/src/shared/action_button.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/window/app_menu.dart';
@@ -103,6 +104,22 @@ void main() {
       expect(isEnabled('Copy the text of the message'), isFalse);
       await choose('Previous message');
       expect(isEnabled('Copy the text of the message'), isTrue);
+
+      // Changed keys stand there at once. While new ones are recorded, the
+      // menu may not take them away.
+      bool hasKeys(String label) =>
+          find(menu, label)!.keys.any((key) => '$key'.startsWith('shortcut'));
+      final shortcuts = app.container!.read(shortcutsProvider);
+      expect(hasKeys('Next chat'), isTrue);
+      shortcuts.isRecording = true;
+      await app.settle();
+      expect(hasKeys('Next chat'), isFalse);
+      expect(hasKeys('Paste'), isFalse);
+      shortcuts.isRecording = false;
+      shortcuts.change(shortcuts.keymap.clear(AppAction.nextConversation));
+      await app.settle();
+      expect(hasKeys('Next chat'), isFalse);
+      expect(hasKeys('Paste'), isTrue);
 
       await choose('Light or dark');
       expect(painted()['dark'], isTrue);

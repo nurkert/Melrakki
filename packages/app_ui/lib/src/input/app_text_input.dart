@@ -200,6 +200,22 @@ class _AppTextInputState extends State<AppTextInput>
   }
 }
 
+/// Gives the keyboard to the field with [node], also if it is there already.
+/// With real keys, what is typed next takes the place of what is in it.
+void takeTextField(FocusNode node) {
+  node.requestFocus();
+  final context = node.context;
+  // It still names a field that is gone.
+  if (context == null || !context.mounted || isTouchPlatform) return;
+  final field = context.findAncestorStateOfType<EditableTextState>();
+  if (field == null) return;
+  final controller = field.widget.controller;
+  controller.selection = TextSelection(
+    baseOffset: 0,
+    extentOffset: controller.text.length,
+  );
+}
+
 /// Whether fingers are the usual way to point here.
 bool get isTouchPlatform => switch (defaultTargetPlatform) {
   TargetPlatform.iOS || TargetPlatform.android => true,

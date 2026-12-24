@@ -31,7 +31,7 @@ abstract final class EncryptedDatabase {
 
   static Future<Database> open(String path, SecureKey key) {
     if (key.length != _keyBytes) throw ArgumentError('needs 256 bits');
-    return _quietly(
+    return quietly(
       () => databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
@@ -55,7 +55,7 @@ abstract final class EncryptedDatabase {
   /// internal call without that second effect goes first, and if it hangs,
   /// another one closes the file beneath the driver. Tests notice if these
   /// calls change.
-  static Future<void> close(Database database) => _quietly(() async {
+  static Future<void> close(Database database) => quietly(() async {
     final internal = database as dynamic;
     final id = internal.id as int?;
     final closed = await (internal.doClose() as Future<void>)
@@ -68,7 +68,7 @@ abstract final class EncryptedDatabase {
   });
 
   /// The driver prints some failures together with the SQL and its arguments.
-  static Future<T> _quietly<T>(Future<T> Function() action) => runZoned(
+  static Future<T> quietly<T>(Future<T> Function() action) => runZoned(
     action,
     zoneSpecification: ZoneSpecification(print: (_, _, _, _) {}),
   );

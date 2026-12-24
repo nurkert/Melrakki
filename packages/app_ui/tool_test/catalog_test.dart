@@ -58,9 +58,52 @@ Widget _catalog(Brightness brightness) => AppTheme(
                   unread: unread,
                   unreadLabel: '$unread',
                   muted: i == 3,
+                  mutedLabel: 'Stumm',
                   selected: i == 1,
                   onPressed: () {},
                 ),
+              AppSearchHit(
+                avatar: const AppAvatar(id: 'Mira', name: 'Mira Yılmaz'),
+                name: 'Mira Yılmaz',
+                time: '18:09',
+                sender: 'Du: ',
+                text: 'Wer bringt das Raclette mit?',
+                found: const [TextRange(start: 15, end: 23)],
+                label: '',
+                onPressed: () {},
+              ),
+              const SizedBox(height: 12),
+              AppFindBar(
+                controller: TextEditingController(text: 'Raclette'),
+                focusNode: FocusNode(),
+                label: 'Unterhaltung durchsuchen',
+                count: '3 von 27',
+                above: (label: '', shortcut: const [], onPressed: () {}),
+                below: (label: '', shortcut: const [], onPressed: null),
+                closeLabel: '',
+                onChanged: (_) {},
+                onClose: () {},
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  for (final keys in const [
+                    ['⌘', 'K'],
+                    <String>[],
+                  ])
+                    AppKeyRecorder(
+                      label: '',
+                      keys: keys,
+                      noneLabel: 'keine',
+                      recordingLabel: 'Taste drücken',
+                      keysOf: (_) => const [],
+                      isRecording: false,
+                      onRecording: (_) {},
+                      onCombo: (_) {},
+                      onClear: () {},
+                    ),
+                ],
+              ),
               const SizedBox(height: 16),
               Row(
                 children: [
@@ -135,7 +178,7 @@ void main() {
       'Catalog',
     )..addFont(Future.value(ByteData.sublistView(font)))).load();
     tester.view
-      ..physicalSize = const Size(1520, 1240)
+      ..physicalSize = const Size(1520, 1460)
       ..devicePixelRatio = 2;
     FocusManager.instance.highlightStrategy =
         FocusHighlightStrategy.alwaysTraditional;

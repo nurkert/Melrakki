@@ -492,6 +492,23 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     });
   }
 
+  /// Older messages that [loadUntil] finds on the device, newest first. A real
+  /// timeline gives them to [loadOlder] as well; here that has its own list.
+  List<Message> stored = [];
+
+  @override
+  Future<bool> loadUntil(String messageId, {bool Function()? isStopped}) async {
+    // It only reads what is here, so no server can fail.
+    calls.add('loadUntil $messageId');
+    await delay;
+    if (_stored(messageId) != null) return true;
+    final end = stored.indexWhere((m) => m.id == messageId) + 1;
+    if (end == 0 || (isStopped?.call() ?? false)) return false;
+    _set(() => _messages = [..._messages, ...stored.take(end)]);
+    stored = [...stored.skip(end)];
+    return true;
+  }
+
   /// Storing a message waits for this.
   Future<void> storing = Future.value();
 

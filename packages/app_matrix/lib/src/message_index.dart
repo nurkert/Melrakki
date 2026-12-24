@@ -166,11 +166,19 @@ typedef _Shown = ({
 /// Turns the events of a chat into messages, and only those again of which
 /// something has changed.
 final class MessageIndex {
-  MessageIndex(this._client, this._room, [this._queue]);
+  MessageIndex(
+    this._client,
+    this._room, [
+    this._queue,
+    this._withIgnored = false,
+  ]);
 
   final MatrixClient _client;
   final Room _room;
   final ActionQueue? _queue;
+
+  /// Also what people wrote who are ignored. Never for something to be shown.
+  final bool _withIgnored;
 
   final _entries = <String, _Entry>{};
   final _edits = <String, Set<String>>{};
@@ -309,6 +317,7 @@ final class MessageIndex {
 
   /// What an ignored moderator deletes stays deleted.
   bool _isIgnored(Event event) =>
+      !_withIgnored &&
       _client.ignored.contains(event.senderId) &&
       event.stateKey == null &&
       event.type != EventTypes.Redaction;
@@ -512,6 +521,20 @@ final class MessageIndex {
     return order > 0 ||
         order == 0 && a.event.eventId.compareTo(b.event.eventId) > 0;
   }
+
+  /// Whether [edit] gives [event] a new text, by the same rules as [_show].
+  static bool _counts(
+    Event edit,
+    Event event,
+    Protection Function() ofEdit,
+    Protection ofEvent,
+  ) =>
+      edit.senderId == event.senderId &&
+      !edit.redacted &&
+      edit.type == event.type &&
+      !edit.status.isError &&
+      ofEdit().index >= ofEvent.index &&
+      _keepsFile(edit, event);
 
   /// An own message has its file under another name until it comes back from
   /// the server.
@@ -974,12 +997,12 @@ final class MessageIndex {
     final edits = [
       for (final edit in _edits[now] ?? const <String>{})
         if (_entries[edit] case final edit?
-            when edit.event.senderId == entry.event.senderId &&
-                !edit.isRedacted &&
-                edit.event.type == entry.event.type &&
-                !edit.status.isError &&
-                _protectionOf(edit).index >= protection.index &&
-                _keepsFile(edit.event, entry.event))
+            when _counts(
+              edit.event,
+              entry.event,
+              () => _protectionOf(edit),
+              protection,
+            ))
           edit,
     ]..sort((a, b) => _isNewer(a, b) ? 1 : -1);
     return [
@@ -1006,6 +1029,28 @@ final class MessageIndex {
 /// A single event without the others around it. Null if it is not a message.
 Message? messageOf(MatrixClient client, Event event) =>
     (MessageIndex(client, event.room)..update([event])).messages.firstOrNull;
+
+/// Whether [edit] gives the message [event] a new text. Both are opened.
+bool isEditOf(MatrixClient client, Edited pair) => MessageIndex._counts(
+  pair.edit,
+  pair.message,
+  () => client.protectionOf(pair.edit),
+  client.protectionOf(pair.message),
+);
+
+typedef Edited = ({Event edit, Event message});
+
+/// What the message [event] says without its edits. Null if it is none.
+MessageContent? contentOf(MatrixClient client, Event event) =>
+    _kindOf(event) != _Kind.message || event.redacted
+    ? null
+    : event.type == EventTypes.Encrypted
+    ? const UndecryptableContent()
+    : MessageIndex(client, event.room)._contentOf(
+        event.type,
+        event.content,
+        isAnswer: answeredBy(event) != null,
+      );
 
 /// Whether the message of [event] can only be told with the others around it.
 bool needsOthers(Event event) =>

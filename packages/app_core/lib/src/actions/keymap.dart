@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'app_action.dart';
 import 'key_combo.dart';
+import 'key_rules.dart';
 
 /// The result of assigning a combination.
 final class KeymapChange {
@@ -8,7 +9,8 @@ final class KeymapChange {
 
   final Keymap keymap;
 
-  /// The action that held the combination before and now has the old one.
+  /// The action that held the combination before. It has the old one now, or
+  /// none if there was no old one or it cannot be used for this action.
   final AppAction? swappedWith;
 }
 
@@ -82,18 +84,32 @@ final class Keymap {
     return null;
   }
 
-  /// Gives [action] the [combo]. If another action holds it, the two swap.
+  /// Whether [action] has another combination than at first.
+  bool isChanged(AppAction action) => _overrides.containsKey(action);
+
+  /// Gives [action] the [combo]. If another action holds it, the two swap,
+  /// unless that one could not use the old combination on this [system].
   /// Throws [ArgumentError] unless [KeyCombo.isAssignable].
-  KeymapChange assign(AppAction action, KeyCombo combo) {
+  KeymapChange assign(AppAction action, KeyCombo combo, {KeySystem? system}) {
     if (!combo.isAssignable) {
       throw ArgumentError.value(combo, 'combo', 'would collide with typing');
     }
     final holder = actionFor(combo);
     if (holder == action) return KeymapChange(this);
     final next = {..._overrides, action: combo};
-    if (holder != null) next[holder] = comboFor(action);
+    if (holder != null) {
+      final old = comboFor(action);
+      final isUsable =
+          old != null &&
+          (system == null || problemOf(holder, old, system) == null);
+      next[holder] = isUsable ? old : null;
+    }
     return KeymapChange(_normalized(next), swappedWith: holder);
   }
+
+  /// Gives [action] what it had at first. Swaps like [assign].
+  KeymapChange restore(AppAction action, {KeySystem? system}) =>
+      assign(action, action.defaultCombo(isApple: isApple), system: system);
 
   Keymap clear(AppAction action) => _normalized({..._overrides, action: null});
 

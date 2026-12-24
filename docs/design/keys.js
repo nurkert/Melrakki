@@ -4,7 +4,7 @@
 const MAC=/Mac|iP/.test(navigator.platform),lastMsg=f=>[...shown].reverse().find(m=>!m.day&&can(m)&&(!f||f(m)));
 const order=()=>[...document.querySelectorAll('#pins:not([hidden]) [data-k],#list [data-k]')].map(b=>b.dataset.k),step=d=>{const o=order(),i=o.indexOf(s.cur);move(()=>go(o[(i+d+o.length)%o.length]))};
 const focused=()=>{const l=document.activeElement?.closest?.('.ln[data-n]');return l?shown[l.dataset.n]:null},hop=d=>{const L=[...document.querySelectorAll('.ln[data-n]')],i=L.indexOf(document.activeElement);const t=L[i<0?L.length-1:Math.max(0,Math.min(L.length-1,i+d))];t&&(t.focus({preventScroll:true}),t.scrollIntoView({block:'center',behavior:calm.matches?'auto':'smooth'}))};
-const lane=d=>{const T=targets();if(T.length<2)return;pick(((s.via||0)+d+T.length)%T.length)};
+const lane=d=>{const T=targets();if(T.length<2)return;move(()=>pick(((s.via||0)+d+T.length)%T.length))};
 const KEYS=[
 ['Navigation','palette','Alles finden und ausführen','mod+K',()=>palette()],
 ['Navigation','next','Nächste Unterhaltung','alt+ArrowDown',()=>step(1)],
@@ -12,6 +12,9 @@ const KEYS=[
 ['Navigation','find','Liste durchsuchen','mod+shift+F',()=>{root.dataset.view='list';$('#q').focus();$('#q').select()}],
 ['Navigation','write','Ins Eingabefeld','alt+I',()=>$('#draft').focus()],
 ['Unterhaltung','new','Neue Unterhaltung','mod+E',()=>A.new()],
+['Unterhaltung','seek','In dieser Unterhaltung suchen','mod+F',()=>A.find()],
+['Unterhaltung','hitn','Älterer Treffer','mod+G',()=>fb.hidden||seek(1)],
+['Unterhaltung','hitp','Neuerer Treffer','mod+shift+G',()=>fb.hidden||seek(-1)],
 ['Unterhaltung','lanen','Nächste Spur','alt+ArrowRight',()=>lane(1)],
 ['Unterhaltung','lanep','Vorherige Spur','alt+ArrowLeft',()=>lane(-1)],
 ['Unterhaltung','solo','Nur diese Spur hervorheben','alt+S',()=>targets().length>1&&pick(s.via||0)],

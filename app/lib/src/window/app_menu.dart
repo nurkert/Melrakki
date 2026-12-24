@@ -8,15 +8,24 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/action_labels.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
+import '../commands/shortcuts.dart';
 
 /// The menu bar of macOS, made from the registry: names, shortcuts and what is
 /// possible now. Other systems have none. Belongs below [ActionScope] and the
 /// frame of the window.
 class AppMenu extends StatefulWidget {
-  const AppMenu({super.key, required this.isUnlocked, required this.child});
+  const AppMenu({
+    super.key,
+    required this.isUnlocked,
+    required this.shortcuts,
+    required this.child,
+  });
 
   /// While the app is locked, only the window can be used.
   final bool isUnlocked;
+
+  /// While new keys are recorded, the menu gives its own away.
+  final AppShortcuts shortcuts;
   final Widget child;
 
   @override
@@ -26,6 +35,7 @@ class AppMenu extends StatefulWidget {
 /// What stands in the menus, in groups. Only actions that a screen offers:
 /// an entry that never works would be a promise nobody keeps.
 const _app = [
+  [AppAction.openPalette, AppAction.openShortcuts],
   [
     AppAction.openAccount,
     AppAction.openIgnored,
@@ -49,6 +59,7 @@ const _conversation = [
     AppAction.scrollToTop,
     AppAction.toNewest,
   ],
+  [AppAction.searchChat, AppAction.nextHit, AppAction.previousHit],
   [
     AppAction.chatDetails,
     AppAction.openPins,
@@ -131,8 +142,17 @@ class _AppMenuState extends State<AppMenu> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (defaultTargetPlatform != TargetPlatform.macOS) return widget.child;
+  Widget build(BuildContext context) =>
+      defaultTargetPlatform != TargetPlatform.macOS
+      ? widget.child
+      : ListenableBuilder(
+          listenable: widget.shortcuts,
+          child: widget.child,
+          builder: (context, child) =>
+              _menu(context, child!, hasKeys: !widget.shortcuts.isRecording),
+        );
+
+  Widget _menu(BuildContext context, Widget child, {required bool hasKeys}) {
     final texts = AppLocalizations.of(context);
     final system = WidgetsLocalizations.of(context);
     final keymap = ActionScope.keymapOf(context);
@@ -143,7 +163,9 @@ class _AppMenuState extends State<AppMenu> {
             for (final action in group)
               PlatformMenuItem(
                 label: texts.action(action),
-                shortcut: menuShortcut(keymap.comboFor(action)),
+                shortcut: hasKeys
+                    ? menuShortcut(keymap.comboFor(action))
+                    : null,
                 onSelected: _possible.contains(action)
                     ? () => _registry!.run(action)
                     : null,
@@ -158,7 +180,7 @@ class _AppMenuState extends State<AppMenu> {
       bool shift = false,
     }) => PlatformMenuItem(
       label: label,
-      shortcut: SingleActivator(key, meta: true, shift: shift),
+      shortcut: hasKeys ? SingleActivator(key, meta: true, shift: shift) : null,
       onSelectedIntent: intent,
     );
     PlatformMenuItemGroup provided(List<PlatformProvidedMenuItemType> types) =>
@@ -247,7 +269,7 @@ class _AppMenuState extends State<AppMenu> {
           ],
         ),
       ],
-      child: widget.child,
+      child: child,
     );
   }
 }

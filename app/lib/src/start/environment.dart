@@ -38,7 +38,11 @@ final class AppEnvironment {
 
   final Future<Vault> Function(BiometricPromptText prompt) openVault;
   final Future<void> Function() loadLibraries;
-  final Future<ChatAccount> Function(OpenDatabase openDatabase) openAccount;
+  final Future<ChatAccount> Function(
+    OpenDatabase openDatabase,
+    OpenSearchIndex openSearchIndex,
+  )
+  openAccount;
   final Future<File> Function() brightnessFile;
   final Future<bool> Function(Uri address) openLink;
   final Future<Uint8List?> Function() pickPicture;
@@ -91,12 +95,15 @@ final class AppEnvironment {
   static Future<File> _brightnessFile() async =>
       File('${(await vaultDirectory()).parent.path}/brightness');
 
-  static Future<ChatAccount> _openAccount(OpenDatabase openDatabase) =>
-      MatrixAccount.open(
-        openDatabase: openDatabase,
-        preparePicture: redrawnPicture,
-        loadLibrary: loadEncryptionLibrary,
-      );
+  static Future<ChatAccount> _openAccount(
+    OpenDatabase openDatabase,
+    OpenSearchIndex openSearchIndex,
+  ) => MatrixAccount.open(
+    openDatabase: openDatabase,
+    openSearchIndex: openSearchIndex,
+    preparePicture: redrawnPicture,
+    loadLibrary: loadEncryptionLibrary,
+  );
 }
 
 final environmentProvider = Provider((_) => const AppEnvironment());

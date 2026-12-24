@@ -1144,6 +1144,7 @@ void main() {
     expect(direct.body, {
       carol: ['!other:example.test'],
     });
+    await storage.isIndexed(account!);
     await account!.close();
     account = null;
     expect(await storage.dump(), isNot(contains('a marker')));

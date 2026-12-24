@@ -217,12 +217,25 @@ final class TimelineController extends Notifier<TimelineView> {
     state = state.copyWith(isLoadingOlder: false, loadFailure: () => failure);
   }
 
-  /// Loads older messages until [messageId] is among them. Only the server says
-  /// when there are none left, so a search that nobody watches and can stop
-  /// needs a limit of [pages].
+  /// Loads older messages until [messageId] is among them, at once if this
+  /// device has it. Otherwise only the server says when there are none left, so
+  /// a search that nobody watches and can stop needs a limit of [pages].
   Future<Search> search(String messageId, {int? pages}) async {
     final search = ++_search;
     var loaded = 0;
+    final timeline = _timeline;
+    if (timeline != null && state.find(messageId) == null) {
+      // If this fails, the pages below say why.
+      await failureIn(
+        () => timeline.loadUntil(
+          messageId,
+          isStopped: () => search != _search || !ref.mounted,
+        ),
+      );
+      // The state with the new messages comes a moment later.
+      await Future<void>.delayed(Duration.zero);
+      if (!ref.mounted || search != _search) return Search.stopped;
+    }
     while (state.find(messageId) == null) {
       if (!state.hasOlder) return Search.missing;
       final count = state.messages.length;

@@ -3,19 +3,20 @@ import 'dart:async';
 
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
-import '../chats/chat_actions.dart';
 import '../chats/session_providers.dart';
 import '../identity/identity_note.dart';
-import '../people/chat_dialog.dart';
 import '../people/requests.dart';
+import '../search/search_controller.dart';
+import '../search/search_results.dart';
 import '../shared/action_button.dart';
-import '../shared/chat_texts.dart';
 import 'account_dialog.dart';
+import 'chat_tile.dart';
 import 'chat_toast.dart';
 
 class ChatList extends ConsumerStatefulWidget {
@@ -32,6 +33,10 @@ class _ChatListState extends ConsumerState<ChatList> {
     text: ref.read(chatSearchProvider),
   );
   final _scroll = ScrollController();
+
+  /// Another list, so that the first one is where it was after a search.
+  final _searchScroll = ScrollController();
+  final _results = FocusNode();
   late Timer _midnight;
 
   @override
@@ -54,23 +59,64 @@ class _ChatListState extends ConsumerState<ChatList> {
     _midnight.cancel();
     _search.dispose();
     _scroll.dispose();
+    _searchScroll.dispose();
+    _results.dispose();
     super.dispose();
   }
 
   void _toTop() {
-    if (!_scroll.hasClients) return;
+    final scroll = _isSearching ? _searchScroll : _scroll;
+    if (!scroll.hasClients) return;
     final duration = AppTheme.of(context).duration(AppDurations.slow);
-    if (duration == Duration.zero) return _scroll.jumpTo(0);
+    if (duration == Duration.zero) return scroll.jumpTo(0);
     unawaited(
-      _scroll.animateTo(0, duration: duration, curve: Curves.easeOutCubic),
+      scroll.animateTo(0, duration: duration, curve: Curves.easeOutCubic),
     );
   }
 
-  void _openFirst() {
+  bool get _isSearching => ref.read(chatSearchProvider).trim().isNotEmpty;
+
+  Future<void> _openFirst() async {
     final first = ref.read(shownChatsProvider).firstOrNull;
-    if (first == null) return;
-    ref.read(openChatProvider.notifier).open(first.id);
-    _toComposer();
+    if (first != null) {
+      ref.read(openChatProvider.notifier).open(first.id);
+      return _toComposer();
+    }
+    // Messages come a moment after the last key.
+    final typed = ref.read(chatSearchProvider);
+    final results = ref.read(searchResultsProvider.notifier);
+    final hit = (await results.current()).firstOrNull;
+    if (!mounted || hit == null || ref.read(chatSearchProvider) != typed) {
+      return;
+    }
+    results.open(hit);
+  }
+
+  KeyEventResult _onFieldKey(FocusNode node, KeyEvent event) {
+    final composing = _search.value.composing;
+    return event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.arrowDown &&
+            (!composing.isValid || composing.isCollapsed) &&
+            _isSearching &&
+            SearchResultsView.moveIn(_results, 1)
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
+  }
+
+  /// The keyboard was at a result.
+  void _typeOn(String? character) {
+    final text = character == null
+        ? _search.text.characters.skipLast(1).string
+        : '${_search.text}$character';
+    widget.searchFocus.requestFocus();
+    // At once: a field that gets the keyboard marks all of its text, and the
+    // next key would take its place.
+    FocusManager.instance.applyFocusChangesIfNeeded();
+    _search.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    ref.read(chatSearchProvider.notifier).search(text);
   }
 
   /// If the chat was open already, nothing else takes the keyboard there.
@@ -90,22 +136,32 @@ class _ChatListState extends ConsumerState<ChatList> {
     final safe = MediaQuery.paddingOf(context);
     ref.listen(chatSearchProvider, (_, next) {
       if (_search.text != next) _search.text = next;
+      // Other results are read from the top.
+      if (_searchScroll.hasClients) _searchScroll.jumpTo(0);
     });
+    final isSearching = ref.watch(
+      chatSearchProvider.select((s) => s.trim().isNotEmpty),
+    );
     final isDark = theme.isDark;
-    final search = AppSearchField(
-      controller: _search,
-      focusNode: widget.searchFocus,
-      label: texts.search,
-      clearLabel: texts.searchClear,
-      touch: isNarrow,
-      trailing: isTouchPlatform
-          ? null
-          : ExcludeSemantics(
-              child: AppKeyCaps(shortcutOf(context, AppAction.searchList)),
-            ),
-      onChanged: ref.read(chatSearchProvider.notifier).search,
-      onSubmitted: (_) => _openFirst(),
-      onCancel: isTouchPlatform ? null : _toComposer,
+    final search = Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onFieldKey,
+      child: AppSearchField(
+        controller: _search,
+        focusNode: widget.searchFocus,
+        label: texts.search,
+        clearLabel: texts.searchClear,
+        touch: isNarrow,
+        trailing: isTouchPlatform
+            ? null
+            : ExcludeSemantics(
+                child: AppKeyCaps(shortcutOf(context, AppAction.searchList)),
+              ),
+        onChanged: ref.read(chatSearchProvider.notifier).search,
+        onSubmitted: (_) => unawaited(_openFirst()),
+        onCancel: isTouchPlatform ? null : _toComposer,
+      ),
     );
     return AppActions(
       handlers: {AppAction.scrollToTop: _toTop},
@@ -160,12 +216,27 @@ class _ChatListState extends ConsumerState<ChatList> {
                 child: search,
               ),
             const _ConnectionNote(),
-            const IdentityNote(),
+            if (!isSearching) const IdentityNote(),
             Expanded(
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  _Chats(isNarrow: isNarrow, scroll: _scroll),
+                  // Kept, so that it is where it was after a search.
+                  Offstage(
+                    offstage: isSearching,
+                    child: ExcludeFocus(
+                      excluding: isSearching,
+                      child: _Chats(isNarrow: isNarrow, scroll: _scroll),
+                    ),
+                  ),
+                  if (isSearching)
+                    SearchResultsView(
+                      isNarrow: isNarrow,
+                      scroll: _searchScroll,
+                      results: _results,
+                      onLeave: widget.searchFocus.requestFocus,
+                      onType: _typeOn,
+                    ),
                   if (isNarrow)
                     const Positioned(
                       left: 0,
@@ -212,10 +283,7 @@ class _Chats extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final texts = AppLocalizations.of(context);
     final theme = AppTheme.of(context);
-    final chats = ref.watch(shownChatsProvider);
-    final isSearching = ref.watch(
-      chatSearchProvider.select((s) => s.trim().isNotEmpty),
-    );
+    final chats = ref.watch(chatsProvider);
     final now = DateTime.now();
     return Semantics(
       container: true,
@@ -233,11 +301,11 @@ class _Chats extends ConsumerWidget {
         separatorBuilder: (_, _) => const SizedBox(height: 2),
         itemBuilder: (context, i) {
           if (i == 0) {
-            return isSearching ? const SizedBox() : const Requests();
+            return const Requests();
           }
           if (chats.isNotEmpty) {
             final chat = chats[i - 1];
-            return _Tile(
+            return ChatTile(
               key: ValueKey(chat.id),
               chat: chat,
               isNarrow: isNarrow,
@@ -246,156 +314,16 @@ class _Chats extends ConsumerWidget {
           }
           return Padding(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-            child: Semantics(
-              liveRegion: isSearching,
-              child: Text(
-                isSearching ? texts.searchNothing : texts.listEmpty,
-                textAlign: TextAlign.center,
-                style: theme.text(
-                  AppTextSizes.small,
-                  color: theme.colors.textMuted,
-                ),
+            child: Text(
+              texts.listEmpty,
+              textAlign: TextAlign.center,
+              style: theme.text(
+                AppTextSizes.small,
+                color: theme.colors.textMuted,
               ),
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class _Tile extends ConsumerStatefulWidget {
-  const _Tile({
-    super.key,
-    required this.chat,
-    required this.isNarrow,
-    required this.now,
-  });
-
-  final Chat chat;
-  final bool isNarrow;
-  final DateTime now;
-
-  @override
-  ConsumerState<_Tile> createState() => _TileState();
-}
-
-class _TileState extends ConsumerState<_Tile> {
-  late final FocusedChat _focused;
-  bool _hasFocus = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _focused = ref.read(focusedChatProvider.notifier);
-  }
-
-  @override
-  void dispose() {
-    final focused = _focused;
-    final id = widget.chat.id;
-    // Nothing may change while widgets go.
-    if (_hasFocus) {
-      scheduleMicrotask(() => focused.leave(id));
-    }
-    super.dispose();
-  }
-
-  void _onFocus(bool hasFocus) {
-    _hasFocus = hasFocus;
-    hasFocus ? _focused.focus(widget.chat.id) : _focused.leave(widget.chat.id);
-  }
-
-  void _openDetails() => unawaited(
-    showAppDialog<void>(
-      context,
-      closeLabel: AppLocalizations.of(context).close,
-      builder: (_) => ChatDialog(chatId: widget.chat.id),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final texts = AppLocalizations.of(context);
-    final chat = widget.chat;
-    final isNarrow = widget.isNarrow;
-    final last = chat.lastMessage;
-    final isWatched = ref.watch(
-      watchedChatProvider.select((id) => id == chat.id),
-    );
-    final isOpen = ref.watch(openChatProvider.select((id) => id == chat.id));
-    final draft = ref.watch(draftPreviewProvider(chat.id));
-    final address = ref.watch(namesakesProvider.select((n) => n[chat.id]));
-    final actions = ref.read(chatToastProvider.notifier);
-    final unread = isWatched ? 0 : chat.unread;
-    final isUnread = actions.isUnread(chat);
-    final isMuted = chat.notices == ChatNotices.none;
-    void toggleRead() => unawaited(actions.toggleRead(chat));
-    void toggleMute() => unawaited(actions.toggleMute(chat));
-    final readLabel = isUnread ? texts.menuMarkRead : texts.menuMarkUnread;
-    final readIcon = isUnread ? AppIcons.check : AppIcons.unread;
-    final muteLabel = isMuted ? texts.menuUnmute : texts.menuMute;
-    final muteIcon = isMuted ? AppIcons.bell : AppIcons.bellOff;
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onFocusChange: _onFocus,
-      child: AppSwipeActions(
-        towardsEnd: AppSwipeAction(
-          isUnread ? texts.swipeRead : texts.swipeUnread,
-          readIcon,
-          toggleRead,
-        ),
-        towardsStart: AppSwipeAction(
-          isMuted ? texts.swipeUnmute : texts.swipeMute,
-          muteIcon,
-          toggleMute,
-        ),
-        child: AppConversationTile(
-          avatar: ChatAvatar(chat: chat, size: isNarrow ? 52 : 40),
-          name: texts.chatName(chat),
-          address: address,
-          preview: draft.isEmpty
-              ? texts.preview(chat)
-              : texts.previewDraft(draft),
-          time: last == null
-              ? ''
-              : texts.listTime(context, last.time, widget.now),
-          timeLabel: last == null
-              ? null
-              : texts.listTimeSpoken(last.time, widget.now),
-          unread: unread,
-          unreadLabel: texts.unread(unread),
-          isMarked: chat.isMarkedUnread && !isWatched,
-          markedLabel: texts.markedUnread,
-          muted: isMuted,
-          mutedLabel: texts.noticesNone,
-          selected: !isNarrow && isOpen,
-          onPressed: () => ref.read(openChatProvider.notifier).open(chat.id),
-          menuHint: texts.messageMenu,
-          spokenActions: {
-            readLabel: toggleRead,
-            muteLabel: toggleMute,
-            texts.actionChatDetails: _openDetails,
-          },
-          onMenu: (place) => unawaited(
-            showAppContextMenu(
-              context,
-              place: place,
-              label: texts.chatName(chat),
-              closeLabel: texts.close,
-              entries: [
-                AppContextMenuEntry(readLabel, readIcon, toggleRead),
-                AppContextMenuEntry(muteLabel, muteIcon, toggleMute),
-                AppContextMenuEntry(
-                  texts.actionChatDetails,
-                  AppIcons.info,
-                  _openDetails,
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

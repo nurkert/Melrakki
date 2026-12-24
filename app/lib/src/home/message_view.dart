@@ -54,6 +54,8 @@ class MessageView extends ConsumerWidget {
     required this.canReply,
     required this.canReact,
     required this.arriving,
+    this.found,
+    this.isCurrentHit = false,
     required this.actions,
   });
 
@@ -83,6 +85,12 @@ class MessageView extends ConsumerWidget {
 
   /// The reaction that is flying here.
   final String? arriving;
+
+  /// What somebody searches for in this chat now.
+  final SearchQuery? found;
+
+  /// The hit that the search is at.
+  final bool isCurrentHit;
   final MessageActions actions;
 
   /// More would hide the conversation behind them.
@@ -230,6 +238,7 @@ class MessageView extends ConsumerWidget {
             isLast: isLast,
             isPending: isSending || isGoing,
             isFocused: AppTimelineView.isFocused(context),
+            isCurrentHit: isCurrentHit,
             quote: quoted == null
                 ? null
                 : AppQuote(
@@ -263,6 +272,11 @@ class MessageView extends ConsumerWidget {
                   ),
             mark: mark,
             onMark: edit == null ? null : () => actions.openDetails(message),
+            found: [
+              if (!isGone && searchTextOf(message.content) != null)
+                for (final mark in found?.marksIn(text) ?? const <TextMark>[])
+                  TextRange(start: mark.start, end: mark.end),
+            ],
             links: [
               if (isText)
                 for (final link in linksIn(text))
