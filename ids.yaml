@@ -7,6 +7,7 @@ app_id: x7f3q9.messenger.app
 app_group: group.x7f3q9.messenger
 keychain_group: x7f3q9.messenger.vault
 data_directory: x7f3q9.messenger
-redirect_scheme: x7f3q9.messenger
+# The domain backwards. Servers refuse to register any other for a sign-in through the browser.
+redirect_scheme: invalid.x7f3q9.messenger
 matrix_type_prefix: x7f3q9.messenger
 push_app_id: x7f3q9.messenger.push

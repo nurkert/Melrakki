@@ -23,6 +23,7 @@ android {
     defaultConfig {
         applicationId = brand.getProperty("appId")
         manifestPlaceholders["appName"] = brand.getProperty("appName")
+        manifestPlaceholders["redirectScheme"] = brand.getProperty("redirectScheme")
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

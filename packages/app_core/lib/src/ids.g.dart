@@ -3,9 +3,10 @@
 
 /// Permanent IDs. They never contain the product name.
 abstract final class PermanentIds {
+  static const domain = 'messenger.x7f3q9.invalid';
   static const dataDirectory = 'x7f3q9.messenger';
   static const keychainGroup = 'x7f3q9.messenger.vault';
-  static const redirectScheme = 'x7f3q9.messenger';
+  static const redirectScheme = 'invalid.x7f3q9.messenger';
   static const matrixTypePrefix = 'x7f3q9.messenger';
   static const pushAppId = 'x7f3q9.messenger.push';
 }
