@@ -20,3 +20,6 @@ export 'src/chat/own_identity.dart';
 export 'src/chat/timeline.dart';
 export 'src/chat/values.dart' show sameItems;
 export 'src/ids.g.dart';
+export 'src/notices/news.dart';
+export 'src/notices/notice.dart';
+export 'src/notices/notice_keeper.dart';

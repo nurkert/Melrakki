@@ -81,6 +81,7 @@ final class MatrixAccount implements ChatAccount {
   final _states = StreamController<AccountState>.broadcast();
   final _chatUpdates = StreamController<List<Chat>>.broadcast();
   final _ignoredUpdates = StreamController<Set<String>>.broadcast();
+  final _news = StreamController<AccountNews>.broadcast();
 
   @override
   Set<String> ignoredPeople = const {};
@@ -221,10 +222,34 @@ final class MatrixAccount implements ChatAccount {
     // What it notes is in memory at once.
     unawaited(directory.onSync(update));
     if (update.accountData?.isNotEmpty ?? false) _onAccountData();
-    _look([
-      for (final id in update.rooms?.join?.keys ?? const <String>[])
-        ?_client?.getRoomById(RoomId(id)),
-    ]);
+    final joined = update.rooms?.join ?? const <String, JoinedRoomUpdate>{};
+    _look(
+      [for (final id in joined.keys) ?_client?.getRoomById(RoomId(id))],
+      arrival: _client?.arrivalOf(update) ?? Arrival.first,
+      arrived: {
+        for (final MapEntry(key: id, value: room) in joined.entries)
+          id: _arrivedIn(room),
+      },
+      invitations: {...?update.rooms?.invite?.keys},
+    );
+  }
+
+  /// The IDs of the events that are new in a chat. What was written before the
+  /// user came in is not, although it comes together with that.
+  Set<String> _arrivedIn(JoinedRoomUpdate update) {
+    final events = update.timeline?.events ?? const <MatrixEvent>[];
+    bool isEntry(MatrixEvent event) {
+      if (event.type != EventTypes.RoomMember ||
+          event.stateKey != _identity?.userId ||
+          event.content['membership'] != 'join') {
+        return false;
+      }
+      final before = event.unsigned?['prev_content'];
+      return before is! Map || before['membership'] != 'join';
+    }
+
+    final entry = events.lastIndexWhere(isEntry);
+    return {for (final event in events.skip(entry + 1)) event.eventId};
   }
 
   void _onAccountData() {
@@ -257,8 +282,14 @@ final class MatrixAccount implements ChatAccount {
     }
   }
 
-  /// Looks into [rooms] and shows the list once that is done.
-  void _look(List<Room> rooms) {
+  /// Looks into [rooms], shows the list once that is done, and then tells what
+  /// is new.
+  void _look(
+    List<Room> rooms, {
+    Arrival arrival = Arrival.live,
+    Map<String, Set<String>> arrived = const {},
+    Set<String> invitations = const {},
+  }) {
     final overviews = _overviews;
     if (overviews == null) return;
     // As after the first sync. The list is not held up, only its counts are.
@@ -270,7 +301,24 @@ final class MatrixAccount implements ChatAccount {
       } catch (_) {
         // Closed meanwhile, or the database failed. The list stays usable.
       }
-      if (_overviews == overviews) _publishChats();
+      if (_overviews != overviews) return;
+      _publishChats();
+      final byId = {for (final chat in chats) chat.id: chat};
+      _news.add(
+        AccountNews(
+          arrival,
+          chats: [
+            for (final room in rooms)
+              if (byId[room.id] case final chat?)
+                ChatNews(
+                  chat,
+                  unread: overviews.unreadMessages(room),
+                  arrived: arrived[room.id] ?? const {},
+                ),
+          ],
+          invitations: invitations,
+        ),
+      );
     });
   }
 
@@ -351,6 +399,9 @@ final class MatrixAccount implements ChatAccount {
 
   @override
   Stream<List<Chat>> get chatUpdates => _chatUpdates.stream;
+
+  @override
+  Stream<AccountNews> get news => _news.stream;
 
   static final _hostName = RegExp(r'^[\w.:-]+$');
 
@@ -783,6 +834,7 @@ final class MatrixAccount implements ChatAccount {
     unawaited(_states.close());
     unawaited(_chatUpdates.close());
     unawaited(_ignoredUpdates.close());
+    unawaited(_news.close());
     directory.close();
   });
 }
