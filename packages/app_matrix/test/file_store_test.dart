@@ -140,13 +140,38 @@ void main() {
       source.add(bytes(2 * mega));
       while (await count('pieces') < 2) {}
       await remove();
+      await store.cleaned;
+      // The source goes on, as one that has to be fetched first.
+      source.add(bytes(5 * mega));
       await source.close();
       await failed;
       await store.cleaned;
       expect(await store.find(key('1')), isNull);
       expect(await count('pieces'), 0);
+      expect(await count('unfinished'), 0);
     }
   });
+
+  test(
+    'a file deleted in the moment its storing begins is not stored',
+    () async {
+      final store = await open();
+      for (final remove in [
+        () => store.removeMessage('!a', '1'),
+        () => store.removeChat('!a'),
+        () => store.clear(),
+      ]) {
+        final adding = store.add(key('1'), inPieces(bytes(100)));
+        final failed = expectLater(
+          adding,
+          failsBecause(RefusalReason.notFound),
+        );
+        await remove();
+        await failed;
+        expect(await store.find(key('1')), isNull);
+      }
+    },
+  );
 
   test('more than the largest file is refused while it is read', () async {
     final store = await open();

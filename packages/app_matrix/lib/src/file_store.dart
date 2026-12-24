@@ -12,6 +12,23 @@ typedef FileKey = ({String chatId, String messageId, AttachmentPart part});
 
 typedef StoredFile = ({int id, int size});
 
+/// A file of which not all pieces are here yet.
+final class _Writing {
+  _Writing(this.key);
+
+  final FileKey key;
+  int? id;
+
+  /// It was deleted meanwhile: nothing more is written, and it is not stored.
+  var isCancelled = false;
+
+  void check() {
+    if (isCancelled) {
+      throw const AccountException.refused(RefusalReason.notFound);
+    }
+  }
+}
+
 /// The attachments of the accounts of a vault, in a database file of their own:
 /// writing a large one does not hold up messages.
 ///
@@ -37,9 +54,7 @@ final class FileStore {
 
   String get accountId => accountOf();
 
-  /// Files of which not all pieces are here yet. One that is deleted before
-  /// leaves this list and is not stored.
-  final _writing = <int, FileKey>{};
+  final _writing = <_Writing>{};
   Future<void> _cleaning = Future.value();
   var _isClosed = false;
 
@@ -119,19 +134,27 @@ final class FileStore {
     Stream<List<int>> bytes, {
     bool isUnsent = false,
   }) async {
-    final id = await _db.rawInsert('INSERT INTO unfinished DEFAULT VALUES');
-    _writing[id] = key;
+    // Before anything is waited for, so that no deletion misses it.
+    final writing = _Writing(key);
+    _writing.add(writing);
     try {
+      final id = writing.id = await _db.rawInsert(
+        'INSERT INTO unfinished DEFAULT VALUES',
+      );
       var size = 0;
       var position = 0;
       final waiting = BytesBuilder(copy: false);
       // A copy: the whole file would go to the isolate of the database with a
       // view of it.
-      Future<void> write(Uint8List data) => _db.insert('pieces', {
-        'file_id': id,
-        'position': position++,
-        'data': Uint8List.fromList(data),
-      });
+      Future<void> write(Uint8List data) {
+        writing.check();
+        return _db.insert('pieces', {
+          'file_id': id,
+          'position': position++,
+          'data': Uint8List.fromList(data),
+        });
+      }
+
       await for (final chunk in bytes) {
         size += chunk.length;
         if (size > ChatAttachments.largest) {
@@ -148,9 +171,7 @@ final class FileStore {
       }
       if (waiting.isNotEmpty) await write(waiting.takeBytes());
       await _db.transaction((t) async {
-        if (!_writing.containsKey(id)) {
-          throw const AccountException.refused(RefusalReason.notFound);
-        }
+        writing.check();
         await _forget(t, _where, _args(key));
         await t.insert('files', {
           'id': id,
@@ -166,7 +187,7 @@ final class FileStore {
       });
       return (id: id, size: size);
     } finally {
-      _writing.remove(id);
+      _writing.remove(writing);
       _clean();
     }
   }
@@ -267,9 +288,7 @@ final class FileStore {
   ];
 
   Future<void> removeMessage(String chatId, String messageId) async {
-    _writing.removeWhere(
-      (_, key) => key.chatId == chatId && key.messageId == messageId,
-    );
+    _cancel((key) => key.chatId == chatId && key.messageId == messageId);
     await _remove('account_id = ? AND chat_id = ? AND message_id = ?', [
       accountId,
       chatId,
@@ -278,7 +297,7 @@ final class FileStore {
   }
 
   Future<void> removeChat(String chatId) async {
-    _writing.removeWhere((_, key) => key.chatId == chatId);
+    _cancel((key) => key.chatId == chatId);
     await _remove('account_id = ? AND chat_id = ?', [accountId, chatId]);
     await _db.delete(
       'written_chats',
@@ -298,6 +317,12 @@ final class FileStore {
     where: 'account_id = ? AND chat_id = ?',
     whereArgs: [accountId, chatId],
   )).isNotEmpty;
+
+  void _cancel(bool Function(FileKey key) matches) {
+    for (final writing in _writing) {
+      if (matches(writing.key)) writing.isCancelled = true;
+    }
+  }
 
   Future<void> _remove(String where, List<Object?> args) async {
     final count = await _db.transaction((t) => _forget(t, where, args));
@@ -320,7 +345,7 @@ final class FileStore {
   /// Nothing of any account stays. What it is about is gone at once, the bytes
   /// follow in the background and, if that is interrupted, after the next start.
   Future<void> clear() async {
-    _writing.clear();
+    _cancel((_) => true);
     await _db.transaction((t) async {
       await _forget(t, '1 = 1', const []);
       await t.delete('written_chats');
@@ -339,7 +364,7 @@ final class FileStore {
       final rows = await _db.query('unfinished', columns: ['id']);
       final id = rows
           .map((row) => row['id']! as int)
-          .where((id) => !_writing.containsKey(id))
+          .where((id) => !_writing.any((w) => w.id == id && !w.isCancelled))
           .firstOrNull;
       if (id != null) {
         await _deletePieces(id);
