@@ -12,9 +12,11 @@ for run in "$@"; do
   if [[ $run == play,* ]]; then
     name=$(echo "$run" | cut -d, -f2)
     touch /work/start
-    PLAYBACK_RUN=$run xvfb-run -a strace -f -qq -s 200 -o /work/calls.txt \
-      -e trace=openat,open,creat,mkstemp,memfd_create,unlink,unlinkat,rename,socket,bind,listen,connect,accept \
-      "$program" 2>&1 | grep RESULT
+    # A session bus of its own: strace would wait for one started by the app.
+    PLAYBACK_RUN=$run timeout 150 xvfb-run -a dbus-run-session -- strace -f -qq -s 200 -o /work/calls.txt \
+      -e trace=openat,?open,?creat,memfd_create,?unlink,unlinkat,socket,bind,listen,connect,accept,accept4 \
+      "$program" > /work/run.log 2>&1 || tail -5 /work/run.log
+    grep RESULT /work/run.log || tail -5 /work/run.log
     python3 /prototype/tool/linux_calls.py /work/calls.txt /media-files/"$name"
   else
     PLAYBACK_RUN=$run xvfb-run -a "$program" 2>&1 | grep -v -i -E 'atk|dbus|egl|mesa|libGL' || true

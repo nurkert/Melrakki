@@ -32,7 +32,9 @@ Future<void> main(List<String> arguments) async {
   for (final rate in [48000, 24000]) {
     final watch = Stopwatch()..start();
     final file = await Isolate.run(() => record(path, 60, rate));
-    print('recorded 60 s at $rate Hz: ${file.length} bytes, ${watch.elapsedMilliseconds} ms');
+    print(
+      'recorded 60 s at $rate Hz: ${file.length} bytes, ${watch.elapsedMilliseconds} ms',
+    );
     File('$out-$rate.ogg').writeAsBytesSync(file);
     final samples = OpusLibrary(path).decode(file);
     print('read back: ${samples.length / 2 / 48000} s');
@@ -49,7 +51,9 @@ Future<void> main(List<String> arguments) async {
     if (i == 0) print('waveform starts ${bars.take(3).toList()}');
   }
   times.sort();
-  print('waveform of a minute: ${times[4]} ms median, ${times.last} ms at most');
+  print(
+    'waveform of a minute: ${times[4]} ms median, ${times.last} ms at most',
+  );
 
   final random = Random(11), library = OpusLibrary(path);
   var read = 0, refused = 0, slowest = 0;

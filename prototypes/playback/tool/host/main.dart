@@ -106,7 +106,9 @@ Future<void> formatsRun() async {
       await until(
         () async =>
             player.state == MediaState.failed ||
-            (video ? player.frames > 0 : await player.position() > Duration.zero),
+            (video
+                ? player.frames > 0
+                : await player.position() > Duration.zero),
       );
       starts.add(watch.elapsedMicroseconds / 1000);
       await until(() => settled(player));
@@ -161,19 +163,28 @@ Future<void> startsRun(int rounds) async {
       final time = watch.elapsedMilliseconds;
       all.add(time);
       if (time > 500) {
-        result('slow: round $round $name opened=$opened asked=$asked ready=$ready playing=$time');
+        result(
+          'slow: round $round $name ${player.state.name} read=${player.bytesRead} of ${source.length} opened=$opened asked=$asked ready=$ready playing=$time restarts=${player.restarts}',
+        );
       }
       await close(player);
     }
   }
   all.sort();
-  result('${all.length} starts: median ${all[all.length ~/ 2]} ms, '
-      '99 % ${all[all.length * 99 ~/ 100]} ms, slowest ${all.last} ms');
+  result(
+    '${all.length} starts: median ${all[all.length ~/ 2]} ms, '
+    '99 % ${all[all.length * 99 ~/ 100]} ms, slowest ${all.last} ms',
+  );
 }
 
 /// How far the position moves in five seconds of real time, per speed.
 Future<void> ratesRun() async {
-  for (final name in ['voice.ogg', 'voice.m4a', 'voice.mp3', 'h264_front.mp4']) {
+  for (final name in [
+    'voice.ogg',
+    'voice.m4a',
+    'voice.mp3',
+    'h264_front.mp4',
+  ]) {
     final player = await open(
       await MaskedAsset(name, formats[name]!).inMemory(),
     );
@@ -199,6 +210,7 @@ Future<void> brokenRun(int perFile) async {
   final random = Random(7);
   final counts = <String, int>{};
   var hangs = 0, all = 0;
+  var slowest = Duration.zero;
   for (final MapEntry(key: name, value: type) in formats.entries) {
     final good = (await MaskedAsset(name, type).inMemory()).bytes;
     for (var i = 0; i < perFile; i++) {
@@ -224,6 +236,7 @@ Future<void> brokenRun(int perFile) async {
           ]);
       }
       all++;
+      final watch = Stopwatch()..start();
       final player = await open(MemorySource(bytes, type));
       await player.play();
       await pause(60);
@@ -233,12 +246,17 @@ Future<void> brokenRun(int perFile) async {
         await pause(60);
       }
       if (!answered) hangs++;
+      if (watch.elapsed > slowest) slowest = watch.elapsed;
       final key = answered ? player.state.name : 'no answer in 5 s';
+      if (watch.elapsedMilliseconds > 3500)
+        result('slow $name damage=${i % 5}');
       counts[key] = (counts[key] ?? 0) + 1;
       await close(player);
     }
   }
-  result('broken files=$all $counts hangs=$hangs, still running');
+  result(
+    'broken files=$all $counts hangs=$hangs slowest=${slowest.inMilliseconds}ms, still running',
+  );
 }
 
 /// One file for a while, for the tools that watch from outside.

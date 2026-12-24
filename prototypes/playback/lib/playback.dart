@@ -30,12 +30,11 @@ final class MemorySource implements MediaSource {
   int get length => bytes.length;
 
   @override
-  Future<Uint8List> read(int offset, int length) async =>
-      Uint8List.sublistView(
-        bytes,
-        min(offset, bytes.length),
-        min(offset + length, bytes.length),
-      );
+  Future<Uint8List> read(int offset, int length) async => Uint8List.sublistView(
+    bytes,
+    min(offset, bytes.length),
+    min(offset + length, bytes.length),
+  );
 }
 
 enum MediaState { loading, ready, ended, failed }
@@ -47,6 +46,10 @@ final class MediaPlayer extends ChangeNotifier {
   static const _channel = MethodChannel('playback_prototype');
   static final _players = <int, MediaPlayer>{};
   static var _nextId = 1;
+
+  /// Some damaged files leave the system's player waiting for ever. When it
+  /// is neither ready nor reading for this long, the file counts as failed.
+  static const _patience = Duration(seconds: 4);
 
   final int _id;
   final MediaSource _source;
@@ -60,6 +63,19 @@ final class MediaPlayer extends ChangeNotifier {
   /// Pictures handed to Flutter so far.
   int frames = 0;
   int bytesRead = 0;
+
+  /// How often the system's player had to be started a second time.
+  int restarts = 0;
+  Timer? _waiting;
+
+  void _wait() {
+    _waiting?.cancel();
+    if (state != MediaState.loading) return;
+    _waiting = Timer(_patience, () {
+      state = MediaState.failed;
+      notifyListeners();
+    });
+  }
 
   /// [silent] sends the sound to no device where the system offers that, and
   /// otherwise plays at volume zero.
@@ -75,6 +91,7 @@ final class MediaPlayer extends ChangeNotifier {
       'type': source.mimeType,
       'silent': silent,
     });
+    player._wait();
     return player;
   }
 
@@ -89,6 +106,7 @@ final class MediaPlayer extends ChangeNotifier {
       Duration(milliseconds: await _invoke<int>('position') ?? 0);
 
   Future<void> close() async {
+    _waiting?.cancel();
     _players.remove(_id);
     await _invoke<void>('close');
     dispose();
@@ -103,11 +121,14 @@ final class MediaPlayer extends ChangeNotifier {
     if (player == null) return null;
     switch (call.method) {
       case 'read':
+        // The callback itself may take its time, for example to download.
+        player._waiting?.cancel();
         final bytes = await player._source.read(
           arguments['offset']! as int,
           arguments['length']! as int,
         );
         player.bytesRead += bytes.length;
+        if (_players.containsKey(player._id)) player._wait();
         return bytes;
       case 'ready':
         player.duration = Duration(milliseconds: arguments['ms']! as int);
@@ -119,11 +140,14 @@ final class MediaPlayer extends ChangeNotifier {
         if (player.state == MediaState.loading) player.state = MediaState.ready;
       case 'frame':
         player.frames = arguments['count']! as int;
+      case 'restarted':
+        player.restarts++;
       case 'ended':
         player.state = MediaState.ended;
       case 'failed':
         player.state = MediaState.failed;
     }
+    if (player.state != MediaState.loading) player._waiting?.cancel();
     player.notifyListeners();
     return null;
   }
