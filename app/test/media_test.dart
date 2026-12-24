@@ -342,6 +342,19 @@ void main() {
       expect(size().width, greaterThan(zoomed.width * 1.4));
       await key(app, LogicalKeyboardKey.digit0);
       expect(size(), fit);
+      // The same as commands, for the menu and for shortcuts of one's own.
+      final registry = ActionScope.registryOf(tester.element(view));
+      registry.run(AppAction.zoomIn);
+      await app.settle();
+      expect(size().width, greaterThan(fit.width * 1.4));
+      registry.run(AppAction.zoomOut);
+      await app.settle();
+      expect(size().width, closeTo(fit.width, 1));
+      registry.run(AppAction.zoomIn);
+      await app.settle();
+      registry.run(AppAction.zoomToFit);
+      await app.settle();
+      expect(size(), fit);
     });
 
     testWidgets('is put away by a finger', variant: onPhone, (tester) async {
