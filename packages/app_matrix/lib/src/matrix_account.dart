@@ -10,10 +10,12 @@ import 'package:sqflite_common/sqlite_api.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
 
 import 'action_queue.dart';
+import 'browser_attempt.dart';
 import 'chat_overviews.dart';
 import 'file_crypto.dart';
 import 'file_store.dart';
 import 'file_transfers.dart';
+import 'fresh_tokens.dart';
 import 'links.dart';
 import 'matrix_client.dart';
 import 'matrix_directory.dart';
@@ -23,6 +25,7 @@ import 'matrix_timeline.dart';
 import 'message_index.dart';
 import 'message_search.dart';
 import 'notices.dart';
+import 'oauth.dart';
 import 'own_identity.dart';
 import 'quiet.dart';
 import 'secure_http.dart';
@@ -86,7 +89,7 @@ final class MatrixAccount implements ChatAccount {
   Future<void> _looking = Future.value();
   AccountIdentity? _identity;
   Timer? _deletion;
-  Completer<void>? _password;
+  Completer<void>? _signedInAgain;
 
   /// The last step that changed the session, see [_inTurn].
   Future<void> _turn = Future.value();
@@ -192,20 +195,17 @@ final class MatrixAccount implements ChatAccount {
   }
 
   Future<MatrixClient> _newClient() async {
-    final files = FileTransfers(
-      _files,
-      _http,
-      _crypto,
-      patience: _filePatience,
-    );
+    final line = FreshTokens(_http);
+    final files = FileTransfers(_files, line, _crypto, patience: _filePatience);
     return MatrixClient(
       store: await MatrixStore.init(_messages, _trust, files),
       trust: _trust,
       files: files,
-      httpClient: _http,
-      waitForPassword: () {
+      network: _http,
+      line: line,
+      waitForSignIn: () {
         _setState(AccountState.passwordNeeded);
-        return (_password = Completer()).future;
+        return (_signedInAgain = Completer()).future;
       },
       onEnded: _onEnded,
       beforeSync: directory.beforeSync,
@@ -235,6 +235,7 @@ final class MatrixAccount implements ChatAccount {
       await client.stop();
       throw const AccountException(AccountFailure.encryptionUnavailable);
     }
+    await client.readAccess();
     _client = client;
     _identity = AccountIdentity(
       userId: client.userID!,
@@ -370,8 +371,12 @@ final class MatrixAccount implements ChatAccount {
 
   void _onSyncStatus(SyncStatusUpdate update) {
     if (update.status == SyncStatus.finished) {
+      if (_client case final client? when state != AccountState.online) {
+        unawaited(_lookForPage(client).onError((_, _) {}));
+      }
       _setState(AccountState.online);
       _look(const []);
+      unawaited(_listAgain().onError((_, _) {}));
     } else if (update.status == SyncStatus.error) {
       final isExpected = switch (update.error?.exception) {
         // The SDK gives the first sync only ten seconds, then tries again
@@ -383,6 +388,10 @@ final class MatrixAccount implements ChatAccount {
       };
       if (!isExpected) _setState(AccountState.offline);
     }
+  }
+
+  Future<void> _listAgain() async {
+    if (await _client?.listAgain() ?? false) await _own.signThisAgain();
   }
 
   void _setState(AccountState value) {
@@ -458,11 +467,24 @@ final class MatrixAccount implements ChatAccount {
       throw const AccountException(AccountFailure.invalidServer);
     }
     if (!_http.accepts(entered)) throw const InsecureAddress();
-    final address = await _delegated(entered) ?? entered;
+    return _waysOf(await _delegated(entered) ?? entered);
+  });
+
+  @override
+  Future<ServerInfo> ownServer() =>
+      quietly(() => _waysOf(_signedIn.homeserver!));
+
+  /// Where the browser is offered as Matrix has it now, only that: a password
+  /// typed into its page never passes this app. The older single sign-on
+  /// stands beside a password, which not all accounts of such a server have.
+  Future<ServerInfo> _waysOf(Uri address) async {
     final api = _api(address);
     final List<LoginFlow> flows;
     try {
       await api.getVersions().timeout(_lookupTimeout);
+      if (await OAuthServer.find(_http, address) != null) {
+        return ServerInfo(address, {SignInMethod.browser}, usesOAuth: true);
+      }
       flows = await api.getLoginFlows().timeout(_lookupTimeout) ?? const [];
     } on Exception catch (e) {
       if (failureOf(e)
@@ -471,15 +493,12 @@ final class MatrixAccount implements ChatAccount {
       }
       rethrow;
     }
+    final types = {for (final flow in flows) flow.type};
     return ServerInfo(address, {
-      for (final flow in flows)
-        ?switch (flow.type) {
-          AuthenticationTypes.password => SignInMethod.password,
-          AuthenticationTypes.sso => SignInMethod.browser,
-          _ => null,
-        },
+      if (types.contains(AuthenticationTypes.sso)) SignInMethod.browser,
+      if (types.contains(AuthenticationTypes.password)) SignInMethod.password,
     });
-  });
+  }
 
   static const _lookupTimeout = Duration(seconds: 30);
 
@@ -549,13 +568,26 @@ final class MatrixAccount implements ChatAccount {
       password,
       deviceName: deviceName,
     );
+    await _begin(server.address, _session(session), deviceName);
+  });
+
+  static _Session _session(LoginResponse login) => _Session(
+    userId: login.userId,
+    deviceId: login.deviceId,
+    token: login.accessToken,
+  );
+
+  Future<void> _begin(Uri server, _Session session, String deviceName) async {
     try {
       _requireOpen();
       await _wipe();
       final client = await _newClient();
       await client.init(
-        newToken: session.accessToken,
-        newHomeserver: server.address,
+        newToken: session.token,
+        newTokenExpiresAt: session.oauth?.tokens.expiresAt,
+        newRefreshToken: session.oauth?.tokens.refresh,
+        newOidcClientId: session.oauth?.clientId,
+        newHomeserver: server,
         newUserID: UserId(session.userId),
         newDeviceID: DeviceId(session.deviceId),
         newDeviceName: deviceName,
@@ -569,43 +601,206 @@ final class MatrixAccount implements ChatAccount {
         _setState(AccountState.signedOut);
         await _wipe();
       } finally {
-        await _logOut(server.address, session.accessToken).onError((_, _) {});
+        await _drop(server, session).onError((_, _) {});
       }
       rethrow;
     }
-  });
+  }
 
   @override
   Future<void> continueSession(String password) => _step(() async {
     _require(AccountState.passwordNeeded);
     final client = _client!;
-    final server = client.homeserver!;
     final session = await _login(
-      server,
+      client.homeserver!,
       client.userID!,
       password,
       deviceId: client.deviceID,
     );
+    await _continue(client, _session(session));
+  });
+
+  Future<void> _continue(MatrixClient client, _Session session) async {
     if (session.userId != client.userID ||
         session.deviceId != client.deviceID) {
-      await _logOut(server, session.accessToken);
+      await _drop(client.homeserver!, session);
       throw const AccountException(AccountFailure.refused);
+    }
+    if (session.oauth != null || client.isFromBrowser) {
+      // Before the tokens, so that an end of the program does not lose it.
+      await _trust.noteOwn(OwnNote.unlisted, 'perhaps');
     }
     // Not through `init`: the SDK keeps a new token there only together with
     // a refresh token.
-    await client.store.storeClient(
-      homeserverUrl: '$server',
-      token: session.accessToken,
-      userId: client.userID!,
-      deviceId: client.deviceID,
-      deviceName: client.deviceName,
-      prevBatch: client.prevBatch,
-      olmAccount: client.encryption!.pickledOlmAccount,
+    await client.continueWith(
+      session.token,
+      expiresAt: session.oauth?.tokens.expiresAt,
+      refresh: session.oauth?.tokens.refresh,
+      clientId: session.oauth?.clientId,
     );
-    client.accessToken = session.accessToken;
     _setState(AccountState.connecting);
-    _password!.complete();
+    final waiting = _signedInAgain;
+    _signedInAgain = null;
+    waiting?.complete();
+  }
+
+  @override
+  BrowserSignIn? get browserSignIn => _trust.attempt?.shown;
+
+  @override
+  Future<BrowserSignIn> beginInBrowser(
+    ServerInfo server, {
+    required Uri returnTo,
+    required AppIntroduction app,
+  }) async {
+    late final BrowserSignIn begun;
+    await _step(() async {
+      final client = _client;
+      if (client == null) _require(AccountState.signedOut);
+      if (client != null && server.address != client.homeserver) {
+        throw const AccountException(AccountFailure.wrongState);
+      }
+      final attempt = await BrowserAttempt.begin(
+        _http,
+        server,
+        returnTo: returnTo,
+        app: app,
+        deviceId: client?.deviceID,
+        now: _now(),
+      );
+      await _trust.setAttempt(attempt);
+      begun = attempt.shown;
+    });
+    return begun;
+  }
+
+  @override
+  Future<void> cancelInBrowser() => _step(() => _trust.setAttempt(null));
+
+  @override
+  Future<void> finishInBrowser(Uri answer) => _step(() async {
+    final attempt = _trust.attempt;
+    if (attempt == null) {
+      throw const AccountException(AccountFailure.signInExpired);
+    }
+    // Before anything is done with it, so that no answer works twice.
+    await _trust.setAttempt(attempt.spent);
+    try {
+      await _use(attempt, answer);
+    } catch (_) {
+      // Whoever opens the app next has to learn that the lock was faster.
+      await _trust
+          .setAttempt(_closing == null ? null : attempt.spent)
+          .onError((_, _) {});
+      rethrow;
+    }
+    await _trust.setAttempt(null);
   });
+
+  Future<void> _use(BrowserAttempt attempt, Uri answer) async {
+    final given = attempt.read(answer, _now());
+    final client = _client;
+    if (attempt.shown.isRenewal
+        ? client == null || client.deviceID != attempt.deviceId
+        : state != AccountState.signedOut) {
+      throw const AccountException(AccountFailure.signInExpired);
+    }
+    final server = attempt.shown.server;
+    final session = attempt.oauth == null
+        ? await _loginWith(given, attempt)
+        : await _exchange(given, attempt);
+    if (client != null) {
+      await _continue(client, session);
+    } else {
+      await _begin(server, session, attempt.deviceName);
+    }
+    if (session.oauth != null) {
+      // The page cannot be told the name. Without it the session works too.
+      unawaited(
+        _client!
+            .updateDevice(
+              DeviceId(session.deviceId),
+              displayName: attempt.deviceName,
+            )
+            .onError((_, _) {}),
+      );
+    }
+  }
+
+  Future<_Session> _loginWith(String token, BrowserAttempt attempt) async {
+    try {
+      return _session(
+        await _api(attempt.shown.server)
+            .login(
+              AuthenticationTypes.token,
+              token: token,
+              deviceId: attempt.shown.isRenewal ? attempt.deviceId : null,
+              initialDeviceDisplayName: attempt.deviceName,
+              refreshToken: false,
+            )
+            .timeout(_lookupTimeout),
+      );
+    } on MatrixException catch (e) {
+      if (e.error == MatrixError.M_LIMIT_EXCEEDED) rethrow;
+      throw const AccountException(AccountFailure.refused);
+    }
+  }
+
+  Future<_Session> _exchange(String code, BrowserAttempt attempt) async {
+    final oauth = attempt.oauth!;
+    final OAuthTokens tokens;
+    try {
+      tokens = await OAuthServer.askForTokens(_http, oauth.tokens, {
+        'grant_type': 'authorization_code',
+        'code': code,
+        'redirect_uri': '${attempt.returnTo}',
+        'client_id': oauth.clientId,
+        'code_verifier': oauth.verifier,
+      });
+    } on OAuthRefusal {
+      throw const AccountException(AccountFailure.refused);
+    }
+    _Session session(String userId) => _Session(
+      userId: userId,
+      deviceId: attempt.deviceId,
+      token: tokens.access,
+      oauth: (
+        tokens: tokens,
+        clientId: oauth.clientId,
+        revocation: oauth.revocation,
+      ),
+    );
+    try {
+      final owner = await _api(
+        attempt.shown.server,
+        tokens.access,
+      ).getTokenOwner().timeout(_lookupTimeout);
+      // Another device would mean that the tokens belong to another sign-in.
+      if (owner.deviceId != attempt.deviceId || !isUserId(owner.userId)) {
+        throw const AccountException(AccountFailure.refused);
+      }
+      return session(owner.userId);
+    } catch (_) {
+      await _drop(attempt.shown.server, session('')).onError((_, _) {});
+      rethrow;
+    }
+  }
+
+  /// What the server said last. Null until it has answered.
+  bool? _hasPage;
+
+  /// Servers can get such a page, or lose it, during a session.
+  Future<void> _lookForPage(MatrixClient client) async {
+    final page = await client.findAccountPage();
+    if (_client == client) _hasPage = page != null;
+  }
+
+  @override
+  bool get hasAccountPage => _hasPage ?? _client?.isFromBrowser ?? false;
+
+  @override
+  Future<Uri> accountPage() =>
+      quietly(() => _signedIn.accountPage('org.matrix.profile'));
 
   @override
   Future<void> signOut({bool loseKeys = false}) => _step(() async {
@@ -615,11 +810,44 @@ final class MatrixAccount implements ChatAccount {
         (await client.store.getInboundGroupSessionsToUpload()).isNotEmpty) {
       throw const AccountException(AccountFailure.keysNotBackedUp);
     }
-    await _logOut(client.homeserver!, client.accessToken!);
+    client.isLeaving = true;
+    try {
+      if (!client.isFromBrowser || !await _revoke(client)) {
+        await _logOut(client.homeserver!, client.accessToken!);
+      }
+    } catch (_) {
+      client.isLeaving = false;
+      rethrow;
+    }
     await _stop();
     await _wipe();
     _setState(AccountState.signedOut);
   });
+
+  /// False if the server has given up the way on which the session was begun.
+  /// Then the token counts like any other, or not at all.
+  Future<bool> _revoke(MatrixClient client) async {
+    try {
+      await client.revoke();
+      return true;
+    } on NoOAuth {
+      return false;
+    }
+  }
+
+  /// Ends a session that never came into use here.
+  Future<void> _drop(Uri server, _Session session) async {
+    final oauth = session.oauth;
+    if (oauth == null) return _logOut(server, session.token);
+    final refresh = oauth.tokens.refresh;
+    await OAuthServer.endSession(
+      _http,
+      oauth.revocation,
+      oauth.clientId,
+      refresh ?? session.token,
+      isRefresh: refresh != null,
+    );
+  }
 
   /// If the server cannot be reached this fails: the session would live on.
   Future<void> _logOut(Uri server, String token) async {
@@ -672,6 +900,7 @@ final class MatrixAccount implements ChatAccount {
     await _own.detach();
     final client = _client;
     _client = null;
+    _hasPage = null;
     _overviews = null;
     ignoredPeople = const {};
     await _queue?.stop();
@@ -890,4 +1119,21 @@ final class MatrixAccount implements ChatAccount {
     unawaited(_news.close());
     directory.close();
   });
+}
+
+/// What a sign-in brought, whichever way it went.
+final class _Session {
+  const _Session({
+    required this.userId,
+    required this.deviceId,
+    required this.token,
+    this.oauth,
+  });
+
+  final String userId;
+  final String deviceId;
+  final String token;
+
+  /// Null for a session without an end.
+  final ({OAuthTokens tokens, String clientId, Uri revocation})? oauth;
 }

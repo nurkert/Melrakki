@@ -298,6 +298,43 @@ void main() {
         await app.picture('ended-ask-${look.name}');
       });
 
+      testWidgets('sign-in in the browser', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          prepare: (app) =>
+              app.account = FakeAccount(state: AccountState.signedOut)
+                ..methods = {SignInMethod.browser, SignInMethod.password},
+        );
+        await app.unlock();
+        await tester.enterText(find.byType(EditableText), anna);
+        await app.press(t('Continue', 'Weiter'));
+        await app.picture('browser-1-${look.name}');
+        await app.press(t('Sign in with the browser', 'Im Browser anmelden'));
+        await app.picture('browser-2-${look.name}');
+        app.browser.opens = false;
+        await app.press(t('Open the page again', 'Seite noch einmal öffnen'));
+        await app.picture('browser-3-${look.name}');
+        app.account
+          ..browserSignIn = null
+          ..hasAccountPage = true
+          ..methods = {SignInMethod.browser};
+        await app.press(t('Cancel', 'Abbrechen'));
+        app.account.state = AccountState.passwordNeeded;
+        await app.settle();
+        await app.press(t('Sign in again', 'Erneut anmelden'));
+        await app.picture('browser-4-${look.name}');
+        app.browser.opens = true;
+        await app.press(t('Sign in with the browser', 'Im Browser anmelden'));
+        await app.picture('browser-5-${look.name}');
+        await app.press(t('Cancel', 'Abbrechen'));
+        await app.press(t('Cancel', 'Abbrechen'));
+        await app.tap(find.bySemanticsLabel(t('Account', 'Konto')));
+        await app.tap(
+          find.text(t('Account on your server', 'Konto auf deinem Server')),
+        );
+        await app.picture('browser-6-${look.name}');
+      });
+
       testWidgets('chats', variant: platform, (tester) async {
         final app = await open(
           tester,
@@ -445,8 +482,14 @@ void main() {
         await app.unlock();
         app.account.state = AccountState.passwordNeeded;
         await app.settle();
-        await app.press(t('Enter password', 'Passwort eingeben'));
+        await app.press(t('Sign in again', 'Erneut anmelden'));
         await app.picture('renew-${look.name}');
+        await app.press(t('Cancel', 'Abbrechen'));
+        app.account.methods = {SignInMethod.browser, SignInMethod.password};
+        await app.press(t('Sign in again', 'Erneut anmelden'));
+        await app.picture('renew-ways-${look.name}');
+        await app.press(t('With user name and password', 'Mit Kontopasswort'));
+        await app.picture('renew-both-${look.name}');
         await app.press(t('Cancel', 'Abbrechen'));
         await app.tap(find.bySemanticsLabel(t('Account', 'Konto')));
         await app.picture('account-1-${look.name}');
