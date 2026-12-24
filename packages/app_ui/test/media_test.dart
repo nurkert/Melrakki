@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -206,6 +207,7 @@ void main() {
       Size pixels = const Size(600, 400),
       bool reduceMotion = false,
       Rect? place = const Rect.fromLTWH(20, 30, 90, 60),
+      Widget? status,
     }) async {
       await show(
         tester,
@@ -222,6 +224,7 @@ void main() {
                 placeOf: (_) => place,
                 controller: controller,
                 title: 'Mira',
+                status: status,
                 closeLabel: 'Close',
                 olderLabel: 'Older',
                 newerLabel: 'Newer',
@@ -314,6 +317,53 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       expect(rect(tester).top, lessThan(0));
+    });
+
+    testWidgets('is moved by a finger that begins on what is said', (
+      tester,
+    ) async {
+      await openViewer(
+        tester,
+        status: AppPictureProblem(
+          text: 'It did not come',
+          action: 'Again',
+          onPressed: () => calls.add('again'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final said = find.text('It did not come');
+      // Each counts only once it cannot be the first of two.
+      await tester.tap(said);
+      await tester.pumpAndSettle(kDoubleTapTimeout);
+      expect(find.byType(AppViewer), findsOneWidget);
+      await tester.tap(find.text('Again'));
+      await tester.pumpAndSettle(kDoubleTapTimeout);
+      expect(calls, ['again']);
+      await tester.fling(said, const Offset(300, 0), 900);
+      await tester.pumpAndSettle();
+      expect(calls, ['again', 'move -1']);
+      await tester.fling(said, const Offset(0, 300), 900);
+      await tester.pumpAndSettle();
+      expect(find.byType(AppViewer), findsNothing);
+    });
+
+    testWidgets('goes on by the arrow at the edge of a zoomed one', (
+      tester,
+    ) async {
+      await openViewer(tester);
+      await tester.pumpAndSettle();
+      controller
+        ..zoomIn()
+        ..zoomIn();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(calls, isEmpty);
+      for (var i = 0; i < 12 && calls.isEmpty; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+      }
+      expect(calls, ['move -1']);
     });
 
     testWidgets('turns only where there is another one', (tester) async {

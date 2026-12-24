@@ -141,7 +141,9 @@ class FileRowView extends ConsumerWidget {
           onAccent: message.isMine,
           isRunning: progress != null,
           progress: share,
-          action: failed
+          action: failed && status?.problem == AttachmentProblem.tooLarge
+              ? null
+              : failed
               ? AppFileAction(
                   AppIcons.retry,
                   texts.retry,

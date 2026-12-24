@@ -49,6 +49,9 @@ class _DialogRoute<T> extends RawDialogRoute<T> {
 
   final AppThemeData theme;
 
+  /// See [AppDialog.isHeld].
+  bool isHeld = false;
+
   /// 1 while the dialog is open.
   AnimationController get opening => controller!;
 
@@ -87,7 +90,9 @@ class _DialogRoute<T> extends RawDialogRoute<T> {
     ),
     semanticsLabel: barrierLabel,
     barrierSemanticsDismissible: semanticsDismissible,
-    onDismiss: () => navigator?.pop(),
+    onDismiss: () {
+      if (!isHeld) navigator?.pop();
+    },
   );
 
   @override
@@ -152,6 +157,7 @@ final class AppDialogPage {
     required this.child,
     this.actions = const [],
     this.head,
+    this.foot,
     this.hasTitle = true,
     this.isList = false,
   }) : assert(hasTitle || head != null);
@@ -162,6 +168,10 @@ final class AppDialogPage {
 
   /// Below the title. Stays while [child] scrolls.
   final Widget? head;
+
+  /// Above the [actions]. Stays as well: for what has to be seen before one of
+  /// them is pressed.
+  final Widget? foot;
 
   /// Without one, [head] stands at the top alone, and [title] is only read
   /// aloud.
@@ -183,12 +193,18 @@ class AppDialog extends StatefulWidget {
     required this.closeLabel,
     required Widget child,
     List<Widget> actions = const [],
+    Widget? foot,
+    bool isList = false,
+    this.cover,
+    this.isHeld = false,
     this.width = 480,
   }) : pages = [
          AppDialogPage(
            key: const ValueKey('only page'),
            title: title,
            actions: actions,
+           foot: foot,
+           isList: isList,
            child: child,
          ),
        ],
@@ -205,7 +221,8 @@ class AppDialog extends StatefulWidget {
     required this.onBack,
     this.width = 480,
     this.isHigh = false,
-  });
+  }) : cover = null,
+       isHeld = false;
 
   /// The lowest first.
   final List<AppDialogPage> pages;
@@ -218,6 +235,13 @@ class AppDialog extends StatefulWidget {
   final bool isHigh;
   final String closeLabel;
   final String? backLabel;
+
+  /// Lies over all of it, such as an [AppDropTarget].
+  final Widget? cover;
+
+  /// It cannot be closed now, because something is on its way that nothing
+  /// takes back. Only for a moment; the lock still removes it.
+  final bool isHeld;
 
   /// Takes the uppermost page away. Null while that is not possible.
   final VoidCallback? onBack;
@@ -282,12 +306,14 @@ class _AppDialogState extends State<AppDialog>
   @override
   void didUpdateWidget(AppDialog old) {
     super.didUpdateWidget(old);
+    _route?.isHeld = widget.isHeld;
     _scrolled.removeWhere((key, _) => !widget.pages.any((p) => p.key == key));
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _route?.isHeld = widget.isHeld;
     final opening = _route?.opening;
     if (opening == _opening) return;
     _opening?.removeListener(_onMove);
@@ -317,7 +343,8 @@ class _AppDialogState extends State<AppDialog>
     final isFinger =
         event.kind == PointerDeviceKind.touch ||
         event.kind == PointerDeviceKind.stylus;
-    if (!isFinger || _isHeld || !(_route?.isActive ?? false)) return;
+    if (!isFinger || _isHeld || widget.isHeld) return;
+    if (!(_route?.isActive ?? false)) return;
     // First the content goes back to its beginning.
     if ((_scrolled[page] ?? 0) > 0 && !_isLoose) return;
     _pull
@@ -360,6 +387,8 @@ class _AppDialogState extends State<AppDialog>
     setState(() => _isHeld = false);
     final route = _route!;
     if (!route.isActive) return;
+    // It can have begun meanwhile.
+    if (widget.isHeld) closes = false;
     void rest() {
       if (mounted && !_isHeld) setState(() => _isLoose = false);
     }
@@ -385,7 +414,10 @@ class _AppDialogState extends State<AppDialog>
       // Never backwards: a route takes no touch while it goes that way.
       route.opening.animateWith(spring).then((_) {
         if (!closes) return rest();
-        if (mounted && route.isActive) Navigator.pop(context);
+        if (!mounted || !route.isActive) return;
+        if (!widget.isHeld) return Navigator.pop(context);
+        route.opening.value = 1;
+        rest();
       }),
     );
   }
@@ -412,7 +444,7 @@ class _AppDialogState extends State<AppDialog>
       explicitChildNodes: true,
       label: pages.last.title,
       // As with the gesture of a screen reader for "away with this".
-      onDismiss: () => Navigator.pop(context),
+      onDismiss: widget.isHeld ? null : () => Navigator.pop(context),
       child: Container(
         key: _panel,
         constraints: isSheet ? null : BoxConstraints(maxWidth: widget.width),
@@ -437,21 +469,23 @@ class _AppDialogState extends State<AppDialog>
             removeTop: true,
             removeRight: true,
             removeBottom: true,
-            child: AppPageStack(
-              wraps: true,
-              ground: theme.colors.dialog,
-              onBack: widget.onBack,
-              pages: [
-                for (final page in pages)
-                  KeyedSubtree(
-                    key: page.key,
-                    child: Listener(
-                      behavior: HitTestBehavior.translucent,
-                      onPointerDown: (_) => _touched = page.key,
-                      child: _buildPage(theme, page, isSheet: isSheet),
+            child: _covered(
+              AppPageStack(
+                wraps: true,
+                ground: theme.colors.dialog,
+                onBack: widget.onBack,
+                pages: [
+                  for (final page in pages)
+                    KeyedSubtree(
+                      key: page.key,
+                      child: Listener(
+                        behavior: HitTestBehavior.translucent,
+                        onPointerDown: (_) => _touched = page.key,
+                        child: _buildPage(theme, page, isSheet: isSheet),
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -477,28 +511,41 @@ class _AppDialogState extends State<AppDialog>
         child: panel,
       );
     }
-    return Padding(
-      padding:
-          media.viewInsets +
-          (isSheet
-              ? EdgeInsets.only(top: media.padding.top + 12)
-              : media.padding +
-                    const EdgeInsets.all(12) +
-                    EdgeInsets.only(
-                      top: widget.isHigh
-                          ? math.min(media.size.height * 0.12, 108)
-                          : 0,
-                    )),
-      child: Align(
-        alignment: isSheet
-            ? Alignment.bottomCenter
-            : widget.isHigh
-            ? Alignment.topCenter
-            : Alignment.center,
-        child: panel,
+    return PopScope(
+      canPop: !widget.isHeld,
+      child: Padding(
+        padding:
+            media.viewInsets +
+            (isSheet
+                ? EdgeInsets.only(top: media.padding.top + 12)
+                : media.padding +
+                      const EdgeInsets.all(12) +
+                      EdgeInsets.only(
+                        top: widget.isHigh
+                            ? math.min(media.size.height * 0.12, 108)
+                            : 0,
+                      )),
+        child: Align(
+          alignment: isSheet
+              ? Alignment.bottomCenter
+              : widget.isHigh
+              ? Alignment.topCenter
+              : Alignment.center,
+          child: panel,
+        ),
       ),
     );
   }
+
+  Widget _covered(Widget pages) => widget.cover == null
+      ? pages
+      : Stack(
+          fit: StackFit.passthrough,
+          children: [
+            pages,
+            Positioned.fill(child: widget.cover!),
+          ],
+        );
 
   static const _edge = 22.0;
 
@@ -561,7 +608,9 @@ class _AppDialogState extends State<AppDialog>
                   icon: AppIcon(AppIcons.close),
                   label: widget.closeLabel,
                   touch: isTouchPlatform,
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: widget.isHeld
+                      ? null
+                      : () => Navigator.pop(context),
                 ),
               ],
             ),
@@ -599,6 +648,11 @@ class _AppDialogState extends State<AppDialog>
             ),
           ),
         ),
+        if (page.foot case final foot?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 14),
+            child: foot,
+          ),
         if (page.actions.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),

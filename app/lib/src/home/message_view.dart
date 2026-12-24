@@ -21,6 +21,15 @@ abstract interface class MessageActions {
   /// Its picture in large, or what can be done with its file.
   void openAttachment(Message message);
 
+  /// Hands its file out at once, as this system keeps files.
+  void keepAttachment(Message message);
+
+  /// What a warning about its file means.
+  void explainAttachment(Message message);
+
+  /// For own pictures that the server refused because of their size.
+  void sendSmaller(List<Message> messages);
+
   /// Only the symbols, beside the message.
   void openReactions(Message message, Rect place);
   void openDetails(Message message);
@@ -35,6 +44,14 @@ abstract interface class MessageActions {
   void retry(String id);
   void takeBack(String id);
 }
+
+/// Whether another size can help a picture that was too large. An animation
+/// keeps its size.
+bool canBeSmaller(Message message) => switch (message.content) {
+  AttachmentContent(kind: AttachmentKind.picture, :final type) =>
+    type != 'image/gif',
+  _ => false,
+};
 
 /// One message or album with everything that belongs to it.
 class MessageView extends ConsumerWidget {
@@ -147,20 +164,28 @@ class MessageView extends ConsumerWidget {
     final origin = isText && message.protection == Protection.restored
         ? texts.messageRestored
         : null;
+    final problems = {
+      if (file != null)
+        for (final m in refused)
+          m: ref
+              .watch(
+                attachmentStatusProvider((
+                  chatId: chatId,
+                  messageKey: m.key,
+                  part: AttachmentPart.full,
+                )),
+              )
+              ?.problem,
+    };
+    // The same again would end the same.
+    final tooLarge = [
+      for (final MapEntry(key: m, value: problem) in problems.entries)
+        if (problem == AttachmentProblem.tooLarge) m,
+    ];
     final state = failed
         ? file == null
               ? texts.sendFailed
-              : texts.sendProblem(
-                  ref
-                      .watch(
-                        attachmentStatusProvider((
-                          chatId: chatId,
-                          messageKey: refused.first.key,
-                          part: AttachmentPart.full,
-                        )),
-                      )
-                      ?.problem,
-                )
+              : texts.sendProblem(problems[refused.first])
         : isGoing
         ? texts.deleteWaits
         : isSending
@@ -215,7 +240,16 @@ class MessageView extends ConsumerWidget {
       atEnd: isMine,
       actions: [
         if (failed)
-          ..._again(texts, [for (final m in refused) m.id], texts.takeBack),
+          ..._again(
+            texts,
+            [for (final m in refused) m.id],
+            texts.takeBack,
+            again: [
+              for (final m in refused)
+                if (!tooLarge.contains(m)) m.id,
+            ],
+            smaller: tooLarge.where(canBeSmaller).toList(),
+          ),
       ],
     );
     return Padding(
@@ -262,6 +296,8 @@ class MessageView extends ConsumerWidget {
                       onOpen: actions.openAttachment,
                       onRetry: (m) => actions.retry(m.id),
                       onTakeBack: (m) => actions.takeBack(m.id),
+                      onKeep: actions.keepAttachment,
+                      onExplain: actions.explainAttachment,
                     ),
                     onMenu: (m) {
                       final place = AppBubble.placeBelow(context);
@@ -395,12 +431,20 @@ class MessageView extends ConsumerWidget {
   List<Widget> _again(
     AppLocalizations texts,
     List<String> ids,
-    String drop,
-  ) => [
-    AppTextLink(
-      label: texts.retry,
-      onPressed: () => ids.forEach(actions.retry),
-    ),
+    String drop, {
+    List<String>? again,
+    List<Message> smaller = const [],
+  }) => [
+    if (again ?? ids case final again when again.isNotEmpty)
+      AppTextLink(
+        label: texts.retry,
+        onPressed: () => again.forEach(actions.retry),
+      ),
+    if (smaller.isNotEmpty)
+      AppTextLink(
+        label: texts.sendSmaller,
+        onPressed: () => actions.sendSmaller(smaller),
+      ),
     AppTextLink(label: drop, onPressed: () => ids.forEach(actions.takeBack)),
   ];
 

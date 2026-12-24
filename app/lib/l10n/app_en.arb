@@ -1144,7 +1144,7 @@
   "attachmentNameless": "File without a name",
   "attachmentLong": "Long",
   "attachmentWide": "Wide",
-  "attachmentMoving": "Moving",
+  "attachmentMoving": "Animated",
   "attachmentUnencrypted": "File came unencrypted",
   "attachmentUnencryptedText": "This chat is encrypted, but the file is not. The servers can see it and could have replaced it.",
   "attachmentLoad": "Load",
@@ -1188,23 +1188,24 @@
       }
     }
   },
-  "problemUnreachable": "No connection to the file.",
+  "problemUnreachable": "The file could not be reached. Are you connected?",
   "problemMissing": "The server no longer has this file.",
   "problemTooLarge": "This file is too large to load.",
   "problemDamaged": "This is not the file that was sent, so it was not kept.",
   "problemRefused": "The server did not give out this file.",
   "problemDevice": "This device could not store the file. Is there enough free space?",
   "problemNotShown": "This picture cannot be shown here. You can still save it.",
+  "problemNotShownShare": "This picture cannot be shown here. You can still share it.",
   "sendProblemUnreachable": "Not sent: no connection",
   "sendProblemTooLarge": "Not sent: too large for your server",
   "sendProblemRefused": "Not sent: your server does not take this file",
   "sendProblemDevice": "Not sent: this device could not read the file",
   "viewerPrevious": "Older picture",
   "viewerNext": "Newer picture",
-  "viewerPlay": "Move the picture",
-  "viewerPause": "Hold the picture",
+  "viewerPlay": "Play",
+  "viewerPause": "Pause",
   "viewerVideo": "Videos cannot be played here yet.",
-  "exportSave": "Save",
+  "viewerOnlySmall": "Only the small version is here.",
   "exportSaveAs": "Save as …",
   "exportShare": "Share",
   "exportOpenWith": "Open in another app",
@@ -1228,8 +1229,33 @@
       }
     }
   },
+  "exportOtherTitle": "Not recognised as a picture",
+  "exportOtherText": "It was sent as a picture, but may be something else. Open it only if you expected it.",
+  "exportProgramShare": "It can do anything on this device that you can. Share it only if you expected it and trust {name}. {appName} does not open programs.",
+  "@exportProgramShare": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
   "exportSaved": "Saved",
+  "exportOpened": "You see a copy. It is deleted at the lock. Save the file here to keep it.",
   "exportFailed": "The file could not be written there.",
+  "exportDamaged": "The file was not written completely, and the one that was there before is gone.",
+  "exportReplace": "Replace",
+  "exportReplaceTitle": "Replace this file?",
+  "exportReplaceText": "{name} is already in this folder. What is in it will be gone.",
+  "@exportReplaceText": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "exportNoApp": "No app on this device opens this file. You can save it.",
   "attachButton": "Attach",
   "attachPhotos": "Photos",
@@ -1243,6 +1269,9 @@
       }
     }
   },
+  "attachFolders": "Folders cannot be sent. Choose the files in them.",
+  "attachNoCamera": "The camera is not allowed. You can change that in the settings of the system.",
+  "attachNoPhotos": "The photos are not allowed. You can change that in the settings of the system.",
   "attachMost": "At most {count} at once. The rest was left out.",
   "@attachMost": {
     "placeholders": {
@@ -1260,6 +1289,7 @@
     }
   },
   "attachDropNote": "You see them before anything is sent.",
+  "attachDropMore": "Drop to add",
   "sendTitle": "{count, plural, =1{Send a file} other{Send {count} files}}",
   "@sendTitle": {
     "placeholders": {
@@ -1285,7 +1315,7 @@
     }
   },
   "sendCaption": "Caption (optional)",
-  "sendCaptionFile": "Text with it (optional)",
+  "sendCaptionFile": "Message (optional)",
   "sendSize": "Size",
   "sendSmall": "Small",
   "sendNormal": "Normal",
@@ -1294,8 +1324,7 @@
   "sendNormalText": "Sharp on every screen.",
   "sendOriginalText": "Every pixel stays. Takes longer.",
   "sendCleaned": "Place, device and author are removed from pictures.",
-  "sendUnchangedTitle": "Goes out unchanged",
-  "sendUnchanged": "{count, plural, =1{{name} can tell where and with which device it was made, and by whom.} other{{count} files can tell where and with which device they were made, and by whom.}}",
+  "sendUnchanged": "{count, plural, =1{Sent unchanged: {name} can tell where, with what and by whom it was made.} other{Sent unchanged: {count} files can tell where, with what and by whom they were made.}}",
   "@sendUnchanged": {
     "placeholders": {
       "count": {
@@ -1317,6 +1346,31 @@
   },
   "sendTooLargeHere": "Too large: at most {size} can be sent.",
   "@sendTooLargeHere": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "sendPutAway": "{count, plural, =1{File removed} other{{count} files removed}}",
+  "@sendPutAway": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sendSmaller": "Send smaller",
+  "sendTooLargeSize": "Too large in this size: at most {size}.",
+  "@sendTooLargeSize": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "sendUseSize": "Switch to “{size}”",
+  "@sendUseSize": {
     "placeholders": {
       "size": {
         "type": "String"

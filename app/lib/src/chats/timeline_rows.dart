@@ -95,8 +95,9 @@ final class TimelineRows {
     List<MessageRow> single,
     TimelineRows? before,
   ) {
-    final albums = <String, String>{};
-    final rows = _grouped(messages, single, before, albums);
+    final albums = <String, MessageRow>{};
+    final cuts = <String>{};
+    final rows = _grouped(messages, single, before, albums, cuts);
     final isSame =
         before != null &&
         before.rows.length == rows.length &&
@@ -107,6 +108,7 @@ final class TimelineRows {
       rows,
       isSame ? before.keys : [for (final row in rows) row.message.key],
       albums,
+      cuts,
     );
   }
 
@@ -116,6 +118,7 @@ final class TimelineRows {
     this.rows,
     this.keys,
     this._albums,
+    this._cuts,
   );
 
   final List<Message> _messages;
@@ -127,20 +130,28 @@ final class TimelineRows {
   /// The same list as long as no row comes or goes.
   final List<String> keys;
 
-  /// The key of the row for the messages of albums.
-  final Map<String, String> _albums;
+  /// The row of each message in an album.
+  final Map<String, MessageRow> _albums;
+
+  /// Messages at which an album begins although the one before would fit in.
+  final Set<String> _cuts;
 
   /// The key of the row in which a message stands.
-  String rowOf(String messageKey) => _albums[messageKey] ?? messageKey;
+  String rowOf(String messageKey) =>
+      _albums[messageKey]?.message.key ?? messageKey;
 
   /// Puts the pictures of albums together. They are counted from the oldest
   /// one, so that a new picture never moves the others into another album.
+  /// Older ones that are loaded later join the first album if all of it fits,
+  /// and otherwise stay apart: what is on the screen keeps its place.
   static List<MessageRow> _grouped(
     List<Message> messages,
     List<MessageRow> single,
     TimelineRows? before,
-    Map<String, String> albums,
+    Map<String, MessageRow> albums,
+    Set<String> cuts,
   ) {
+    final oldest = before?._messages.lastOrNull?.key;
     List<MessageRow>? rows;
     var i = messages.length - 1;
     while (i >= 0) {
@@ -148,23 +159,33 @@ final class TimelineRows {
       while (end > 0 &&
           i - end + 1 < _mostInAlbum &&
           _joins(messages[end], messages[end - 1])) {
+        final next = messages[end - 1].key;
+        final known = next == oldest ? before!._albums[next] : null;
+        if (before != null &&
+            (before._cuts.contains(next) ||
+                next == oldest &&
+                    i - end + 1 + (known?.album.length ?? 1) > _mostInAlbum)) {
+          cuts.add(next);
+          break;
+        }
         end--;
       }
       if (end < i) {
         // From the oldest on, turned round at the end.
         rows ??= [for (var j = messages.length - 1; j > i; j--) single[j]];
         final album = [for (var j = i; j >= end; j--) messages[j]];
-        for (final message in album) {
-          albums[message.key] = album.first.key;
-        }
-        final row = MessageRow(
+        final made = MessageRow(
           album.first,
           album: List.unmodifiable(album),
           startsDay: single[i].startsDay,
           isFirst: single[i].isFirst,
           isLast: single[end].isLast,
         );
-        rows.add(before?._known(row) ?? row);
+        final row = before?._known(made) ?? made;
+        rows.add(row);
+        for (final message in album) {
+          albums[message.key] = row;
+        }
       } else {
         rows?.add(single[i]);
       }
@@ -175,11 +196,9 @@ final class TimelineRows {
 
   /// The same row from before, if there is one.
   MessageRow? _known(MessageRow row) {
-    if (!_albums.containsKey(row.message.key)) return null;
-    final known = rows
-        .where((r) => identical(r.message, row.message))
-        .firstOrNull;
+    final known = _albums[row.message.key];
     return known != null &&
+            identical(known.message, row.message) &&
             known.startsDay == row.startsDay &&
             known.isFirst == row.isFirst &&
             known.isLast == row.isLast &&

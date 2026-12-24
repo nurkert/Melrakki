@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:app_core/app_core.dart';
+import 'package:app_matrix/pictures.dart' show PictureSize;
 import 'package:app_ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -16,6 +17,7 @@ import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
 import '../identity/identity_providers.dart';
 import '../media/attachment_dialog.dart';
+import '../media/attachment_status.dart';
 import '../media/chosen_files.dart';
 import '../media/file_drops.dart';
 import '../media/handing_out.dart';
@@ -50,7 +52,17 @@ class ConversationView extends ConsumerStatefulWidget {
 }
 
 /// What is said above the field for a moment.
-typedef _Said = ({String text, bool isSearch, VoidCallback? undo});
+typedef _Said = ({
+  String text,
+  bool isSearch,
+  VoidCallback? undo,
+
+  /// Whether typing ends it, because going back would lose what is typed.
+  bool isFragile,
+
+  /// A way on, in place of closing it.
+  ({String label, VoidCallback go})? way,
+});
 
 class _ConversationViewState extends ConsumerState<ConversationView>
     implements MessageActions {
@@ -547,7 +559,8 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             child: ValueListenableBuilder(
               valueListenable: _drops,
               builder: (context, isOver, _) => AppDropTarget(
-                isVisible: isOver,
+                // Then the preview is the target.
+                isVisible: isOver && !_isPreviewing,
                 text: texts.attachDrop(foreignName(texts.chatName(chat))),
                 note: texts.attachDropNote,
                 padding: EdgeInsets.fromLTRB(
@@ -728,12 +741,22 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       key: ValueKey(said),
       text: said.text,
       isBusy: said.isSearch,
-      actionLabel: said.isSearch ? texts.searchStop : texts.close,
-      onAction: said.isSearch ? _timeline.stopSearch : () => _say(null),
+      actionLabel: said.isSearch
+          ? texts.searchStop
+          : said.way?.label ?? texts.close,
+      onAction: said.isSearch
+          ? _timeline.stopSearch
+          : said.way?.go ?? () => _say(null),
     );
   }
 
-  void _say(String? text, {bool isSearch = false, VoidCallback? undo}) {
+  void _say(
+    String? text, {
+    bool isSearch = false,
+    VoidCallback? undo,
+    bool isFragile = true,
+    ({String label, VoidCallback go})? way,
+  }) {
     _saying?.cancel();
     if (text != null && !isSearch) {
       _saying = Timer(AppDurations.undo, () => _say(null));
@@ -741,7 +764,13 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     setState(
       () => _said = text == null
           ? null
-          : (text: text, isSearch: isSearch, undo: undo),
+          : (
+              text: text,
+              isSearch: isSearch,
+              undo: undo,
+              isFragile: isFragile,
+              way: way,
+            ),
     );
   }
 
@@ -812,8 +841,71 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         way: way,
         from: item == null ? null : AppBubble.placeBelow(item),
       ).then((result) {
-        if (mounted && result.said != null) _say(result.said);
+        if (!mounted) return;
+        if (result.needsWarning) return explainAttachment(message);
+        if (result.said != null) _say(result.said);
       }),
+    );
+  }
+
+  @override
+  void keepAttachment(Message message) => _handOut(message, keepingOn(_system));
+
+  @override
+  void explainAttachment(Message message) =>
+      _open(AttachmentDialog(chatId: widget.chatId, messageKey: message.key));
+
+  /// Back into the preview, where a smaller size can be chosen. The refused
+  /// ones go once the others are stored.
+  @override
+  void sendSmaller(List<Message> messages) => unawaited(_sendSmaller(messages));
+
+  Future<void> _sendSmaller(List<Message> messages) async {
+    final userId = ref.read(userIdProvider);
+    if (userId == null || _isPreviewing) return;
+    final files = <ChosenFile>[];
+    var longest = 0;
+    for (final message in messages) {
+      final content = message.content as AttachmentContent;
+      final provider = attachmentStatusProvider((
+        chatId: widget.chatId,
+        messageKey: message.key,
+        part: AttachmentPart.full,
+      ));
+      // Kept while it is read.
+      final watch = ref.listenManual(provider, (_, _) {});
+      try {
+        final file = await ref.read(provider.notifier).load();
+        if (file == null) continue;
+        files.add(ChosenFile.ofBytes(content.name, await file.readAll()));
+        longest = math.max(
+          longest,
+          math.max(content.width ?? 0, content.height ?? 0),
+        );
+      } on AccountException {
+        continue;
+      } finally {
+        watch.close();
+      }
+    }
+    if (!mounted) return;
+    if (files.length < messages.length) {
+      return _say(AppLocalizations.of(context).problemDevice);
+    }
+    _files.change(
+      ChosenFiles(
+        userId: userId,
+        chatId: widget.chatId,
+        files: List.unmodifiable(files),
+        size: PictureSize.normal.isSmallerThan(longest)
+            ? PictureSize.normal
+            : PictureSize.small,
+        insteadOf: (
+          messageIds: [for (final m in messages) m.id],
+          caption: _words(messages.first.content) ?? '',
+          replyTo: messages.first.replyTo?.id,
+        ),
+      ),
     );
   }
 
@@ -869,6 +961,22 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     try {
       // On phones this view is gone until the choice comes back.
       await _take(_system.pick(source));
+    } on SourceException catch (problem) {
+      if (!mounted) return;
+      final texts = AppLocalizations.of(context);
+      _say(
+        !problem.isRefused
+            ? texts.failureUnexpected
+            : source == FileSource.camera
+            ? texts.attachNoCamera
+            : texts.attachNoPhotos,
+        way: problem.isRefused && _system.canOpenSettings
+            ? (
+                label: texts.noticesOpenSettings,
+                go: () => unawaited(_system.openSettings()),
+              )
+            : null,
+      );
     } finally {
       _isChoosing = false;
     }
@@ -880,12 +988,19 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     final userId = ref.read(userIdProvider);
     final chatId = widget.chatId;
     final picked = await choice;
-    if (userId == null || picked.files.isEmpty && picked.unreadable == 0) {
+    if (userId == null || picked.isNothing) {
       return false;
     }
     if (picked.files.isEmpty) {
       if (mounted) {
-        _say(AppLocalizations.of(context).attachUnreadable(picked.unreadable));
+        final texts = AppLocalizations.of(context);
+        _say(
+          [
+            if (picked.folders > 0) texts.attachFolders,
+            if (picked.unreadable > 0)
+              texts.attachUnreadable(picked.unreadable),
+          ].join(' '),
+        );
       }
       return true;
     }
@@ -916,28 +1031,51 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
     final texts = AppLocalizations.of(context);
+    final again = _files.of(ref.read(userIdProvider), widget.chatId)?.insteadOf;
     await showAppDialog<void>(
       context,
       closeLabel: texts.close,
       builder: (_) => SendDialog(
         chatId: widget.chatId,
         to: texts.chatName(_lastChat),
-        caption: _text.text,
+        caption: again?.caption ?? _text.text,
         onCaption: (text) {
+          // The draft is about something else then.
+          if (again != null) return;
           _drafts.keep(widget.chatId, text);
           _onDraft(widget.chatId);
         },
         onMore: _attach,
-        onSend: _sendFiles,
+        onPaste: _paste,
+        onSend: (files, draft) => _sendFiles(files, draft, again),
       ),
     );
     // Not when the app was covered or locked: then this never goes on.
-    _files.clear();
     _isPreviewing = false;
+    final rest = _files.value;
+    _files.clear();
+    if (rest == null || !mounted) return;
+    // One touch beside it is no decision to throw all of it away.
+    _say(
+      texts.sendPutAway(rest.files.length),
+      isFragile: false,
+      undo: () {
+        _say(null);
+        _files.change(rest);
+      },
+    );
   }
 
-  Future<bool> _sendFiles(List<NewAttachment> files, String draft) async {
-    final isStored = await _timeline.sendFiles(files, draft);
+  Future<bool> _sendFiles(
+    List<NewAttachment> files,
+    String draft,
+    RefusedFiles? insteadOf,
+  ) async {
+    final isStored = await _timeline.sendFiles(
+      files,
+      draft,
+      insteadOf: insteadOf,
+    );
     if (!mounted || !isStored) return isStored;
     ref.read(heldUnreadProvider.notifier).release(widget.chatId);
     setState(() => _firstNew = null);
@@ -993,7 +1131,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
 
   /// What is typed now would be lost by going back.
   void _onTyped() {
-    if (_said?.undo != null) _say(null);
+    if (_said?.undo != null && _said!.isFragile) _say(null);
   }
 
   /// What an edit changes. Of an attachment that is what was written about it.
@@ -1248,6 +1386,18 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     if (mounted && _arriving == arriving) setState(() => _arriving = null);
   }
 
+  bool _isTooLarge(Message message) =>
+      ref
+          .read(
+            attachmentStatusProvider((
+              chatId: widget.chatId,
+              messageKey: message.key,
+              part: AttachmentPart.full,
+            )),
+          )
+          ?.problem ==
+      AttachmentProblem.tooLarge;
+
   @override
   void openMenu(Message message, Rect place, {bool one = false}) {
     final texts = AppLocalizations.of(context);
@@ -1291,7 +1441,15 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         closeLabel: texts.close,
         entries: [
           if (hasFailed) ...[
-            entry(texts.retry, AppIcons.send, (m) => retry(m.id)),
+            if (_isTooLarge(message)) ...[
+              if (canBeSmaller(message))
+                entry(
+                  texts.sendSmaller,
+                  AppIcons.send,
+                  (m) => sendSmaller([m]),
+                ),
+            ] else
+              entry(texts.retry, AppIcons.send, (m) => retry(m.id)),
             entry(texts.takeBack, AppIcons.close, (m) => takeBack(m.id)),
           ],
           if (view.canReply(message))
@@ -1299,7 +1457,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           if (_hasText(message))
             entry(texts.copyText, AppIcons.copy, _copyText),
           if (_hasFile(message)) ...[
-            entry(texts.attachmentOpen, AppIcons.open, openAttachment),
+            entry(texts.attachmentOpen, AppIcons.enlarge, openAttachment),
             if (_system.canSave && here.length < 2)
               entry(
                 texts.exportSaveAs,

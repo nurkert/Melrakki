@@ -38,6 +38,12 @@ void main() {
       'a.command',
       'a.html',
       'a.exe. ',
+      // Relatives of others in the list, found by a review.
+      'plan.afploc',
+      'a.ftploc',
+      'test.wsb',
+      'a.website',
+      'a.oxt',
     ]) {
       expect(isProgram(name, text), isTrue, reason: name);
     }

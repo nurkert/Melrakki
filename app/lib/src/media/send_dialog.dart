@@ -10,11 +10,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../chats/drafts.dart';
 import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
+import '../shared/chat_texts.dart';
 import 'attachment_texts.dart';
 import 'chosen_files.dart';
 import 'handing_out.dart';
+import 'paste_files.dart';
 import 'picture_store.dart';
 
 /// Shows what was chosen before anything is sent: in which order, with which
@@ -30,6 +33,7 @@ class SendDialog extends ConsumerStatefulWidget {
     required this.caption,
     required this.onCaption,
     required this.onMore,
+    required this.onPaste,
     required this.onSend,
   });
 
@@ -44,6 +48,9 @@ class SendDialog extends ConsumerStatefulWidget {
 
   /// Gets the place of the button on the screen.
   final ValueChanged<Rect> onMore;
+
+  /// See [PasteFiles.onPaste].
+  final Future<bool> Function() onPaste;
 
   /// Whether everything is stored now, and will go out.
   final Future<bool> Function(List<NewAttachment> files, String caption) onSend;
@@ -63,6 +70,15 @@ class _SendDialogState extends ConsumerState<SendDialog> {
       _waiting.value ??
       ChosenFiles(userId: '', chatId: widget.chatId, files: const []);
   int? _limit;
+
+  /// What is still larger than the server takes once it is prepared.
+  final _tooLarge = <(Key, PictureSize)>{};
+
+  /// It is being stored, which nothing takes back.
+  bool _isStoring = false;
+
+  /// Keeps the field and its keyboard where it moves on a low screen.
+  final _field = GlobalKey();
 
   /// Which one is being prepared, or null.
   int? _preparing;
@@ -134,6 +150,7 @@ class _SendDialogState extends ConsumerState<SendDialog> {
               ),
               file,
               isKept: false,
+              isOwn: true,
               onDone: (picture) {
                 if (!mounted) return picture?.dispose();
                 setState(() {
@@ -155,18 +172,38 @@ class _SendDialogState extends ConsumerState<SendDialog> {
   /// Why a file cannot go out, or null. A picture is made smaller first.
   String? _reasonAgainst(AppLocalizations texts, ChosenFile file) {
     if (file.size == 0) return texts.sendEmpty;
-    if (!_isUnchanged(file)) return null;
-    const own = ChatAttachments.largest;
-    final limit = math.min(_limit ?? own, own);
-    if (file.size <= limit) return null;
-    final size = texts.fileSize(limit);
-    return limit == own
+    final isUnchanged = _isUnchanged(file);
+    if (isUnchanged ? file.size <= _most : !_isTooLarge(file)) return null;
+    final size = texts.fileSize(_most);
+    return !isUnchanged && _smaller(file) != null
+        ? texts.sendTooLargeSize(size)
+        : _most == ChatAttachments.largest
         ? texts.sendTooLargeHere(size)
         : texts.sendTooLarge(size);
   }
 
+  int get _most =>
+      math.min(_limit ?? ChatAttachments.largest, ChatAttachments.largest);
+
+  bool _isTooLarge(ChosenFile file, [PictureSize? size]) =>
+      _tooLarge.contains((file.key, size ?? _files.size));
+
+  /// The next smaller size in which [file] may still go out.
+  PictureSize? _smaller(ChosenFile file) => PictureSize.values.reversed
+      .where((s) => s.index < _files.size.index && !_isTooLarge(file, s))
+      .firstOrNull;
+
+  void _setUnreadable(ChosenFile file) {
+    if (mounted) setState(() => _unreadable.add(file.key));
+  }
+
   Future<NewAttachment> _prepare(ChosenFile file, String caption) async {
     if (!_isUnchanged(file)) {
+      if (file.size > largestPicture) {
+        // Not even read: that many bytes are never prepared.
+        _setUnreadable(file);
+        throw const AccountException.refused(RefusalReason.tooLong);
+      }
       try {
         return await preparedPicture(
           await file.readAll(),
@@ -176,7 +213,7 @@ class _SendDialogState extends ConsumerState<SendDialog> {
         );
       } on AccountException {
         // Never silently as it is: it is marked, and somebody decides again.
-        setState(() => _unreadable.add(file.key));
+        _setUnreadable(file);
         rethrow;
       }
     }
@@ -192,56 +229,101 @@ class _SendDialogState extends ConsumerState<SendDialog> {
     );
   }
 
+  /// The dialog was closed. It is still there while it moves away.
+  bool get _isGone => !mounted || !(ModalRoute.of(context)?.isActive ?? false);
+
   Future<void> _send() async {
     final texts = AppLocalizations.of(context);
-    if (_preparing != null || _files.files.isEmpty) return;
-    if (_files.files.any((f) => _reasonAgainst(texts, f) != null)) return;
+    if (_preparing != null || _isGone) return;
+    // More can be added meanwhile. It stays for another time.
+    final files = _files.files;
+    if (files.isEmpty) return;
+    if (files.any((f) => _reasonAgainst(texts, f) != null)) return;
     final caption = _caption.text;
+    final size = _files.size;
     final ready = <NewAttachment>[];
+    var isTooLarge = false;
     setState(() => _problem = null);
     try {
-      for (final (i, file) in _files.files.indexed) {
+      for (final (i, file) in files.indexed) {
         setState(() => _preparing = i + 1);
-        ready.add(await _prepare(file, i == 0 ? caption.trim() : ''));
-        if (!mounted) return;
+        final next = await _prepare(file, i == 0 ? caption.trim() : '');
+        if (_isGone) return;
+        if (next.isCleaned && (next.size ?? 0) > _most) {
+          isTooLarge = true;
+          // An animation keeps its size whatever is chosen.
+          final moves = _thumbs[file.key]?.isMoving ?? false;
+          _tooLarge.addAll([
+            for (final s in moves ? PictureSize.values : [size]) (file.key, s),
+          ]);
+        }
+        ready.add(next);
       }
-      if (await widget.onSend(ready, caption)) {
-        if (mounted) Navigator.pop(context);
-        return;
+      if (isTooLarge) return;
+      setState(() => _isStoring = true);
+      final isStored = await widget.onSend(ready, caption);
+      if (_isGone) return;
+      if (!isStored) {
+        return setState(() => _problem = texts.failureUnexpected);
       }
-      if (mounted) setState(() => _problem = texts.failureUnexpected);
+      final rest = _files.without(files);
+      _waiting.change(rest);
+      if (rest.files.isEmpty) return _leave();
+      _caption.clear();
     } on AccountException {
       if (mounted) setState(() => _problem = texts.sendUnreadable);
     } catch (_) {
       // It was moved or deleted meanwhile.
       if (mounted) setState(() => _problem = texts.sendFailedHere);
     } finally {
-      if (mounted) setState(() => _preparing = null);
+      if (mounted) {
+        setState(() {
+          _preparing = null;
+          _isStoring = false;
+        });
+      }
     }
+  }
+
+  /// Something else can lie on it, such as the palette.
+  void _leave() {
+    final route = ModalRoute.of(context)!;
+    route.isCurrent
+        ? Navigator.pop(context)
+        : Navigator.of(context).removeRoute(route);
   }
 
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
-    final theme = AppTheme.of(context);
     final files = _files.files;
     final pictures = files.where((f) => !_isUnchanged(f)).length;
-    final unchanged = [
-      for (final f in files)
-        if (_isUnchanged(f)) f,
-    ];
     final isBusy = _preparing != null;
     final isBlocked = files.any((f) => _reasonAgainst(texts, f) != null);
-    Text small(String text) => Text(
-      text,
-      style: theme.text(AppTextSizes.small, color: theme.colors.textMuted),
-    );
-    void change(ChosenFiles next) => _waiting.change(next);
+    final alone = files.length == 1 && pictures == 1 ? files.first : null;
+    final media = MediaQuery.of(context);
+    // Otherwise what stays at the lower edge leaves no room for the files.
+    final isLow =
+        media.size.height - media.viewInsets.bottom <
+        media.textScaler.scale(460);
+    final foot = _foot(texts, isBlocked: isBlocked);
+    final size = pictures == 0 ? null : _size(texts, isBusy: isBusy);
     return AppDialog(
       title: pictures == files.length
           ? texts.sendTitlePictures(files.length)
           : texts.sendTitle(files.length),
       closeLabel: texts.close,
+      isHeld: _isStoring,
+      isList: true,
+      cover: ValueListenableBuilder(
+        valueListenable: ref.read(fileDropsProvider),
+        builder: (context, isOver, _) => AppDropTarget(
+          isVisible: isOver,
+          text: texts.attachDropMore,
+          note: texts.attachDropNote,
+        ),
+      ),
+      foot: isLow ? null : foot,
       actions: [
         Builder(
           builder: (button) => AppButton(
@@ -261,99 +343,278 @@ class _SendDialogState extends ConsumerState<SendDialog> {
               : () => unawaited(_send()),
         ),
       ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
-            child: small(texts.sendTo(widget.to)),
-          ),
-          IgnorePointer(
-            ignoring: isBusy,
-            child: _ChosenList(
-              files: files,
-              thumbs: _thumbs,
-              isUnchanged: _isUnchanged,
-              reasonAgainst: (f) => _reasonAgainst(texts, f),
-              onRemove: (file) {
-                if (files.length == 1) return Navigator.pop(context);
-                change(_files.remove(file));
-              },
-              onMove: (file, by) => change(_files.move(file, by)),
+      child: CustomScrollView(
+        shrinkWrap: true,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(_edge, 8, _edge, 0),
+            sliver: SliverToBoxAdapter(
+              child: _head(texts, size: alone == null ? size : null),
             ),
           ),
-          const SizedBox(height: 14),
-          Focus(
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: _edge),
+            sliver: SliverIgnorePointer(
+              ignoring: isBusy,
+              sliver: alone != null
+                  ? SliverToBoxAdapter(
+                      child: _ChosenPicture(
+                        file: alone,
+                        thumb: _thumbs[alone.key],
+                        onRemove: () => Navigator.pop(context),
+                      ),
+                    )
+                  : _list(texts),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(_edge, 0, _edge, _edge),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (alone != null) ?size,
+                  if (isLow) ...[const SizedBox(height: 14), foot],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static const _edge = 22.0;
+
+  /// Words begin where the title does.
+  static const _inset = EdgeInsets.symmetric(horizontal: 4);
+
+  Widget _small(String text) {
+    final theme = AppTheme.of(context);
+    return Text(
+      text,
+      style: theme.text(AppTextSizes.small, color: theme.colors.textMuted),
+    );
+  }
+
+  Widget _warning(String text, {List<Widget> actions = const []}) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Semantics(
+      liveRegion: true,
+      child: AppNotice(
+        icon: AppIcon(AppIcons.warning),
+        tone: AppNoticeTone.warning,
+        text: text,
+        actions: actions,
+      ),
+    ),
+  );
+
+  /// Where it goes, and what of the choice is not here.
+  Widget _head(AppLocalizations texts, {required Widget? size}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (_files.insteadOf == null) _answered(texts),
+      Padding(
+        padding: _inset + const EdgeInsets.only(bottom: 12),
+        child: _small(texts.sendTo(widget.to)),
+      ),
+      if (_files.hadMore) _warning(texts.attachMost(ChosenFiles.most)),
+      if (_files.unreadable > 0)
+        _warning(texts.attachUnreadable(_files.unreadable)),
+      if (_files.folders > 0) _warning(texts.attachFolders),
+      if (size != null) ...[size, const SizedBox(height: 10)],
+    ],
+  );
+
+  /// The message that they answer, as above the field.
+  Widget _answered(AppLocalizations texts) {
+    final drafts = ref.read(draftsProvider);
+    final view = ref.watch(timelineProvider(widget.chatId));
+    return StreamBuilder(
+      stream: drafts.changes,
+      builder: (context, _) {
+        final target = drafts.targetOf(widget.chatId);
+        if (target?.use != DraftUse.reply) return const SizedBox();
+        final message = view.find(target!.messageId);
+        return AppReplyBar(
+          icon: AppIcons.reply,
+          title: message == null
+              ? texts.actionReply
+              : message.isMine
+              ? texts.replyTitleOwn
+              : texts.replyTitle(texts.sender(message)),
+          text: message == null
+              ? texts.quoteLoading
+              : texts.content(message.content).replaceAll(RegExp(r'\s+'), ' '),
+          closeLabel: texts.replyCancel,
+          onClose: () => drafts.clearTarget(widget.chatId),
+        );
+      },
+    );
+  }
+
+  Widget _size(AppLocalizations texts, {required bool isBusy}) {
+    final theme = AppTheme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: _inset + const EdgeInsets.only(bottom: 6),
+          child: Text(
+            texts.sendSize,
+            style: theme.text(AppTextSizes.small, weight: FontWeight.w600),
+          ),
+        ),
+        AppSegmented<PictureSize>(
+          options: {
+            for (final size in PictureSize.values) size: texts.sizeName(size),
+          },
+          value: _files.size,
+          touch: isTouchPlatform,
+          onChanged: isBusy
+              ? null
+              : (size) => _waiting.change(_files.sized(size)),
+        ),
+        Padding(
+          padding: _inset + const EdgeInsets.only(top: 8),
+          child: _small(
+            '${switch (_files.size) {
+              PictureSize.small => texts.sendSmallText,
+              PictureSize.normal => texts.sendNormalText,
+              PictureSize.original => texts.sendOriginalText,
+            }} ${texts.sendCleaned}',
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _list(AppLocalizations texts) {
+    final files = _files.files;
+    return SliverReorderableList(
+      itemCount: files.length,
+      onReorderStart: (_) => AppHaptics.of(context).mark(),
+      onReorderItem: (from, to) =>
+          _waiting.change(_files.move(files[from], to)),
+      proxyDecorator: (child, _, _) {
+        final theme = AppTheme.of(context);
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: theme.colors.dialog,
+            borderRadius: theme.radius(AppRadii.m),
+            boxShadow: theme.shadow(theme.colors.floatingShadow),
+          ),
+          child: child,
+        );
+      },
+      itemBuilder: (context, i) {
+        final file = files[i];
+        return _ChosenRow(
+          key: file.key,
+          index: i,
+          file: file,
+          thumb: _thumbs[file.key],
+          reason: _reasonAgainst(texts, file),
+          onRemove: () => files.length == 1
+              ? Navigator.pop(context)
+              : _waiting.change(_files.remove(file)),
+          onEarlier: files.length < 2
+              ? null
+              : () => _waiting.change(_files.move(file, i - 1)),
+        );
+      },
+    );
+  }
+
+  /// What has to be seen before somebody presses the button below it.
+  Widget _foot(AppLocalizations texts, {required bool isBlocked}) {
+    final files = _files.files;
+    final unchanged = files.where(_isUnchanged).toList();
+    final blocked = [
+      for (final f in files)
+        if (_reasonAgainst(texts, f) != null) f,
+    ];
+    // Only if it helps all of them.
+    final smaller = [
+      for (final f in blocked) _isUnchanged(f) ? null : _smaller(f),
+    ];
+    final size = smaller.contains(null) || smaller.isEmpty
+        ? null
+        : smaller.whereType<PictureSize>().reduce(
+            (a, b) => a.index < b.index ? a : b,
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_problem case final problem?) _warning(problem),
+        if (isBlocked)
+          _warning(
+            // One picture alone has no row that says it.
+            files.length == 1 && !_isUnchanged(files.single)
+                ? _reasonAgainst(texts, files.single)!
+                : size != null
+                ? texts.sendTooLargeSize(texts.fileSize(_most))
+                : texts.sendBlocked,
+            actions: [
+              if (size != null)
+                AppButton(
+                  label: texts.sendUseSize(texts.sizeName(size)),
+                  onPressed: () => _waiting.change(_files.sized(size)),
+                ),
+            ],
+          ),
+        PasteFiles(
+          key: _field,
+          onPaste: widget.onPaste,
+          child: Focus(
             canRequestFocus: false,
             skipTraversal: true,
             onKeyEvent: _onKey,
             child: AppTextField(
               controller: _caption,
-              label: pictures > 0 ? texts.sendCaption : texts.sendCaptionFile,
+              label: files.length > unchanged.length
+                  ? texts.sendCaption
+                  : texts.sendCaptionFile,
               maxLines: 4,
               autofocus: !isTouchPlatform,
               capitalization: TextCapitalization.sentences,
               onChanged: widget.onCaption,
             ),
           ),
-          if (pictures > 0) ...[
-            const SizedBox(height: 18),
-            AppSectionLabel(texts.sendSize),
-            AppSegmented<PictureSize>(
-              options: {
-                PictureSize.small: texts.sendSmall,
-                PictureSize.normal: texts.sendNormal,
-                PictureSize.original: texts.sendOriginal,
-              },
-              value: _files.size,
-              touch: isTouchPlatform,
-              onChanged: isBusy ? null : (size) => change(_files.sized(size)),
+        ),
+        if (unchanged.isNotEmpty)
+          Padding(
+            padding: _inset + const EdgeInsets.only(top: 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AppIcon(
+                  AppIcons.info,
+                  size: AppTextSizes.title,
+                  color: AppTheme.of(context).colors.textMuted,
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: _small(
+                    texts.sendUnchanged(
+                      unchanged.length,
+                      '\u2068${unchanged.first.name}\u2069',
+                    ),
+                  ),
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-              child: small(
-                '${switch (_files.size) {
-                  PictureSize.small => texts.sendSmallText,
-                  PictureSize.normal => texts.sendNormalText,
-                  PictureSize.original => texts.sendOriginalText,
-                }} ${texts.sendCleaned}',
-              ),
-            ),
-          ],
-          if (unchanged.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            AppNotice(
-              icon: AppIcon(AppIcons.info),
-              title: texts.sendUnchangedTitle,
-              text: texts.sendUnchanged(
-                unchanged.length,
-                '\u2068${unchanged.first.name}\u2069',
-              ),
-            ),
-          ],
-          for (final said in [
-            if (isBlocked) texts.sendBlocked,
-            if (_files.unreadable > 0)
-              texts.attachUnreadable(_files.unreadable),
-            if (_files.hadMore) texts.attachMost(ChosenFiles.most),
-            ?_problem,
-          ]) ...[
-            const SizedBox(height: 12),
-            AppNotice(
-              icon: AppIcon(AppIcons.warning),
-              tone: AppNoticeTone.warning,
-              text: said,
-            ),
-          ],
-          if (_preparing case final at?) ...[
-            const SizedBox(height: 12),
-            Semantics(
+          ),
+        if (_preparing case final at?)
+          Padding(
+            padding: _inset + const EdgeInsets.only(top: 10),
+            child: Semantics(
               liveRegion: true,
-              child: small(texts.sendPreparing(at, files.length)),
+              child: _small(texts.sendPreparing(at, files.length)),
             ),
-          ],
-        ],
-      ),
+          ),
+      ],
     );
   }
 
@@ -374,79 +635,90 @@ class _SendDialogState extends ConsumerState<SendDialog> {
   }
 }
 
-/// The chosen files in the order they go out. One alone is shown large.
-class _ChosenList extends StatelessWidget {
-  const _ChosenList({
-    required this.files,
-    required this.thumbs,
-    required this.isUnchanged,
-    required this.reasonAgainst,
+/// One picture alone, as large as there is room and never with bars beside it.
+class _ChosenPicture extends StatelessWidget {
+  const _ChosenPicture({
+    required this.file,
+    required this.thumb,
     required this.onRemove,
-    required this.onMove,
   });
 
-  final List<ChosenFile> files;
-  final Map<Key, OpenedPicture?> thumbs;
-  final bool Function(ChosenFile file) isUnchanged;
-  final String? Function(ChosenFile file) reasonAgainst;
-  final ValueChanged<ChosenFile> onRemove;
-  final void Function(ChosenFile file, int by) onMove;
+  final ChosenFile file;
+  final OpenedPicture? thumb;
+  final VoidCallback onRemove;
+
+  /// Always kept, so that nothing jumps when the picture is there.
+  static const _height = 220.0;
 
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
     final theme = AppTheme.of(context);
-    final alone = files.length == 1 ? files.first : null;
+    final name = file.name.isEmpty ? texts.attachmentNameless : file.name;
+    final image = thumb?.image;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (alone != null && !isUnchanged(alone))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: ClipRRect(
-              borderRadius: theme.radius(AppRadii.l),
-              child: SizedBox(
-                height: 220,
-                child: AppPicture(
-                  image: thumbs[alone.key]?.image,
-                  isCut: false,
+        SizedBox(
+          height: _height,
+          child: Center(
+            child: AspectRatio(
+              // A very long one still leaves room for the button on it.
+              aspectRatio: image == null
+                  ? 3 / 2
+                  : (image.width / image.height).clamp(0.4, 5),
+              child: ClipRRect(
+                borderRadius: theme.radius(AppRadii.l),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    AppPicture(image: image, isCut: false),
+                    PositionedDirectional(
+                      top: 6,
+                      end: 6,
+                      child: AppPictureButton(
+                        icon: AppIcons.close,
+                        label: texts.sendRemove(name),
+                        onPressed: onRemove,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-        for (final (i, file) in files.indexed)
-          _ChosenRow(
-            key: file.key,
-            file: file,
-            thumb: file == alone && !isUnchanged(file)
-                ? null
-                : thumbs[file.key],
-            text: texts.fileSize(file.size),
-            reason: reasonAgainst(file),
-            onRemove: () => onRemove(file),
-            onEarlier: files.length < 2 ? null : () => onMove(file, -1),
-            isFirst: i == 0,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 16),
+          child: AppFileName(
+            '${texts.fileSize(file.size)} · $name',
+            style: theme.text(
+              AppTextSizes.small,
+              color: theme.colors.textMuted,
+            ),
           ),
+        ),
       ],
     );
   }
 }
 
+/// One of several, in the order they go out. A finger that rests on it or the
+/// mouse drags it to another place, and the arrow moves it by one.
 class _ChosenRow extends StatelessWidget {
   const _ChosenRow({
     super.key,
+    required this.index,
     required this.file,
     required this.thumb,
-    required this.text,
     required this.reason,
     required this.onRemove,
     required this.onEarlier,
-    required this.isFirst,
   });
 
+  final int index;
   final ChosenFile file;
   final OpenedPicture? thumb;
-  final String text;
 
   /// Why it cannot go out.
   final String? reason;
@@ -454,33 +726,36 @@ class _ChosenRow extends StatelessWidget {
 
   /// Null if there is no order.
   final VoidCallback? onEarlier;
-  final bool isFirst;
 
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
     final name = file.name.isEmpty ? texts.attachmentNameless : file.name;
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
           Expanded(
-            child: AppFileRow(
-              icon: attachmentIcon(file.kind),
-              image: thumb?.image,
-              name: name,
-              text: text,
-              warning: reason,
+            child: MouseRegion(
+              cursor: onEarlier == null
+                  ? MouseCursor.defer
+                  : SystemMouseCursors.grab,
+              child: AppFileRow(
+                icon: attachmentIcon(file.kind),
+                image: thumb?.image,
+                name: name,
+                text: texts.fileSize(file.size),
+                warning: reason,
+              ),
             ),
           ),
-          if (onEarlier != null) ...[
+          if (onEarlier != null)
             AppIconButton(
               icon: AppIcon(AppIcons.above),
               label: texts.sendEarlier(name),
-              onPressed: isFirst ? null : onEarlier,
+              onPressed: index == 0 ? null : onEarlier,
               touch: isTouchPlatform,
             ),
-          ],
           AppIconButton(
             icon: AppIcon(AppIcons.close),
             label: texts.sendRemove(name),
@@ -490,5 +765,17 @@ class _ChosenRow extends StatelessWidget {
         ],
       ),
     );
+    final isEnabled = onEarlier != null;
+    return isTouchPlatform
+        ? ReorderableDelayedDragStartListener(
+            index: index,
+            enabled: isEnabled,
+            child: row,
+          )
+        : ReorderableDragStartListener(
+            index: index,
+            enabled: isEnabled,
+            child: row,
+          );
   }
 }

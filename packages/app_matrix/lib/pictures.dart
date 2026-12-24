@@ -21,6 +21,9 @@ import 'src/picture_encoder.dart';
 const _refused = AccountException.refused(RefusalReason.invalidInput);
 const _maxBytes = 50 * 1000 * 1000;
 
+/// A file with more bytes is never prepared, see [preparedPicture].
+const largestPicture = _maxBytes;
+
 /// A small file can claim to be a huge picture.
 const _maxPixels = 100 * 1000 * 1000;
 
@@ -47,6 +50,10 @@ enum PictureSize {
 
   final int _longest;
   final int _quality;
+
+  /// Whether a still picture with so many pixels on its longer side gets
+  /// smaller.
+  bool isSmallerThan(int longest) => _longest < longest;
 }
 
 /// Draws the picture in [file] again, at most [longest] pixels on a side. The
@@ -96,6 +103,7 @@ Future<NewAttachment> preparedPicture(
     blurhash: result.blurhash,
     preview: result.preview,
     isCleaned: true,
+    size: result.bytes.length,
   );
 }
 
@@ -187,6 +195,60 @@ Future<Codec> openPicture(
       throw _refused;
     }
   });
+}
+
+/// A small version of a picture that the user has chosen, at most [longest]
+/// pixels on a side, and whether it moves. It has the limits of
+/// [preparedPicture] and not those for strangers, so whatever can be sent
+/// clean can be shown before. The caller has to dispose it.
+Future<({Image image, bool isMoving})> ownPicture(
+  AttachmentFile file, {
+  required int longest,
+}) async {
+  if (file.kind != AttachmentKind.picture || file.size > _maxBytes) {
+    throw _refused;
+  }
+  return _inTurn(() async {
+    Codec? codec;
+    try {
+      codec = await _open(await file.readAll(), longest);
+      final isMoving = codec.frameCount > 1;
+      final image = (await codec.getNextFrame()).image;
+      final largest = max(image.width, image.height);
+      if (largest <= longest) return (image: image, isMoving: isMoving);
+      // Frames of an animation are never made smaller by the decoder.
+      try {
+        return (
+          image: await _smaller(image, longest / largest),
+          isMoving: isMoving,
+        );
+      } finally {
+        image.dispose();
+      }
+    } catch (_) {
+      throw _refused;
+    } finally {
+      codec?.dispose();
+    }
+  });
+}
+
+Future<Image> _smaller(Image image, double scale) async {
+  final width = max(1, (image.width * scale).floor());
+  final height = max(1, (image.height * scale).floor());
+  final recorder = PictureRecorder();
+  Canvas(recorder).drawImageRect(
+    image,
+    Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
+    Offset.zero & Size(width.toDouble(), height.toDouble()),
+    Paint()..filterQuality = FilterQuality.medium,
+  );
+  final picture = recorder.endRecording();
+  try {
+    return await picture.toImage(width, height);
+  } finally {
+    picture.dispose();
+  }
 }
 
 bool _isBusy = false;

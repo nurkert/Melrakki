@@ -94,7 +94,9 @@ final class ChosenFiles {
     required this.files,
     this.size = PictureSize.normal,
     this.unreadable = 0,
+    this.folders = 0,
     this.hadMore = false,
+    this.insteadOf,
   });
 
   /// More at once would be a flood for whoever gets them.
@@ -109,12 +111,19 @@ final class ChosenFiles {
 
   /// How many could not be read.
   final int unreadable;
+
+  /// How many of them were folders.
+  final int folders;
   final bool hadMore;
+
+  /// They were refused before, and go out again in another way.
+  final RefusedFiles? insteadOf;
 
   ChosenFiles _with({
     List<ChosenFile>? files,
     PictureSize? size,
     int? unreadable,
+    int? folders,
     bool? hadMore,
   }) => ChosenFiles(
     userId: userId,
@@ -122,7 +131,9 @@ final class ChosenFiles {
     files: files ?? this.files,
     size: size ?? this.size,
     unreadable: unreadable ?? this.unreadable,
+    folders: folders ?? this.folders,
     hadMore: hadMore ?? this.hadMore,
+    insteadOf: insteadOf,
   );
 
   ChosenFiles add(PickedFiles picked) {
@@ -130,31 +141,54 @@ final class ChosenFiles {
     return _with(
       files: List.unmodifiable(all.take(most)),
       unreadable: picked.unreadable,
+      folders: picked.folders,
       hadMore: all.length > most,
     );
   }
 
-  ChosenFiles remove(ChosenFile file) => _with(
-    files: List.unmodifiable(files.where((f) => f != file)),
+  ChosenFiles remove(ChosenFile file) => without([file]);
+
+  /// Without those that are sent now, or not wanted any more.
+  ChosenFiles without(List<ChosenFile> gone) => _with(
+    files: List.unmodifiable(files.where((f) => !gone.contains(f))),
     unreadable: 0,
+    folders: 0,
     hadMore: false,
   );
 
-  ChosenFiles move(ChosenFile file, int by) {
+  /// Puts [file] where it is the one at [index].
+  ChosenFiles move(ChosenFile file, int index) {
     final next = [...files];
-    final at = next.indexOf(file);
-    if (at < 0) return this;
-    next
-      ..removeAt(at)
-      ..insert((at + by).clamp(0, next.length), file);
+    if (!next.remove(file)) return this;
+    next.insert(index.clamp(0, next.length), file);
     return _with(files: List.unmodifiable(next));
   }
 
   ChosenFiles sized(PictureSize size) => _with(size: size);
 }
 
+/// Own messages that the server did not take, as they were.
+typedef RefusedFiles = ({
+  List<String> messageIds,
+  String caption,
+  String? replyTo,
+});
+
 /// What came back from the system.
-typedef PickedFiles = ({List<ChosenFile> files, int unreadable});
+@immutable
+final class PickedFiles {
+  const PickedFiles(this.files, {this.unreadable = 0, this.folders = 0});
+
+  static const nothing = PickedFiles([]);
+
+  final List<ChosenFile> files;
+
+  /// How many could not be read, and how many were folders.
+  final int unreadable;
+  final int folders;
+
+  bool get isNothing => files.isEmpty && unreadable == 0 && folders == 0;
+}
 
 /// The chosen files that are not sent yet. They outlive the screen, because on
 /// phones the app is covered while somebody chooses. Only in memory, and only
@@ -173,7 +207,7 @@ final class WaitingFiles extends ValueNotifier<ChosenFiles?> {
 
   /// Adds to what waits for the same chat, or takes its place.
   void put(String userId, String chatId, PickedFiles picked) {
-    if (_isLocked || picked.files.isEmpty && picked.unreadable == 0) return;
+    if (_isLocked || picked.isNothing) return;
     final waiting = of(userId, chatId);
     value =
         (waiting ??

@@ -85,13 +85,16 @@ const _programs = {
   'ps1', 'psm1', 'psd1', 'vbs', 'vbe', 'vb', 'js', 'jse', 'mjs', 'ws', 'wsf',
   'wsh', 'wsc', 'sct', 'hta', 'lnk', 'url', 'reg', 'inf', 'chm', 'hlp', 'msc',
   'application', 'appref-ms', 'settingcontent-ms', 'library-ms', 'search-ms',
-  'xll', 'iso', 'img', 'vhd', 'vhdx', 'diagcab', 'theme', 'rdp',
+  'xll', 'iso', 'img', 'vhd', 'vhdx', 'diagcab', 'diagpkg', 'theme', 'rdp',
+  'wsb', 'ps1xml', 'cdxml', 'website', 'searchconnector-ms', 'msu', 'mst',
+  'job', 'xbap', 'vsto',
   // Documents with programs in them
   'docm', 'dotm', 'xlsm', 'xltm', 'xlam', 'pptm', 'potm', 'ppam', 'ppsm',
-  'sldm', 'slk', 'iqy', 'one', 'accde', 'accdb', 'mdb',
+  'sldm', 'slk', 'iqy', 'one', 'accde', 'accdb', 'mdb', 'oxt',
   // Apple
   'app', 'dmg', 'pkg', 'mpkg', 'command', 'tool', 'workflow', 'action', 'scpt',
   'scptd', 'applescript', 'osax', 'terminal', 'webloc', 'inetloc', 'fileloc',
+  'afploc', 'ftploc',
   'prefpane', 'kext', 'mobileconfig', 'shortcut',
   // Linux and Android
   'sh', 'bash', 'zsh', 'fish', 'csh', 'ksh', 'run', 'bin', 'elf', 'desktop',

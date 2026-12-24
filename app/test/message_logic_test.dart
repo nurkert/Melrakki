@@ -166,6 +166,55 @@ void main() {
       expect(after.rows.last, same(before.rows.last));
     });
 
+    test('older pictures that are loaded move no album on the screen', () {
+      final all = [
+        for (var i = 24; i >= 0; i--)
+          message(
+            '',
+            sender: ben,
+            time: start.add(Duration(seconds: i)),
+            content: AttachmentContent(
+              kind: AttachmentKind.picture,
+              name: 'p.jpg',
+            ),
+          ),
+      ];
+      List<int> sizes(TimelineRows rows) => [
+        for (final row in rows.rows) row.messages.length,
+      ];
+      final begun = state(all.take(22).toList());
+      final before = TimelineRows(begun.messages);
+      expect(sizes(before), [2, 10, 10]);
+      final loaded = next(begun, all);
+      final after = before.next(loaded);
+      expect(sizes(after), [2, 10, 10, 3]);
+      expect(after.keys.take(3), before.keys);
+      for (var i = 0; i < 3; i++) {
+        expect(after.rows[i].album, before.rows[i].album);
+      }
+      // It stays so when something else changes.
+      final more = after.next(
+        next(loaded, [
+          message(
+            'x',
+            sender: mira,
+            time: start.add(const Duration(minutes: 1)),
+          ),
+          ...all,
+        ]),
+      );
+      expect(sizes(more), [1, 2, 10, 10, 3]);
+
+      // An album that the end of a page has cut comes together again.
+      final few = state(all.skip(19).take(4).toList());
+      expect(
+        sizes(
+          TimelineRows(few.messages).next(next(few, all.skip(19).toList())),
+        ),
+        [6],
+      );
+    });
+
     test('a block ends where something has to be said', () {
       Message by(
         String id, {

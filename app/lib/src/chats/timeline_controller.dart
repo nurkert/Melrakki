@@ -6,6 +6,7 @@ import 'package:app_ui/app_ui.dart' show AppDurations;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../media/chosen_files.dart' show RefusedFiles;
 import 'chat_actions.dart';
 import 'deletions.dart';
 import 'drafts.dart';
@@ -191,7 +192,25 @@ final class TimelineController extends Notifier<TimelineView> {
 
   /// Whether all [files] are stored as messages. Only then the draft goes,
   /// whose text is the caption of the first one, see [Drafts.onSent].
-  Future<bool> sendFiles(List<NewAttachment> files, String draft) async {
+  ///
+  /// With [insteadOf] they take the place of own messages that were refused,
+  /// and the draft stays as it is.
+  Future<bool> sendFiles(
+    List<NewAttachment> files,
+    String draft, {
+    RefusedFiles? insteadOf,
+  }) async {
+    if (insteadOf != null) {
+      final isStored = await _change(
+        (t) => t.attachments.send(files, replyTo: insteadOf.replyTo),
+      );
+      if (isStored) {
+        for (final id in insteadOf.messageIds) {
+          await cancel(id);
+        }
+      }
+      return isStored;
+    }
     final drafts = ref.read(draftsProvider);
     final target = drafts.targetOf(chatId);
     final isReply = target?.use == DraftUse.reply;

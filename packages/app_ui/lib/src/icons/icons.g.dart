@@ -1337,6 +1337,22 @@ abstract final class AppIcons {
       fill: false,
     ),
   ]);
+  static final enlarge = AppIconData('enlarge', [
+    IconLayer(
+      Path()
+        ..moveTo(14, 4.5)
+        ..lineTo(19.5, 4.5)
+        ..lineTo(19.5, 10)
+        ..moveTo(19.5, 4.5)
+        ..lineTo(13.5, 10.5)
+        ..moveTo(10, 19.5)
+        ..lineTo(4.5, 19.5)
+        ..lineTo(4.5, 14)
+        ..moveTo(4.5, 19.5)
+        ..lineTo(10.5, 13.5),
+      fill: false,
+    ),
+  ]);
   static final open = AppIconData('open', [
     IconLayer(
       Path()

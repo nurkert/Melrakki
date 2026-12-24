@@ -7,7 +7,7 @@ import 'package:app_core/app_core.dart';
 import 'fake_timeline.dart';
 
 /// A file in memory.
-final class FakeFile implements AttachmentFile {
+base class FakeFile implements AttachmentFile {
   FakeFile(this.bytes, {this.kind = AttachmentKind.file, this.type});
 
   final Uint8List bytes;

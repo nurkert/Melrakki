@@ -10,8 +10,14 @@ final class FakeSystemFiles extends SystemFiles {
   static bool get _isPhone => defaultTargetPlatform == TargetPlatform.iOS;
 
   /// The next choice, and what lies on the clipboard.
-  PickedFiles chosen = (files: const [], unreadable: 0);
-  PickedFiles copied = (files: const [], unreadable: 0);
+  PickedFiles chosen = PickedFiles.nothing;
+  PickedFiles copied = PickedFiles.nothing;
+
+  /// Why nothing can be chosen.
+  SourceException? problem;
+
+  /// Whether a file with the name is there already, so that somebody is asked.
+  bool isTaken = false;
 
   /// Files on this computer, by their path.
   final onDisk = <String, ChosenFile>{};
@@ -36,20 +42,31 @@ final class FakeSystemFiles extends SystemFiles {
   @override
   Future<PickedFiles> pick(FileSource source) async {
     calls.add('pick ${source.name}');
+    if (problem case final problem?) throw problem;
     return chosen;
   }
 
   @override
-  Future<PickedFiles> readPaths(List<String> paths) async => (
-    files: [for (final path in paths) ?onDisk[path]],
-    unreadable: paths.where((p) => !onDisk.containsKey(p)).length,
-  );
+  Future<PickedFiles> readPaths(List<String> paths) async => PickedFiles([
+    for (final path in paths) ?onDisk[path],
+  ], folders: paths.where((p) => !onDisk.containsKey(p)).length);
 
   @override
   Future<PickedFiles> paste(String pictureName) async => copied;
 
   @override
-  Future<Handout> save(Export export) async => _note('save', export);
+  Future<Handout> save(
+    Export export, {
+    required Future<bool> Function(String name) mayReplace,
+  }) async => isTaken && !await mayReplace(export.name)
+      ? Handout.stopped
+      : _note('save', export);
+
+  @override
+  bool get canOpenSettings => _isPhone;
+
+  @override
+  Future<void> openSettings() async => calls.add('settings');
 
   @override
   Future<Handout> openElsewhere(Export export) async => _note('open', export);

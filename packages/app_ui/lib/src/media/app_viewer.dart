@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../controls/app_button.dart';
+import '../controls/app_pressable.dart';
 import '../icons/app_icon.dart';
 import '../icons/icon_data.dart';
 import '../icons/icons.g.dart';
@@ -136,6 +137,7 @@ class AppViewer extends StatefulWidget {
     required this.title,
     this.subtitle,
     this.caption,
+    this.warning,
     this.status,
     this.notice,
     this.actions = const [],
@@ -158,6 +160,10 @@ class AppViewer extends StatefulWidget {
   final String title;
   final String? subtitle;
   final String? caption;
+
+  /// What one should know about this picture, in `warning`. A press on it says
+  /// more.
+  final ({String text, VoidCallback onPressed})? warning;
 
   /// In the middle, in its own size however large the picture is: how far it
   /// is, or what is wrong.
@@ -622,15 +628,18 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
     }
     final reach = _reach(widget.current, _scale);
     final step = _screen.shortestSide / 3;
+    // Where it is going to be, for somebody who presses quickly.
+    final at = (_moving.isAnimating ? _to?.offset : null)?.dx ?? _offset.dx;
     void pan(double dx, double dy) => _moveTo(
       offset: _clamp(widget.current, _offset + Offset(dx, dy), _scale),
     );
     final action = switch (event.logicalKey) {
       LogicalKeyboardKey.escape => _close,
+      // At its edge the next one comes, as for a finger.
       LogicalKeyboardKey.arrowLeft =>
-        () => reach.dx > 0 ? pan(step, 0) : _turn(-1),
+        () => at < reach.dx - 0.5 ? pan(step, 0) : _turn(-1),
       LogicalKeyboardKey.arrowRight =>
-        () => reach.dx > 0 ? pan(-step, 0) : _turn(1),
+        () => at > -reach.dx + 0.5 ? pan(-step, 0) : _turn(1),
       LogicalKeyboardKey.arrowUp => () => pan(0, step),
       LogicalKeyboardKey.arrowDown => () => pan(0, -step),
       LogicalKeyboardKey.pageUp => () => _turn(-1),
@@ -697,6 +706,7 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
             onDoubleTapDown: (details) => _doubleTap = details.localPosition,
             onDoubleTap: _onDoubleTap,
             child: Stack(
+              fit: StackFit.expand,
               children: [
                 for (final (side, picture) in [
                   (-1, widget.older),
@@ -705,17 +715,24 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
                 ])
                   if (picture != null && (side == 0 || _hasBegun))
                     _picture(theme, picture, side, t, isFlying: isFlying),
+                // Inside, so that a finger that begins on it still turns the
+                // page. A press beside its button means nothing.
+                if (widget.status case final status?
+                    when !isFlying && _away == 0)
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 320),
+                      child: GestureDetector(
+                        excludeFromSemantics: true,
+                        onTap: () {},
+                        child: status,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
         ),
-        if (widget.status case final status? when !isFlying && _away == 0)
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 320),
-              child: status,
-            ),
-          ),
         IgnorePointer(
           ignoring: !shows || _leaving != null,
           child: ExcludeFocus(
@@ -897,6 +914,49 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
             children: [
               if (widget.notice case final notice?) ...[
                 notice,
+                const SizedBox(height: 10),
+              ],
+              if (widget.warning case (:final text, :final onPressed)) ...[
+                AppGlass(
+                  isSolid: true,
+                  radius: AppRadii.xl,
+                  child: AppPressable(
+                    onPressed: onPressed,
+                    minSize: isTouch ? AppControlSizes.touch : 0,
+                    builder: (context, state) => Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AppIcon(
+                            AppIcons.warning,
+                            size: AppTextSizes.title,
+                            color: colors.warning,
+                          ),
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Text(
+                              text,
+                              style: theme
+                                  .text(
+                                    AppTextSizes.small,
+                                    weight: FontWeight.w600,
+                                    color: colors.warning,
+                                  )
+                                  .copyWith(
+                                    decoration: TextDecoration.underline,
+                                    decorationColor: colors.warning,
+                                  ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 10),
               ],
               if (widget.caption case final text? when text.isNotEmpty)

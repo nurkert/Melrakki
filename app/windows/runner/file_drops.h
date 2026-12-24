@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #ifndef RUNNER_FILE_DROPS_H_
 #define RUNNER_FILE_DROPS_H_
 

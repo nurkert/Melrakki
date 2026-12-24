@@ -2,19 +2,19 @@
 //
 // Pictures and files in every state, in the looks of screens_test.dart, which
 // also says how to see the pictures.
-import 'dart:typed_data';
-
 import 'package:app/src/media/attachment_dialog.dart';
 import 'package:app/src/media/chosen_files.dart';
 import 'package:app/src/media/send_dialog.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'screens_test.dart' show Look, looks;
 import 'support/app_tester.dart';
 import 'support/fake_account.dart';
+import 'support/fake_attachments.dart';
 import 'support/media_chat.dart';
 import 'support/sample_pictures.dart';
 
@@ -263,6 +263,38 @@ void _pictures(Look look) {
       await app.picture('10-large-${look.name}');
     });
 
+    testWidgets('problems in large', variant: platform, (tester) async {
+      final app = await open(tester, () async {
+        final dunes = await sample(Scene.dunes, 1200, 800);
+        return [
+          (
+            message: message(
+              '',
+              time: at(500),
+              content: described(dunes, hasPreview: false),
+            ),
+            files: {AttachmentPart.full: FakeFile(Uint8List(300))},
+            states: const {},
+          ),
+          pictured(
+            dunes,
+            time: at(400),
+            content: described(dunes, cameUnencrypted: true),
+          ),
+        ];
+      });
+      app.account.timelines['g']!.attachments.problem =
+          AttachmentProblem.unreachable;
+      await app.picture('14-broken-${look.name}');
+      await app.tap(find.byType(AppPicture).last);
+      await _decode(app);
+      await app.picture('15-small-${look.name}');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await app.settle();
+      await _decode(app);
+      await app.picture('16-problem-${look.name}');
+    });
+
     testWidgets('before sending', variant: platform, (tester) async {
       final app = await open(tester, talk);
       final timeline = app.account.timelines['g']!;
@@ -276,22 +308,19 @@ void _pictures(Look look) {
             ChosenFile.ofBytes(name, await paintedPng(scene, 1200, 800)),
         ],
       );
-      app.files.chosen = (files: [pictures!.first], unreadable: 0);
+      app.files.chosen = PickedFiles([pictures!.first]);
       await _attach(app, t('Files', 'Dateien'), isDesktop: isDesktop);
       await _decode(app);
       expect(find.byType(SendDialog), findsOneWidget);
       await app.picture('11-send-${look.name}');
-      app.files.chosen = (
-        files: [
-          pictures.last,
-          ChosenFile.ofBytes(
-            t('Rental contract.pdf', 'Mietvertrag.pdf'),
-            Uint8List(1400000),
-          ),
-          ChosenFile.ofBytes('film.mov', Uint8List(64000000)),
-        ],
-        unreadable: 1,
-      );
+      app.files.chosen = PickedFiles([
+        pictures.last,
+        ChosenFile.ofBytes(
+          t('Rental contract.pdf', 'Mietvertrag.pdf'),
+          Uint8List(1400000),
+        ),
+        ChosenFile.ofBytes('film.mov', Uint8List(64000000)),
+      ], unreadable: 1);
       await app.tap(
         find.widgetWithText(AppButton, t('Add more', 'Mehr hinzufügen')),
       );

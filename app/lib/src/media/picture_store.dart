@@ -41,6 +41,7 @@ final class PictureRequest {
     this._file,
     this._maxPixels,
     this._isKept,
+    this._isOwn,
     this._onDone,
   );
 
@@ -48,6 +49,7 @@ final class PictureRequest {
   final AttachmentFile _file;
   final int _maxPixels;
   final bool _isKept;
+  final bool _isOwn;
   final void Function(OpenedPicture? picture) _onDone;
   bool _isCancelled = false;
 
@@ -117,15 +119,24 @@ final class PictureStore {
 
   /// Calls [onDone] with the picture, or with null if it is none. Not if the
   /// request was cancelled. A very large one is not worth keeping: it would
-  /// push out everything else.
+  /// push out everything else. One that [isOwn] was chosen by the user and may
+  /// be larger, see [ownPicture].
   PictureRequest open(
     PictureName name,
     AttachmentFile file, {
     int maxPixels = 50 * 1000 * 1000,
     bool isKept = true,
+    bool isOwn = false,
     required void Function(OpenedPicture? picture) onDone,
   }) {
-    final request = PictureRequest._(name, file, maxPixels, isKept, onDone);
+    final request = PictureRequest._(
+      name,
+      file,
+      maxPixels,
+      isKept,
+      isOwn,
+      onDone,
+    );
     if (!_isClosed) {
       _waiting.add(request);
       unawaited(_work());
@@ -160,6 +171,13 @@ final class PictureStore {
   Future<OpenedPicture?> _open(PictureRequest request) async {
     ui.Codec? codec;
     try {
+      if (request._isOwn) {
+        final (:image, :isMoving) = await ownPicture(
+          request._file,
+          longest: request._name.longest,
+        );
+        return OpenedPicture(image, isMoving: isMoving);
+      }
       codec = await openCodec(
         request._file,
         longest: request._name.longest,

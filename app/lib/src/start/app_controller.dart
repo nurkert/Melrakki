@@ -233,6 +233,8 @@ final class AppController extends Notifier<AppPhase> {
     _session = session;
     _picture.unlock();
     _files.unlock();
+    // What a program still held at the lock.
+    unawaited(_forgetCopies());
     session.addUnfinishedWork(_finishWork);
     final autoLock = _autoLock = AutoLock(
       _Target(this, session),

@@ -2,7 +2,9 @@
 import 'dart:io';
 
 import 'package:app_core/app_core.dart';
+import 'package:app_vault/app_vault.dart' show excludeFromBackup;
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pasteboard/pasteboard.dart';
@@ -18,14 +20,51 @@ import 'chosen_files.dart';
 enum FileSource { photos, camera, files }
 
 /// How handing out a file ended.
-enum Handout { done, stopped, failed }
+enum Handout {
+  done,
+  stopped,
+  failed,
+
+  /// The file that was to be replaced is gone, and the new one is not whole.
+  damaged,
+}
+
+/// The system gave nothing, for a reason that somebody has to hear.
+final class SourceException implements Exception {
+  const SourceException({required this.isRefused});
+
+  /// Only the settings of the system can change it.
+  final bool isRefused;
+
+  /// What the plugins say, or null if somebody only pressed twice.
+  static SourceException? of(PlatformException problem) =>
+      switch (problem.code) {
+        'camera_access_denied' ||
+        'camera_access_restricted' ||
+        'photo_access_denied' ||
+        'photo_access_restricted' => const SourceException(isRefused: true),
+        'already_active' || 'multiple_request' => null,
+        _ => const SourceException(isRefused: false),
+      };
+}
 
 /// A file on its way out of the app, under the name it gets there.
 typedef Export = ({String name, String? type, AttachmentFile file});
 
 /// Files that come from the system or go to it. Tests replace it.
 class SystemFiles {
-  const SystemFiles();
+  const SystemFiles() : _choosePlace = null, _copiesFolder = null;
+
+  /// With a folder for the copies, and a place instead of the window.
+  @visibleForTesting
+  const SystemFiles.at({
+    required Future<Directory> Function() copies,
+    Future<String?> Function(String name)? place,
+  }) : _copiesFolder = copies,
+       _choosePlace = place;
+
+  final Future<String?> Function(String name)? _choosePlace;
+  final Future<Directory> Function()? _copiesFolder;
 
   static bool get _isPhone => Platform.isIOS || Platform.isAndroid;
 
@@ -43,8 +82,19 @@ class SystemFiles {
   /// So much of what a phone hands over fits into memory at once.
   static const _mostInMemory = 200 * 1000 * 1000;
 
+  /// Whether there is a way to the settings for what was refused.
+  bool get canOpenSettings => Platform.isIOS;
+
+  Future<void> openSettings() async {
+    try {
+      await launchUrl(Uri(scheme: 'app-settings'));
+    } on PlatformException {
+      return;
+    }
+  }
+
+  /// Fails with a [SourceException].
   Future<PickedFiles> pick(FileSource source) async {
-    const nothing = (files: <ChosenFile>[], unreadable: 0);
     final List<XFile> picked;
     try {
       picked = switch (source) {
@@ -61,8 +111,10 @@ class SystemFiles {
         ],
         FileSource.files => await openFiles(),
       };
-    } on PlatformException {
-      return nothing;
+    } on PlatformException catch (problem) {
+      final said = SourceException.of(problem);
+      if (said != null) throw said;
+      return PickedFiles.nothing;
     }
     return _isPhone
         ? _takeOver(picked)
@@ -88,25 +140,30 @@ class SystemFiles {
       }
       await File(copy.path).delete().then((_) {}, onError: (_) {});
     }
-    return (files: files, unreadable: unreadable);
+    return PickedFiles(files, unreadable: unreadable);
   }
 
   /// Files that lie on this computer, and stay there.
   Future<PickedFiles> readPaths(List<String> paths) async {
     final files = <ChosenFile>[];
     var unreadable = 0;
+    var folders = 0;
     // One more tells that there was more.
     for (final path in paths.take(ChosenFiles.most + 1)) {
       final file = await ChosenFile.at(path);
-      file == null ? unreadable++ : files.add(file);
+      if (file != null) {
+        files.add(file);
+      } else {
+        await Directory(path).exists() ? folders++ : unreadable++;
+      }
     }
-    return (files: files, unreadable: unreadable);
+    return PickedFiles(files, unreadable: unreadable, folders: folders);
   }
 
   /// Files or a picture on the clipboard. Text goes first, because a table
   /// that was copied is there as a picture as well.
   Future<PickedFiles> paste(String pictureName) async {
-    const nothing = (files: <ChosenFile>[], unreadable: 0);
+    const nothing = PickedFiles.nothing;
     try {
       if (!Platform.isAndroid) {
         final paths = await Pasteboard.files();
@@ -119,16 +176,13 @@ class SystemFiles {
                 path,
           ];
           final picked = await readPaths(all);
-          if (picked.files.isNotEmpty) return picked;
+          if (picked.files.isNotEmpty || picked.folders > 0) return picked;
         }
       }
       if (await Clipboard.hasStrings()) return nothing;
       final image = await Pasteboard.image;
       if (image == null || image.isEmpty) return nothing;
-      return (
-        files: [ChosenFile.ofBytes('$pictureName.png', image)],
-        unreadable: 0,
-      );
+      return PickedFiles([ChosenFile.ofBytes('$pictureName.png', image)]);
     } on PlatformException {
       return nothing;
     } on MissingPluginException {
@@ -148,6 +202,7 @@ class SystemFiles {
     } finally {
       await out.close();
     }
+    await _mark(target);
   }
 
   /// Tells Windows that the file came from somebody else, so that it asks
@@ -162,15 +217,78 @@ class SystemFiles {
     }
   }
 
-  /// Lets somebody choose a place, and writes the file there.
-  Future<Handout> save(Export export) async {
+  static Future<void> _remove(File file) async {
     try {
-      final place = await getSaveLocation(suggestedName: export.name);
-      if (place == null) return Handout.stopped;
-      final target = File(place.path);
-      await _write(export.file, target);
-      await _mark(target);
+      await file.delete();
+    } on FileSystemException {
+      // It is gone already, or the disk is.
+    }
+  }
+
+  /// Writes all of [file] to [path], or leaves there what there was.
+  static Future<Handout> _store(AttachmentFile file, String path) async {
+    final isThere = await File(path).exists();
+    // Through a link, the file it leads to is meant.
+    final target = File(
+      isThere ? await File(path).resolveSymbolicLinks() : path,
+    );
+    final part = File(
+      '${target.path}.${DateTime.now().microsecondsSinceEpoch}.part',
+    );
+    try {
+      await part.create(exclusive: true);
+    } on FileSystemException {
+      return _storeInPlace(file, target, isThere: isThere);
+    }
+    try {
+      await _write(file, part);
+      await part.rename(target.path);
       return Handout.done;
+    } catch (_) {
+      await _remove(part);
+      rethrow;
+    }
+  }
+
+  /// Where only this one file may be written, as in the sandbox of macOS.
+  static Future<Handout> _storeInPlace(
+    AttachmentFile file,
+    File target, {
+    required bool isThere,
+  }) async {
+    // Most of what can go wrong does so before anything is lost.
+    for (var at = 0; at < file.size; at += _piece) {
+      await file.read(at, _piece);
+    }
+    try {
+      await _write(file, target);
+      return Handout.done;
+    } catch (_) {
+      if (isThere) return Handout.damaged;
+      await _remove(target);
+      rethrow;
+    }
+  }
+
+  /// Lets somebody choose a place, and writes the file there. Where the window
+  /// of the system does not ask before a file is replaced, [mayReplace] does.
+  Future<Handout> save(
+    Export export, {
+    required Future<bool> Function(String name) mayReplace,
+  }) async {
+    try {
+      final path = _choosePlace == null
+          ? (await getSaveLocation(suggestedName: export.name))?.path
+          : await _choosePlace(export.name);
+      if (path == null) return Handout.stopped;
+      // GTK replaces without a word unless it is told otherwise, and the
+      // package does not tell it.
+      if (Platform.isLinux &&
+          await File(path).exists() &&
+          !await mayReplace(p.basename(path))) {
+        return Handout.stopped;
+      }
+      return await _store(export.file, path);
     } on AccountException {
       return Handout.failed;
     } on IOException {
@@ -181,15 +299,17 @@ class SystemFiles {
   }
 
   /// Copies lie beside the vault, where nobody else on this computer looks.
-  static Future<Directory> _copies() async =>
+  Future<Directory> _copies() async =>
+      await _copiesFolder?.call() ??
       Directory(p.join((await vaultDirectory()).parent.path, 'copies'));
 
-  static Future<File> _copy(Export export) async {
+  Future<File> _copy(Export export) async {
     final all = await (await _copies()).create(recursive: true);
+    // Before the first of them: a backup would keep it after the lock.
+    excludeFromBackup(all);
     final own = await all.createTemp();
     final target = File(p.join(own.path, export.name));
     await _write(export.file, target);
-    await _mark(target);
     return target;
   }
 
@@ -230,7 +350,8 @@ class SystemFiles {
     }
   }
 
-  /// Deletes every copy that was made, on lock and on start.
+  /// Deletes every copy that was made: on lock, on start, and when the vault is
+  /// opened. One that a program still holds does not keep the others.
   Future<void> forgetCopies() async {
     final places = [
       await _copies(),
@@ -240,10 +361,16 @@ class SystemFiles {
     ];
     for (final place in places) {
       try {
-        await place.delete(recursive: true);
+        await for (final copy in place.list(followLinks: false)) {
+          try {
+            await copy.delete(recursive: true);
+          } on FileSystemException {
+            // The next time tries again.
+          }
+        }
+        await place.delete();
       } on FileSystemException {
-        // There was none, or a program still has it open. The next start
-        // tries again.
+        // There was none, or not all of them could go.
       }
     }
   }

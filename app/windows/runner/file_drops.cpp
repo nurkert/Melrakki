@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #include "file_drops.h"
 
 #include <flutter/standard_method_codec.h>

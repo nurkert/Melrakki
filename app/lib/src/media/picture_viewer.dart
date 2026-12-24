@@ -13,6 +13,7 @@ import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
 import '../shared/action_button.dart';
 import '../shared/chat_texts.dart';
+import 'attachment_dialog.dart';
 import 'attachment_picture.dart';
 import 'attachment_status.dart';
 import 'attachment_texts.dart';
@@ -59,6 +60,9 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
   WayOut? _running;
   String? _said;
   Timer? _saying;
+
+  /// What can be seen of the one that is shown now.
+  _Look _look = _nothingYet;
 
   @override
   void initState() {
@@ -120,6 +124,7 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
     setState(() {
       _key = key;
       _isPlaying = true;
+      _look = _nothingYet;
     });
     _lift(key);
     _load();
@@ -148,8 +153,18 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
     );
     if (!mounted) return;
     setState(() => _running = null);
+    if (result.needsWarning) return _explain(message);
     if (result.said case final said?) _say(said);
   }
+
+  void _explain(Message message) => unawaited(
+    showAppDialog<void>(
+      context,
+      closeLabel: AppLocalizations.of(context).close,
+      builder: (_) =>
+          AttachmentDialog(chatId: widget.chatId, messageKey: message.key),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -207,29 +222,33 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
             message: m,
             isCurrent: isCurrent,
             isPlaying: _isPlaying,
+            onLook: (look) {
+              if (m.key == _key) setState(() => _look = look);
+            },
           ),
         );
+    // A question or a dialog can lie on it. The keys mean that one then.
+    final isOnTop = ModalRoute.of(context)?.isCurrent ?? true;
 
+    final handlers = <AppAction, VoidCallback?>{
+      AppAction.previousMessage: older == null
+          ? null
+          : () => _controller.move(-1),
+      AppAction.nextMessage: newer == null ? null : () => _controller.move(1),
+      AppAction.reply: canReply ? reply : null,
+      AppAction.openAttachment: system.canOpen ? () => run(WayOut.open) : null,
+      AppAction.saveAttachment: system.canSave ? () => run(WayOut.save) : null,
+      AppAction.shareAttachment: system.canShare
+          ? () => run(WayOut.share)
+          : null,
+      AppAction.zoomIn: _controller.zoomIn,
+      AppAction.zoomOut: _controller.zoomOut,
+      AppAction.zoomToFit: _controller.zoomToFit,
+    };
     return AppActions(
-      handlers: {
-        AppAction.previousMessage: older == null
-            ? null
-            : () => _controller.move(-1),
-        AppAction.nextMessage: newer == null ? null : () => _controller.move(1),
-        AppAction.reply: canReply ? reply : null,
-        AppAction.openAttachment: system.canOpen
-            ? () => run(WayOut.open)
-            : null,
-        AppAction.saveAttachment: system.canSave
-            ? () => run(WayOut.save)
-            : null,
-        AppAction.shareAttachment: system.canShare
-            ? () => run(WayOut.share)
-            : null,
-        AppAction.zoomIn: _controller.zoomIn,
-        AppAction.zoomOut: _controller.zoomOut,
-        AppAction.zoomToFit: _controller.zoomToFit,
-      },
+      handlers: isOnTop
+          ? handlers
+          : {for (final action in handlers.keys) action: null},
       child: AppViewer(
         controller: _controller,
         current: picture(message, isCurrent: true),
@@ -241,10 +260,13 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
         },
         placeOf: _places.of,
         title: texts.author(message),
-        subtitle: [
-          texts.moment(context, message.time, DateTime.now()),
-          if (content.cameUnencrypted) texts.attachmentUnencrypted,
-        ].join(' · '),
+        subtitle: texts.moment(context, message.time, DateTime.now()),
+        warning: content.cameUnencrypted
+            ? (
+                text: texts.attachmentUnencrypted,
+                onPressed: () => _explain(message),
+              )
+            : null,
         caption: content.caption,
         status: _status(texts, message, content, status, part),
         notice: switch (_said) {
@@ -253,7 +275,7 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
             actionLabel: texts.close,
             onAction: () => _say(null),
           ),
-          _ => null,
+          _ => _onlySmall(texts, message, content, status),
         },
         closeLabel: texts.close,
         olderLabel: texts.viewerPrevious,
@@ -290,7 +312,7 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
           if (system.canSave)
             AppViewerAction(
               AppIcons.save,
-              texts.exportSave,
+              texts.exportSaveAs,
               _running == null ? () => run(WayOut.save) : null,
               shortcut: keys(AppAction.saveAttachment),
             ),
@@ -319,7 +341,8 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
         ),
       );
     }
-    if (status?.problem case final problem? when status?.progress == null) {
+    if (status?.problem case final problem?
+        when status?.progress == null && !_look.isSeen) {
       return _Card(
         child: AppPictureProblem(
           text: texts.loadProblem(problem),
@@ -340,7 +363,10 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
         onPressed: () => _watch(part).cancel(),
       );
     }
-    if (status != null && status.file == null && !isOnWay) {
+    if (status != null &&
+        status.file == null &&
+        status.problem == null &&
+        !isOnWay) {
       // Somebody stopped it.
       return AppPictureButton(
         icon: AppIcons.save,
@@ -349,10 +375,50 @@ class _PictureViewerState extends ConsumerState<PictureViewer> {
         onPressed: _load,
       );
     }
-    final file = status?.file;
-    return file != null && file.kind != AttachmentKind.picture
-        ? _Card(child: AppPictureProblem(text: texts.problemNotShown))
+    return _isBroken(status) && !_look.isSeen
+        ? _Card(
+            child: AppPictureProblem(
+              text: texts.notShown(ref.read(systemFilesProvider)),
+              action: texts.keeping(ref.read(systemFilesProvider)),
+              onPressed: () => unawaited(
+                _handOut(message, keepingOn(ref.read(systemFilesProvider))),
+              ),
+            ),
+          )
         : null;
+  }
+
+  /// The file is here, and nothing can be drawn from it.
+  bool _isBroken(AttachmentStatus? status) => switch (status?.file) {
+    final file? => file.kind != AttachmentKind.picture || _look.isBroken,
+    null => false,
+  };
+
+  /// The preview is there and the whole picture is not. That is no reason to
+  /// cover what can be seen, so it is said at the edge.
+  Widget? _onlySmall(
+    AppLocalizations texts,
+    Message message,
+    AttachmentContent content,
+    AttachmentStatus? status,
+  ) {
+    if (content.kind == AttachmentKind.video || !_look.isSeen) return null;
+    if (_isBroken(status)) {
+      final system = ref.read(systemFilesProvider);
+      return AppToast(
+        text: texts.viewerOnlySmall,
+        actionLabel: texts.keeping(system),
+        onAction: () => unawaited(_handOut(message, keepingOn(system))),
+      );
+    }
+    final problem = status?.progress == null ? status?.problem : null;
+    if (problem == null) return null;
+    final again = canTryAgain(problem);
+    return AppToast(
+      text: '${texts.viewerOnlySmall} ${texts.loadProblem(problem)}',
+      actionLabel: again ? texts.tryAgain : null,
+      onAction: again ? _load : null,
+    );
   }
 }
 
@@ -379,6 +445,11 @@ class _Card extends StatelessWidget {
   }
 }
 
+/// Whether anything of a picture can be seen, and whether its file is none.
+typedef _Look = ({bool isSeen, bool isBroken});
+
+const _Look _nothingYet = (isSeen: false, isBroken: false);
+
 /// First what the chat had, then the whole picture as sharp as it is.
 class _LargePicture extends ConsumerStatefulWidget {
   const _LargePicture({
@@ -387,12 +458,16 @@ class _LargePicture extends ConsumerStatefulWidget {
     required this.message,
     required this.isCurrent,
     required this.isPlaying,
+    required this.onLook,
   });
 
   final String chatId;
   final Message message;
   final bool isCurrent;
   final bool isPlaying;
+
+  /// Called whenever it changes, for the current one.
+  final ValueChanged<_Look> onLook;
 
   @override
   ConsumerState<_LargePicture> createState() => _LargePictureState();
@@ -409,6 +484,7 @@ class _LargePictureState extends ConsumerState<_LargePicture> {
   OpenedPicture? _small, _large;
   PictureRequest? _asked;
   bool _wantsSmall = true;
+  bool _isBroken = false;
 
   AttachmentContent get _content => widget.message.content as AttachmentContent;
 
@@ -419,6 +495,7 @@ class _LargePictureState extends ConsumerState<_LargePicture> {
   void initState() {
     super.initState();
     _small = _store.findAny(widget.chatId, widget.message.key);
+    _tell();
     scheduleMicrotask(() {
       if (!mounted || !_content.hasPreview) return;
       unawaited(
@@ -431,9 +508,19 @@ class _LargePictureState extends ConsumerState<_LargePicture> {
     });
   }
 
+  /// Later, because it can change while the viewer is built.
+  void _tell() => scheduleMicrotask(() {
+    if (!mounted || !widget.isCurrent) return;
+    widget.onLook((
+      isSeen: _small != null || _large != null,
+      isBroken: _isBroken,
+    ));
+  });
+
   @override
   void didUpdateWidget(_LargePicture old) {
     super.didUpdateWidget(old);
+    if (widget.isCurrent && !old.isCurrent) _tell();
     if (!widget.isCurrent && old.isCurrent) {
       // Only one large picture at a time is in memory.
       _asked?.cancel();
@@ -470,10 +557,12 @@ class _LargePictureState extends ConsumerState<_LargePicture> {
           if (isLarge) {
             _large?.dispose();
             _large = picture;
+            _isBroken = picture == null;
           } else {
             _small ??= picture;
           }
         });
+        _tell();
       },
     );
     if (isLarge) _asked = request;

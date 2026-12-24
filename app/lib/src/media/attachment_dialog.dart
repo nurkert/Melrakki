@@ -40,7 +40,13 @@ class _AttachmentDialogState extends ConsumerState<AttachmentDialog> {
   Uint8List _start = Uint8List(0);
   AttachmentFile? _read;
 
-  Future<void> _go(Message message, WayOut way, BuildContext button) async {
+  Future<void> _go(
+    Message message,
+    WayOut way,
+    BuildContext button, {
+    required bool isDanger,
+    required bool isOther,
+  }) async {
     final texts = AppLocalizations.of(context);
     setState(() {
       _running = way;
@@ -52,6 +58,9 @@ class _AttachmentDialogState extends ConsumerState<AttachmentDialog> {
       chatId: widget.chatId,
       message: message,
       way: way,
+      // Both stand above the buttons.
+      isWarned: isDanger,
+      knowsKind: isOther,
       from: placeOnScreen(button),
     );
     if (!mounted) return;
@@ -95,6 +104,9 @@ class _AttachmentDialogState extends ConsumerState<AttachmentDialog> {
     if (status?.file case final file?) _look(file);
     final system = ref.watch(systemFilesProvider);
     final isDanger = isProgram(content.name, _start);
+    final isOther =
+        content.kind == AttachmentKind.picture &&
+        (status?.file != null && status!.file!.kind != AttachmentKind.picture);
     final progress = _running == null ? null : status?.progress;
     final share = shareOf(progress);
     final result = _result;
@@ -125,7 +137,15 @@ class _AttachmentDialogState extends ConsumerState<AttachmentDialog> {
                   : AppButtonKind.secondary,
               onPressed: _running != null && _running != way
                   ? null
-                  : () => unawaited(_go(message, way, button)),
+                  : () => unawaited(
+                      _go(
+                        message,
+                        way,
+                        button,
+                        isDanger: isDanger,
+                        isOther: isOther,
+                      ),
+                    ),
             ),
           ),
       ],
@@ -166,15 +186,29 @@ class _AttachmentDialogState extends ConsumerState<AttachmentDialog> {
             ),
           ],
           const SizedBox(height: 14),
+          if (isOther && !isDanger) ...[
+            AppNotice(
+              icon: AppIcon(AppIcons.warning),
+              tone: AppNoticeTone.warning,
+              title: texts.exportOtherTitle,
+              text: texts.exportOtherText,
+            ),
+            const SizedBox(height: 14),
+          ],
           if (isDanger)
             AppNotice(
               icon: AppIcon(AppIcons.warning),
               tone: AppNoticeTone.warning,
               title: texts.exportProgramTitle,
-              text: texts.exportProgramText(
-                texts.author(message),
-                Brand.shortName,
-              ),
+              text: system.canSave
+                  ? texts.exportProgramText(
+                      texts.author(message),
+                      Brand.shortName,
+                    )
+                  : texts.exportProgramShare(
+                      texts.author(message),
+                      Brand.shortName,
+                    ),
             )
           else
             Padding(

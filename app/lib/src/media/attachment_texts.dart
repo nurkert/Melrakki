@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:app_core/app_core.dart';
+import 'package:app_matrix/pictures.dart' show PictureSize;
 import 'package:app_ui/app_ui.dart';
 import 'package:intl/intl.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import 'system_files.dart';
 
 /// Pictures and files in words.
 extension AttachmentTexts on AppLocalizations {
@@ -80,6 +82,19 @@ extension AttachmentTexts on AppLocalizations {
     AttachmentProblem.refused => problemRefused,
     AttachmentProblem.deviceFailed => problemDevice,
   };
+
+  String sizeName(PictureSize size) => switch (size) {
+    PictureSize.small => sendSmall,
+    PictureSize.normal => sendNormal,
+    PictureSize.original => sendOriginal,
+  };
+
+  /// A picture that cannot be drawn here, and how it can be kept.
+  String notShown(SystemFiles system) =>
+      system.canSave ? problemNotShown : problemNotShownShare;
+
+  String keeping(SystemFiles system) =>
+      system.canSave ? exportSaveAs : exportShare;
 
   /// Why a file did not go out.
   String sendProblem(AttachmentProblem? problem) => switch (problem) {

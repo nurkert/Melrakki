@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
 import 'attachment_status.dart';
 import 'attachment_texts.dart';
@@ -59,6 +60,12 @@ typedef AttachmentPresses = ({
   void Function(Message message) onOpen,
   void Function(Message message) onRetry,
   void Function(Message message) onTakeBack,
+
+  /// Hands out the file at once, in the way this system has for it.
+  void Function(Message message) onKeep,
+
+  /// Says what is behind a warning.
+  void Function(Message message) onExplain,
 });
 
 /// The size that the sender claims, in pixels.
@@ -254,6 +261,7 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
         widget.size.height < 120 ||
         widget.tile != null;
     final isTile = widget.tile != null;
+    final system = ref.read(systemFilesProvider);
     final part = _part;
     final status = ref.watch(attachmentStatusProvider(_place(part)));
     final isOnWay =
@@ -321,6 +329,11 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
     Widget? middle;
     if (widget.isGone) {
       middle = AppIcon(AppIcons.trash, color: theme.colors.textMuted);
+    } else if (failed && full?.problem == AttachmentProblem.tooLarge) {
+      // The same again ends the same. What helps stands below.
+      middle = isTile
+          ? AppPictureTag(icon: AppIcons.warning, text: null)
+          : null;
     } else if (failed) {
       middle = AppPictureButton(
         icon: AppIcons.retry,
@@ -347,21 +360,26 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
       middle = comes ? _Late(child: button) : button;
     } else if (_isNone || problem != null) {
       final text = _isNone
-          ? texts.problemNotShown
+          ? texts.notShown(system)
           : texts.loadProblem(problem!);
       final again = !_isNone && canTryAgain(problem!);
-      void act() => again ? _load(part) : presses.onOpen(message);
+      final way = again
+          ? texts.tryAgain
+          : _isNone
+          ? texts.keeping(system)
+          : null;
+      void act() => again
+          ? _load(part)
+          : _isNone
+          ? presses.onKeep(message)
+          : presses.onOpen(message);
       middle = isSmall
           ? AppPictureButton(
               icon: AppIcons.warning,
-              label: '$text ${again ? texts.tryAgain : texts.exportSave}',
+              label: [text, ?way].join(' '),
               onPressed: act,
             )
-          : AppPictureProblem(
-              text: text,
-              action: again ? texts.tryAgain : texts.exportSave,
-              onPressed: act,
-            );
+          : AppPictureProblem(text: text, action: way, onPressed: act);
     } else if (canLoad) {
       final size = part == AttachmentPart.full ? content.size : null;
       final label = size == null
@@ -382,7 +400,6 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
       );
     }
 
-    final isPlain = widget.isGone || picture == null && _isNone;
     Widget result = widget.isGone
         ? ColoredBox(color: theme.colors.fill)
         : plays
@@ -400,8 +417,7 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
       children: [
         result,
         // The words need a calm ground, whatever the colours are.
-        if (!isPlain && middle is AppPictureProblem)
-          ColoredBox(color: theme.colors.card),
+        if (middle is AppPictureProblem) ColoredBox(color: theme.colors.card),
         if (middle != null)
           Center(
             child: Padding(
@@ -512,9 +528,16 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
         end: 8,
         child: Align(
           alignment: AlignmentDirectional.topStart,
-          child: AppPictureTag(
-            icon: AppIcons.warning,
-            text: isSmall ? null : texts.attachmentUnencrypted,
+          // Where there are no words, the large picture has them.
+          child: GestureDetector(
+            excludeFromSemantics: true,
+            onTap: isSmall
+                ? null
+                : () => widget.presses.onExplain(widget.message),
+            child: AppPictureTag(
+              icon: AppIcons.warning,
+              text: isSmall ? null : texts.attachmentUnencrypted,
+            ),
           ),
         ),
       ),

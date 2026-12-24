@@ -28,50 +28,67 @@ class AppSegmented<T> extends StatelessWidget {
     return Semantics(
       container: true,
       explicitChildNodes: true,
-      child: Wrap(
-        children: [
-          for (final MapEntry(key: option, value: text) in options.entries)
-            AppPressable(
-              selected: option == value,
-              onPressed: onChanged == null
-                  ? null
-                  : () {
-                      if (option != value) onChanged!(option);
-                    },
-              builder: (context, state) => AnimatedContainer(
-                duration: theme.duration(AppDurations.fast),
-                constraints: BoxConstraints(
-                  minHeight: touch
-                      ? AppControlSizes.touch
-                      : AppControlSizes.compact,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: option == value
-                      ? colors.selected
-                      : state.hovered
-                      ? colors.hover
-                      : const Color(0x00000000),
-                  borderRadius: theme.radius(AppRadii.full),
-                  boxShadow: option == value
-                      ? theme.shadow(colors.liftShadow)
-                      : null,
-                ),
-                child: Text(
-                  text,
-                  style: theme.text(
-                    touch ? AppTextSizes.body : AppTextSizes.small,
-                    // Weight and ground change too: colour is not the only cue.
-                    weight: option == value ? FontWeight.w600 : FontWeight.w500,
-                    color: option == value ? colors.text : colors.textMuted,
+      child: Container(
+        // A quiet ground, so that the words read as one choice. The chosen one
+        // stands out from it in both looks.
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: colors.card,
+          border: Border.all(color: colors.separator),
+          borderRadius: theme.radius(AppRadii.xl),
+        ),
+        child: Wrap(
+          children: [
+            for (final MapEntry(key: option, value: text) in options.entries)
+              AppPressable(
+                selected: option == value,
+                onPressed: onChanged == null
+                    ? null
+                    : () {
+                        if (option != value) onChanged!(option);
+                      },
+                builder: (context, state) => AnimatedContainer(
+                  duration: theme.duration(AppDurations.fast),
+                  constraints: BoxConstraints(
+                    minHeight: touch
+                        ? AppControlSizes.touch
+                        : AppControlSizes.compact,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: option == value
+                        ? colors.selected
+                        : state.hovered
+                        ? colors.hover
+                        : const Color(0x00000000),
+                    borderRadius: theme.radius(AppRadii.full),
+                    boxShadow: option == value
+                        ? theme.shadow(colors.liftShadow)
+                        : null,
+                  ),
+                  child: Align(
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: Text(
+                      text,
+                      style: theme.text(
+                        touch ? AppTextSizes.body : AppTextSizes.small,
+                        // Weight and ground change too: colour is not the only
+                        // cue.
+                        weight: option == value
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: option == value ? colors.text : colors.textMuted,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
