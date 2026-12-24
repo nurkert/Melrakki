@@ -409,6 +409,47 @@ void main() {
       expect(await stored(), isEmpty);
     });
 
+    test('and can be loaded again if the server refuses that', () async {
+      final file = await load();
+      server.overrides['/rooms/${Uri.encodeComponent(roomId)}/redact/'] = (_) =>
+          (403, {'errcode': 'M_FORBIDDEN'});
+      await timeline.delete(idOf(message), reason: 'spam');
+      await gone(file);
+      final state = await timeline.shows(
+        (s) => s.messages.any(
+          (m) => m.pending.any((p) => p.delivery == Delivery.failed),
+        ),
+      );
+      final shown = state.messages.firstWhere((m) => m.id == idOf(message));
+      expect(shown.content, isA<AttachmentContent>());
+      expect(shown.pending.single.kind, ChangeKind.delete);
+      final again = await timeline.attachments.load(shown.id, full);
+      expect(await again!.readAll(), jpeg(10));
+    });
+
+    test('also with a message that is not loaded', () async {
+      message = picture(jpeg(10))..['sender'] = userId;
+      timeline = await chat([message]);
+      await timeline.attachments.load(idOf(message), full);
+      server.pushRoom(
+        timeline: [
+          for (var i = 0; i < 60; i++)
+            event('m.room.message', {
+              'msgtype': 'm.text',
+              'body': 'later $i',
+            }, sender: bob),
+        ],
+      );
+      await timeline.message('later 59');
+      timeline = await restart();
+      expect(
+        timeline.state.messages.any((m) => m.id == idOf(message)),
+        isFalse,
+      );
+      await timeline.delete(idOf(message));
+      expect(await stored(), isEmpty);
+    });
+
     test('when others put the user out', () async {
       final file = await load();
       server.pushLeave();

@@ -183,8 +183,20 @@ void main() {
         expect(raw.bodyBytes, isNot(bytes));
       }
 
-      // A new caption, then a deletion: both reach the other side.
+      // An answer and a reaction reach the one who sent it.
       final own = await attachment(atAlice, 'sea.jpg', Delivery.sent);
+      await atBob.react(received.id, '👍');
+      await atBob.send('nice', replyTo: received.id);
+      final answer = await atAlice.message('nice');
+      expect(answer.replyTo!.id, own.id);
+      expect(answer.replyTo!.message!.content, isA<AttachmentContent>());
+      await atAlice.shows(
+        (s) => s.messages.any(
+          (m) => m.id == own.id && m.reactions.any((r) => r.symbol == '👍'),
+        ),
+      );
+
+      // A new caption, then a deletion: both reach the other side.
       await atAlice.edit(own.id, 'New words');
       await atBob.shows(
         (s) => s.messages.any(
