@@ -845,6 +845,17 @@ void main() {
         closeLabel: 'Schließen',
         onClose: () {},
       ),
+      'reply bar with trouble': (_) => AppReplyBar(
+        icon: AppIcons.reply,
+        title: 'Antwort an jemanden mit einem sehr langen Namen',
+        text: 'Diese Nachricht ließ sich nicht laden, und das ist lang.',
+        closeLabel: 'Schließen',
+        onClose: () {},
+        actions: [
+          AppTextLink(label: 'Erneut versuchen', onPressed: () {}),
+          AppTextLink(label: 'Ohne Bezug senden', onPressed: () {}),
+        ],
+      ),
       'toast': (_) => AppToast(
         text: 'Für alle gelöscht. Andere können eine Kopie behalten haben.',
         isBusy: true,

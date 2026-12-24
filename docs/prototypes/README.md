@@ -15,6 +15,7 @@ Every result file has the same parts: question, setup with exact versions, measu
 | 7 | Mail rendering | At least 40 hostile and 40 ordinary invented mails: no script, no request, no form, no hidden text shown as visible; ordinary mails keep text, links, lists, tables and images. A 1 MB mail renders without blocking the interface isolate longer than 16 ms | Plain text plus the original view |
 | 8 | Glass | Refraction, frosted and solid level behind one component on macOS; frosted on Linux without Impeller. At most 4 ms extra per frame for one header and one composer at 1440 × 900 on the Mac | Frosted, then solid |
 | 9 | Lanes | 10,000 rows with random heights, four lanes, paging and late messages: no visible seam, no scroll jump, 99 % of frames within 8.3 ms on the Mac, the graph at most 1 ms of it | Simpler lanes without bends inside rows |
+| 11 | [Playback and recording](11-playback.md) | Sound, video and voice recording on all five platforms with decrypted media only in memory: no file, no port. Ogg/Opus, AAC, MP3, H.264, WebM; the 17 criteria stand in the result file | libmpv through its stream callback |
 
 | # | Check | Passes when |
 |---|---|---|

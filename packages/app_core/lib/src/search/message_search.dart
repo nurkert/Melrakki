@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import '../chat/message.dart';
 import 'search_query.dart';
+
+/// What can be found of a message, as the conversation shows it. A new kind of
+/// content does not compile without an answer here.
+String? searchTextOf(MessageContent content) => switch (content) {
+  TextContent(:final text) => text,
+  AttachmentContent(:final name, :final caption) =>
+    caption.isEmpty ? name : '$name\n$caption',
+  RedactedContent() || UndecryptableContent() || UnsupportedContent() => null,
+};
 
 /// A message that was found. Two are equal if they look the same.
 ///

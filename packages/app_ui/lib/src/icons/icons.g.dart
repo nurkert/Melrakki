@@ -852,6 +852,19 @@ abstract final class AppIcons {
       fill: false,
     ),
   ]);
+  static final shieldOpen = AppIconData('shieldOpen', [
+    IconLayer(
+      Path()
+        ..moveTo(12, 3.5)
+        ..lineTo(19, 6)
+        ..lineTo(19, 11.5)
+        ..cubicTo(19, 16, 16, 19, 12, 20.5)
+        ..cubicTo(8, 19, 5, 16, 5, 11.5)
+        ..lineTo(5, 6)
+        ..close(),
+      fill: false,
+    ),
+  ]);
   static final moon = AppIconData('moon', [
     IconLayer(
       Path()

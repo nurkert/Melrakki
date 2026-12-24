@@ -65,6 +65,8 @@ extension ChatTexts on AppLocalizations {
 
   String content(MessageContent content) => switch (content) {
     TextContent(:final text) => text,
+    AttachmentContent(:final name, :final caption) =>
+      caption.isEmpty ? name : '$name\n$caption',
     RedactedContent() => contentDeleted,
     UndecryptableContent() => contentLocked,
     UnsupportedContent() => contentUnsupported(Brand.shortName),

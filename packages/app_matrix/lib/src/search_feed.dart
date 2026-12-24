@@ -269,7 +269,7 @@ final class SearchFeed {
       final event = present[key];
       final content = event == null
           ? null
-          : messages[key]?.content ?? contentOf(event);
+          : messages[key]?.content ?? contentOf(_client, event);
       final text = content == null ? null : searchTextOf(content);
       text == null || text.trim().isEmpty
           ? removed.add((place: parts.chatId, item: parts.eventId))

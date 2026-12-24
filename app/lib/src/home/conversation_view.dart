@@ -222,8 +222,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     if (target != null) {
       final message = view.find(target.messageId);
       if (message == null) {
-        // From before the app was closed. The search looks only once.
-        if (!_hasBegun) unawaited(_findTarget(target));
+        // From before the app was closed. The search looks only once, and its
+        // own first step comes by here again.
+        if (!_hasBegun && !_isFinding) unawaited(_findTarget(target));
       } else if (target.use == DraftUse.reply &&
               !view.state.canReply(message) ||
           target.use == DraftUse.edit && !view.state.canEdit(message)) {
@@ -250,18 +251,24 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     _newestKey = keys.firstOrNull;
   }
 
-  /// Nobody sees this search, so it ends on its own.
+  /// Nobody can stop this search, so it ends on its own.
   static const _pagesForDraft = 20;
 
+  /// While it runs, the text waits. Whatever else keeps the message away is
+  /// said above the field, with a way on.
+  bool _isFinding = false;
+
   Future<void> _findTarget(DraftTarget target) async {
+    setState(() => _isFinding = true);
     final found = await _timeline.search(
       target.messageId,
       pages: _pagesForDraft,
     );
-    if (mounted &&
-        (found == Search.missing || found == Search.tooFar) &&
-        _drafts.targetOf(widget.chatId) == target) {
+    if (!mounted) return;
+    setState(() => _isFinding = false);
+    if (found == Search.missing && _drafts.targetOf(widget.chatId) == target) {
       _drafts.loseTarget(widget.chatId);
+      _say(AppLocalizations.of(context).jumpMissing);
     }
   }
 
@@ -694,10 +701,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     final message = ref
         .read(timelineProvider(widget.chatId))
         .find(target?.messageId);
-    final original = switch (message?.content) {
-      TextContent(:final text) => text,
-      _ => null,
-    };
+    final original = _words(message?.content);
     final comeBack =
         original != null && _drafts.hasChange(widget.chatId, original)
         ? _drafts.remember(widget.chatId)
@@ -719,8 +723,15 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     if (_said?.undo != null) _say(null);
   }
 
+  /// What an edit changes. Of an attachment that is what was written about it.
+  static String? _words(MessageContent? content) => switch (content) {
+    TextContent(:final text) => text,
+    AttachmentContent(:final caption) => caption,
+    _ => null,
+  };
+
   void _edit(Message message) {
-    if (message.content case TextContent(:final text)) {
+    if (_words(message.content) case final text?) {
       // What was refused is not lost.
       final failed = message.pending
           .where((c) => c.kind == ChangeKind.edit)
@@ -1086,10 +1097,16 @@ class _ConversationViewState extends ConsumerState<ConversationView>
 
   /// Which message the text is about.
   Widget? _target(AppLocalizations texts, TimelineView view) {
+    void sendWithout() {
+      _drafts.loseTarget(widget.chatId);
+      if (_text.text.trim().isNotEmpty) unawaited(_send());
+    }
+
     final target = _drafts.targetOf(widget.chatId);
     if (target == null) return null;
     final message = view.find(target.messageId);
     final isEdit = target.use == DraftUse.edit;
+    final isAway = message == null && _hasBegun && !_isFinding;
     return AppReplyBar(
       key: ValueKey(target),
       icon: isEdit ? AppIcons.edit : AppIcons.reply,
@@ -1100,12 +1117,30 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           : message.isMine
           ? texts.replyTitleOwn
           : texts.replyTitle(texts.sender(message)),
-      text: message == null
+      text: isAway
+          ? texts.targetFailed
+          : message == null
           ? texts.quoteLoading
           : texts.content(message.content).replaceAll(RegExp(r'\s+'), ' '),
       closeLabel: isEdit ? texts.editCancel : texts.replyCancel,
       onClose: () => _keepChange(() => _drafts.clearTarget(widget.chatId)),
       onPressed: message == null ? null : () => _scroll.show(message.key),
+      actions: [
+        if (isAway) ...[
+          AppTextLink(
+            label: texts.tryAgain,
+            onPressed: () => unawaited(_findTarget(target)),
+          ),
+          if (isEdit)
+            // The text stays in the field, below what waited behind it.
+            AppTextLink(
+              label: texts.editAsNew,
+              onPressed: () => _drafts.loseTarget(widget.chatId),
+            )
+          else if (view.canSend)
+            AppTextLink(label: texts.replyWithout, onPressed: sendWithout),
+        ],
+      ],
     );
   }
 

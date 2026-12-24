@@ -31,9 +31,10 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 
 - **Surface:** `Glass` (frosted, solid; refracting follows; solid where text has to be read on it), `ScrollEdge`, `Split` (list beside or before what is open)
 - **Controls:** `Button` (primary, secondary, danger, quiet, icon), `TextLink`, `Segmented`, `SwitchRow`, `Spinner` (`LateSpinner` where it is usually fast), `Tooltip` with the shortcut, `CountButton`, `KeyRecorder` (shows the keys of a command and records other ones), `Row` (something to open or do in a dialog, with what is set now), `Choices` (a few choices with what follows from each); later `Slider`
-- **People:** `Avatar`, `ServiceBadge`, `ConversationTile`, `SearchHit` (a found message in the list), `TitlePill` (opens everything about the chat), `ComparedPictures`, `Readers`, `PersonRow` and `SectionLabel` for dialogs, `PersonChip` (somebody who was chosen), `Request` (somebody waits for an answer); later `PinnedTile`
-- **Timeline:** `TimelineView`, `Bubble`, `Quote`, `MessageNote`, `DayLabel`, `NewLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Album`, `Poll`, `LaneGutter`, `LaneHead`
+- **People:** `Avatar`, `ServiceBadge`, `ServiceMark`, `ConversationTile`, `SearchHit` (a found message in the list), `TitlePill` (opens everything about the chat), `ComparedPictures`, `Readers`, `PersonRow` and `SectionLabel` for dialogs, `PersonChip` (somebody who was chosen), `Request` (somebody waits for an answer); later `PinnedTile`
+- **Timeline:** `TimelineView`, `Bubble`, `Quote`, `MessageNote`, `DayLabel`, `NewLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Album`, `Poll`, `LaneGutter`, `LaneHead`, `JoiningLane`
 - **Reactions:** `Reactions`, `MessageMenu` with the row of symbols, `EmojiPicker`
+- **Connecting:** later `ScanCode`, `PairingCode`, `StepList`, `ServicePage`, `ChoiceRow`
 - **Input:** `TextField`, `SearchField`, `Composer`, `ReplyBar`, `TextMenu`; later `ChannelButton`
 - **Layers:** `Page` (one question on an empty screen, with a place for a picture), `Dialog`, `ContextMenu` (beside a row or the pointer), `Notice` and its short form `NoticeLine`, `Toast` with one action such as undo, `KeySheet`, `Fact`, `PageStack` (screens lying on one another, with every way back), `Palette`, `FindBar`, `Stage` (one part of the app at a time, such as set-up or lock); later `Panel`, `Assistant`
 - **Touch:** `SwipeRecognizer`, `SwipeToReply`, `SwipeActions`, `KeyboardSpace` with `KeyboardHandle`, `Haptics`
@@ -48,7 +49,7 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - A chat counts as read when its newest message is on the screen and the app is in front. The badge in the list goes at once. Others are not told. A chat that was marked as unread by hand stays open and unread until somebody comes back to it or writes.
 - A line stands above the first new message, and the chat opens there if the new ones do not fit on the screen. It goes when somebody writes.
 - An answer shows its message small above its own text. A press goes there and loads older messages if it has to; the message glows for a moment. What is missing, deleted or unreadable is said in words.
-- What a text answers or changes stands in a pill above the field. Arrow up in an empty field takes the last own message, Esc lets go, and the text from before comes back. The draft remembers all of it. If an answer takes the place of a changed text, "Undo" brings the change back until somebody types on. The list shows an unsent text as "Draft".
+- What a text answers or changes stands in a pill above the field. Arrow up in an empty field takes the last own message, Esc lets go, and the text from before comes back. The draft remembers all of it. If an answer takes the place of a changed text, "Undo" brings the change back until somebody types on. The list shows an unsent text as "Draft". If the message cannot be loaded, the pill says so and offers to try again or to go on without it; the text is never held back without a word.
 - An edited message says so after its text. A press shows every version. If a newer one is hidden, that is a warning.
 - An own message is deleted at once and can be brought back for five seconds. Leaving the chat ends that time. The words say "will be deleted", because the server has not answered yet, and a refusal is said wherever the user is. For a message of somebody else a dialog asks first and says that the reason is not encrypted.
 - What waits is said about what waits: a message, a reaction, an edit or a deletion each in its own words. A change that waits is dimmed or has a clock. One that failed stands below the message with "Send again" and "Leave it".
@@ -96,7 +97,58 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - The two recovery keys are never called just "recovery key" on the same page: one is for this device, the other for the Matrix account.
 - Creating a new identity over an old one is the least visible way and lists its consequences. The keyboard is on "Cancel".
 - The identity of the other person is a line in the details of the chat: compared or not. A changed one is a warning there too, and is accepted before it can be compared.
+- A check mark stands only on what is confirmed: an identity that was compared, a device or a backup that is in order. Everything else gets the shield without one, and what has changed the warning sign.
 - A comparison shows every picture with its name. Requests from others are never accepted by Enter.
+
+## Connecting a service
+
+People want their chats, not a bridge. The main path therefore never says bridge, bot, room or token. Rules and data model: `docs/PLAN.md`, 3.
+
+**Where.** "Connect a service" is the last row of the chat list, a command in the action registry, and the way back from every notice about a service. It opens a dialog with several pages, on a phone a sheet over almost the whole screen. The app stays visible behind it, because the new chats arrive there.
+
+**A service** is a round mark in its own colour with a plain symbol for what it is, never its logo. Names, symbols, colours, ways to sign in and texts are data. A service without its own look gets the neutral mark.
+
+| Page | Rule |
+|---|---|
+| Services | What needs the user first, then connected, then ready on the own server, last what is missing there. Every row says how one signs in, or what is still open, such as "Continues on a computer". One tap leads on |
+| Confirm | What happens, why Melrakki trusts this connection, who can read along, the risk for the account. One button. A high risk stands directly below the heading and is visible without scrolling, also on a small phone with large text. The evidence is always that of the connection chosen. Its address is behind the information symbol if it is the usual one on the own server; otherwise, for example when it was typed, it is on the page |
+| Which connection | Only if there are several, or on request. They are told apart by account, chats and people ("never used"), with the address small below; none is chosen in advance |
+| Another server, an ordinary account | A page of its own that says who gets access. The keyboard is on "Better not" |
+| Address | The last resort, never offered first |
+| Sign-in | One question per page, the easiest way first, one other way one tap away. The number, name or code stays when it was refused, and the reason stands below the field; what is empty is called empty, not wrong. A complete code is sent by itself. Asking for a new code clears the field and the reason |
+| Phone number | Written the way people write it. The country comes from the region of the device and can be changed; the number appears as it will be sent |
+| Signing in again | Names the account and has one button. "Another number" says that it replaces this account |
+| A question Melrakki does not know | Marked as one of the server, with the sentence that Melrakki never asks for its own keys there |
+| Code to scan | On a light ground in both modes, with its quiet zone. It renews in place; the ring shows when. Beside it three steps with the names the service itself uses |
+| Page of the service | In a frame that always shows the real domain, with the sentence that Melrakki does not read the password |
+| Servers | Where a service has them: nothing is chosen in advance |
+| Service | Its accounts, which one starts new chats, the connection in use, "Sign out" |
+
+**A code on a phone.** A phone cannot scan itself. The code appears on another device with Melrakki; else three pictures explain how any second screen helps for a moment, and the code comes only when that device is ready, with the seconds left; else a reminder for the computer. Where a way without a code exists, it comes first, and it stays one tap away on these pages. A reminder shows in the list of services and can be taken back there.
+
+**The picture** shows lanes and nothing else: those that are there run through it, the service stands beside them.
+
+| State | Its lane |
+|---|---|
+| Before | Dotted and grey |
+| Waiting | Dotted in the service's colour, the dots run towards the others |
+| Not connected | Ends in an open ring |
+| Before signing out | Still joined; it comes apart only after "Sign out" |
+| Connected | Grows out of the service, bends round and joins as the outermost column (`grow`). It runs on through the list below, and each chat appears as the lane passes it |
+
+Reduced motion shows the final state; the dots stand still.
+
+**Never a success by mistake.** Only a proven connection shows the joined lane. Expired, refused, interrupted, silent and not understood each have a page that says what happened, that nothing was connected, and what to do next. A button says what it does: "Show a new code" shows one. For known reasons Melrakki uses its own sentence. If the service wants a pause, the page says until when and offers a reminder instead of another try. The bot's own words appear only where Melrakki has no sentence for them, as plain text and introduced with "Your server says", never as the words of the service.
+
+**When it takes long,** the page says so after some seconds. While the account is being connected it offers to go on in the background, and Melrakki reports back.
+
+**Leaving.** Back goes one page back, Esc does the same. Closing a running sign-in ends it, says so, and offers to start again. Going back out of one says it too. A click beside the dialog closes it only while no sign-in is running. On a phone the sheet has a handle and is pulled down by its top, which counts like the cross.
+
+**On a low phone** (up to 700 px) only the main button stays at the lower edge. The others follow the text, so that they never cover the reason for a decision. Where the main button ends or deletes something, its harmless neighbour stays beside it.
+
+**Signed out by the service.** Said in the chat above the message field, with "Sign in again"; the text already typed stays. The row in the chat list says it too.
+
+**Technical** is behind the information symbol: program, bot, and what is said to the bridge. Whatever was entered shows there as "deleted". Here it also says what remains on the server and who else can read this chat.
 
 ## Lanes
 

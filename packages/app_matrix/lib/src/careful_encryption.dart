@@ -2,6 +2,8 @@
 import 'package:matrix/encryption.dart';
 import 'package:matrix/matrix.dart';
 
+import 'matrix_client.dart';
+
 /// The SDK's encryption, which does not believe every kind of event.
 ///
 /// Servers check who may delete a message or change a chat, but they cannot
@@ -9,7 +11,25 @@ import 'package:matrix/matrix.dart';
 /// other event, so every member could delete the messages of others here. All
 /// its ways to decrypt an event end in the method overridden below.
 final class CarefulEncryption extends Encryption {
-  CarefulEncryption({required super.client});
+  CarefulEncryption({required MatrixClient super.client}) : _client = client;
+
+  final MatrixClient _client;
+
+  /// The last step before a message is encrypted: its files are sent first.
+  @override
+  Future<Map<String, dynamic>> encryptGroupMessagePayload(
+    RoomId roomId,
+    Map<String, dynamic> payload, {
+    String type = EventTypes.Message,
+  }) async {
+    final room = _client.getRoomById(roomId);
+    // The SDK would give it back as it is. Without its files it is refused.
+    if (room != null && room.encrypted) {
+      _client.requireSendable(room);
+      payload = await _client.files.complete(room, payload, isEncrypted: true);
+    }
+    return super.encryptGroupMessagePayload(roomId, payload, type: type);
+  }
 
   @override
   Event decryptRoomEventSync(Event event) {

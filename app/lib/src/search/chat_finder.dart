@@ -156,7 +156,7 @@ final class ChatFinder extends Notifier<FinderView?> {
     final query = view.query;
     return [
       for (final message in timeline.messages)
-        if (message.content case TextContent(:final text)
+        if (searchTextOf(message.content) case final text?
             when query.matches(text))
           message.id,
     ];

@@ -194,7 +194,7 @@ class MessageView extends StatelessWidget {
             mark: mark,
             onMark: edit == null ? null : () => actions.openDetails(message),
             found: [
-              if (isText)
+              if (!isGone && searchTextOf(message.content) != null)
                 for (final mark in found?.marksIn(text) ?? const <TextMark>[])
                   TextRange(start: mark.start, end: mark.end),
             ],

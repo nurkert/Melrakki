@@ -81,7 +81,7 @@ void main() {
           'session_id': 'invented',
           'sender_key': 'invented',
         }, sender: '@bob:example.test'),
-        event('m.room.message', {'msgtype': 'm.image', 'body': 'x.png'}),
+        event('m.room.message', {'msgtype': 'm.location', 'body': 'x'}),
         event('m.room.topic', {'topic': 'not a message'}, stateKey: ''),
       ],
     );
@@ -726,7 +726,7 @@ void main() {
       expect(
         storage.directory.listSync().map((f) => f.path.split('/').last),
         everyElement(
-          matches(r'^matrix(_trust|_work|_search)?\.db(-wal|-shm)?$'),
+          matches(r'^matrix(_trust|_work|_files|_search)?\.db(-wal|-shm)?$'),
         ),
       );
       expect(

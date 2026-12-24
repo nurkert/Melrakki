@@ -94,6 +94,7 @@ final class AppEnvironment {
     openDatabase: openDatabase,
     openSearchIndex: openSearchIndex,
     preparePicture: redrawnPicture,
+    loadLibrary: loadEncryptionLibrary,
   );
 }
 

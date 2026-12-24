@@ -10,13 +10,6 @@ import 'message_index.dart';
 import 'search_notes.dart';
 import 'untrusted.dart';
 
-/// What can be found of a message. A new kind of content does not compile
-/// without an answer here.
-String? searchTextOf(MessageContent content) => switch (content) {
-  TextContent(:final text) => text,
-  RedactedContent() || UndecryptableContent() || UnsupportedContent() => null,
-};
-
 /// Reads messages of any chat past the SDK, which would keep all of them in
 /// memory, and shows them by the same rules as an open chat.
 final class StoredMessages {

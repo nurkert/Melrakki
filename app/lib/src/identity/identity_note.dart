@@ -40,7 +40,7 @@ class IdentityNote extends ConsumerWidget {
       return Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
         child: AppNotice(
-          icon: AppIcon(warns ? AppIcons.warning : AppIcons.shield),
+          icon: AppIcon(warns ? AppIcons.warning : AppIcons.shieldOpen),
           tone: warns ? AppNoticeTone.warning : AppNoticeTone.info,
           text: text,
           actions: [

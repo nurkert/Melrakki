@@ -745,7 +745,12 @@ void main() {
 }
 
 /// Of the same form, but not [key].
-String bobKeyLike(String key) => key.replaceRange(key.length - 1, null, '1');
+String bobKeyLike(String key) => key.replaceRange(
+  key.length - 1,
+  null,
+  // One key in 58 ends with a 1 itself.
+  key.endsWith('1') ? '2' : '1',
+);
 
 Future<String> _masterSecret(MatrixAccount account, String key) async {
   final handle = account.sdkClient!.encryption!.ssss.open(

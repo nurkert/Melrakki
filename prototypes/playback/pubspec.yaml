@@ -1,0 +1,28 @@
+name: playback_prototype
+description: Plays sound and video from a callback with the system's own frameworks. Prototype 11.
+publish_to: none
+version: 0.0.1
+
+environment:
+  sdk: ^3.14.2
+  flutter: ">=3.50.2"
+
+dependencies:
+  ffi: 2.2.0
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: PlaybackPlugin
+        sharedDarwinSource: true
+      macos:
+        pluginClass: PlaybackPlugin
+        sharedDarwinSource: true
+      linux:
+        pluginClass: PlaybackPlugin
+      android:
+        package: prototype.playback
+        pluginClass: PlaybackPlugin

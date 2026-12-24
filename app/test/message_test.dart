@@ -536,6 +536,65 @@ void main() {
     });
   });
 
+  group('a file', () {
+    FakeTimeline talk({String sender = anna}) => FakeTimeline([
+      message(
+        '',
+        sender: sender,
+        content: AttachmentContent(
+          kind: AttachmentKind.picture,
+          name: 'sea.jpg',
+          caption: 'Look',
+        ),
+      ),
+      ..._talk(1),
+    ]);
+    const shown = 'sea.jpg\nLook';
+
+    testApp('is answered and gets a reaction', (tester) async {
+      final app = await open(tester, talk(sender: ben));
+      final id = timeline.state.messages.first.id;
+      await menu(app, shown);
+      await app.tap(find.text('👍').last);
+      expect(timeline.calls.last, 'react $id 👍');
+      expect(find.byType(AppReactions), findsOneWidget);
+      await menu(app, shown);
+      await app.tap(find.text('Reply'));
+      await tester.enterText(composer, 'nice');
+      await keys(app, LogicalKeyboardKey.enter);
+      expect(timeline.calls.last, 'send nice > $id');
+      expect(
+        tester.widget<AppBubble>(bubble('nice')).quote!.text,
+        contains('sea.jpg'),
+      );
+    });
+
+    testApp('has a caption that can be changed', (tester) async {
+      final app = await open(tester, talk());
+      final id = timeline.state.messages.first.id;
+      await keys(app, LogicalKeyboardKey.arrowUp);
+      expect(typed(tester), 'Look');
+      await tester.enterText(composer, 'Look there');
+      await keys(app, LogicalKeyboardKey.enter);
+      expect(timeline.calls.last, 'edit $id Look there');
+      expect(bubble('sea.jpg\nLook there'), findsOneWidget);
+    });
+
+    testApp('comes back with a word when it may not be deleted', (
+      tester,
+    ) async {
+      final app = await open(tester, talk());
+      timeline.answer = FakeAnswer.refuses;
+      await menu(app, shown);
+      await app.tap(find.text('Delete'));
+      expect(bubble(shown), findsNothing);
+      await tester.pump(AppDurations.undo);
+      await app.settle();
+      expect(bubble(shown), findsOneWidget);
+      expect(find.text('Not deleted'), findsOneWidget);
+    });
+  });
+
   group('others', () {
     testApp('are writing, below the name', (tester) async {
       final app = await open(tester, FakeTimeline(_talk(3)), isDirect: false);

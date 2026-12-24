@@ -53,6 +53,9 @@ final class Storage {
     OpenSearchIndex? openSearchIndex,
     PreparePicture? preparePicture,
     DateTime Function() now = DateTime.now,
+    int fileBudget = 1000 * 1000 * 1000,
+    Duration filePatience = const Duration(seconds: 60),
+    Future<void> Function() load = loadLibrary,
   }) => MatrixAccount.open(
     openDatabase: open,
     openSearchIndex: openSearchIndex ?? openIndex,
@@ -60,6 +63,9 @@ final class Storage {
     preparePicture: preparePicture,
     allowLoopbackHttp: true,
     now: now,
+    fileBudget: fileBudget,
+    filePatience: filePatience,
+    loadLibrary: load,
   );
 
   /// Waits until the search of [account] knows every change of the messages.
@@ -108,17 +114,18 @@ final class Storage {
       'matrix_trust',
       'matrix_work',
       'matrix_search',
+      'matrix_files',
     ]) {
       await inspect(name, (db) async {
         final tables = await db.query('sqlite_master', where: "type = 'table'");
         for (final table in tables) {
           final rows = await db.query(table['name']! as String);
           for (final row in rows) {
-            text.writeln(
-              '${table['name']} ${[for (final value in row.values)
-                // The words, as the search keeps them.
-                value is Uint8List ? latin1.decode(value) : value].join(' ')}',
-            );
+            final values = [
+              for (final value in row.values)
+                value is Uint8List ? latin1.decode(value) : value,
+            ];
+            text.writeln('${table['name']} ${values.join(' ')}');
           }
         }
       });
