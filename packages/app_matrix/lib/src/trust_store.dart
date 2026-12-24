@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:app_core/app_core.dart';
+import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
+
+import 'schema_steps.dart';
 
 /// A session that the server ended, until its messages are deleted.
 typedef EndedSession = ({AccountIdentity identity, DateTime since});
@@ -40,7 +43,9 @@ final class TrustStore {
     this._ended,
   );
 
-  static const _version = 2;
+  /// New ones go to the end. Their numbers are given at the merge.
+  @visibleForTesting
+  static const steps = <SchemaStep>[_createFirst, _addOwnIdentity];
 
   final Database _db;
   final Map<String, String> _identities;
@@ -51,20 +56,7 @@ final class TrustStore {
   EndedSession? _ended;
 
   static Future<TrustStore> open(Database db) async {
-    final version =
-        (await db.rawQuery('PRAGMA user_version')).single.values.single! as int;
-    if (version > _version) {
-      throw const AccountException(AccountFailure.startFailed);
-    }
-    if (version < _version) {
-      await db.transaction((t) async {
-        if (version < 1) await _createFirst(t);
-        await t.execute(
-          'CREATE TABLE own_identity (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
-        );
-        await t.execute('PRAGMA user_version = $_version');
-      });
-    }
+    await takeSteps(db, steps);
     final ended = (await db.query('ended_session')).firstOrNull;
     return TrustStore._(
       db,
@@ -121,6 +113,10 @@ final class TrustStore {
       'since INTEGER NOT NULL)',
     );
   }
+
+  static Future<void> _addOwnIdentity(Transaction t) => t.execute(
+    'CREATE TABLE own_identity (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
+  );
 
   EndedSession? get ended => _ended;
 

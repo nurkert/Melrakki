@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'package:sqflite_common/sqlite_api.dart';
+
+/// The databases as each version of the app left them, in plain SQL and with a
+/// few rows. The place in the list is the version. Nothing here is made by the
+/// steps, so a merged step that was changed is noticed. Whoever adds a step
+/// adds what it leaves; what stands here already is never changed.
+const formerWork = <List<String>>[
+  [],
+  [
+    'CREATE TABLE drafts ('
+        'id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), '
+        'account_id TEXT NOT NULL, chat_id TEXT NOT NULL, '
+        'version INTEGER NOT NULL, changed_at INTEGER NOT NULL, '
+        'device_id TEXT NOT NULL, is_deleted INTEGER NOT NULL, '
+        'text TEXT NOT NULL, reply_to TEXT, edit_of TEXT, '
+        'UNIQUE (account_id, chat_id))',
+    'CREATE TABLE actions (position INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'id TEXT NOT NULL UNIQUE, chat_id TEXT NOT NULL, '
+        'kind TEXT NOT NULL, target TEXT NOT NULL, value TEXT, '
+        'has_failed INTEGER NOT NULL)',
+    'CREATE TABLE asked_chats (chat_id TEXT PRIMARY KEY, name TEXT)',
+    'CREATE TABLE ended_chats (chat_id TEXT PRIMARY KEY, '
+        'kind TEXT NOT NULL, name TEXT, by_id TEXT NOT NULL, '
+        'by_name TEXT NOT NULL, reason TEXT, time INTEGER NOT NULL)',
+    'INSERT INTO drafts (account_id, chat_id, version, changed_at, device_id, '
+        'is_deleted, text, reply_to, edit_of) VALUES '
+        "('@anna:example.test', '!a:example.test', 3, 1000, 'PHONE', 0, "
+        "'Half a sentence', 'answered', NULL), "
+        "('@anna:example.test', '!b:example.test', 1, 1001, 'PHONE', 0, "
+        "'A better one', NULL, 'edited'), "
+        "('@anna:example.test', '!c:example.test', 2, 1002, 'PHONE', 1, "
+        "'', NULL, NULL)",
+    'INSERT INTO actions (id, chat_id, kind, target, value, has_failed) VALUES '
+        "('first', '!a:example.test', 'delete', 'event', 'by mistake', 1), "
+        "('second', '!b:example.test', 'read', 'last', 'public', 0)",
+    "INSERT INTO asked_chats VALUES ('!d:example.test', 'Choir')",
+    "INSERT INTO ended_chats VALUES ('!e:example.test', 'removed', 'Garden', "
+        "'@bob:example.test', 'Bob', 'closed', 1003)",
+  ],
+];
+
+const _firstTrust = [
+  'CREATE TABLE identities (user_id TEXT PRIMARY KEY, master_key TEXT NOT NULL)',
+  'CREATE TABLE full_devices (device_id TEXT, ed25519_key TEXT, '
+      'PRIMARY KEY (device_id, ed25519_key))',
+  'CREATE TABLE encrypted_rooms (room_id TEXT PRIMARY KEY)',
+  'CREATE TABLE confirmed_senders (room_id TEXT, session_id TEXT, '
+      'user_id TEXT, PRIMARY KEY (room_id, session_id, user_id))',
+  'CREATE TABLE ended_session (user_id TEXT NOT NULL, server TEXT NOT NULL, '
+      'since INTEGER NOT NULL)',
+  "INSERT INTO identities VALUES ('@bob:example.test', 'key of bob')",
+  "INSERT INTO full_devices VALUES ('PHONE', 'key of the phone')",
+  "INSERT INTO encrypted_rooms VALUES ('!a:example.test')",
+  "INSERT INTO confirmed_senders VALUES ('!a:example.test', 'session', "
+      "'@bob:example.test')",
+  "INSERT INTO ended_session VALUES ('@anna:example.test', "
+      "'https://example.test', 1000)",
+];
+
+const formerTrust = <List<String>>[
+  [],
+  _firstTrust,
+  [
+    ..._firstTrust,
+    'CREATE TABLE own_identity (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
+    "INSERT INTO own_identity VALUES ('proven', 'own key')",
+  ],
+];
+
+Future<void> writeFormer(
+  Database db,
+  List<List<String>> databases,
+  int version,
+) async {
+  for (final statement in databases[version]) {
+    await db.execute(statement);
+  }
+  await db.execute('PRAGMA user_version = $version');
+}
+
+Future<int> versionOf(Database db) async =>
+    (await db.rawQuery('PRAGMA user_version')).single.values.single! as int;
+
+/// The statements that made the tables and indexes, by name.
+Future<Map<String, String?>> schemaOf(Database db) async => {
+  for (final row in await db.query('sqlite_master'))
+    row['name']! as String: row['sql'] as String?,
+};
+
+/// All rows by table.
+Future<Map<String, List<Map<String, Object?>>>> rowsOf(Database db) async => {
+  for (final table in await db.query(
+    'sqlite_master',
+    where: "type = 'table' AND name NOT LIKE 'sqlite_%'",
+    orderBy: 'name',
+  ))
+    table['name']! as String: [
+      for (final row in await db.query(table['name']! as String)) {...row},
+    ],
+};
