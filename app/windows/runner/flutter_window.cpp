@@ -29,6 +29,8 @@ bool FlutterWindow::OnCreate() {
   frame_ = std::make_unique<WindowFrame>(
       GetHandle(), flutter_controller_->view()->GetNativeWindow(),
       flutter_controller_->engine()->messenger());
+  notices_ = std::make_unique<SystemNotices>(
+      GetHandle(), flutter_controller_->engine()->messenger());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -43,6 +45,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  notices_ = nullptr;
   frame_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -58,6 +61,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (frame_) {
     if (std::optional<LRESULT> result =
             frame_->HandleMessage(message, wparam, lparam)) {
+      return *result;
+    }
+  }
+
+  if (notices_) {
+    if (std::optional<LRESULT> result = notices_->HandleMessage(message)) {
       return *result;
     }
   }

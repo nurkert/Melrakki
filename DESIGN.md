@@ -90,6 +90,14 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - **Honest about its limits:** only what this device has can be found, and the search says so where somebody would otherwise think that there is nothing. That holds for the list and for a chat, also while older messages are still being prepared or new ones could not be taken in. Older messages come from the server only after a press, ten pages at a time, and that can be stopped.
 - **Palette:** near the top, on a phone a sheet with the field at its top. It holds only what can be done now. Without a text the last chats come first, then the last commands, then all others. The keyboard stays in the field, and pointing at a row marks it. The quiet word at the end of a row takes at most 40 % of it; a sheet leaves groups out and shows a found member below the name of the chat. A screen reader hears what Enter would take. A command runs once the palette is closed and means what had the keyboard before, or says that it is not possible any more.
 
+## Notices of the system
+
+- Whoever could get messages is asked once, in a notice above the chats, before the system asks: what is shown at first, and that the system asks next. It waits until there is a chat and the identity is done. "Later" is final there; the settings still offer it.
+- The settings have one line with what is chosen, and a crossed-out bell if the system blocks it. Behind it are three choices in this order: off, without content, with name and text. The last one says that others can read along, and shows a warning about the history of the system while it is chosen.
+- A refusal is a warning with the way to the settings of the system. Nothing asks again by itself.
+- A notice says "New message" or how many, never what the app is called: the system does that. With content its title is the chat and its text the message on one line, with the sender only in a group.
+- A click leads to the chat, to the invitations, or to the list if it stood for many chats. It takes nobody away from an open dialog.
+
 ## Identity
 
 - What the user has to do for it stands on a page of its own before the chats, one question at a time. "Later" is always there, with what does not work until then. Afterwards one notice above the chats leads back.

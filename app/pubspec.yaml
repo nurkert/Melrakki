@@ -18,6 +18,9 @@ dependencies:
   app_streams: any
   app_ui: any
   app_vault: any
+  # Shows notices on Linux. From Canonical, MPL-2.0. The vault uses it already to
+  # hear when the screen locks.
+  dbus: 0.8.1
   flutter:
     sdk: flutter
   flutter_localizations:

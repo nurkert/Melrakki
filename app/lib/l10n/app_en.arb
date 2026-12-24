@@ -538,6 +538,34 @@
   "leaveChooseAdmin": "Choose somebody",
   "endedRefused": "You were not let in",
   "@@locale": "en",
+  "@noticeMessages": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@noticeInvitations": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@noticeChats": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@noticeCounted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "@arrived": {
     "placeholders": {
       "count": {
@@ -894,6 +922,28 @@
   "identityShownUndecided": "The set-up was interrupted. Keep the key you wrote down last. Whether it counts shows once the server answers.",
   "identityShownWorks": "The set-up was interrupted, but the key you wrote down last counts. Enter it to go on.",
   "identityShownWorthless": "The key you wrote down last does not count. Cross it out. Next time you get a new one.",
+  "noticeMessages": "{count, plural, =1{New message} other{{count} new messages}}",
+  "noticeInvitations": "{count, plural, =1{New invitation} other{{count} new invitations}}",
+  "noticeKind": "Messages",
+  "noticeChats": "In {count} chats",
+  "noticeCounted": "{name} ({count})",
+  "noticesThisDevice": "On this device",
+  "noticesOff": "Off",
+  "noticesNeutral": "Without content",
+  "noticesNeutralText": "Only that there is something new. No name, no text.",
+  "noticesFull": "With name and text",
+  "noticesFullText": "Everybody who sees your screen can read along.",
+  "noticesFullWarning": "Your system may keep these notifications in its own history. {appName} cannot encrypt or delete that.",
+  "noticesWhen": "{appName} notifies you while it is open and unlocked. Locking removes the notifications.",
+  "noticesWhenPhone": "{appName} notifies you while it is open, except about the chat you are looking at. Once you leave the app, it cannot do that yet.",
+  "noticesAskTitle": "Get notified about new messages?",
+  "noticesAskText": "{appName} can notify you, without name and text at first. Your system asks you next.",
+  "noticesOpenText": "Your system does not allow notifications yet. It asks you next.",
+  "noticesAllow": "Allow",
+  "noticesRefusedTitle": "Your system blocks them",
+  "noticesRefusedText": "You can allow notifications in the settings of your system. {appName} cannot ask again.",
+  "noticesOpenSettings": "Open settings",
+  "noticesMissing": "This system has no service that shows notifications.",
   "paletteField": "Chat or command",
   "paletteNothing": "No chat or command matches.",
   "palettePlace": "{label}, {place} of {count}",

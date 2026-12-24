@@ -14,6 +14,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../brand.g.dart';
+import '../notices/system_notices.dart';
 import 'data_directory.dart';
 import 'system_links.dart';
 
@@ -28,6 +29,7 @@ final class AppEnvironment {
     this.pickPicture = _pickPicture,
     this.openPlayer = AppPlayer.new,
     this.links,
+    this.notices,
     this.uptime = timeSinceBoot,
     this.policy = LockPolicy.personal,
     this.computerLocks,
@@ -50,6 +52,7 @@ final class AppEnvironment {
 
   /// Null listens to the system.
   final SystemLinks? links;
+  final SystemNotices? notices;
   final Duration Function() uptime;
   final LockPolicy policy;
 

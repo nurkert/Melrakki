@@ -247,6 +247,15 @@ static void paint(WindowFrame* self, FlValue* values) {
   gtk_css_provider_load_from_data(self->css, css, -1, nullptr);
 }
 
+// Brings the window to the front after a click on a notice. The desktop allows
+// it only with the token that came with the click.
+static void present(WindowFrame* self, FlValue* token) {
+  if (token != nullptr && fl_value_get_type(token) == FL_VALUE_TYPE_STRING) {
+    gtk_window_set_startup_id(self->window, fl_value_get_string(token));
+  }
+  gtk_window_present(self->window);
+}
+
 static void method_call_cb(FlMethodChannel* channel,
                            FlMethodCall* call,
                            gpointer user_data) {
@@ -274,6 +283,8 @@ static void method_call_cb(FlMethodChannel* channel,
     } else {
       gtk_window_fullscreen(self->window);
     }
+  } else if (g_str_equal(method, "present")) {
+    present(self, arguments);
   } else if (g_str_equal(method, "close")) {
     gtk_window_close(self->window);
   } else {

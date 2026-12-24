@@ -11,6 +11,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
 import '../chats/session_providers.dart';
 import '../identity/identity_note.dart';
+import '../notices/notices_dialog.dart';
 import '../people/requests.dart';
 import '../search/search_controller.dart';
 import '../search/search_results.dart';
@@ -217,6 +218,7 @@ class _ChatListState extends ConsumerState<ChatList> {
               ),
             const _ConnectionNote(),
             if (!isSearching) const IdentityNote(),
+            if (!isSearching) const NoticesNote(),
             Expanded(
               child: Stack(
                 fit: StackFit.expand,

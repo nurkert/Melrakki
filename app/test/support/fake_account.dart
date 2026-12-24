@@ -58,6 +58,7 @@ final class FakeAccount with FakeCalls implements ChatAccount {
   final _states = StreamController<AccountState>.broadcast();
   final _updates = StreamController<List<Chat>>.broadcast();
   final _ignoredUpdates = StreamController<Set<String>>.broadcast();
+  final _news = StreamController<AccountNews>.broadcast();
   final timelines = <String, FakeTimeline>{};
   final settings = <String, FakeSettings>{};
   final _drafts = <String, Draft>{};
@@ -108,6 +109,35 @@ final class FakeAccount with FakeCalls implements ChatAccount {
 
   @override
   Stream<List<Chat>> get chatUpdates => _updates.stream;
+
+  @override
+  Stream<AccountNews> get news => _news.stream;
+
+  /// What the server says about a chat of the list: which messages nobody has
+  /// read, newest first. The first of them has just come.
+  void tell(String chatId, List<Message> unread) {
+    changeChat(
+      chatId,
+      unread: unread.length,
+      mentions: unread.where((m) => m.mentionsMe).length,
+    );
+    _news.add(
+      AccountNews(
+        Arrival.live,
+        chats: [
+          ChatNews(
+            _chat(chatId),
+            unread: unread,
+            arrived: {?unread.firstOrNull?.id},
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Somebody wants the user in chats that [directory] has already.
+  void tellInvitations(Set<String> chatIds) =>
+      _news.add(AccountNews(Arrival.live, invitations: chatIds));
 
   bool get _isSignedIn =>
       _state != AccountState.signedOut && _state != AccountState.ended;
