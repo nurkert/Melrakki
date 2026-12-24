@@ -20,6 +20,9 @@ enum ChatNote {
   declined,
   ignored,
   notDeleted,
+
+  /// A command that was chosen cannot run any more.
+  notPossible,
   failed,
 }
 

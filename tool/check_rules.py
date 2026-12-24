@@ -120,8 +120,9 @@ def check_tokens():
     light = {**light, **site["light"]}
     dark = {**dark, **site["dark"]}
     for mode, values in (("light", light), ("dark", {**light, **dark})):
-        for text in ("ink", "mut", "warn"):
-            for ground in ("bg", "base", "card", "pane", "them", "ground", "paper", "sky", "slope"):
+        grounds = ("bg", "base", "card", "pane", "them", "ground", "paper", "sky", "slope")
+        for text, grounds in (("ink", grounds), ("mut", grounds), ("warn", grounds), ("markt", ("mark",))):
+            for ground in grounds:
                 a, b = values[text], values[ground]
                 if not (a.startswith("#") and b.startswith("#")):
                     continue

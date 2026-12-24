@@ -23,11 +23,18 @@ final class ChatOverviews {
   final ActionQueue _queue;
   final _overviews = <String, ({Message? last, _Counts? counts})>{};
 
+  /// What the server counted when a chat was looked at. A sync changes its
+  /// numbers a moment before its messages are looked at, and the list must not
+  /// show them meanwhile: they count edits too.
+  final _server = <String, _Counts>{};
+
   Future<void> refresh(Iterable<Room> rooms) async {
     for (final room in rooms) {
+      final server = _serverNow(room);
       final last = room.lastEvent;
       if (last == null || !_needsLook(room, last)) {
         _overviews.remove(room.id);
+        _server[room.id] = server;
         continue;
       }
       await room.postLoad(); // who may name everybody
@@ -41,8 +48,12 @@ final class ChatOverviews {
         last: index.messages.firstOrNull,
         counts: index.countUnread(),
       );
+      _server[room.id] = server;
     }
   }
+
+  static _Counts _serverNow(Room room) =>
+      (messages: room.notificationCount, mentions: room.highlightCount);
 
   bool _needsLook(Room room, Event last) =>
       needsOthers(last) ||
@@ -62,17 +73,18 @@ final class ChatOverviews {
 
   int unread(Room room) {
     final counted = _overviews[room.id]?.counts?.messages;
-    final server = room.notificationCount;
+    final server = (_server[room.id] ?? _serverNow(room)).messages;
     return counted == null || counted > server ? server : counted;
   }
 
   int mentions(Room room) {
     final counted = _overviews[room.id]?.counts;
-    if (counted == null) return room.highlightCount;
+    final server = (_server[room.id] ?? _serverNow(room)).mentions;
+    if (counted == null) return server;
     // In a chat that is not encrypted the server knows better: it also has the
     // words the user wants to be told about.
     return _client.isEncrypted(room)
         ? counted.mentions
-        : room.highlightCount.clamp(0, counted.messages);
+        : server.clamp(0, counted.messages);
   }
 }

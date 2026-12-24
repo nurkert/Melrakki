@@ -590,7 +590,8 @@ Every command is registered once in the action layer (see 5d) with a name, a gro
 - Ctrl/Cmd+K finds chats and commands.
 - Every binding can be changed or removed. A binding already in use is swapped, and the app says so. One button restores the defaults.
 - Configurable bindings need Ctrl/Cmd, Alt, a function key or Page Up/Down, so they never collide with typing. A few context keys are fixed and not configurable, such as arrow up in an empty composer, Esc, and Enter on a focused message.
-- Defaults differ per platform where the system reserves a combination. Bindings store the logical key, so other keyboard layouts work.
+- What was changed is kept in the vault, one row for each command and family of systems, ready for the later sync. While the app is locked the defaults hold.
+- Defaults differ per platform where the system reserves a combination. Bindings store the logical key, so other keyboard layouts work; on a layout without Latin letters the place of the key counts.
 - A test fails when a command has no name in every language or two defaults collide.
 
 ## 5c. Everyday comfort
@@ -623,7 +624,7 @@ A chat overlay available everywhere: ask questions, search across chats and mail
 What has to be right from the start:
 
 - **One action layer:** searching, opening, drafting and sending are typed commands in `app_core`. Interface, keyboard and later the companion use the same commands.
-- **A local search index** in the encrypted vault, across all services, with stable references to every message, so each answer can show its sources.
+- **A local search index** in the encrypted vault, across all services, with stable references to every message, so each answer can show its sources. Built for Matrix: one encrypted file beside the messages of the account (a vault holds one Matrix account for now; with more, the names of all its files need the account), with SQLite's full-text search (FTS5), which SQLCipher contains. It keeps the folded words and the references, never the message itself, can be deleted and built again at any time, and is always behind the messages: a trigger in their database notes each change, and every hit is checked against the message before it is shown. Upper case, accents and German spellings such as `ue` for `ü` do not matter, words are found from their beginning and long ones also from inside, and Chinese and Japanese text and emojis are found character by character. With 100,000 invented messages on a Mac a search takes 4 ms, 13 ms in the slowest hundredth, and at most 152 ms while the index is built, which takes one minute; the file has 139 MB (`packages/app_matrix/benchmark/search_test.dart`). Phones are not measured yet. The list finds chats and messages with one field; a search in one chat goes from hit to hit and says how far back this device could look ("Finding" in `DESIGN.md`). Attachments are found by their name and caption.
 - **Permissions per command:** reading only in approved chats and accounts. The companion writes drafts at most; only the user sends.
 - **Foreign content is not an instruction:** unlike the classifier, the companion has tools. No message text may trigger a command, and links or images in its answers are not loaded automatically.
 - **Same provider layer** as the classifier: local first, cloud only with consent.

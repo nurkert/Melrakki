@@ -13,12 +13,13 @@ Future<void> press(
   List<LogicalKeyboardKey> held,
   LogicalKeyboardKey key, {
   String? character,
+  PhysicalKeyboardKey? place,
 }) async {
   for (final k in held) {
     await tester.sendKeyDownEvent(k);
   }
-  await tester.sendKeyDownEvent(key, character: character);
-  await tester.sendKeyUpEvent(key);
+  await tester.sendKeyDownEvent(key, character: character, physicalKey: place);
+  await tester.sendKeyUpEvent(key, physicalKey: place);
   for (final k in held.reversed) {
     await tester.sendKeyUpEvent(k);
   }
@@ -93,6 +94,68 @@ void main() {
     ], LogicalKeyboardKey.keyK);
     expect(ran, isEmpty);
   });
+
+  for (final (language, letter) in [('Russian', 0x043B), ('Greek', 0x03BA)]) {
+    testWidgets('a $language keyboard means the place of the key', (
+      tester,
+    ) async {
+      final event = KeyDownEvent(
+        logicalKey: LogicalKeyboardKey(letter),
+        physicalKey: PhysicalKeyboardKey.keyK,
+        character: String.fromCharCode(letter),
+        timeStamp: Duration.zero,
+      );
+      // Typed alone it stays what it is.
+      expect(
+        '${readKeyCombo(event)}',
+        String.fromCharCode(letter).toUpperCase(),
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      expect('${readKeyCombo(event)}', 'primary+K');
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    }, variant: _linux);
+  }
+
+  testWidgets('German letters stay themselves', (tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    expect(
+      '${readKeyCombo(const KeyDownEvent(logicalKey: LogicalKeyboardKey(0xE4), physicalKey: PhysicalKeyboardKey.quote, timeStamp: Duration.zero))}',
+      'primary+Ä',
+    );
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  }, variant: _linux);
+
+  testWidgets('a French keyboard runs what is printed on the key', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    // A stands where others have Q.
+    await press(
+      tester,
+      [LogicalKeyboardKey.altLeft],
+      LogicalKeyboardKey.keyA,
+      place: PhysicalKeyboardKey.keyQ,
+    );
+    expect(ran, [AppAction.reply]);
+  }, variant: _linux);
+
+  for (final (key, character) in [
+    (LogicalKeyboardKey.keyQ, '@'),
+    (LogicalKeyboardKey.keyE, '€'),
+  ]) {
+    testWidgets('$character with AltGr is typed', (tester) async {
+      final typed = Keymap.fromJson({'reply': 'primary+alt+${key.keyLabel}'});
+      await tester.pumpWidget(app(keymap: typed));
+      const altGr = [
+        LogicalKeyboardKey.controlLeft,
+        LogicalKeyboardKey.altRight,
+      ];
+      await press(tester, altGr, key, character: character);
+      expect(ran, isEmpty);
+      await press(tester, altGr, key, character: '');
+      expect(ran, [AppAction.reply]);
+    }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
+  }
 
   testWidgets('holding the keys runs the action once', (tester) async {
     await tester.pumpWidget(app());

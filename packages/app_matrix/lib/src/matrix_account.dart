@@ -21,6 +21,7 @@ import 'matrix_settings.dart';
 import 'matrix_store.dart';
 import 'matrix_timeline.dart';
 import 'message_index.dart';
+import 'message_search.dart';
 import 'notices.dart';
 import 'own_identity.dart';
 import 'quiet.dart';
@@ -48,7 +49,8 @@ final class MatrixAccount implements ChatAccount {
     this._preparePicture,
     this._crypto,
     this._filePatience,
-  );
+    OpenSearchIndex? openSearchIndex,
+  ) : search = MatrixSearch(_messages, openSearchIndex);
 
   static const _keepEndedData = Duration(days: 7);
 
@@ -72,6 +74,9 @@ final class MatrixAccount implements ChatAccount {
     _publishChats,
   );
   final _noticeRules = NoticeRules();
+
+  @override
+  final MatrixSearch search;
 
   late final _own = MatrixIdentity(_trust, accepts: _http.accepts);
 
@@ -107,9 +112,11 @@ final class MatrixAccount implements ChatAccount {
   ///
   /// The encryption library has to be loaded before. [loadLibrary] does the same
   /// in the helper isolates that encrypt and open files. Without [preparePicture],
-  /// which the app takes from `pictures.dart`, no picture can be set.
+  /// which the app takes from `pictures.dart`, no picture can be set. Without
+  /// [openSearchIndex], or if it fails, nothing can be found.
   static Future<MatrixAccount> open({
     required OpenDatabase openDatabase,
+    OpenSearchIndex? openSearchIndex,
     http.Client? httpClient,
     PreparePicture? preparePicture,
     required LoadLibrary loadLibrary,
@@ -146,6 +153,7 @@ final class MatrixAccount implements ChatAccount {
         preparePicture,
         FileCrypto(loadLibrary),
         filePatience,
+        openSearchIndex,
       );
       await account._inTurn(account._resume);
       return account;
@@ -170,13 +178,16 @@ final class MatrixAccount implements ChatAccount {
     final ended = _trust.ended;
     if (ended != null) {
       // Again, in case the program was stopped in between.
+      await search.clear();
       await MatrixStore.wipe(_messages, keepMessages: true);
       await _showEnded(ended);
       return;
     }
     final client = await _newClient();
     await client.init(waitForFirstSync: false);
-    if (client.isLogged()) await _started(client);
+    if (client.isLogged()) return _started(client);
+    // In case it could not be deleted when the user signed out.
+    unawaited(search.clear());
   }
 
   Future<MatrixClient> _newClient() async {
@@ -247,6 +258,7 @@ final class MatrixAccount implements ChatAccount {
     _setState(AccountState.connecting);
     _publishChats();
     _look([...client.rooms]);
+    search.attach(client, queue);
     await client.resumeSending();
     queue.start();
   }
@@ -573,6 +585,7 @@ final class MatrixAccount implements ChatAccount {
     final session = (identity: _identity!, since: _now());
     await _trust.markEnded(session);
     await _stop();
+    await search.clear();
     await MatrixStore.wipe(_messages, keepMessages: true);
     await _showEnded(session);
   });
@@ -604,6 +617,7 @@ final class MatrixAccount implements ChatAccount {
       unawaited(subscription.cancel());
     }
     _subscriptions.clear();
+    await search.detach();
     await _own.detach();
     final client = _client;
     _client = null;
@@ -618,6 +632,7 @@ final class MatrixAccount implements ChatAccount {
   Future<void> _wipe() async {
     _deletion?.cancel();
     _identity = null;
+    await search.clear();
     await MatrixStore.wipe(_messages);
     await _trust.clear();
     await _work.clear();
@@ -810,6 +825,7 @@ final class MatrixAccount implements ChatAccount {
     _deletion?.cancel();
     await _stop();
     _http.close();
+    await search.close();
     await _work.finish().onError((_, _) {});
     await _messages.close();
     await _trustDatabase.close();

@@ -8,6 +8,7 @@ import 'package:sqflite_common/sqlite_api.dart';
 
 import 'file_transfers.dart';
 import 'message_index.dart';
+import 'search_notes.dart';
 import 'trust_store.dart';
 import 'untrusted.dart';
 
@@ -53,6 +54,9 @@ final class MatrixStore extends MatrixSdkDatabase {
     await store.open();
     return store;
   }
+
+  /// Called when messages or keys of this session were written.
+  set onWritten(void Function()? tell) => _access.onWritten = tell;
 
   /// Ends the access of one session once its running writes are done. Work of
   /// the SDK that is still waiting for the server fails from now on, so that it
@@ -258,6 +262,8 @@ final class MatrixStore extends MatrixSdkDatabase {
   static Future<void> wipe(Database db, {bool keepMessages = false}) async {
     final tables = await _tables(db);
     await db.transaction((t) async {
+      // First, or every message that goes would be noted for the search.
+      await SearchNotes.remove(t);
       for (final table in tables) {
         if (!keepMessages || !_messageTables.contains(table)) {
           await t.delete(table);
@@ -284,12 +290,16 @@ final class _Access implements Database {
 
   final Database _db;
   var isClosed = false;
+  void Function()? onWritten;
+
+  /// What the search has to look at.
+  static const _watched = {'box_events', 'box_inbound_group_session'};
 
   Database require() =>
       isClosed ? throw const AccountException(AccountFailure.wrongState) : _db;
 
   @override
-  Batch batch() => require().batch();
+  Batch batch() => _Batch(require().batch(), () => onWritten?.call());
 
   @override
   Future<int> insert(
@@ -297,19 +307,31 @@ final class _Access implements Database {
     Map<String, Object?> values, {
     String? nullColumnHack,
     ConflictAlgorithm? conflictAlgorithm,
-  }) async => require().insert(
-    table,
-    values,
-    nullColumnHack: nullColumnHack,
-    conflictAlgorithm: conflictAlgorithm,
-  );
+  }) async {
+    final result = await require().insert(
+      table,
+      values,
+      nullColumnHack: nullColumnHack,
+      conflictAlgorithm: conflictAlgorithm,
+    );
+    if (_watched.contains(table)) onWritten?.call();
+    return result;
+  }
 
   @override
   Future<int> delete(
     String table, {
     String? where,
     List<Object?>? whereArgs,
-  }) async => require().delete(table, where: where, whereArgs: whereArgs);
+  }) async {
+    final result = await require().delete(
+      table,
+      where: where,
+      whereArgs: whereArgs,
+    );
+    if (_watched.contains(table)) onWritten?.call();
+    return result;
+  }
 
   @override
   Future<List<Map<String, Object?>>> query(
@@ -337,6 +359,60 @@ final class _Access implements Database {
   );
 
   // The SDK uses nothing else. A new call after an update fails in the tests.
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Several writes of the SDK, which tells of them once they are done.
+final class _Batch implements Batch {
+  _Batch(this._batch, this._onWritten);
+
+  final Batch _batch;
+  final void Function() _onWritten;
+  var _isWatched = false;
+
+  @override
+  void execute(String sql, [List<Object?>? arguments]) =>
+      _batch.execute(sql, arguments);
+
+  @override
+  void insert(
+    String table,
+    Map<String, Object?> values, {
+    String? nullColumnHack,
+    ConflictAlgorithm? conflictAlgorithm,
+  }) {
+    _isWatched |= _Access._watched.contains(table);
+    _batch.insert(
+      table,
+      values,
+      nullColumnHack: nullColumnHack,
+      conflictAlgorithm: conflictAlgorithm,
+    );
+  }
+
+  @override
+  void delete(String table, {String? where, List<Object?>? whereArgs}) {
+    _isWatched |= _Access._watched.contains(table);
+    _batch.delete(table, where: where, whereArgs: whereArgs);
+  }
+
+  @override
+  Future<List<Object?>> commit({
+    bool? exclusive,
+    bool? noResult,
+    bool? continueOnError,
+  }) async {
+    final result = await _batch.commit(
+      exclusive: exclusive,
+      noResult: noResult,
+      continueOnError: continueOnError,
+    );
+    if (_isWatched) _onWritten();
+    return result;
+  }
+
+  // As above: the SDK uses nothing else.
   @override
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

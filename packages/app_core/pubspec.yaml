@@ -1,5 +1,5 @@
 name: app_core
-description: Shared models, errors, settings and the action registry. Depends on nothing else.
+description: Shared models, errors, settings and the action registry. Depends on no other package of this workspace.
 publish_to: none
 version: 0.1.0
 
@@ -7,6 +7,10 @@ environment:
   sdk: ^3.14.2
 
 resolution: workspace
+
+dependencies:
+  # Folds letters for the search.
+  unorm_dart: 0.3.4
 
 dev_dependencies:
   test: any

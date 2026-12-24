@@ -1074,6 +1074,7 @@ extension on Map<String, Object?> {
 }
 
 Future<String> _stored(Storage storage, MatrixAccount account) async {
+  await storage.isIndexed(account);
   await account.close();
   return storage.dump();
 }

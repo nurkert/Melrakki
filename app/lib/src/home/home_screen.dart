@@ -8,13 +8,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../chats/chat_actions.dart';
+import '../chats/new_chat_controller.dart';
 import '../chats/session_providers.dart';
+import '../commands/palette.dart';
+import '../commands/palette_entries.dart';
+import '../commands/recent_commands.dart';
+import '../commands/run_action.dart';
+import '../commands/shortcuts_dialog.dart';
 import '../identity/comparison_dialog.dart';
 import '../identity/identity_providers.dart';
 import '../identity/identity_screen.dart';
 import '../people/chat_dialog.dart';
 import '../people/contact_dialog.dart';
 import '../people/matrix_link_dialog.dart';
+import '../search/chat_finder.dart';
 import '../shared/action_button.dart';
 import '../shared/picture.dart';
 import '../sign_in/sign_in_screen.dart';
@@ -122,8 +129,36 @@ class _ChatsState extends ConsumerState<_Chats> {
     if (AppSplit.isNarrow(context)) open.open(null);
     // The list takes no focus before it is visible again.
     WidgetsBinding.instance
-      ..addPostFrameCallback((_) => _searchFocus.requestFocus())
+      ..addPostFrameCallback((_) => takeTextField(_searchFocus))
       ..scheduleFrame();
+  }
+
+  Future<void> _openPalette() async {
+    final registry = ActionScope.registryOf(context);
+    final focus = LastFocus();
+    final target = await showPalette(context);
+    if (target == null || !mounted) return;
+    switch (target) {
+      case ChatTarget(:final chatId):
+        ref.read(openChatProvider.notifier).open(chatId);
+        if (isTouchPlatform) return;
+        await focus.comesBack();
+        registry.run(AppAction.focusComposer);
+      case CommandTarget(:final action):
+        ref.read(recentUseProvider).addCommand(action);
+        final isDone = await focus.run(registry, action);
+        if (isDone || !mounted) return;
+        ref
+            .read(chatToastProvider.notifier)
+            .show(const ChatToast(ChatNote.notPossible));
+      case MessagesTarget(:final text):
+        ref.read(chatSearchProvider.notifier).search(text);
+        await focus.comesBack();
+        if (mounted) _search(ref.read(openChatProvider.notifier));
+      case PeopleTarget(:final text):
+        ref.read(newChatInputProvider).search = text;
+        await _open(const NewChatDialog());
+    }
   }
 
   @override
@@ -135,6 +170,7 @@ class _ChatsState extends ConsumerState<_Chats> {
     VoidCallback? unlessDialog(VoidCallback action) =>
         _isCovered ? null : action;
     void newChat() => unawaited(_open(const NewChatDialog()));
+    final isFinding = ref.watch(chatFinderProvider.select((f) => f != null));
     final target = _target();
     final actions = ref.read(chatToastProvider.notifier);
     VoidCallback? about(void Function(Chat chat) action) =>
@@ -144,6 +180,10 @@ class _ChatsState extends ConsumerState<_Chats> {
         AppAction.newConversation: unlessDialog(newChat),
         AppAction.openAccount: unlessDialog(
           () => unawaited(_open(const AccountDialog())),
+        ),
+        AppAction.openPalette: unlessDialog(() => unawaited(_openPalette())),
+        AppAction.openShortcuts: unlessDialog(
+          () => unawaited(_open(const ShortcutsDialog())),
         ),
         AppAction.openIgnored: unlessDialog(
           () => unawaited(_open(const IgnoredDialog())),
@@ -159,6 +199,9 @@ class _ChatsState extends ConsumerState<_Chats> {
       },
       child: AppSplit(
         onBack: () => open.open(null),
+        onBackInside: isFinding
+            ? ref.read(chatFinderProvider.notifier).close
+            : null,
         list: ChatList(searchFocus: _searchFocus),
         detail: openId == null
             ? null

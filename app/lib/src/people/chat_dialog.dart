@@ -15,6 +15,7 @@ import '../chats/timeline_controller.dart';
 import '../home/identity_dialog.dart';
 import '../identity/identity_providers.dart';
 import '../identity/person_dialog.dart';
+import '../search/chat_finder.dart';
 import '../shared/chat_texts.dart';
 import '../shared/failure_text.dart';
 import '../shared/people_texts.dart';
@@ -462,6 +463,18 @@ class _ChatDialogState extends ConsumerState<ChatDialog> {
                   : null,
             ),
             ?_identity(texts, state),
+            AppRow(
+              icon: AppIcons.search,
+              title: texts.actionSearchChat,
+              leads: false,
+              onPressed: () {
+                Navigator.pop(context);
+                if (ref.read(openChatProvider) != chat.id) {
+                  ref.read(openChatProvider.notifier).open(chat.id);
+                }
+                ref.read(chatFinderProvider.notifier).open(chat.id);
+              },
+            ),
             AppRow(
               icon: chat.notices == ChatNotices.none
                   ? AppIcons.bellOff

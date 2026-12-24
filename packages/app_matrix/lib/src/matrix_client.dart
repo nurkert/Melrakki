@@ -436,6 +436,29 @@ final class MatrixClient extends Client with IdentityGuard {
     return await encryption?.decryptRoomEvent(event) ?? event;
   }
 
+  /// [event] opened with a key that is here. Unlike the SDK's own function it
+  /// asks neither the backup nor other devices for a missing one, so it can be
+  /// used for any number of messages.
+  Future<Event> readHere(Event event) async {
+    final id = (event.originalSource ?? event).content['session_id'];
+    if (id is String) {
+      await encryption?.keyManager.loadInboundGroupSession(event.room.id, id);
+    }
+    return encryption?.decryptRoomEventSync(event) ?? event;
+  }
+
+  /// The SDK keeps only a few members in memory. The others come from the
+  /// database.
+  Future<void> loadMembers(Room room, Set<String> ids) async {
+    for (final id in ids) {
+      if (room.getState(EventTypes.RoomMember, id) != null) continue;
+      if (await store.getUser(UserId(id), room) case final user?) {
+        // ignore: invalid_use_of_internal_member, as the SDK's own paging
+        room.setState(user);
+      }
+    }
+  }
+
   /// Without keys under a name or for a use that is not their own. The SDK
   /// takes both from the key itself: a device of somebody else, or a false
   /// identity that calls itself one, would pass as signed.
