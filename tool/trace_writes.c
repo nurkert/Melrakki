@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // For tool/test_player.sh on a Mac: loaded into the test app, it reports each
 // file that the app or a library of the system opens for writing or writes to,
-// and each port. Looking at the open files from time to time is not enough:
+// each port, and each address that it connects to. Looking at the open files from time to time is not enough:
 // AVFoundation's temporary files live for a few milliseconds. Not seen are
 // files that another process writes.
 #include <arpa/inet.h>
@@ -112,11 +112,40 @@ static void *my_mmap(void *at, size_t size, int rights, int flags, int file, off
 }
 REPLACE(mmap)
 
-static int my_bind(int socket, const struct sockaddr *address, socklen_t size) {
-  int result = bind(socket, address, size);
-  if (address->sa_family == AF_INET || address->sa_family == AF_INET6) {
-    say("port", address->sa_family == AF_INET ? "IPv4" : "IPv6");
+static void say_address(const char *what, const struct sockaddr *address) {
+  char host[INET6_ADDRSTRLEN] = "?", all[INET6_ADDRSTRLEN + 8];
+  int port;
+  if (address && address->sa_family == AF_INET) {
+    const struct sockaddr_in *four = (const struct sockaddr_in *)address;
+    inet_ntop(AF_INET, &four->sin_addr, host, sizeof host);
+    port = ntohs(four->sin_port);
+  } else if (address && address->sa_family == AF_INET6) {
+    const struct sockaddr_in6 *six = (const struct sockaddr_in6 *)address;
+    inet_ntop(AF_INET6, &six->sin6_addr, host, sizeof host);
+    port = ntohs(six->sin6_port);
+  } else {
+    return;
   }
-  return result;
+  snprintf(all, sizeof all, "%s:%d", host, port);
+  say(what, all);
+}
+
+static int my_bind(int socket, const struct sockaddr *address, socklen_t size) {
+  say_address("port", address);
+  return bind(socket, address, size);
 }
 REPLACE(bind)
+
+static int my_connect(int socket, const struct sockaddr *address, socklen_t size) {
+  say_address("connection", address);
+  return connect(socket, address, size);
+}
+REPLACE(connect)
+
+static int my_connectx(int socket, const sa_endpoints_t *ends, sae_associd_t association,
+                       unsigned int flags, const struct iovec *pieces, unsigned int count,
+                       size_t *sent, sae_connid_t *id) {
+  if (ends) say_address("connection", ends->sae_dstaddr);
+  return connectx(socket, ends, association, flags, pieces, count, sent, id);
+}
+REPLACE(connectx)

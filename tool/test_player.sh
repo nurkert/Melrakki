@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Plays generated files with the real player of this system, without a sound,
-# while every file that is opened for writing and every port is written down:
+# while every file that is opened for writing, every port and every connection
+# is written down:
 #   sh tool/test_player.sh
 # Needs a screen. On Linux it needs strace, and without a screen xvfb-run:
 #   dbus-run-session -- xvfb-run -a sh tool/test_player.sh
@@ -34,7 +35,7 @@ if [ "$(uname -s)" = Darwin ]; then
 else
   (cd app && flutter build linux --debug --target integration_test/player_test.dart)
   # With -D the app is our child and gets the signal that ends it.
-  strace -D -f --seccomp-bpf -qq -s 200 -e trace=open,openat,openat2,creat,bind -o "$calls" \
+  strace -D -f --seccomp-bpf -qq -s 200 -e trace=open,openat,openat2,creat,bind,connect -o "$calls" \
     "$(echo app/build/linux/*/debug/bundle/app)" >"$log" 2>&1 &
 fi
 app=$!

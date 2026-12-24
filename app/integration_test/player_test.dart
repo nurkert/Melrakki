@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'support/files_with.dart';
+import 'support/leading_away.dart';
 import 'support/media.g.dart';
 
 const length = Duration(seconds: 3);
@@ -163,6 +164,103 @@ void main() {
     isRed(small.getUint32(4 * 60 * 79));
     turned.dispose();
     expect(await app.firstPicture(source('audio/mpeg')), isNull);
+  });
+
+  test('makes the picture small before it hands it over', () async {
+    final player = MediaPlayer.create(
+      source('video/mp4'),
+      isMuted: true,
+      longest: 80,
+      onPlay: (_) {},
+      onClosed: (_) {},
+    );
+    addTearDown(player.close);
+    await player.opened;
+    Map<Object?, Object?>? picture;
+    final watch = Stopwatch()..start();
+    while (picture == null && watch.elapsed < const Duration(seconds: 5)) {
+      picture = await player.picture();
+    }
+    expect((picture!['width'], picture['height']), (80, 60));
+  });
+
+  test('refuses a picture that would take gigabytes', () async {
+    // The one that says 160 pixels and holds 9600.
+    final lying = Uint8List.fromList(largeWebmFile);
+    var changed = 0;
+    for (var i = 0; i < 1000; i++) {
+      if ((lying[i] == 0xb0 || lying[i] == 0xba) &&
+          lying[i + 1] == 0x82 &&
+          lying[i + 2] == 0x25 &&
+          lying[i + 3] == 0x80) {
+        lying.setAll(i + 2, [0, 160]);
+        changed++;
+      }
+    }
+    expect(changed, 2);
+    final before = ProcessInfo.maxRss;
+    for (final (type, bytes) in [
+      ('video/mp4', largeMp4File),
+      ('video/webm', largeWebmFile),
+      ('video/webm', lying),
+    ]) {
+      final player = app.open(source(type, bytes), isMuted: true);
+      await player.opened;
+      await until(() => player.problem != null);
+      expect(player.problem, PlayerProblem.unsupported);
+      expect(player.hasPicture, isFalse);
+      await player.close();
+      expect(await app.firstPicture(source(type, bytes)), isNull);
+    }
+    final grown = (ProcessInfo.maxRss - before) ~/ 1000000;
+    debugPrint('refused pictures: at most $grown MB more');
+    expect(grown, lessThan(700));
+    await ready(source('video/mp4'));
+  });
+
+  test('a file cannot lead to another place', () async {
+    final asked = <String>[];
+    // Not any free one: tool/check_writes.py has to know it.
+    final port = 40000 + Random().nextInt(20000);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+    addTearDown(() => server.close(force: true));
+    debugPrint('the test listens on port $port');
+    server.listen((request) {
+      asked.add(request.uri.path);
+      request.response.add(mp4File);
+      unawaited(request.response.close());
+    });
+    // The listener works, and whoever watches the connections sees this one.
+    final client = HttpClient();
+    final own = await client.get('127.0.0.1', port, '/own');
+    await (await own.close()).drain<void>();
+    client.close(force: true);
+    expect(asked, ['/own']);
+
+    final other = File('${Directory.systemTemp.path}/planted-by-test.mp4')
+      ..writeAsBytesSync(mp4File);
+    addTearDown(other.deleteSync);
+    final web = 'http://127.0.0.1:$port/video.mp4';
+    for (final MapEntry(key: name, value: bytes) in {
+      ...filesLeadingTo(web),
+      ...filesLeadingTo('${other.uri}'),
+      'itself': referenceMovie('appsrc://'),
+    }.entries) {
+      for (final type in ['video/mp4', 'video/quicktime', 'audio/mp4']) {
+        final player = app.open(source(type, bytes), isMuted: true);
+        await player.opened;
+        await player.play();
+        await until(
+          () => player.problem != null || asked.length > 1,
+          reason: '$name as $type',
+        );
+        expect(asked, ['/own'], reason: '$name as $type');
+        expect(player.hasPicture, isFalse);
+        await player.close();
+      }
+      expect(await app.firstPicture(source('video/mp4', bytes)), isNull);
+    }
+    expect(asked, ['/own']);
   });
 
   test('plays samples where the system has no Ogg', () async {

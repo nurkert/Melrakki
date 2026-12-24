@@ -4,6 +4,8 @@
 
 **Corrected on 2026-12-24, while the package was built:** criterion 1 did not pass on macOS as it was tested here. AVFoundation writes the bytes it gets from us to temporary files that live for milliseconds, about 240 of them in one run of our tests, some with the title of the file. Looking several times a second missed them. The option `AVURLAssetUsesNoPersistentCacheKey` turns this off; it is not in Apple's headers. With it, a recorder inside the process sees no such file (`tool/test_player.sh`). The prototype's code is left as it was, without the option. iOS is not checked.
 
+The same day a review found a second hole in criterion 1, on both systems: a QuickTime file can name another place, and the player then fetches that address or opens that file. The files tried here named none. `app_player` turns it off, limits the size of pictures, and plays such files in its tests. The prototype's code still lacks all of this.
+
 The criteria below were written on 2026-12-23, before any test, and are unchanged.
 
 ## Question
