@@ -73,6 +73,33 @@ void main() {
     expect((await recorder.stop())!.duration, const Duration(seconds: 2));
   });
 
+  test('can be heard while it is paused, and goes on after that', () async {
+    final microphone = FakeMicrophone();
+    final recorder = VoiceRecorder(microphone);
+    await recorder.start();
+    expect(await recorder.soFar(), isNull);
+    microphone.speak(tone(const Duration(seconds: 1)));
+    expect(await recorder.soFar(), isNull, reason: 'it is still recording');
+    await recorder.pause();
+    final first = (await recorder.soFar())!;
+    expect(first.duration, const Duration(seconds: 1));
+    expect(first.waveform, hasLength(100));
+    final heard = OggOpusReader(first.bytes);
+    addTearDown(heard.close);
+    expect(heard.length / opusRate, closeTo(1, 0.1));
+    expect(frequencyOf(heard.read(9600, 24000)), closeTo(440, 5));
+
+    await recorder.resume();
+    microphone.speak(tone(const Duration(seconds: 2)));
+    final all = (await recorder.stop())!;
+    expect(all.duration, const Duration(seconds: 3));
+    final reader = OggOpusReader(all.bytes);
+    addTearDown(reader.close);
+    expect(reader.length / opusRate, closeTo(3, 0.1));
+    expect(frequencyOf(reader.read(24000, 96000)), closeTo(440, 5));
+    expect(await recorder.soFar(), isNull);
+  });
+
   test('stops at the limit and keeps what there is', () async {
     final microphone = FakeMicrophone();
     final recorder = VoiceRecorder(
@@ -182,5 +209,18 @@ void main() {
     final recorder = VoiceRecorder(FakeMicrophone());
     await recorder.start();
     expect(await recorder.stop(), isNull);
+  });
+
+  test('an unfinished recording outlives the end of everything', () async {
+    final microphone = FakeMicrophone();
+    final app = AppPlayer(microphone: () => microphone);
+    expect(await app.finishRecording(), isNull);
+    final recorder = app.record();
+    await recorder.start();
+    microphone.speak(tone(const Duration(seconds: 1)));
+    final kept = app.finishRecording();
+    await app.closeAll();
+    expect((await kept)!.duration, const Duration(seconds: 1));
+    expect(microphone.calls, ['start', 'stop']);
   });
 }

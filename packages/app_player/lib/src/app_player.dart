@@ -72,6 +72,15 @@ final class AppPlayer {
     );
   }
 
+  /// Ends the recording that is not finished yet and hands it out, whoever
+  /// has begun it. The microphone is free at once, and [closeAll] does not
+  /// take it away. Null if there is none.
+  Future<VoiceRecording?> finishRecording() async {
+    final recorder = _recorder;
+    _recorder = null;
+    return recorder?.stop();
+  }
+
   /// Reads an Ogg/Opus file without playing it, and returns [bars] values from
   /// 0 to [loudest]. Null if it cannot be read.
   Future<List<int>?> waveform(MediaSource source, {int bars = 100}) async {

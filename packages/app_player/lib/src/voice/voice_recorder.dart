@@ -178,6 +178,21 @@ final class VoiceRecorder extends ChangeNotifier {
     return VoiceRecording(bytes, duration, _loudness.waveform(100));
   }
 
+  /// What there is while it is paused, to listen to it before it goes on or is
+  /// sent. Null if nothing can be heard yet, or if it goes on meanwhile.
+  Future<VoiceRecording?> soFar() async {
+    final encoder = _encoder;
+    if (encoder == null || !_isAtRest || _levels.isEmpty) return null;
+    final duration = this.duration;
+    final waveform = _loudness.waveform(100);
+    final bytes = await encoder.soFar();
+    if (bytes == null || !_isAtRest || duration != this.duration) return null;
+    return VoiceRecording(bytes, duration, waveform);
+  }
+
+  bool get _isAtRest =>
+      _phase == RecorderPhase.paused || _phase == RecorderPhase.full;
+
   /// Throws the recording away. Completes when the microphone is free.
   Future<void> cancel() async {
     if (!_isOver) _enter(RecorderPhase.closed);
@@ -248,28 +263,38 @@ final class VoiceRecorder extends ChangeNotifier {
 
 /// Encodes in an isolate of its own, which also keeps the finished pages.
 final class _Encoder {
-  _Encoder._(this._worker, this._result);
+  _Encoder._(this._worker, this._result, this._asked);
 
   final SendPort _worker;
 
   /// Completes when the isolate has ended.
   final Future<Uint8List?> _result;
 
+  /// Who waits for [soFar].
+  final Queue<Completer<Uint8List?>> _asked;
+
   static Future<_Encoder> start({required void Function() onFailed}) async {
     final port = ReceivePort();
     final ready = Completer<SendPort?>();
     final result = Completer<Uint8List?>();
+    final asked = Queue<Completer<Uint8List?>>();
     Uint8List? file;
     port.listen((message) {
       switch (message) {
         case final SendPort worker:
           ready.complete(worker);
+        case (final TransferableTypedData bytes,):
+          asked.removeFirst().complete(bytes.materialize().asUint8List());
         case final TransferableTypedData bytes:
           file = bytes.materialize().asUint8List();
         case null:
           port.close();
           if (!ready.isCompleted) ready.complete(null);
           if (!result.isCompleted) result.complete(file);
+          for (final answer in asked) {
+            answer.complete(null);
+          }
+          asked.clear();
         default:
           onFailed();
       }
@@ -282,10 +307,17 @@ final class _Encoder {
     );
     final worker = await ready.future;
     if (worker == null) throw StateError('the encoder did not start');
-    return _Encoder._(worker, result.future);
+    return _Encoder._(worker, result.future, asked);
   }
 
   void add(Int16List samples) => _worker.send(samples);
+
+  Future<Uint8List?> soFar() {
+    final answer = Completer<Uint8List?>();
+    _asked.add(answer);
+    _worker.send(null);
+    return Future.any([answer.future, _result.then((_) => null)]);
+  }
 
   Future<Uint8List?> finish() {
     _worker.send(true);
@@ -307,6 +339,8 @@ Future<void> _encode(SendPort answers) async {
       switch (command) {
         case final Int16List samples:
           writer.add(samples);
+        case null:
+          answers.send((TransferableTypedData.fromList([writer.soFar()]),));
         case true:
           answers.send(TransferableTypedData.fromList([writer.finish()]));
           return;

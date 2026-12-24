@@ -127,6 +127,38 @@ void main() {
   void pass(FakeAsync async, double seconds) =>
       async.elapse(Duration(milliseconds: (seconds * 1000).round()));
 
+  test('sound can go and come back while it plays', () async {
+    final loud = await opened();
+    final film = await opened(memory('video/mp4'));
+    await loud.play();
+    await film.setMuted(isMuted: true);
+    await film.play();
+    expect(loud.isPlaying, isTrue, reason: 'it hears nothing of the film');
+    await film.setMuted(isMuted: false);
+    expect(film.isMuted, isFalse);
+    expect(loud.isPlaying, isFalse);
+    expect(system.calls.where((c) => c.startsWith('mute')), [
+      'mute ${idOf(film)} true',
+      'mute ${idOf(film)} false',
+    ]);
+    final preview = app.open(memory('video/mp4'), isMuted: true);
+    expect(() => preview.setMuted(isMuted: false), throwsStateError);
+  });
+
+  test(
+    'is silent from the start if that was said before it was open',
+    () async {
+      final film = app.open(memory('video/mp4'));
+      unawaited(film.setMuted(isMuted: true));
+      unawaited(film.play());
+      await pumpEventQueue();
+      expect(
+        system.calls,
+        containsAllInOrder(['mute ${idOf(film)} true', 'play ${idOf(film)}']),
+      );
+    },
+  );
+
   test('opens, plays, pauses and closes', () async {
     final player = app.open(memory());
     expect(player.phase, PlayerPhase.opening);

@@ -63,6 +63,9 @@ public final class PlayerPlugin: NSObject, FlutterPlugin {
     case "pause":
       player.pause()
       updateSession()
+    case "mute":
+      player.setMuted(arguments["value"] as? Bool ?? false)
+      updateSession()
     case "speed": player.setSpeed(Float(arguments["value"] as? Double ?? 1))
     case "position": return result(player.position)
     case "picture": return result(player.pixels())
@@ -114,7 +117,7 @@ private struct Limit {
 /// `copyPixelBuffer`, which Flutter calls on its raster thread.
 private final class Player: NSObject, FlutterTexture {
   private(set) var texture: Int64 = 0
-  let isMuted: Bool
+  private(set) var isMuted: Bool
   /// Whether it should play, whatever the system does.
   var isWanted = false
 
@@ -171,10 +174,7 @@ private final class Player: NSObject, FlutterTexture {
     item = AVPlayerItem(asset: asset)
     super.init()
     item.audioTimePitchAlgorithm = .timeDomain
-    if muted {
-      player.volume = 0
-      player.isMuted = true
-    }
+    setMuted(muted)
     // Starts sooner. Once it plays, it may wait for bytes by itself.
     player.automaticallyWaitsToMinimizeStalling = false
     texture = textures.register(self)
@@ -206,6 +206,12 @@ private final class Player: NSObject, FlutterTexture {
   func pause() {
     isWanted = false
     player.pause()
+  }
+
+  func setMuted(_ value: Bool) {
+    isMuted = value
+    player.volume = value ? 0 : 1
+    player.isMuted = value
   }
 
   func setSpeed(_ value: Float) {

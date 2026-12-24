@@ -640,6 +640,10 @@ void handle(FlMethodCall* call) {
     player->set_state(GST_STATE_PLAYING);
   } else if (method == "pause") {
     player->set_state(GST_STATE_PAUSED);
+  } else if (method == "mute") {
+    gboolean mute = fl_value_get_bool(fl_value_lookup_string(arguments, "value"));
+    Player* self = player.get();
+    player->work([self, mute] { g_object_set(self->playbin, "mute", mute, nullptr); });
   } else if (method == "speed") {
     double speed = fl_value_get_float(fl_value_lookup_string(arguments, "value"));
     bool ready = player->ready;

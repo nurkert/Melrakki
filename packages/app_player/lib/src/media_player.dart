@@ -41,7 +41,7 @@ enum PlayerProblem {
 final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
   MediaPlayer._(
     this._source,
-    this._isMuted,
+    this._isPreview,
     this._longest,
     this._onPlay,
     this._onClosed,
@@ -65,7 +65,9 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
   static const _closingTime = Duration(milliseconds: 1500);
 
   MediaSource _source;
-  final bool _isMuted;
+
+  /// Never heard, and it silences nobody else.
+  final bool _isPreview;
 
   /// The longest side that the picture gets. Null for the one it has.
   final int? _longest;
@@ -85,6 +87,7 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
   var _hasEnded = false;
   var _isBuffering = false;
   var _speed = 1.0;
+  late bool _isMuted = _isPreview;
   final _position = ValueNotifier(Duration.zero);
 
   int _reads = 0;
@@ -130,6 +133,8 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
 
   double get speed => _speed;
 
+  bool get isMuted => _isMuted;
+
   /// Follows the playing several times a second, apart from the other changes.
   ValueListenable<Duration> get position => _position;
 
@@ -167,7 +172,7 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
       final texture = await PlayerChannel.invoke<int>(id, 'open', {
         'length': _source.length,
         'type': _source.type,
-        'muted': _isMuted,
+        'muted': _isPreview,
         'largestSide': largestSide,
         'mostPixels': mostPixels,
         'longest': ?_longest,
@@ -176,6 +181,7 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
       if (texture == null) return _fail(PlayerProblem.notAvailable);
       _textureId = texture;
       if (_speed != 1) await _send<void>('speed', {'value': _speed});
+      if (_isMuted && !_isPreview) await _send<void>('mute', {'value': true});
       if (_isPlaying) await _send<void>('play');
       _waitForNative();
       notifyListeners();
@@ -290,6 +296,18 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
     _speed = speed;
     notifyListeners();
     await _send<void>('speed', {'value': speed});
+  }
+
+  /// Takes the sound away or gives it back, also while it plays. What is not
+  /// heard leaves other sound alone. One that was opened without sound has
+  /// none.
+  Future<void> setMuted({required bool isMuted}) async {
+    if (_isPreview) throw StateError('opened without sound');
+    if (_isMuted == isMuted) return;
+    _isMuted = isMuted;
+    if (!isMuted && _isPlaying) _onPlay(this);
+    notifyListeners();
+    await _send<void>('mute', {'value': isMuted});
   }
 
   /// Everything of it is released, also in the system's player. Completes even
