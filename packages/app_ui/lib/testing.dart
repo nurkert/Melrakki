@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
+/// For tests of the interface. The app never imports this.
+library;
+
 import 'dart:ui';
 
 /// What Flutter's desktop part keeps for screen readers, and what makes it stop.
@@ -40,6 +44,11 @@ final class ScreenReaderTree {
     }
     final problem = _problem(update);
     if (problem != null) refusals.add(problem);
+    // It accepts this one, but still counts the child that is gone, and crashes
+    // as soon as somebody reads (flutter/flutter#195399).
+    if ((_children[0]?.isNotEmpty ?? false) && (update[0]?.isEmpty ?? false)) {
+      refusals.add('the root loses its last child');
+    }
     _children.addAll(update);
     final reachable = _reachable();
     _children.removeWhere((id, _) => !reachable.contains(id));

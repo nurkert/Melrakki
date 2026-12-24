@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Flutter for macOS and Windows gives up on the tree for screen readers, or
-// crashes, after an update that does not fit it. See screen_reader_tree.dart.
+// crashes, after an update that does not fit it. See lib/testing.dart.
 import 'dart:ui' as ui;
 
 import 'package:app_ui/app_ui.dart';
+import 'package:app_ui/testing.dart';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'screen_reader_tree.dart';
 
 final _tree = ScreenReaderTree();
 
@@ -176,6 +175,13 @@ void main() {
         {2: []},
       ]),
       isNull,
+    );
+    expect(
+      after([
+        whole,
+        {0: []},
+      ]),
+      'the root loses its last child',
     );
     expect(
       after([
