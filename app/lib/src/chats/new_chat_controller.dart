@@ -5,17 +5,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'session_providers.dart';
 
-enum NewChatProblem { noPeople, invalidPerson, onlySelf, failed }
-
 @immutable
 final class NewChatState {
-  const NewChatState({this.isBusy = false, this.problem, this.failure});
+  const NewChatState({
+    this.isBusy = false,
+    this.personId,
+    this.problem,
+    this.notInvited = const {},
+  });
 
   final bool isBusy;
-  final NewChatProblem? problem;
 
-  /// With [NewChatProblem.failed].
-  final AccountFailure? failure;
+  /// With whom a chat is being started.
+  final String? personId;
+  final AccountException? problem;
+
+  /// Who is missing in the group that was just created, and why.
+  final Map<String, AccountException> notInvited;
 }
 
 final newChatProvider =
@@ -27,63 +33,48 @@ final class NewChatController extends Notifier<NewChatState> {
   @override
   NewChatState build() => const NewChatState();
 
-  /// Creates an encrypted chat and opens it. True if that worked.
-  Future<bool> create(String people, {String name = ''}) async {
-    if (state.isBusy) return false;
-    final account = ref.read(accountProvider);
-    final own = account.identity?.userId;
-    if (own == null) return false;
-    final ids = parsePeople(people, own);
-    final problem = ids == null
-        ? NewChatProblem.invalidPerson
-        : ids.isEmpty
-        ? NewChatProblem.noPeople
-        : ids.contains(own)
-        ? NewChatProblem.onlySelf
-        : null;
-    if (problem != null) {
-      state = NewChatState(problem: problem);
-      return false;
-    }
-    state = const NewChatState(isBusy: true);
+  Future<T?> _run<T>(String? personId, Future<T> Function() action) async {
+    if (state.isBusy) return null;
+    state = NewChatState(isBusy: true, personId: personId);
+    // The chat opens even if the dialog was closed meanwhile.
     final link = ref.keepAlive();
     try {
-      final title = name.trim();
-      final id = await account.createChat([
-        ...ids!,
-      ], name: title.isEmpty ? null : title);
-      if (!ref.mounted) return false;
-      ref.read(openChatProvider.notifier).open(id);
-      return true;
+      final result = await action();
+      if (!ref.mounted) return null;
+      state = const NewChatState();
+      return result;
     } on AccountException catch (e) {
-      if (ref.mounted) {
-        state = NewChatState(
-          problem: NewChatProblem.failed,
-          failure: e.failure,
-        );
-      }
-      return false;
+      if (ref.mounted) state = NewChatState(problem: e);
+      return null;
     } finally {
       link.close();
     }
   }
-}
 
-final _userId = RegExp(r'^@[^\s:@]+:[^\s:@]+(:\d+)?$');
-
-/// The Matrix IDs in [text], separated by spaces, commas or lines. A name
-/// without a server is on the server of [own]. Null if one cannot be an ID.
-Set<String>? parsePeople(String text, String own) {
-  final server = own.substring(own.indexOf(':'));
-  final ids = <String>{};
-  for (final word in text.split(RegExp(r'[\s,;]+'))) {
-    if (word.isEmpty) continue;
-    var id = word.startsWith('@') ? word : '@$word';
-    if (!id.contains(':')) id = '$id$server';
-    if (!_userId.hasMatch(id)) return null;
-    ids.add(id);
+  /// Opens the chat with somebody: the one there is, or a new encrypted one.
+  /// True if that worked.
+  Future<bool> startChat(String userId) async {
+    final directory = ref.read(accountProvider).directory;
+    final id = await _run(userId, () => directory.startChat(userId));
+    if (id == null) return false;
+    ref.read(openChatProvider.notifier).open(id);
+    return true;
   }
-  return ids;
+
+  /// Creates a group and opens it. True if that worked, also if somebody could
+  /// not be invited, see [NewChatState.notInvited].
+  Future<bool> createGroup(NewGroup group) async {
+    final directory = ref.read(accountProvider).directory;
+    final created = await _run(null, () => directory.createGroup(group));
+    if (created == null) return false;
+    ref.read(openChatProvider.notifier).open(created.chatId);
+    state = NewChatState(notInvited: created.notInvited);
+    return true;
+  }
+
+  void clearProblem() {
+    if (state.problem != null) state = const NewChatState();
+  }
 }
 
 /// What was typed for a new chat that nobody has created yet.
@@ -93,6 +84,55 @@ final newChatInputProvider = Provider((ref) {
 });
 
 final class NewChatInput {
-  String people = '';
+  String search = '';
+  String link = '';
+  String peopleSearch = '';
+
+  /// Whom to invite, in the order they were chosen.
+  final people = <String, Person>{};
   String name = '';
+  String topic = '';
+  String address = '';
+  ChatAccess access = ChatAccess.invited;
+
+  /// For a private group. Off only by a deliberate choice.
+  bool isEncrypted = true;
+
+  /// For a public one. Null until the user has answered.
+  bool? isPublicEncrypted;
+
+  bool get isPublic => access == ChatAccess.everybody;
+
+  /// Null while something is missing.
+  NewGroup? get group {
+    final title = name.trim();
+    if (title.isEmpty) return null;
+    final about = topic.trim().isEmpty ? null : topic.trim();
+    if (!isPublic) {
+      return NewGroup(
+        name: title,
+        topic: about,
+        people: [...people.keys],
+        canAsk: access == ChatAccess.askOrInvited,
+        isEncrypted: isEncrypted,
+      );
+    }
+    if (isPublicEncrypted == null) return null;
+    final local = address.trim();
+    return NewGroup.public(
+      name: title,
+      topic: about,
+      people: [...people.keys],
+      isEncrypted: isPublicEncrypted!,
+      address: local.isEmpty ? null : local,
+    );
+  }
+
+  void clear() {
+    search = link = peopleSearch = name = topic = address = '';
+    people.clear();
+    access = ChatAccess.invited;
+    isEncrypted = true;
+    isPublicEncrypted = null;
+  }
 }

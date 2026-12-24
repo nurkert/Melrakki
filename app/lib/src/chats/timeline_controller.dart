@@ -2,28 +2,41 @@
 import 'dart:async';
 
 import 'package:app_core/app_core.dart';
+import 'package:app_ui/app_ui.dart' show AppDurations;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'chat_actions.dart';
+import 'deletions.dart';
 import 'drafts.dart';
 import 'session_providers.dart';
+import 'timeline_rows.dart';
 
 @immutable
 final class TimelineView {
-  const TimelineView({
-    this.messages = const [],
-    this.issues = const [],
-    this.hasOlder = false,
+  const TimelineView._({
+    required this.state,
+    required this.rows,
+    this.gone = const {},
     this.isOpen = false,
     this.isLoadingOlder = false,
     this.loadFailure,
     this.sendFailure,
   });
 
-  /// Newest first.
-  final List<Message> messages;
-  final List<RecipientIssue> issues;
-  final bool hasOlder;
+  TimelineView.closed({this.loadFailure})
+    : state = TimelineState(messages: const [], hasOlder: false, issues: []),
+      rows = TimelineRows(const []),
+      gone = const {},
+      isOpen = false,
+      isLoadingOlder = false,
+      sendFailure = null;
+
+  final TimelineState state;
+  final TimelineRows rows;
+
+  /// IDs of messages that are shown as deleted while that can be undone.
+  final Set<String> gone;
 
   /// False until the messages of this device are read.
   final bool isOpen;
@@ -32,32 +45,75 @@ final class TimelineView {
   /// Why the messages, or older ones, could not be loaded.
   final AccountFailure? loadFailure;
 
-  /// Why the last text was not accepted. It is back in the field.
+  /// Why the last thing that was asked for was not accepted. A text is back in
+  /// the field.
   final AccountFailure? sendFailure;
+
+  /// Newest first.
+  List<Message> get messages => state.messages;
+  List<RecipientIssue> get issues => state.issues;
+  bool get hasOlder => state.hasOlder;
+
+  /// Names that several people in the chat have, see [comparableName].
+  Set<String> get sharedNames => {
+    for (final message in messages)
+      if (message.isNameShared) comparableName(message.senderName),
+  };
 
   /// People whose identity has changed. Nothing is sent until it is confirmed.
   Iterable<RecipientIssue> get changedIdentities =>
       issues.where((i) => i.problem == RecipientProblem.identityChanged);
 
-  bool get canSend => isOpen && changedIdentities.isEmpty;
+  bool get canSend =>
+      isOpen && state.rights.canSend && changedIdentities.isEmpty;
 
-  Iterable<Message> get failed =>
-      messages.where((m) => m.delivery == Delivery.failed);
+  /// By its ID, or by the key it keeps.
+  Message? find(String? id) => id == null
+      ? null
+      : messages.where((m) => m.id == id || m.key == id).firstOrNull;
+
+  bool canReply(Message m) => !gone.contains(m.id) && state.canReply(m);
+  bool canEdit(Message m) =>
+      !gone.contains(m.id) && canSend && state.canEdit(m);
+  bool canReact(Message m) =>
+      !gone.contains(m.id) && changedIdentities.isEmpty && state.canReact(m);
+  bool canPin(Message m) => !gone.contains(m.id) && state.canPin(m);
+  bool canDelete(Message m) => !gone.contains(m.id) && state.canDelete(m);
+  bool isPinned(Message m) => state.pins.any(
+    (p) => p.message.id == m.id && p.pending?.delivery != Delivery.failed,
+  );
+
+  /// Messages and changes that were refused, the oldest first.
+  List<String> get failed => [
+    for (final m in messages.reversed) ...failedOf(m),
+  ];
+
+  static List<String> failedOf(Message m) => [
+    if (m.delivery == Delivery.failed) m.id,
+    for (final change in m.pending)
+      if (change.delivery == Delivery.failed) change.id,
+  ];
 
   TimelineView copyWith({
+    TimelineState? state,
+    TimelineRows? rows,
+    Set<String>? gone,
     bool? isLoadingOlder,
     AccountFailure? Function()? loadFailure,
     AccountFailure? Function()? sendFailure,
-  }) => TimelineView(
-    messages: messages,
-    issues: issues,
-    hasOlder: hasOlder,
-    isOpen: isOpen,
+  }) => TimelineView._(
+    state: state ?? this.state,
+    rows: rows ?? this.rows,
+    gone: gone ?? this.gone,
+    isOpen: state != null || isOpen,
     isLoadingOlder: isLoadingOlder ?? this.isLoadingOlder,
     loadFailure: loadFailure == null ? this.loadFailure : loadFailure(),
     sendFailure: sendFailure == null ? this.sendFailure : sendFailure(),
   );
 }
+
+/// How the search for a message that is not loaded ended.
+enum Search { found, missing, failed, stopped, tooFar }
 
 /// The messages of one chat, as long as somebody looks at it.
 final timelineProvider = NotifierProvider.autoDispose
@@ -69,17 +125,41 @@ final class TimelineController extends Notifier<TimelineView> {
   final String chatId;
   ChatTimeline? _timeline;
   StreamSubscription<void>? _updates;
+  Timer? _undoing;
+  late Deletions _deletions;
+  late ChatActions _toasts;
+
+  /// What was deleted within the time to undo it.
+  final _undoable = <String>{};
+
+  /// Counts up, so that an older search notices that it is over.
+  int _search = 0;
 
   @override
   TimelineView build() {
+    _deletions = ref.read(deletionsProvider);
+    _toasts = ref.read(chatToastProvider.notifier);
     ref.onDispose(() {
+      _search++;
+      _undoing?.cancel();
       unawaited(_updates?.cancel());
-      unawaited(_timeline?.close());
+      final timeline = _timeline;
       _timeline = null;
+      if (timeline != null) unawaited(_leave(timeline));
     });
     // Not before the first state is there.
     unawaited(Future(open));
-    return const TimelineView();
+    return TimelineView.closed();
+  }
+
+  /// Who leaves does not undo any more.
+  Future<void> _leave(ChatTimeline timeline) async {
+    final left = _deletions.of(chatId);
+    if (left.isNotEmpty) {
+      // Nobody looks at this chat any more, so it is said elsewhere.
+      _toasts.sayNotDeleted(await _deletions.finish(chatId, timeline, left));
+    }
+    await timeline.close();
   }
 
   /// Also tries again after a failure.
@@ -90,24 +170,24 @@ final class TimelineController extends Notifier<TimelineView> {
     try {
       timeline = await account.openTimeline(chatId);
     } on AccountException catch (e) {
-      if (ref.mounted) state = TimelineView(loadFailure: e.failure);
+      if (ref.mounted) state = TimelineView.closed(loadFailure: e.failure);
       return;
     }
     if (!ref.mounted) return unawaited(timeline.close());
     _timeline = timeline;
     _updates = timeline.states.listen(_show);
-    _show(timeline.state);
+    state = state.copyWith(
+      state: timeline.state,
+      rows: TimelineRows(timeline.state.messages),
+      gone: _deletions.of(chatId).toSet(),
+      loadFailure: () => null,
+    );
+    // From before the app was locked.
+    if (state.gone.isNotEmpty) await _delete(state.gone);
   }
 
-  void _show(TimelineState next) => state = TimelineView(
-    messages: next.messages,
-    issues: next.issues,
-    hasOlder: next.hasOlder,
-    isOpen: true,
-    isLoadingOlder: state.isLoadingOlder,
-    loadFailure: state.loadFailure,
-    sendFailure: state.sendFailure,
-  );
+  void _show(TimelineState next) =>
+      state = state.copyWith(state: next, rows: state.rows.next(next));
 
   Future<void> loadOlder() async {
     final timeline = _timeline;
@@ -118,29 +198,142 @@ final class TimelineController extends Notifier<TimelineView> {
     state = state.copyWith(isLoadingOlder: false, loadFailure: () => failure);
   }
 
-  /// Whether [text] is stored. Only then its draft goes, see [Drafts.onSent].
+  /// Loads older messages until [messageId] is among them. Only the server says
+  /// when there are none left, so a search that nobody watches and can stop
+  /// needs a limit of [pages].
+  Future<Search> search(String messageId, {int? pages}) async {
+    final search = ++_search;
+    var loaded = 0;
+    while (state.find(messageId) == null) {
+      if (!state.hasOlder) return Search.missing;
+      final count = state.messages.length;
+      if (state.isLoadingOlder) {
+        // The page that somebody scrolled to comes first.
+        await Future<void>.delayed(AppDurations.fast);
+      } else {
+        if (loaded++ == pages) return Search.tooFar;
+        await loadOlder();
+        if (search == _search && state.loadFailure != null) {
+          return Search.failed;
+        }
+        // The state with the new messages comes a moment later.
+        if (search == _search && state.messages.length == count) {
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
+      if (search != _search) return Search.stopped;
+    }
+    return Search.found;
+  }
+
+  void stopSearch() => _search++;
+
+  /// Whether [text] is stored: as a new message, or in the place of the old
+  /// text. Only then its draft goes, see [Drafts.onSent].
   Future<bool> send(String text) async {
     // This controller may be gone when the message is stored.
     final drafts = ref.read(draftsProvider);
-    final isStored = await _change((t) => t.send(text.trim()));
-    if (isStored) drafts.onSent(chatId, text);
+    final target = drafts.targetOf(chatId);
+    final sent = text.trim();
+    final isStored = await _change(
+      (t) => switch (target?.use) {
+        DraftUse.edit => t.edit(target!.messageId, sent),
+        DraftUse.reply => t.send(sent, replyTo: target!.messageId),
+        null => t.send(sent),
+      },
+    );
+    if (isStored) drafts.onSent(chatId, text, target);
     return isStored;
   }
 
-  Future<void> retry(String messageId) => _change((t) => t.retry(messageId));
+  Future<bool> react(String messageId, String symbol) =>
+      _change((t) => t.react(messageId, symbol));
 
-  Future<void> cancel(String messageId) => _change((t) => t.cancel(messageId));
+  Future<bool> takeBackReaction(String messageId, String symbol) =>
+      _change((t) => t.takeBackReaction(messageId, symbol));
+
+  Future<bool> pin(String messageId) => _change((t) => t.pin(messageId));
+  Future<bool> unpin(String messageId) => _change((t) => t.unpin(messageId));
+
+  /// The failure is for the dialog that asks.
+  Future<AccountFailure?> loadPins() => _ask((t) => t.loadPins());
+  Future<AccountFailure?> report(String messageId, {String? reason}) =>
+      _ask((t) => t.report(messageId, reason: reason));
+
+  /// Only a courtesy: nobody has to know if it fails.
+  void setTyping({required bool isTyping}) =>
+      unawaited(_ask((t) => t.setTyping(isTyping)));
+
+  /// Oldest first.
+  List<MessageVersion> versionsOf(String messageId) =>
+      _timeline?.versionsOf(messageId) ?? const [];
+
+  /// Deletes a message at once for the eye, and for everybody when it can no
+  /// longer be undone. One that nobody has got is simply taken back.
+  Future<void> delete(Message message) async {
+    if (message.isMine && message.delivery != Delivery.sent) {
+      await _change((t) => t.delete(message.id));
+      return;
+    }
+    _deletions.add(chatId, message.id);
+    state = state.copyWith(gone: {...state.gone, message.id});
+    _undoable.add(message.id);
+    _undoing?.cancel();
+    _undoing = Timer(AppDurations.undo, () {
+      final ids = {..._undoable};
+      _undoable.clear();
+      unawaited(_delete(ids));
+    });
+  }
+
+  /// With a reason. This was asked before, so there is no undo.
+  Future<AccountFailure?> deleteNow(String messageId, {String? reason}) =>
+      _ask((t) => t.delete(messageId, reason: reason));
+
+  /// How many messages can be brought back now.
+  int get undoable => _undoable.length;
+
+  void undoDeletion() {
+    _undoing?.cancel();
+    final ids = {..._undoable};
+    _undoable.clear();
+    _deletions.remove(chatId, ids);
+    state = state.copyWith(gone: state.gone.difference(ids));
+  }
+
+  Future<void> _delete(Set<String> ids) async {
+    final timeline = _timeline;
+    if (timeline == null) return;
+    // Ends the time to undo it.
+    state = state.copyWith();
+    final failure = await _deletions.finish(chatId, timeline, ids);
+    if (!ref.mounted) return;
+    // The new state is on its way.
+    await Future<void>.delayed(Duration.zero);
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      gone: state.gone.difference(ids),
+      sendFailure: () => failure,
+    );
+  }
+
+  /// For a message or one of its changes, see [Message.pending].
+  Future<void> retry(String id) => _change((t) => t.retry(id));
+
+  Future<void> cancel(String id) => _change((t) => t.cancel(id));
 
   /// Oldest first, so that they arrive in the order they were written.
   Future<void> retryFailed() async {
-    for (final message in state.failed.toList().reversed) {
-      await retry(message.id);
+    for (final id in state.failed) {
+      await retry(id);
     }
   }
 
-  Future<void> cancelLastFailed() async {
-    final last = state.failed.firstOrNull;
-    if (last != null) await cancel(last.id);
+  /// The message if nobody has got it, or what was refused about it.
+  Future<void> cancelFailed(Message message) async {
+    for (final id in TimelineView.failedOf(message)) {
+      await cancel(id);
+    }
   }
 
   /// Accepts exactly the identity that was shown.
@@ -150,10 +343,16 @@ final class TimelineController extends Notifier<TimelineView> {
         .confirmIdentity(issue.userId, issue.identity!),
   );
 
-  Future<bool> _change(Future<void> Function(ChatTimeline) action) async {
+  Future<AccountFailure?> _ask(Future<void> Function(ChatTimeline) action) {
     final timeline = _timeline;
-    if (timeline == null) return false;
-    final failure = await failureIn(() => action(timeline));
+    return timeline == null
+        ? Future.value(AccountFailure.wrongState)
+        : failureIn(() => action(timeline));
+  }
+
+  Future<bool> _change(Future<void> Function(ChatTimeline) action) async {
+    if (_timeline == null) return false;
+    final failure = await _ask(action);
     if (ref.mounted) state = state.copyWith(sendFailure: () => failure);
     return failure == null;
   }

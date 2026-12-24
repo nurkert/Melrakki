@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:app/src/chats/drafts.dart';
+import 'package:app/src/chats/emoji.dart';
+import 'package:app/src/chats/timeline_rows.dart';
+import 'package:app/src/start/local_store.dart';
+import 'package:app_core/app_core.dart';
+import 'package:app_ui/app_ui.dart' show AppEmojiGroup, findEmoji;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'support/fake_account.dart';
+
+void main() {
+  TimelineState state(List<Message> messages) =>
+      TimelineState(messages: messages, hasOlder: false, issues: const []);
+  TimelineState next(TimelineState before, List<Message> messages) =>
+      before.next(
+        messages: messages,
+        hasOlder: false,
+        issues: const [],
+        typing: const [],
+        pins: const [],
+        rights: const ChatRights(),
+        readUpTo: null,
+      );
+
+  group('TimelineRows', () {
+    final start = DateTime(2026, 3, 1, 23, 30);
+    Message at(int minute, String sender) => message(
+      '$minute',
+      sender: sender,
+      time: start.add(Duration(minutes: minute)),
+    );
+
+    test('follow every change as if all were worked out again', () {
+      for (var seed = 0; seed < 60; seed++) {
+        final random = Random(seed);
+        var minute = 1000;
+        String sender() => [anna, ben, mira][random.nextInt(3)];
+        var now = state([
+          for (var i = 0; i < 20; i++) at(minute - i * 2, sender()),
+        ]);
+        var rows = TimelineRows(now.messages);
+        for (var step = 0; step < 30; step++) {
+          final messages = [...now.messages];
+          for (var n = random.nextInt(3); n >= 0; n--) {
+            final i = messages.isEmpty ? 0 : random.nextInt(messages.length);
+            switch (random.nextInt(4)) {
+              case 0:
+                messages.insert(0, at(minute += random.nextInt(9), sender()));
+              case 1:
+                messages.insert(i, at(minute - i * 2, sender()));
+              case 2 when messages.isNotEmpty:
+                messages.removeAt(i);
+              case 3 when messages.isNotEmpty:
+                final old = messages[i];
+                messages[i] = Message(
+                  id: old.id,
+                  senderId: old.senderId,
+                  senderName: old.senderName,
+                  time: old.time,
+                  content: const RedactedContent(),
+                  protection: Protection.unconfirmed,
+                  delivery: old.delivery,
+                );
+            }
+          }
+          now = next(now, messages);
+          rows = rows.next(now);
+          final all = timelineRows(messages);
+          expect(rows.keys, [for (final m in messages) m.key]);
+          for (final (i, row) in rows.rows.indexed) {
+            expect(
+              (row.message, row.startsDay, row.isFirst, row.isLast),
+              (all[i].message, all[i].startsDay, all[i].isFirst, all[i].isLast),
+              reason: 'seed $seed, step $step, row $i',
+            );
+          }
+        }
+      }
+    });
+
+    test('touch only what changed, and keep the names', () {
+      final messages = [for (var i = 9000; i > 0; i--) at(i, ben)];
+      final before = state(messages);
+      final rows = TimelineRows(messages);
+      final after = next(before, [
+        ...messages.take(4000),
+        message('changed', sender: ben, time: messages[4000].time),
+        ...messages.skip(4001),
+      ]);
+      // The same key, as for an edited message.
+      final edited = next(before, [
+        ...messages.take(4000),
+        Message(
+          id: messages[4000].id,
+          senderId: ben,
+          senderName: 'Ben',
+          time: messages[4000].time,
+          content: const TextContent('other words'),
+          protection: Protection.confirmed,
+        ),
+        ...messages.skip(4001),
+      ]);
+      final updated = rows.next(edited);
+      expect(identical(updated.keys, rows.keys), isTrue);
+      final fresh = [
+        for (final (i, row) in updated.rows.indexed)
+          if (!identical(row, rows.rows[i])) i,
+      ];
+      expect(fresh, [3999, 4000, 4001]);
+      expect(rows.next(after).keys[4000], after.messages[4000].key);
+    });
+
+    test('survive a state that comes twice', () {
+      final one = state([at(1, ben)]);
+      final two = next(one, [at(2, mira), ...one.messages]);
+      final rows = TimelineRows(one.messages).next(two);
+      expect(rows.next(two), same(rows));
+      // The first state was missed.
+      expect(TimelineRows(const []).next(two).keys, rows.keys);
+    });
+
+    test('a block ends where something has to be said', () {
+      Message by(
+        String id, {
+        MessageEdit? edit,
+        List<PendingChange>? pending,
+      }) => Message(
+        id: id,
+        senderId: ben,
+        senderName: 'Ben',
+        time: start,
+        content: const TextContent('x'),
+        protection: Protection.confirmed,
+        edit: edit,
+        pending: pending ?? const [],
+      );
+      List<bool> ends(Message older) => [
+        for (final row in timelineRows([by('new'), older])) row.isLast,
+      ];
+      expect(ends(by('a')), [true, false]);
+      expect(ends(by('a', edit: MessageEdit(start))), [true, false]);
+      expect(ends(by('a', edit: MessageEdit(start, hidesNewer: true))), [
+        true,
+        true,
+      ]);
+      expect(
+        ends(
+          by(
+            'a',
+            pending: const [
+              PendingChange(
+                id: 'c',
+                kind: ChangeKind.reaction,
+                delivery: Delivery.failed,
+                text: '👍',
+              ),
+            ],
+          ),
+        ),
+        [true, true],
+      );
+    });
+  });
+
+  group('Drafts', () {
+    late Database database;
+    late LocalStore store;
+    late Drafts drafts;
+
+    setUp(() async {
+      sqfliteFfiInit();
+      database = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      store = await LocalStore.open(database);
+      drafts = Drafts(store);
+    });
+    tearDown(() async {
+      await store.close();
+      await database.close();
+    });
+
+    test('put a text aside while a message is edited', () {
+      drafts
+        ..keep('a', 'half a thought')
+        ..reply('a', 'm1')
+        ..edit('a', 'm2', 'old words')
+        // Another message instead: the first text still waits.
+        ..edit('a', 'm3', 'older words');
+      expect(drafts.of('a'), 'older words');
+      expect(drafts.all, unorderedEquals(['older words', 'half a thought']));
+      drafts.onSent('a', 'older words', drafts.targetOf('a'));
+      expect(drafts.of('a'), 'half a thought');
+      expect(drafts.targetOf('a'), (use: DraftUse.reply, messageId: 'm1'));
+    });
+
+    test('keep both texts when the edited message is gone', () {
+      drafts
+        ..keep('a', 'half a thought')
+        ..edit('a', 'm2', 'new words')
+        ..loseTarget('a');
+      expect(drafts.of('a'), 'half a thought\nnew words');
+      expect(drafts.targetOf('a'), isNull);
+    });
+
+    test('let go only of what was sent', () {
+      drafts
+        ..keep('a', 'first')
+        ..reply('a', 'm1');
+      final target = drafts.targetOf('a');
+      // Editing begins while the answer is being stored.
+      drafts
+        ..edit('a', 'm2', 'old words')
+        ..onSent('a', 'first', target);
+      expect(drafts.of('a'), 'old words');
+      drafts.clearTarget('a');
+      expect(drafts.of('a'), isEmpty);
+      expect(drafts.targetOf('a'), isNull);
+    });
+  });
+
+  group('emoji', () {
+    final names = {
+      for (final group in const [
+        'smileys', 'people', 'nature', 'food', 'places', //
+        'activities', 'objects', 'symbols', 'flags',
+      ])
+        group: group,
+    };
+    String read(String language) =>
+        File('assets/emoji/$language.txt').readAsStringSync();
+
+    test('are the same in every language, each with a name', () {
+      final english = readEmoji(read('en'), names);
+      final german = readEmoji(read('de'), names);
+      List<String> symbols(List<AppEmojiGroup> groups) => [
+        for (final group in groups) ...[
+          for (final emoji in group.emoji) emoji.symbol,
+        ],
+      ];
+      expect(symbols(english), symbols(german));
+      expect(symbols(english).toSet(), hasLength(greaterThan(1500)));
+      expect(symbols(english), containsAll(quickReactions));
+      for (final group in [...english, ...german]) {
+        expect(group.emoji, isNotEmpty);
+        expect(group.emoji.every((e) => e.name.isNotEmpty), isTrue);
+      }
+      // One line for each symbol, nothing else.
+      expect(
+        const LineSplitter().convert(read('en')).length,
+        symbols(english).length + 9,
+      );
+    });
+
+    test('are found by name first, then by other words', () {
+      final german = readEmoji(read('de'), names);
+      expect(findEmoji(german, 'igel').first.symbol, '🦔');
+      expect(findEmoji(german, 'IGEL ').first.symbol, '🦔');
+      expect(findEmoji(german, 'rotes herz').first.symbol, '❤️');
+      expect(findEmoji(german, 'lachen'), isNotEmpty);
+      expect(findEmoji(german, 'xyzxyz'), isEmpty);
+      expect(findEmoji(german, '  '), isEmpty);
+    });
+  });
+}

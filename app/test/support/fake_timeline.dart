@@ -133,6 +133,9 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
   /// As the server has them, and own ones that it does not have yet.
   List<Message> _messages;
   List<Message> _older;
+
+  /// A server that always has one more page, and what is on it.
+  List<Message> Function()? endless;
   final _changes = <_Change>[];
   final _versions = <String, List<MessageVersion>>{};
   final _pins = <String>[];
@@ -320,7 +323,7 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     ];
     final next = state.next(
       messages: sameItems(messages, state.messages) ? null : messages,
-      hasOlder: _older.isNotEmpty,
+      hasOlder: _older.isNotEmpty || endless != null,
       issues: _issues,
       typing: _typing,
       pins: _pinned(),
@@ -474,7 +477,7 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
   Future<void> loadOlder() async {
     await call('loadOlder');
     _set(() {
-      _messages = [..._messages, ..._older];
+      _messages = [..._messages, ..._older, ...?endless?.call()];
       _older = [];
     });
   }
@@ -547,6 +550,19 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
   @override
   Future<void> delete(String messageId, {String? reason}) async {
     _requireOpen();
+    // Older ones are stored on the device and can be deleted as well.
+    final older = _older.where((m) => m.id == messageId).firstOrNull;
+    if (older != null) {
+      if (!state.canDelete(older)) {
+        throw const AccountException(AccountFailure.refused);
+      }
+      await call('delete $messageId $reason');
+      return _set(
+        () => _older = [
+          for (final m in _older) m.id == messageId ? _deleted(m, reason) : m,
+        ],
+      );
+    }
     final now = _present(messageId, state.canDelete);
     await call('delete $messageId $reason');
     _changes.removeWhere((c) => c.messageId == messageId && !c.isPin);
@@ -640,8 +656,12 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     _set(() => _loadsPins = true);
   }
 
+  /// What the others were told. Not among [calls], because it comes with every
+  /// letter.
+  final typingTold = <bool>[];
+
   @override
-  Future<void> setTyping(bool isTyping) => call('setTyping $isTyping');
+  Future<void> setTyping(bool isTyping) async => typingTold.add(isTyping);
 
   @override
   Future<void> retry(String id) async {

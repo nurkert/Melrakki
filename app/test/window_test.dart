@@ -16,11 +16,11 @@ import 'support/fake_account.dart';
 void main() {
   test('every shortcut can be shown in the menu', () {
     for (final action in AppAction.values) {
-      final combo = action.defaultCombo;
+      final combo = action.defaultCombo(isApple: true);
       if (action == AppAction.copyMessage) continue;
       expect(menuShortcut(combo), isNotNull, reason: action.name);
     }
-    final lock = menuShortcut(AppAction.lock.defaultCombo)!;
+    final lock = menuShortcut(AppAction.lock.defaultCombo(isApple: true))!;
     expect((lock.meta, lock.shift, lock.control), (true, true, false));
     expect(
       menuShortcut(KeyCombo.tryParse('F24'))!.trigger,
@@ -80,12 +80,12 @@ void main() {
       );
       await app.start();
       expect(painted()['dark'], isFalse);
-      expect(isEnabled('New conversation'), isFalse);
+      expect(isEnabled('New chat'), isFalse);
       expect(isEnabled('Lock'), isFalse);
       expect(find(menu, 'Paste'), isNotNull);
 
       await app.unlock();
-      expect(isEnabled('New conversation'), isTrue);
+      expect(isEnabled('New chat'), isTrue);
       expect(isEnabled('One page up'), isFalse);
       Future<void> choose(String label) async {
         await messenger.handlePlatformMessage(
@@ -98,7 +98,7 @@ void main() {
         await app.settle();
       }
 
-      await choose('Next conversation');
+      await choose('Next chat');
       expect(isEnabled('One page up'), isTrue);
       expect(isEnabled('Copy the text of the message'), isFalse);
       await choose('Previous message');
@@ -110,7 +110,7 @@ void main() {
 
       await choose('Lock');
       expect(app.phase, isA<Locked>());
-      expect(isEnabled('New conversation'), isFalse);
+      expect(isEnabled('New chat'), isFalse);
 
       // Nobody has to unlock a window to close it.
       expect(isEnabled('Close window'), isTrue);

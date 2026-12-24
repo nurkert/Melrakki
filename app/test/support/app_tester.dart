@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:app/src/app.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
+import 'package:app/src/start/system_links.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
@@ -68,6 +69,13 @@ final class AppTester {
   /// Links given to the browser, and whether it takes them.
   final opened = <Uri>[];
   bool opens = true;
+
+  /// The picture that somebody chooses, and links from other apps.
+  Uint8List? picked;
+
+  /// Instead of [picked], for a choice that takes its time.
+  Future<Uint8List?>? picking;
+  final links = SystemLinks.silent();
 
   /// Null is the real one.
   Duration Function()? uptime;
@@ -159,6 +167,8 @@ final class AppTester {
                   opened.add(address);
                   return opens;
                 },
+                pickPicture: () async => await picking ?? picked,
+                links: links,
                 uptime: () => (uptime ?? timeSinceBoot)(),
                 policy: policy,
                 computerLocks: computerLocks.stream,
@@ -280,6 +290,7 @@ Future<void> loadPictureFont() async {
     ('PICTURE_FONT', _pictureFont),
     // For keys to compare, see AppKeySheet.
     ('PICTURE_KEY_FONT', 'Menlo'),
+    ('PICTURE_EMOJI_FONT', _emojiFont),
   ]) {
     final path = Platform.environment[variable];
     if (path == null) continue;
@@ -291,4 +302,8 @@ Future<void> loadPictureFont() async {
 }
 
 const _pictureFont = 'picture';
-const _pictureStyle = TextStyle(fontFamily: _pictureFont);
+const _emojiFont = 'picture emoji';
+const _pictureStyle = TextStyle(
+  fontFamily: _pictureFont,
+  fontFamilyFallback: [_emojiFont],
+);

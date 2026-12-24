@@ -110,7 +110,7 @@ class _Layer {
 class _AppPageStackState extends State<AppPageStack>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   /// A finger begins to go back this close to the edge.
-  static const _edge = 24.0;
+  static const _edge = swipeEdge;
 
   /// How far the lower page stands aside, as a share of the width.
   static const _aside = 0.3;

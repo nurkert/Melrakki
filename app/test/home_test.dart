@@ -221,7 +221,7 @@ void main() {
   group('chats', () {
     testApp('show the list beside the open one', (tester) async {
       final app = await open(tester, twoChats());
-      expect(find.text('Choose a conversation'), findsOneWidget);
+      expect(find.text('Choose a chat'), findsOneWidget);
       await app.tap(find.text('Ben Brandt'));
       expect(find.text('first text'), findsOneWidget);
       expect(find.text('Mira'), findsOneWidget);
@@ -313,7 +313,14 @@ void main() {
       expect(timeline.calls.last, 'retry ${failed.id}');
       await keys(tester, LogicalKeyboardKey.keyW, alt: true);
       expect(timeline.calls, hasLength(2));
+      // The key that undoes other things does not throw a text away, and the
+      // one for this needs a chosen message.
       await keys(tester, LogicalKeyboardKey.keyZ, alt: true);
+      await keys(tester, LogicalKeyboardKey.keyZ, alt: true, shift: true);
+      await app.settle();
+      expect(timeline.calls, hasLength(2));
+      await keys(tester, LogicalKeyboardKey.keyK, alt: true);
+      await keys(tester, LogicalKeyboardKey.keyZ, alt: true, shift: true);
       await app.settle();
       expect(timeline.calls.last, 'cancel ${failed.id}');
       expect(find.text('lost'), findsNothing);
@@ -329,7 +336,11 @@ void main() {
       await app.settle();
       tester.testTextInput.enterText('hello');
       await keys(tester, LogicalKeyboardKey.enter);
+      // A reaction would go to the unknown device as well.
+      await keys(tester, LogicalKeyboardKey.keyL, alt: true);
+      await keys(tester, LogicalKeyboardKey.keyR, alt: true);
       expect(timeline.calls, isEmpty);
+      expect(find.bySemanticsLabel(RegExp('^React')), findsNothing);
       expect(typed(tester), 'hello');
 
       await app.press('Check');
@@ -395,31 +406,23 @@ void main() {
       await keys(tester, LogicalKeyboardKey.keyE, control: true);
       await app.settle();
       expect(find.byType(NewChatDialog), findsOneWidget);
-      expect(find.textContaining('Encrypted from the first'), findsOneWidget);
-      final people = find
-          .descendant(
-            of: find.byType(NewChatDialog),
-            matching: find.byType(EditableText),
-          )
-          .first;
-      Future<void> begin(String text) async {
-        await tester.enterText(people, text);
-        await app.press('Begin');
-      }
-
-      await begin('');
-      expect(find.textContaining('at least one'), findsOneWidget);
-      await begin('ben@example.org');
-      expect(find.textContaining('not a Matrix ID'), findsOneWidget);
-      await begin('anna');
-      expect(find.textContaining('That is you'), findsOneWidget);
-      app.account.failure = AccountFailure.refused;
-      await begin('ben');
-      expect(find.textContaining('Is every ID right'), findsOneWidget);
-      await begin('ben');
-      expect(app.account.calls, contains('createChat $ben null'));
+      final field = find.descendant(
+        of: find.byType(NewChatDialog),
+        matching: find.byType(EditableText),
+      );
+      final found = find.descendant(
+        of: find.byType(NewChatDialog),
+        matching: find.text('Mira'),
+      );
+      await tester.enterText(field, 'mira');
+      await app.settle();
+      app.account.directory.failure = AccountFailure.unreachable;
+      await app.tap(found);
+      expect(find.textContaining('does not answer'), findsOneWidget);
+      await app.tap(found);
+      expect(app.account.directory.calls.last, 'startChat $mira');
       expect(find.byType(AppDialog), findsNothing);
-      expect(app.account.calls.last, 'openTimeline new');
+      expect(app.account.calls.last, startsWith('openTimeline'));
       expect(typed(tester), '');
     });
   });
@@ -777,7 +780,8 @@ void main() {
     // Everything that can be pressed has a name.
     void check(SemanticsNode node) {
       final data = node.getSemanticsData();
-      if (data.hasAction(SemanticsAction.tap)) {
+      // A node that is read as a part of another one needs no own name.
+      if (!node.isMergedIntoParent && data.hasAction(SemanticsAction.tap)) {
         expect('${data.label}${data.value}', isNotEmpty, reason: '$node');
       }
       node.visitChildren((child) {

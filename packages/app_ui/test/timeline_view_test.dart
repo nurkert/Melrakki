@@ -14,14 +14,20 @@ void main() {
   var leaves = 0;
   var nearTop = 0;
   var bottom = 60.0;
+  Widget? notice;
 
   /// Items of different heights, as messages are.
   double heightOf(String id) => 40.0 + (int.parse(id) % 5) * 13;
 
-  Future<void> pump(WidgetTester tester, List<String> first) async {
+  Future<void> pump(
+    WidgetTester tester,
+    List<String> first, {
+    String? startAt,
+  }) async {
     ids = first;
     bottom = 60;
     nearTop = 0;
+    notice = null;
     controller = AppTimelineController();
     await tester.pumpWidget(
       WidgetsApp(
@@ -33,6 +39,7 @@ void main() {
               return AppTimelineView(
                 ids: ids,
                 controller: controller,
+                startAt: startAt,
                 toNewestLabel: (n) => n == 0 ? 'Newest' : '$n new',
                 onAtNewest: atNewest.add,
                 onFocus: (id) => focused = id,
@@ -40,6 +47,7 @@ void main() {
                 onLeave: () => leaves++,
                 topPadding: 50,
                 bottomPadding: bottom,
+                notice: notice,
                 onNearTop: () => nearTop++,
                 itemBuilder: (_, i) =>
                     SizedBox(height: heightOf(ids[i]), child: Text(ids[i])),
@@ -56,6 +64,65 @@ void main() {
   ];
   double bottomOf(WidgetTester tester, String id) =>
       tester.getTopLeft(find.text(id)).dy + heightOf(id);
+
+  testWidgets('shows an item however far away it is', (tester) async {
+    await pump(tester, newestFirst(1, 900));
+    for (final id in ['3', '880', '450', '900', '1']) {
+      controller.show(id, takesFocus: true);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text(id)).dy, greaterThanOrEqualTo(50));
+      expect(bottomOf(tester, id), lessThanOrEqualTo(600 - 60));
+      expect(focused, id);
+      expect(controller.contextOf(id), isNotNull);
+    }
+    // What came with it is still in order.
+    expect(
+      bottomOf(tester, '1'),
+      closeTo(tester.getTopLeft(find.text('2')).dy, 0.01),
+    );
+    controller.toNewest();
+    await tester.pumpAndSettle();
+    expect(bottomOf(tester, '900'), 600 - 60);
+  });
+
+  testWidgets('a notice lies below the newest message, not on it', (
+    tester,
+  ) async {
+    await pump(tester, newestFirst(1, 100));
+    const high = SizedBox(key: ValueKey('a'), height: 44, child: Text('note'));
+    update(() => notice = high);
+    await tester.pumpAndSettle();
+    expect(
+      bottomOf(tester, '100'),
+      lessThanOrEqualTo(tester.getTopLeft(find.text('note')).dy),
+    );
+    update(() => notice = null);
+    await tester.pumpAndSettle();
+    expect(bottomOf(tester, '100'), 600 - 60);
+    // Whoever reads further up is not moved.
+    controller.show('50', takesFocus: false);
+    await tester.pumpAndSettle();
+    final before = bottomOf(tester, '50');
+    update(() => notice = high);
+    await tester.pumpAndSettle();
+    expect(bottomOf(tester, '50'), before);
+  });
+
+  testWidgets('starts at an item, with it near the top', (tester) async {
+    atNewest.clear();
+    await pump(tester, newestFirst(1, 100), startAt: '60');
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('60')).dy, closeTo(50, 1));
+    expect(atNewest, isNot(contains(true)));
+  });
+
+  testWidgets('starts at the newest if everything below fits', (tester) async {
+    atNewest.clear();
+    await pump(tester, newestFirst(1, 100), startAt: '98');
+    await tester.pumpAndSettle();
+    expect(bottomOf(tester, '100'), 600 - 60);
+    expect(atNewest, contains(true));
+  });
 
   testWidgets('starts at the newest and follows it', (tester) async {
     await pump(tester, newestFirst(100, 140));

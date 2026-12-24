@@ -26,7 +26,12 @@ class AppMenu extends StatefulWidget {
 /// What stands in the menus, in groups. Only actions that a screen offers:
 /// an entry that never works would be a promise nobody keeps.
 const _app = [
-  [AppAction.openAccount, AppAction.toggleBrightness, AppAction.lock],
+  [
+    AppAction.openAccount,
+    AppAction.openIgnored,
+    AppAction.toggleBrightness,
+    AppAction.lock,
+  ],
 ];
 const _conversation = [
   [
@@ -43,10 +48,25 @@ const _conversation = [
     AppAction.scrollToTop,
     AppAction.toNewest,
   ],
+  [
+    AppAction.chatDetails,
+    AppAction.openPins,
+    AppAction.markUnread,
+    AppAction.muteChat,
+  ],
 ];
 const _message = [
-  [AppAction.previousMessage, AppAction.nextMessage, AppAction.copyMessage],
-  [AppAction.retryFailed, AppAction.takeBackFailed],
+  [AppAction.previousMessage, AppAction.nextMessage, AppAction.showAnswered],
+  [
+    AppAction.reply,
+    AppAction.react,
+    AppAction.editLastMessage,
+    AppAction.copyMessage,
+    AppAction.pinMessage,
+    AppAction.messageDetails,
+  ],
+  [AppAction.reportMessage, AppAction.deleteMessage],
+  [AppAction.undo, AppAction.retryFailed, AppAction.takeBackFailed],
 ];
 
 /// Possible in every state of the app. The rest of this menu is the system's.

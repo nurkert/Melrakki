@@ -3,7 +3,6 @@ import 'dart:async';
 
 import 'package:app/l10n/action_labels.dart';
 import 'package:app/l10n/generated/app_localizations.dart';
-import 'package:app/src/chats/new_chat_controller.dart';
 import 'package:app/src/chats/timeline_rows.dart';
 import 'package:app/src/setup/setup_screen.dart';
 import 'package:app/src/shared/chat_texts.dart';
@@ -14,8 +13,10 @@ import 'package:app/src/start/data_directory.dart';
 import 'package:app/src/start/environment.dart';
 import 'package:app/src/start/local_store.dart';
 import 'package:app/src/start/quiet.dart';
+import 'package:app/src/start/system_links.dart';
 import 'package:app_core/app_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -46,18 +47,6 @@ void main() {
       'two words',
     ]) {
       expect(parseAddress(wrong), isNull, reason: wrong);
-    }
-  });
-
-  test('reads the people for a new chat', () {
-    expect(parsePeople('ben, @mira:other.org\n@ben:example.org', anna), {
-      ben,
-      '@mira:other.org',
-    });
-    expect(parsePeople('ben', '@anna:localhost:8008'), {'@ben:localhost:8008'});
-    expect(parsePeople(' ', anna), isEmpty);
-    for (final wrong in ['ben@example.org', '@@ben', 'ben:', '@:example.org']) {
-      expect(parsePeople(wrong, anna), isNull, reason: wrong);
     }
   });
 
@@ -177,6 +166,14 @@ void main() {
       expect(found('https://a.example\u202Egro.elgoog'), ['https://a.example']);
     });
 
+    test('are also Matrix links, but nothing else of that kind', () {
+      expect(
+        found('Come to matrix:r/garden:example.org, or matrix:u/ben:b.org!'),
+        ['matrix:r/garden:example.org', 'matrix:u/ben:b.org'],
+      );
+      expect(found('the matrix: it matrix:x/y matrix://a/u/b'), isEmpty);
+    });
+
     test('name the server that is really asked', () {
       final link = linksIn('https://bank.example@evil.example/login').single;
       expect(link.address.host, 'evil.example');
@@ -199,6 +196,40 @@ void main() {
     expect(typed('').text, '');
     final tooLong = 'a' * 53;
     expect(typed(tooLong).text, tooLong);
+  });
+
+  group('links from other apps', () {
+    const channel = MethodChannel('app/links');
+    final messenger =
+        TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    test('one that waited and one that comes later', () async {
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'take' ? 'matrix:u/ben:b.org' : null,
+      );
+      final links = SystemLinks();
+      await pumpEventQueue();
+      expect(links.take(), 'matrix:u/ben:b.org');
+      expect(links.take(), isNull);
+      Future<void> send(Object? link) => messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall('open', link)),
+        (_) {},
+      );
+      await send('matrix:u/mira:b.org');
+      expect(links.take(), 'matrix:u/mira:b.org');
+      await send('matrix:u/${'a' * 3000}:b.org');
+      await send(7);
+      expect(links.take(), isNull);
+    });
+
+    test('a system without them', () async {
+      final links = SystemLinks();
+      await pumpEventQueue();
+      expect(links.value, isNull);
+    });
   });
 
   group('local store', () {
@@ -314,7 +345,9 @@ void main() {
       for (final onApple in [true, false]) {
         for (final action in AppAction.values) {
           expect(
-            texts.keys(action.defaultCombo, onApple: onApple).join(),
+            texts
+                .keys(action.defaultCombo(isApple: onApple), onApple: onApple)
+                .join(),
             isNot(contains('primary')),
           );
         }

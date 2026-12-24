@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
@@ -8,19 +9,25 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../chats/chat_actions.dart';
 import '../chats/drafts.dart';
+import '../chats/emoji.dart';
 import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
-import '../chats/timeline_rows.dart';
 import '../identity/identity_providers.dart';
-import '../identity/person_dialog.dart';
+import '../people/chat_dialog.dart';
+import '../people/matrix_link_dialog.dart';
 import '../shared/action_button.dart';
 import '../shared/chat_texts.dart';
 import '../shared/failure_text.dart';
 import '../shared/links.dart';
+import '../shared/people_texts.dart';
+import 'chat_toast.dart';
 import 'identity_dialog.dart';
 import 'issue_note.dart';
 import 'link_dialog.dart';
+import 'message_dialogs.dart';
+import 'message_view.dart';
 
 /// One open chat.
 class ConversationView extends ConsumerStatefulWidget {
@@ -32,7 +39,11 @@ class ConversationView extends ConsumerStatefulWidget {
   ConsumerState<ConversationView> createState() => _ConversationViewState();
 }
 
-class _ConversationViewState extends ConsumerState<ConversationView> {
+/// What is said above the field for a moment.
+typedef _Said = ({String text, bool isSearch, VoidCallback? undo});
+
+class _ConversationViewState extends ConsumerState<ConversationView>
+    implements MessageActions {
   static const _headerHeight = 74.0;
 
   late final Drafts _drafts = ref.read(draftsProvider);
@@ -40,7 +51,7 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
   final _composerFocus = FocusNode();
   final _scroll = AppTimelineController();
   late final WatchedChat _watched = ref.read(watchedChatProvider.notifier);
-  late final StreamSubscription<SentDraft> _sent;
+  late final StreamSubscription<String> _draftChanges;
   late final AppLifecycleListener _lifecycle;
 
   /// Height of what floats at the bottom.
@@ -57,16 +68,31 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
   /// The message the keyboard is at.
   String? _focused;
 
-  // Kept while nothing changes, because the view compares lists by identity.
-  List<Message>? _messages;
-  List<MessageRow> _rows = const [];
-  List<String> _ids = const [];
+  /// Messages have a stable key here, because their ID changes once.
+  String? _newestKey;
+
+  /// The first message that came while nobody was looking.
+  String? _firstNew;
+  bool _hasBegun = false;
+  bool _hasSeenAll = false;
+
+  /// The reaction that flies to its message.
+  ({String key, String symbol})? _arriving;
+  _Said? _said;
+  Timer? _saying;
+
+  /// Kept, because looking through thousands of messages takes a while.
+  List<Message>? _namesOf;
+  Set<String> _sharedNames = const {};
+
+  /// How the chat was called, once it is not in the list any more.
+  Chat? _lastChat;
 
   @override
   void initState() {
     super.initState();
     _text.addListener(_keepDraft);
-    _sent = _drafts.sent.listen(_onSent);
+    _draftChanges = _drafts.changes.listen(_onDraft);
     _isInFront = switch (WidgetsBinding.instance.lifecycleState) {
       AppLifecycleState.resumed || null => true,
       _ => false,
@@ -91,7 +117,8 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
     final watched = _watched;
     // Nothing may change while widgets go.
     scheduleMicrotask(() => watched.leave(widget.chatId));
-    unawaited(_sent.cancel());
+    unawaited(_draftChanges.cancel());
+    _saying?.cancel();
     _lifecycle.dispose();
     _text.dispose();
     _composerFocus.dispose();
@@ -102,16 +129,22 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
   void _checkRead() {
     if (!mounted) return;
     final view = ref.read(timelineProvider(widget.chatId));
-    if (!_isInFront || !_isAtNewest || !view.isOpen) {
+    // Marked as unread by hand: only coming back reads it.
+    final isHeld = ref.read(heldUnreadProvider) == widget.chatId;
+    if (isHeld) _readUpTo = null;
+    final isLeft = ref.read(openChatProvider) != widget.chatId;
+    if (!_isInFront || !_isAtNewest || !view.isOpen || isHeld || isLeft) {
       return _watched.leave(widget.chatId);
     }
     _watched.watch(widget.chatId);
+    _hasSeenAll = true;
     final chat = _chatIn(ref.read(chatsProvider));
     final newest = view.messages
         .where((m) => m.delivery == null || m.delivery == Delivery.sent)
         .firstOrNull
         ?.id;
-    if (newest == null || newest == _readUpTo || (chat?.unread ?? 0) == 0) {
+    final isRead = (chat?.unread ?? 0) == 0 && !(chat?.isMarkedUnread ?? false);
+    if (newest == null || newest == _readUpTo || isRead) {
       return;
     }
     _readUpTo = newest;
@@ -138,39 +171,123 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
   TimelineController get _timeline =>
       ref.read(timelineProvider(widget.chatId).notifier);
 
-  /// The field is emptied only once the message is stored. It may be another
-  /// field than the one it was sent from, after going away and back.
-  void _onSent(SentDraft sent) {
-    if (sent.chatId != widget.chatId) return;
-    final rest = withoutSent(_text.text, sent.text);
-    if (rest == _text.text) return;
-    _text.value = TextEditingValue(
-      text: rest,
-      selection: TextSelection.collapsed(offset: rest.length),
-    );
+  /// The draft was changed by something else than typing: it was sent, or it is
+  /// about another message now. It may be another field than the one it was
+  /// sent from, after going away and back.
+  void _onDraft(String chatId) {
+    if (chatId != widget.chatId) return;
+    final text = _drafts.of(chatId);
+    if (text != _text.text) {
+      _text.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+    setState(() {});
   }
 
   Future<void> _send() async {
     final view = ref.read(timelineProvider(widget.chatId));
     if (_isSending || !view.canSend) return;
+    final isEdit = _drafts.targetOf(widget.chatId)?.use == DraftUse.edit;
     _isSending = true;
     final isStored = await _timeline.send(_text.text);
     _isSending = false;
-    if (mounted && isStored) _scroll.toNewest();
+    if (!mounted || !isStored) return;
+    // Whoever answers has read it.
+    ref.read(heldUnreadProvider.notifier).release(widget.chatId);
+    if (isEdit) return;
+    setState(() => _firstNew = null);
+    _scroll.toNewest();
+  }
+
+  /// Follows what the draft is about, and finds the first new message.
+  void _onTimeline(TimelineView view) {
+    if (!view.isOpen) return;
+    final target = _drafts.targetOf(widget.chatId);
+    if (target != null) {
+      final message = view.find(target.messageId);
+      if (message == null) {
+        // From before the app was closed. The search looks only once.
+        if (!_hasBegun) unawaited(_findTarget(target));
+      } else if (target.use == DraftUse.reply &&
+              !view.state.canReply(message) ||
+          target.use == DraftUse.edit && !view.state.canEdit(message)) {
+        if (view.state.rights.canSend) _drafts.loseTarget(widget.chatId);
+      } else if (message.id != target.messageId) {
+        _drafts.moveTarget(widget.chatId, message.id);
+      }
+    }
+    final keys = view.rows.keys;
+    if (!_hasBegun) {
+      _hasBegun = true;
+      _firstNew = _firstUnread(view);
+      _hasSeenAll = _firstNew == null;
+    } else if (keys.firstOrNull != _newestKey && _newestKey != null) {
+      final arrived = view.messages
+          .take(math.max(0, keys.indexOf(_newestKey!)))
+          .where((m) => !m.isMine)
+          .lastOrNull;
+      if (arrived != null && _hasSeenAll && !(_isInFront && _isAtNewest)) {
+        _firstNew = arrived.key;
+        _hasSeenAll = false;
+      }
+    }
+    _newestKey = keys.firstOrNull;
+  }
+
+  /// Nobody sees this search, so it ends on its own.
+  static const _pagesForDraft = 20;
+
+  Future<void> _findTarget(DraftTarget target) async {
+    final found = await _timeline.search(
+      target.messageId,
+      pages: _pagesForDraft,
+    );
+    if (mounted &&
+        (found == Search.missing || found == Search.tooFar) &&
+        _drafts.targetOf(widget.chatId) == target) {
+      _drafts.loseTarget(widget.chatId);
+    }
+  }
+
+  /// The oldest message of somebody else that is not read yet.
+  String? _firstUnread(TimelineView view) {
+    final unread = _chatIn(ref.read(chatsProvider))?.unread ?? 0;
+    if (unread == 0) return null;
+    final messages = view.messages;
+    final read = messages.indexWhere((m) => m.id == view.state.readUpTo);
+    if (read >= 0) {
+      return messages.take(read).where((m) => !m.isMine).lastOrNull?.key;
+    }
+    // How far it was read is not known here, only how much is new.
+    return messages.where((m) => !m.isMine).take(unread).lastOrNull?.key;
   }
 
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
     final view = ref.watch(timelineProvider(widget.chatId));
-    final chat = ref.watch(chatsProvider.select(_chatIn));
-    ref.listen(accountStateProvider, (_, _) => _checkRead());
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkRead());
-    if (!identical(_messages, view.messages)) {
-      _messages = view.messages;
-      _rows = timelineRows(view.messages);
-      _ids = [for (final m in view.messages) m.id];
+    final chat = _lastChat =
+        ref.watch(chatsProvider.select(_chatIn)) ?? _lastChat;
+    final ending = ref.watch(
+      entriesProvider.select(
+        (e) => e.endings.where((e) => e.chatId == widget.chatId).firstOrNull,
+      ),
+    );
+    ref.listen(timelineProvider(widget.chatId), (_, next) => _onTimeline(next));
+    ref
+      ..listen(accountStateProvider, (_, _) => _checkRead())
+      ..listen(heldUnreadProvider, (_, _) => _checkRead())
+      ..listen(jumpProvider, (_, _) => _jump());
+    if (view.isOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jump());
     }
+    if (_namesOf != view.messages) {
+      _namesOf = view.messages;
+      _sharedNames = view.sharedNames;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkRead());
     final isNarrow = AppSplit.isNarrow(context);
     final media = MediaQuery.of(context);
     final space = AppWindowSpace.of(context);
@@ -178,40 +295,79 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
     final safe = media.padding.copyWith(top: space.top);
     // On its own line the title needs no company from the server's side.
     final isUnencrypted = chat != null && !chat.isEncrypted;
-    final person = ref
-        .read(accountProvider)
-        .ownIdentity
-        .personIn(widget.chatId);
-    final hasFailed = view.failed.isNotEmpty;
-    final focused = view.messages
-        .where((m) => m.id == _focused)
-        .firstOrNull
-        ?.content;
+    final hasFailed = view.state.isMember && view.failed.isNotEmpty;
+    final focused = view.find(_focused);
+    // Without a chosen message these are about what somebody else said last.
+    final about = focused ?? view.messages.where((m) => !m.isMine).firstOrNull;
+    final ownLast = view.messages.where(view.canEdit).firstOrNull;
+    final typing = view.isOpen && view.state.isMember
+        ? texts.typing(
+            view.state.typing,
+            isDirect: chat?.isDirect ?? false,
+            shared: _sharedNames,
+          )
+        : null;
+    final pins = view.state.pins.length;
+    // Another chat has the same name.
+    final address = ref.watch(namesakesProvider)[widget.chatId];
+    final isInside = _chatIn(ref.read(chatsProvider)) != null;
+    VoidCallback? on(
+      Message? message,
+      bool Function(Message) isPossible,
+      void Function(Message) action,
+    ) => message == null || !isPossible(message) ? null : () => action(message);
+    final handlers = <AppAction, VoidCallback?>{
+      AppAction.focusComposer: _composerFocus.requestFocus,
+      AppAction.retryFailed: hasFailed
+          ? () => unawaited(_timeline.retryFailed())
+          : null,
+      AppAction.scrollUp: view.isOpen ? _scroll.pageUp : null,
+      AppAction.scrollDown: view.isOpen ? _scroll.pageDown : null,
+      AppAction.scrollToTop: view.isOpen ? _scroll.toOldest : null,
+      AppAction.toNewest: view.isOpen ? _scroll.toNewest : null,
+      AppAction.previousMessage: view.isOpen ? _scroll.focusOlder : null,
+      AppAction.nextMessage: view.isOpen ? _scroll.focusNewer : null,
+      AppAction.copyMessage: on(focused, _hasText, _copyText),
+      // Never without a chosen message: nothing brings its text back.
+      AppAction.takeBackFailed: on(
+        focused,
+        (m) => hasFailed && TimelineView.failedOf(m).isNotEmpty,
+        (m) => unawaited(_timeline.cancelFailed(m)),
+      ),
+      AppAction.reply: on(about, view.canReply, reply),
+      AppAction.react: on(about, view.canReact, _reactByKey),
+      AppAction.editLastMessage: ownLast == null
+          ? null
+          : () => _edit(
+              focused != null && view.canEdit(focused) ? focused : ownLast,
+            ),
+      AppAction.deleteMessage: on(focused, view.canDelete, _delete),
+      AppAction.pinMessage: on(focused, view.canPin, _togglePin),
+      AppAction.showAnswered: on(
+        focused,
+        (m) => m.replyTo != null,
+        showAnswered,
+      ),
+      AppAction.messageDetails: on(focused, (_) => true, openDetails),
+      AppAction.reportMessage: on(
+        focused,
+        (m) => view.state.isMember && view.state.canReport(m),
+        _report,
+      ),
+      AppAction.openPins: pins > 0 ? _openPins : null,
+    };
+    // The keys mean what lies on top.
+    final isCovered = AppStage.isCovered(context);
     return AppActions(
-      handlers: {
-        AppAction.focusComposer: _composerFocus.requestFocus,
-        AppAction.retryFailed: hasFailed
-            ? () => unawaited(_timeline.retryFailed())
-            : null,
-        AppAction.scrollUp: view.isOpen ? _scroll.pageUp : null,
-        AppAction.scrollDown: view.isOpen ? _scroll.pageDown : null,
-        AppAction.scrollToTop: view.isOpen ? _scroll.toOldest : null,
-        AppAction.toNewest: view.isOpen ? _scroll.toNewest : null,
-        AppAction.previousMessage: view.isOpen ? _scroll.focusOlder : null,
-        AppAction.nextMessage: view.isOpen ? _scroll.focusNewer : null,
-        AppAction.copyMessage: focused is TextContent
-            ? () => _copy(focused.text)
-            : null,
-        AppAction.takeBackFailed: hasFailed
-            ? () => unawaited(_timeline.cancelLastFailed())
-            : null,
-      },
+      handlers: isCovered
+          ? {for (final action in handlers.keys) action: null}
+          : handlers,
       child: Stack(
         fit: StackFit.expand,
         children: [
           Positioned.fill(
             bottom: media.viewInsets.bottom,
-            child: _content(texts, view, chat, safe),
+            child: _content(texts, view, chat, safe, ending),
           ),
           Positioned(
             top: 0,
@@ -241,7 +397,7 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
               child: Row(
                 children: [
                   if (isNarrow) ...[
-                    const AppGlass(child: BackCorner()),
+                    const AppGlass(isSolid: true, child: BackCorner()),
                     const SizedBox(width: 8),
                   ],
                   Flexible(
@@ -251,20 +407,36 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
                         id: widget.chatId,
                         size: space.isTight ? 32 : 42,
                       ),
-                      title: texts.chatName(chat),
+                      title: chat == null && ending != null
+                          ? texts.endedName(ending)
+                          : texts.chatName(chat),
                       subtitle: isUnencrypted
-                          ? texts.chatUnencrypted
-                          : chat == null || chat.isDirect
-                          ? null
-                          : texts.members(chat),
+                          // The warning never gives way.
+                          ? [texts.chatUnencrypted, ?typing].join(' · ')
+                          : typing ??
+                                address ??
+                                (chat == null || chat.isDirect
+                                    ? null
+                                    : texts.members(chat)),
                       warns: isUnencrypted,
-                      onPressed: person == null
-                          ? null
-                          : () =>
-                                _openPerson(view, person, texts.chatName(chat)),
-                      pressHint: texts.personOpen,
+                      pressHint: texts.chatOpenDetails,
+                      onPressed: isInside
+                          ? () => _open(ChatDialog(chatId: widget.chatId))
+                          : null,
                     ),
                   ),
+                  if (pins > 0) ...[
+                    const SizedBox(width: 8),
+                    AppCountButton(
+                      icon: AppIcons.pin,
+                      count: pins,
+                      label: texts.pinsCount(pins),
+                      shortcut: isTouchPlatform
+                          ? const []
+                          : shortcutOf(context, AppAction.openPins),
+                      onPressed: _openPins,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -273,9 +445,9 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
             left: safe.left + 14,
             right: safe.right + 14,
             bottom: 12 + media.viewInsets.bottom + safe.bottom,
-            child: _Measured(
+            child: AppMeasured(
               onHeight: (height) => setState(() => _bottom = height),
-              child: _footer(texts, view),
+              child: _footer(texts, view, ending),
             ),
           ),
         ],
@@ -288,9 +460,12 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
     TimelineView view,
     Chat? chat,
     EdgeInsets safe,
+    ChatEnding? ending,
   ) {
     final theme = AppTheme.of(context);
     if (!view.isOpen) {
+      // The reason stands at the lower edge.
+      if (ending != null) return const SizedBox();
       return Center(
         child: view.loadFailure == null
             ? const AppLateSpinner()
@@ -301,7 +476,9 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
       );
     }
     final bottom = _bottom + 24 + safe.bottom;
-    if (_rows.isEmpty && !view.hasOlder) {
+    final rows = view.rows.rows;
+    final ownId = ref.read(accountProvider).identity?.userId;
+    if (rows.isEmpty && !view.hasOlder) {
       return Center(
         child: Text(
           texts.conversationEmpty,
@@ -313,7 +490,9 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
     return FocusTraversalGroup(
       child: AppTimelineView(
         controller: _scroll,
-        ids: _ids,
+        ids: view.rows.keys,
+        startAt: _firstNew,
+        notice: _toast(texts, view),
         toNewestLabel: (arrived) =>
             arrived == 0 ? texts.toNewest : texts.arrived(arrived),
         topPadding: safe.top + _headerHeight,
@@ -324,9 +503,10 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
           _checkRead();
         },
         onFocus: (id) => setState(() => _focused = id),
-        onActivate: (id, place) {
-          final message = view.messages.where((m) => m.id == id).firstOrNull;
-          if (message != null) _openMenu(message, place);
+        onActivate: (key, item) {
+          final message = view.find(key);
+          final place = AppBubble.placeBelow(item);
+          if (message != null && place != null) openMenu(message, place);
         },
         onLeave: _composerFocus.requestFocus,
         onNearTop:
@@ -346,78 +526,418 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
                 : const SizedBox(height: 20),
           ),
         ),
-        itemBuilder: (context, i) => _MessageView(
-          row: _rows[i],
-          now: now,
-          showsSender:
-              chat != null && texts.namesSender(chat, _rows[i].message),
-          warnsPlain: chat?.isEncrypted ?? true,
-          onRetry: _timeline.retry,
-          onTakeBack: _timeline.cancel,
-          onLink: _openLink,
-          onMenu: _openMenu,
-        ),
+        itemBuilder: (context, i) {
+          final row = rows[i];
+          final message = row.message;
+          return MessageView(
+            row: row,
+            isGone: view.gone.contains(message.id),
+            startsNew: message.key == _firstNew,
+            endsBlock: i > 0 && rows[i - 1].message.key == _firstNew,
+            now: now,
+            chat: chat,
+            ownId: ownId,
+            sharedNames: _sharedNames,
+            isMember: view.state.isMember,
+            canReply: view.canReply(message),
+            canReact: view.canReact(message),
+            arriving: _arriving?.key == message.key ? _arriving!.symbol : null,
+            actions: this,
+          );
+        },
       ),
     );
+  }
+
+  Widget? _toast(AppLocalizations texts, TimelineView view) {
+    // The key belongs to what can be seen: it ends with the toast.
+    Widget undoable(String key, String text, VoidCallback undo) => AppActions(
+      key: ValueKey(key),
+      handlers: {AppAction.undo: undo},
+      child: AppToast(
+        text: text,
+        actionLabel: texts.undo,
+        shortcut: isTouchPlatform
+            ? const []
+            : shortcutOf(context, AppAction.undo),
+        onAction: undo,
+      ),
+    );
+    final said = _said;
+    if (said?.undo case final undo?) return undoable('said', said!.text, undo);
+    if (_timeline.undoable case final count when count > 0) {
+      return undoable('undo', texts.deleteDone(count), _timeline.undoDeletion);
+    }
+    if (said == null) {
+      // The list, which says it otherwise, is behind this.
+      return AppSplit.isNarrow(context) && ref.watch(chatToastProvider) != null
+          ? const ChatToastView()
+          : null;
+    }
+    return AppToast(
+      key: ValueKey(said),
+      text: said.text,
+      isBusy: said.isSearch,
+      actionLabel: said.isSearch ? texts.searchStop : texts.close,
+      onAction: said.isSearch ? _timeline.stopSearch : () => _say(null),
+    );
+  }
+
+  void _say(String? text, {bool isSearch = false, VoidCallback? undo}) {
+    _saying?.cancel();
+    if (text != null && !isSearch) {
+      _saying = Timer(AppDurations.undo, () => _say(null));
+    }
+    setState(
+      () => _said = text == null
+          ? null
+          : (text: text, isSearch: isSearch, undo: undo),
+    );
+  }
+
+  // What can be done with a message.
+
+  static bool _hasText(Message message) => message.content is TextContent;
+
+  void _copyText(Message message) {
+    if (message.content case TextContent(:final text)) _copy(text);
   }
 
   void _copy(String text) =>
       unawaited(Clipboard.setData(ClipboardData(text: text)));
 
-  void _openLink(Uri address) => unawaited(
+  @override
+  void openLink(Uri address) {
+    final link = ref.read(accountProvider).directory.readLink('$address');
+    if (link != null) {
+      return unawaited(openMatrixLink(context, ref, link));
+    }
+    if (address.isScheme('matrix')) {
+      return _say(AppLocalizations.of(context).linkBroken);
+    }
+    _open(LinkDialog(address: address));
+  }
+
+  String _linkLabel(AppLocalizations texts, Uri address) {
+    final link = ref.read(accountProvider).directory.readLink('$address');
+    return link != null
+        ? texts.linkGoal(link)
+        : texts.linkMenu(foreignName(address.host));
+  }
+
+  void _open(Widget dialog) => unawaited(
     showAppDialog<void>(
       context,
       closeLabel: AppLocalizations.of(context).close,
-      builder: (_) => LinkDialog(address: address),
+      builder: (_) => dialog,
     ),
   );
 
-  void _openMenu(Message message, Offset place) {
-    final texts = AppLocalizations.of(context);
-    final entries = [
-      if (message.content case TextContent(:final text)) ...[
-        AppMenuEntry(texts.copyText, () => _copy(text)),
-        for (final link in linksIn(text).take(3))
-          AppMenuEntry(
-            texts.linkMenu(foreignName(link.address.host)),
-            () => _openLink(link.address),
-          ),
-      ],
-      if (message.delivery == Delivery.failed) ...[
-        AppMenuEntry(texts.retry, () => _timeline.retry(message.id)),
-        AppMenuEntry(texts.takeBack, () => _timeline.cancel(message.id)),
-      ],
-    ];
-    if (entries.isEmpty) return;
+  @override
+  void openDetails(Message message) => _open(
+    MessageDetailsDialog(chatId: widget.chatId, messageKey: message.key),
+  );
+
+  void _openPins() =>
+      _open(PinsDialog(chatId: widget.chatId, onShow: (id) => _show(id)));
+
+  @override
+  void reply(Message message) {
+    _keepChange(() => _drafts.reply(widget.chatId, message.id));
+    _composerFocus.requestFocus();
+  }
+
+  /// [action] takes the text of an edit out of the field. If something was
+  /// changed in it, that can be brought back for a moment.
+  void _keepChange(VoidCallback action) {
+    final target = _drafts.targetOf(widget.chatId);
+    final message = ref
+        .read(timelineProvider(widget.chatId))
+        .find(target?.messageId);
+    final original = switch (message?.content) {
+      TextContent(:final text) => text,
+      _ => null,
+    };
+    final comeBack =
+        original != null && _drafts.hasChange(widget.chatId, original)
+        ? _drafts.remember(widget.chatId)
+        : null;
+    action();
+    if (comeBack == null) return;
+    _say(
+      AppLocalizations.of(context).editDropped,
+      undo: () {
+        _say(null);
+        comeBack();
+        _composerFocus.requestFocus();
+      },
+    );
+  }
+
+  /// What is typed now would be lost by going back.
+  void _onTyped() {
+    if (_said?.undo != null) _say(null);
+  }
+
+  void _edit(Message message) {
+    if (message.content case TextContent(:final text)) {
+      // What was refused is not lost.
+      final failed = message.pending
+          .where((c) => c.kind == ChangeKind.edit)
+          .lastOrNull;
+      // The same one again: what was typed goes on.
+      if (_drafts.targetOf(widget.chatId) !=
+          (use: DraftUse.edit, messageId: message.id)) {
+        _keepChange(
+          () => _drafts.edit(widget.chatId, message.id, failed?.text ?? text),
+        );
+      }
+      _composerFocus.requestFocus();
+    }
+  }
+
+  void _togglePin(Message message) {
+    final view = ref.read(timelineProvider(widget.chatId));
     unawaited(
-      showAppMenu(
-        context,
-        position: place,
-        entries: entries,
-        closeLabel: texts.close,
+      view.isPinned(message)
+          ? _timeline.unpin(message.id)
+          : _timeline.pin(message.id),
+    );
+  }
+
+  /// An own one goes at once and can be brought back for a moment. For one of
+  /// somebody else there is a question first.
+  void _delete(Message message) {
+    if (message.isMine) return unawaited(_timeline.delete(message));
+    final texts = AppLocalizations.of(context);
+    _open(
+      ReasonDialog.delete(
+        chatId: widget.chatId,
+        messageId: message.id,
+        name: texts.sender(message),
       ),
     );
   }
 
-  void _openIdentity(String userId) => unawaited(
-    showAppDialog<void>(
+  void _report(Message message) {
+    final texts = AppLocalizations.of(context);
+    _open(
+      ReasonDialog.report(
+        chatId: widget.chatId,
+        messageId: message.id,
+        onDone: () {
+          if (mounted) _say(texts.reportDone);
+        },
+      ),
+    );
+  }
+
+  @override
+  void retry(String id) => unawaited(_timeline.retry(id));
+
+  @override
+  void takeBack(String id) => unawaited(_timeline.cancel(id));
+
+  @override
+  void showAnswered(Message message) {
+    final texts = AppLocalizations.of(context);
+    message.replyTo?.state == ReferenceState.missing
+        ? _say(texts.jumpMissing)
+        : unawaited(_show(message.replyTo!.id));
+  }
+
+  /// To the message of a link that led here.
+  void _jump() {
+    if (!mounted || !ref.read(timelineProvider(widget.chatId)).isOpen) return;
+    final id = ref.read(jumpProvider.notifier).take(widget.chatId);
+    if (id != null) unawaited(_show(id));
+  }
+
+  /// Goes to a message, however far away it is.
+  Future<void> _show(String id) async {
+    final texts = AppLocalizations.of(context);
+    Message? find() => ref.read(timelineProvider(widget.chatId)).find(id);
+    if (find() == null) {
+      _say(texts.searching, isSearch: true);
+      final result = await _timeline.search(id);
+      if (!mounted) return;
+      _say(switch (result) {
+        Search.missing || Search.tooFar => texts.jumpMissing,
+        Search.failed => texts.jumpFailed,
+        Search.found || Search.stopped => null,
+      });
+      if (result != Search.found) return;
+      // The view has to know the new messages first.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
+    final key = find()?.key;
+    if (key != null) _scroll.show(key, takesFocus: !isTouchPlatform);
+  }
+
+  AppReactionChoice? _reactionsTo(Message message) {
+    final view = ref.read(timelineProvider(widget.chatId));
+    if (!view.canReact(message)) return null;
+    final texts = AppLocalizations.of(context);
+    return AppReactionChoice(
+      symbols: quickReactions,
+      chosen: {
+        for (final reaction in message.reactions)
+          if (reaction.isMine) reaction.symbol,
+      },
+      label: texts.actionReact,
+      moreLabel: texts.reactMore,
+      onSymbol: (symbol, from) => toggleReaction(message, symbol, from: from),
+      onMore: (place) => unawaited(
+        showAppEmojiPicker(
+          context,
+          place: place,
+          groups: loadEmoji(texts),
+          recent: ref.read(recentEmojiProvider).all,
+          texts: (
+            title: texts.emojiTitle,
+            search: texts.emojiSearch,
+            clear: texts.searchClear,
+            recent: texts.emojiRecent,
+            nothing: texts.emojiNothing,
+            failed: texts.emojiFailed,
+            close: texts.close,
+          ),
+          note: texts.emojiNote,
+          onSymbol: (symbol, from) =>
+              toggleReaction(message, symbol, from: from),
+        ),
+      ),
+    );
+  }
+
+  void _reactByKey(Message message) {
+    final item = _scroll.contextOf(message.key);
+    final place = item == null ? null : AppBubble.placeBelow(item);
+    if (place != null) return openReactions(message, place);
+    // It is not on the screen.
+    _scroll.show(message.key);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final item = mounted ? _scroll.contextOf(message.key) : null;
+      final place = item == null ? null : AppBubble.placeBelow(item);
+      if (place != null) openReactions(message, place);
+    });
+  }
+
+  @override
+  void openReactions(Message message, Rect place) => unawaited(
+    showAppMessageMenu(
       context,
+      place: place,
+      atEnd: message.isMine,
+      reactions: _reactionsTo(message),
       closeLabel: AppLocalizations.of(context).close,
-      builder: (_) => IdentityDialog(chatId: widget.chatId, userId: userId),
     ),
   );
 
-  /// A new identity has to be accepted before it can be compared.
-  void _openPerson(TimelineView view, PersonIdentity person, String name) {
-    if (view.changedIdentities.any((i) => i.userId == person.userId)) {
-      return _openIdentity(person.userId);
+  @override
+  void toggleReaction(Message message, String symbol, {Rect? from}) =>
+      unawaited(_toggleReaction(message, symbol, from));
+
+  Future<void> _toggleReaction(
+    Message message,
+    String symbol,
+    Rect? from,
+  ) async {
+    if (!mounted) return;
+    // It may have changed since the menu was opened.
+    final now = ref.read(timelineProvider(widget.chatId)).find(message.key);
+    if (now == null) return;
+    if (now.reactions.any((r) => r.symbol == symbol && r.isMine)) {
+      await _timeline.takeBackReaction(now.id, symbol);
+      return;
     }
+    ref.read(recentEmojiProvider).add(symbol);
+    if (from == null) {
+      await _timeline.react(now.id, symbol);
+      return;
+    }
+    final arriving = (key: now.key, symbol: symbol);
+    setState(() => _arriving = arriving);
+    final isStored = await _timeline.react(now.id, symbol);
+    // Until its place is there.
+    Rect? to;
+    for (var i = 0; isStored && mounted && to == null && i < 5; i++) {
+      await WidgetsBinding.instance.endOfFrame;
+      final item = mounted ? _scroll.contextOf(now.key) : null;
+      if (item != null && item.mounted) {
+        to = AppReactions.placeBelow(item, symbol);
+      }
+    }
+    if (mounted && to != null) {
+      await flyEmoji(context, symbol: symbol, from: from, to: to);
+    }
+    if (mounted && _arriving == arriving) setState(() => _arriving = null);
+  }
+
+  @override
+  void openMenu(Message message, Rect place) {
+    final texts = AppLocalizations.of(context);
+    final view = ref.read(timelineProvider(widget.chatId));
+    final item = _scroll.contextOf(message.key);
+    final bubble = item == null ? null : AppBubble.below(item);
+    if (bubble == null || view.gone.contains(message.id)) return;
+    final hasFailed =
+        view.state.isMember && message.delivery == Delivery.failed;
+    AppContextMenuEntry entry(
+      String label,
+      AppIconData icon,
+      void Function(Message) action, {
+      bool isDanger = false,
+    }) => AppContextMenuEntry(
+      label,
+      icon,
+      () => action(message),
+      isDanger: isDanger,
+    );
     unawaited(
-      showAppDialog<void>(
+      showAppMessageMenu(
         context,
-        closeLabel: AppLocalizations.of(context).close,
-        builder: (_) =>
-            PersonDialog(chatId: widget.chatId, name: foreignName(name)),
+        place: place,
+        bubble: bubble,
+        atEnd: message.isMine,
+        reactions: _reactionsTo(message),
+        closeLabel: texts.close,
+        entries: [
+          if (hasFailed) ...[
+            entry(texts.retry, AppIcons.send, (m) => retry(m.id)),
+            entry(texts.takeBack, AppIcons.close, (m) => takeBack(m.id)),
+          ],
+          if (view.canReply(message))
+            entry(texts.actionReply, AppIcons.reply, reply),
+          if (_hasText(message))
+            entry(texts.copyText, AppIcons.copy, _copyText),
+          if (message.content case TextContent(:final text))
+            for (final link in linksIn(text).take(3))
+              AppContextMenuEntry(
+                _linkLabel(texts, link.address),
+                AppIcons.link,
+                () => openLink(link.address),
+              ),
+          if (view.canEdit(message))
+            entry(texts.menuEditMessage, AppIcons.edit, _edit),
+          if (view.canPin(message))
+            entry(
+              view.isPinned(message) ? texts.menuUnpin : texts.menuPin,
+              AppIcons.pin,
+              _togglePin,
+            ),
+          entry(texts.menuDetails, AppIcons.info, openDetails),
+          if (view.state.isMember && view.state.canReport(message))
+            entry(texts.menuReport, AppIcons.flag, _report),
+          if (view.canDelete(message) && !hasFailed)
+            entry(
+              message.isMine ? texts.menuDelete : texts.menuDeleteOther,
+              AppIcons.trash,
+              _delete,
+              isDanger: true,
+            ),
+        ],
       ),
     );
   }
@@ -438,13 +958,89 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
     ),
   );
 
-  Widget _footer(AppLocalizations texts, TimelineView view) {
+  /// Somebody who is out of the chat can still read what is here.
+  Widget _ended(AppLocalizations texts, ChatEnding? ending) {
+    final reason = texts.said(ending?.reason ?? '');
+    final name = ending == null ? '' : texts.personName(ending.by);
+    return AppNotice(
+      icon: AppIcon(AppIcons.info),
+      title: switch (ending?.kind) {
+        null => texts.endedLeft,
+        EndingKind.banned => texts.endedBanned(name),
+        _ => texts.endedRemoved(name),
+      },
+      text: [
+        if (reason.isNotEmpty) texts.endedReason(reason),
+        texts.endedReadOnly,
+      ].join('\n'),
+      actions: [
+        AppButton(
+          label: texts.endedClose,
+          onPressed: () {
+            final directory = ref.read(accountProvider).directory;
+            if (ending != null) {
+              unawaited(
+                failureIn(() => directory.dismissEnding(widget.chatId)),
+              );
+            }
+            ref.read(openChatProvider.notifier).open(null);
+          },
+        ),
+      ],
+    );
+  }
+
+  Future<void> _stopIgnoring(String userId) async {
+    final account = ref.read(accountProvider);
+    final problem = await problemIn(() => account.stopIgnoring(userId));
+    if (problem != null && mounted) {
+      _say(AppLocalizations.of(context).problem(problem));
+    }
+  }
+
+  /// Which message the text is about.
+  Widget? _target(AppLocalizations texts, TimelineView view) {
+    final target = _drafts.targetOf(widget.chatId);
+    if (target == null) return null;
+    final message = view.find(target.messageId);
+    final isEdit = target.use == DraftUse.edit;
+    return AppReplyBar(
+      key: ValueKey(target),
+      icon: isEdit ? AppIcons.edit : AppIcons.reply,
+      title: isEdit
+          ? texts.editTitle
+          : message == null
+          ? texts.actionReply
+          : message.isMine
+          ? texts.replyTitleOwn
+          : texts.replyTitle(texts.sender(message)),
+      text: message == null
+          ? texts.quoteLoading
+          : texts.content(message.content).replaceAll(RegExp(r'\s+'), ' '),
+      closeLabel: isEdit ? texts.editCancel : texts.replyCancel,
+      onClose: () => _keepChange(() => _drafts.clearTarget(widget.chatId)),
+      onPressed: message == null ? null : () => _scroll.show(message.key),
+    );
+  }
+
+  Widget _footer(
+    AppLocalizations texts,
+    TimelineView view,
+    ChatEnding? ending,
+  ) {
+    if (view.isOpen ? !view.state.isMember : ending != null) {
+      return _ended(texts, ending);
+    }
     final changed = view.changedIdentities.firstOrNull;
     final others = [
       for (final issue in view.issues)
         if (issue.problem != RecipientProblem.identityChanged) issue,
     ];
     final own = ref.read(accountProvider).identity?.userId;
+    final target = _drafts.targetOf(widget.chatId);
+    final isReady = view.find(target?.messageId) != null;
+    final isEdit = target?.use == DraftUse.edit;
+    final ownLast = view.messages.where(view.canEdit).firstOrNull;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -466,7 +1062,12 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
                   label: texts.identityReview,
                   onPressed: changed.userId == own
                       ? ref.read(identityPageProvider.notifier).open
-                      : () => _openIdentity(changed.userId),
+                      : () => _open(
+                          IdentityDialog(
+                            chatId: widget.chatId,
+                            userId: changed.userId,
+                          ),
+                        ),
                 ),
               ],
             ),
@@ -482,178 +1083,46 @@ class _ConversationViewState extends ConsumerState<ConversationView> {
               text: texts.failure(failure),
             ),
           ),
-        AppComposer(
-          controller: _text,
-          focusNode: _composerFocus,
-          label: texts.messageField,
-          sendLabel: texts.send,
-          onSend: view.canSend ? () => unawaited(_send()) : null,
-        ),
-      ],
-    );
-  }
-}
-
-class _MessageView extends StatelessWidget {
-  const _MessageView({
-    required this.row,
-    required this.now,
-    required this.showsSender,
-    required this.warnsPlain,
-    required this.onRetry,
-    required this.onTakeBack,
-    required this.onLink,
-    required this.onMenu,
-  });
-
-  final MessageRow row;
-  final DateTime now;
-  final bool showsSender;
-
-  /// In a chat without encryption the header says it once for all.
-  final bool warnsPlain;
-  final ValueChanged<String> onRetry;
-  final ValueChanged<String> onTakeBack;
-  final ValueChanged<Uri> onLink;
-  final void Function(Message message, Offset place) onMenu;
-
-  @override
-  Widget build(BuildContext context) {
-    final texts = AppLocalizations.of(context);
-    final theme = AppTheme.of(context);
-    final message = row.message;
-    final isMine = message.delivery != null;
-    final isText = message.content is TextContent;
-    final failed = message.delivery == Delivery.failed;
-    final pending = message.delivery == Delivery.sending;
-    final time = texts.clock(context, message.time);
-    // A text that is deleted or locked already says what is wrong with it.
-    final doubt = !isText
-        ? null
-        : switch (message.protection) {
-            Protection.none when warnsPlain => texts.messageUnencrypted,
-            Protection.unconfirmed when !isMine => texts.messageUnconfirmed,
-            _ => null,
-          };
-    // The server could have put it there, so nobody vouches for the sender.
-    final origin = isText && message.protection == Protection.restored
-        ? texts.messageRestored
-        : null;
-    final state = failed
-        ? texts.sendFailed
-        : pending
-        ? texts.sending
-        : null;
-    final text = texts.content(message.content);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        (row.isFirst ? theme.space(12) : 3) - AppBubble.reach,
-        20,
-        0,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (row.startsDay) AppDayLabel(texts.day(message.time, now)),
-          AppBubble(
-            text: text,
-            isMine: isMine,
-            isQuiet: !isText,
-            isLast: row.isLast,
-            isPending: pending,
-            isFocused: AppTimelineView.isFocused(context),
-            links: [
-              if (isText)
-                for (final link in linksIn(text))
-                  AppBubbleLink(
-                    link.start,
-                    link.end,
-                    () => onLink(link.address),
-                  ),
-            ],
-            onMenu: isText || failed ? (place) => onMenu(message, place) : null,
-            menuHint: texts.messageMenu,
-            sender: showsSender && !isMine && row.isFirst
-                ? texts.sender(message)
-                : null,
-            semanticLabel: [
-              texts.messageSpoken(
-                isMine ? texts.you : texts.sender(message),
-                time,
-                text,
-              ),
-              ?state,
-              ?doubt,
-              ?origin,
-            ].join('. '),
-            footer: row.isLast
-                ? AppMessageNote(
-                    text: [state ?? time, ?doubt, ?origin].join(' · '),
-                    icon: failed || doubt != null
-                        ? AppIcons.warning
-                        : pending
-                        ? AppIcons.clock
-                        : null,
-                    warns: failed || doubt != null,
-                    atEnd: isMine,
-                    actions: [
-                      if (failed) ...[
-                        AppTextLink(
-                          label: texts.retry,
-                          onPressed: () => onRetry(message.id),
-                        ),
-                        AppTextLink(
-                          label: texts.takeBack,
-                          onPressed: () => onTakeBack(message.id),
-                        ),
-                      ],
-                    ],
-                  )
+        if (_lastChat?.contactId case final id?
+            when ref.watch(ignoredProvider).contains(id))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: AppNotice(
+              icon: AppIcon(AppIcons.eyeOff),
+              text: texts.ignoreNotice,
+              actions: [
+                AppButton(
+                  label: texts.ignoreEnd,
+                  onPressed: () => unawaited(_stopIgnoring(id)),
+                ),
+              ],
+            ),
+          ),
+        if (view.isOpen && !view.state.rights.canSend)
+          AppNotice(icon: AppIcon(AppIcons.info), text: texts.readOnly)
+        else ...[
+          ?_target(texts, view),
+          AppComposer(
+            controller: _text,
+            focusNode: _composerFocus,
+            label: texts.messageField,
+            sendLabel: isEdit ? texts.editSave : texts.send,
+            isChanging: isEdit,
+            onChanged: (text) {
+              _onTyped();
+              if (!isEdit) _timeline.setTyping(isTyping: text.isNotEmpty);
+            },
+            onArrowUp: ownLast == null ? null : () => _edit(ownLast),
+            onEscape: target == null
+                ? null
+                : () => _keepChange(() => _drafts.clearTarget(widget.chatId)),
+            // An answer waits until its message is here.
+            onSend: view.canSend && (target == null || isReady)
+                ? () => unawaited(_send())
                 : null,
           ),
         ],
-      ),
+      ],
     );
   }
-}
-
-/// Reports the height of [child] when it changes.
-class _Measured extends StatefulWidget {
-  const _Measured({required this.onHeight, required this.child});
-
-  final ValueChanged<double> onHeight;
-  final Widget child;
-
-  @override
-  State<_Measured> createState() => _MeasuredState();
-}
-
-class _MeasuredState extends State<_Measured> {
-  double _height = 0;
-
-  void _measure() {
-    if (!mounted) return;
-    final height = context.size?.height ?? 0;
-    if (height == _height) return;
-    _height = height;
-    widget.onHeight(height);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      NotificationListener<SizeChangedLayoutNotification>(
-        onNotification: (_) {
-          WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
-          return true;
-        },
-        child: SizeChangedLayoutNotifier(child: widget.child),
-      );
 }

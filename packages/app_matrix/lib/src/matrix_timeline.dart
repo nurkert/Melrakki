@@ -525,8 +525,7 @@ final class MatrixTimeline implements ChatTimeline {
 
   @override
   Future<void> delete(String messageId, {String? reason}) => quietly(() async {
-    final event = _present(messageId);
-    if (!state.canDelete(_index.message(messageId)!)) throw _refused;
+    final event = await _deletable(messageId);
     await _cancelAll(_index.unsentRelations(messageId));
     if (!event.status.isSent) return _cancelAll([event]);
     final words = cleanText(reason, maxReason).trim();
@@ -537,6 +536,30 @@ final class MatrixTimeline implements ChatTimeline {
       value: words.isEmpty ? null : words,
     );
   });
+
+  /// One that was chosen before the app was closed can be far up now.
+  Future<Event> _deletable(String messageId) async {
+    _requireOpen();
+    if (_index.messageEvent(messageId) != null) {
+      final event = _present(messageId);
+      if (!state.canDelete(_index.message(messageId)!)) throw _refused;
+      return event;
+    }
+    final event = isEventId(messageId)
+        ? await _client.store.getEventById(EventId(messageId), _room)
+        : null;
+    final isAllowed = event?.senderId == _client.userID
+        ? _rights.canDeleteOwn
+        : _rights.canDeleteOthers;
+    if (event == null ||
+        event.redacted ||
+        !event.status.isSent ||
+        !shownTypes.contains(event.type) ||
+        !isAllowed) {
+      throw _refused;
+    }
+    return event;
+  }
 
   @override
   Future<void> react(String messageId, String symbol) => quietly(() async {

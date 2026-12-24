@@ -85,7 +85,7 @@ class _AppState extends ConsumerState<App> {
         settings: ref.watch(appearanceProvider),
         child: ActionScope(
           registry: _registry,
-          keymap: Keymap.defaults,
+          keymap: isApplePlatform ? Keymap.appleDefaults : Keymap.defaults,
           enabled: ref.watch(
             appControllerProvider.select((p) => p is Unlocked),
           ),
