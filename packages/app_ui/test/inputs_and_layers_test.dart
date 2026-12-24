@@ -668,6 +668,88 @@ void main() {
     expect(find.text('Lock'), findsNothing);
   });
 
+  testWidgets('AppTooltip goes with a press, Escape, and its page', (
+    tester,
+  ) async {
+    final isThere = ValueNotifier(true);
+    final isAwake = ValueNotifier(true);
+    addTearDown(isThere.dispose);
+    addTearDown(isAwake.dispose);
+    var escapes = 0;
+    await tester.pumpWidget(
+      app(
+        CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): () => escapes++,
+          },
+          child: Focus(
+            autofocus: true,
+            child: ListenableBuilder(
+              listenable: Listenable.merge([isThere, isAwake]),
+              builder: (_, _) => TickerMode(
+                enabled: isAwake.value,
+                child: Row(
+                  children: [
+                    if (isThere.value)
+                      const AppTooltip(text: 'One', child: Text('a')),
+                    const AppTooltip(text: 'Two', child: Text('b')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    Future<void> hover(String control, String name) async {
+      await mouse.moveTo(Offset.zero);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await mouse.moveTo(tester.getCenter(find.text(control)));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text(name), findsOneWidget);
+    }
+
+    await hover('a', 'One');
+    // The next one comes at once and alone.
+    await mouse.moveTo(tester.getCenter(find.text('b')));
+    await tester.pumpAndSettle();
+    expect(find.text('One'), findsNothing);
+    expect(find.text('Two'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Two'), findsNothing);
+    expect(escapes, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    expect(escapes, 1);
+
+    await hover('a', 'One');
+    await tester.tapAt(const Offset(700, 500));
+    await tester.pumpAndSettle();
+    expect(find.text('One'), findsNothing);
+
+    await tester.longPress(find.text('a'));
+    await tester.pumpAndSettle();
+    expect(find.text('One'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(find.text('One'), findsNothing);
+
+    await hover('a', 'One');
+    isAwake.value = false;
+    await tester.pumpAndSettle();
+    expect(find.text('One'), findsNothing);
+    isAwake.value = true;
+    await tester.pumpAndSettle();
+    await hover('a', 'One');
+    isThere.value = false;
+    await tester.pumpAndSettle();
+    expect(find.text('One'), findsNothing);
+  });
+
   group('AppDialog', () {
     Future<void> open(
       WidgetTester tester, {
