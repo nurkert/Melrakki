@@ -21,8 +21,8 @@ A Dart workspace of small packages. Dependencies only point inward to `app_core`
 | Package | Job |
 |---|---|
 | `app_core` | Domain model (conversation, person, message, object, capability), pure Dart interfaces |
-| `app_vault` | Keys, lock, encrypted database, attachment store |
-| `app_matrix` | Adapter around the Matrix SDK, sync, verification, rooms |
+| `app_vault` | Keys, lock, encrypted database |
+| `app_matrix` | Adapter around the Matrix SDK, sync, verification, rooms, attachments |
 | `app_bridges` | Bridge adapters, capabilities, native login |
 | `app_mail` | IMAP, SMTP, MIME, rendering, OpenPGP |
 | `app_streams` | Rules, suggestions, objects built from mails |
@@ -362,7 +362,7 @@ Tests: access refused, limited and withdrawn; one number in two entries; numbers
 
 ## 5a. Chat features from the start
 
-- **Media:** photo albums, videos, files, full-screen view, selectable compression; metadata such as location is removed before sending.
+- **Media:** photo albums, videos, files, full-screen view, selectable compression; metadata such as location is removed before sending. Pictures are always drawn again. Videos and other files go out as they are, and the app says before sending that they can tell place, device and author.
 - **Voice:** recording with waveform, 1x, 1.5x and 2x, playback continues after switching chats, on-device transcription.
 - **Conversation:** replies, threads, reactions, editing, deleting, read receipts, typing indicator, polls, location, scheduled messages, stickers, GIFs, link previews, search.
 - **Calls** come after 1.0 (see section 10). Until then the app shows no call buttons.
@@ -597,7 +597,7 @@ Tests check each of these defaults. If one changes, the build fails.
 **Work in progress:** drafts are saved continuously. Messages in the undo window are already stored in the vault's outbox. Melrakki tries to send them before locking but never delays the lock for more than two seconds; whatever is not sent by then, including messages with unfinished uploads, stays in the outbox and goes out after the next unlock. A mail interrupted while sending is marked as described in section 4. Uploads pause.
 
 **Nothing leaks past the vault:**
-- Attachments are stored in encrypted chunks and decrypted in memory for playback, never to a temporary file or local port.
+- Attachments are stored in chunks inside an encrypted database and decrypted in memory for playback, never to a temporary file or local port.
 - Opening a file in another program is an explicit export. Melrakki deletes its copy on lock and on start.
 - One-time codes use the system's sensitive clipboard flag and expiry where offered.
 - The logger accepts event codes only. There is no automatic crash upload.
@@ -607,7 +607,7 @@ The marker-text test also runs after opening an attachment, playing a video, a c
 
 ### Storage
 
-Attachments live inside the encrypted database as well: the Matrix SDK's file cache writes files straight to disk and therefore stays off.
+Attachments live inside an encrypted database as well: the Matrix SDK's file cache writes files straight to disk and therefore stays off. They have a database file of their own in the vault, so that storing or deleting a large one does not hold up messages. It keeps up to 2 GB; what was not used for the longest time goes first, but never a file that is not sent yet. One attachment has at most 100 MB, because Matrix encrypts and checks a file only as a whole, which needs several times its size in memory.
 
 | Platform | How the key is released |
 |---|---|

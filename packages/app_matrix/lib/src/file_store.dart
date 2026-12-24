@@ -125,10 +125,12 @@ final class FileStore {
       var size = 0;
       var position = 0;
       final waiting = BytesBuilder(copy: false);
+      // A copy: the whole file would go to the isolate of the database with a
+      // view of it.
       Future<void> write(Uint8List data) => _db.insert('pieces', {
         'file_id': id,
         'position': position++,
-        'data': data,
+        'data': Uint8List.fromList(data),
       });
       await for (final chunk in bytes) {
         size += chunk.length;

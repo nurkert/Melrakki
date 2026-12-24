@@ -304,6 +304,21 @@ final class FileTransfers {
     }
     final id = content[waitingFiles];
     if (id is! String) return content;
+    try {
+      return await _withFiles(room, id, content, isEncrypted: isEncrypted);
+    } catch (_) {
+      // Never answered, so the message stays marked as unsent.
+      if (_stopped.isCompleted) return Completer<Never>().future;
+      rethrow;
+    }
+  }
+
+  Future<Map<String, Object?>> _withFiles(
+    Room room,
+    String id,
+    Map<String, Object?> content, {
+    required bool isEncrypted,
+  }) async {
     final info = content.tryGetMap<String, Object?>('info');
     Future<Object> source(AttachmentPart part) =>
         _sourceOf(room, id, part, content, isEncrypted: isEncrypted);
@@ -358,9 +373,7 @@ final class FileTransfers {
         _running.remove(key);
         _changed(key);
       }
-      // Never answered, so the message stays marked as unsent.
-      if (_stopped.isCompleted) return Completer<Object>().future;
-      if (client.isCancelledId(id)) throw _refused;
+      if (_stopped.isCompleted || client.isCancelledId(id)) throw _refused;
       final problem = _problemOf(error, isUpload: true);
       if (problem != AttachmentProblem.unreachable ||
           failures >= _maxFailures) {
@@ -373,7 +386,7 @@ final class FileTransfers {
         throw _refused;
       }
       await _waitForServer(limitOf(error) ?? waitAfter(failures), id);
-      if (_stopped.isCompleted) return Completer<Object>().future;
+      if (_stopped.isCompleted) throw _refused;
     }
   }
 
