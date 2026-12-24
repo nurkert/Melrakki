@@ -17,7 +17,10 @@ List<String> filesWith(List<Uint8List> pieces, Iterable<Directory> folders) {
         search(entry);
       } else if (entry is File) {
         try {
-          if (entry.lengthSync() > 50 * 1000 * 1000) continue;
+          final stat = entry.statSync();
+          // A pipe counts as a file here, and reading one waits for ever.
+          if (stat.type != FileSystemEntityType.file) continue;
+          if (stat.size > 50 * 1000 * 1000) continue;
           final bytes = entry.readAsBytesSync();
           if (pieces.any((piece) => _contains(bytes, piece))) {
             found.add(entry.path);
