@@ -6,6 +6,9 @@ final class FakeBrowser implements BrowserGate {
   final opened = <Uri>[];
   var closes = 0;
 
+  /// Whether an answer could come in.
+  var isListening = false;
+
   /// Whether there is a browser.
   var opens = true;
 
@@ -29,7 +32,10 @@ final class FakeBrowser implements BrowserGate {
   }
 
   @override
-  Future<Uri> prepare(ReturnPage texts) async => returnTo;
+  Future<Uri> prepare(ReturnPage texts) async {
+    isListening = true;
+    return returnTo;
+  }
 
   @override
   Future<bool> open(Uri page) async {
@@ -38,7 +44,10 @@ final class FakeBrowser implements BrowserGate {
   }
 
   @override
-  Future<void> close() async => closes++;
+  Future<void> close() async {
+    closes++;
+    isListening = false;
+  }
 
   /// The page leads back. True if somebody waited for it.
   bool answer({String? state, Map<String, String> values = const {}}) =>

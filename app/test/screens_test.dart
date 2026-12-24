@@ -485,6 +485,12 @@ void main() {
         await app.press(t('Sign in again', 'Erneut anmelden'));
         await app.picture('renew-${look.name}');
         await app.press(t('Cancel', 'Abbrechen'));
+        app.account.methods = {SignInMethod.browser, SignInMethod.password};
+        await app.press(t('Sign in again', 'Erneut anmelden'));
+        await app.picture('renew-ways-${look.name}');
+        await app.press(t('With user name and password', 'Mit Kontopasswort'));
+        await app.picture('renew-both-${look.name}');
+        await app.press(t('Cancel', 'Abbrechen'));
         await app.tap(find.bySemanticsLabel(t('Account', 'Konto')));
         await app.picture('account-1-${look.name}');
         await app.press(t('Sign out', 'Abmelden'));

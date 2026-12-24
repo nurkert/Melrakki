@@ -54,7 +54,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await app.settle();
     expect(app.browser.opened.single.host, 'login.example.org');
-    expect(find.text('Go on in the browser'), findsOneWidget);
+    expect(find.text('Continue in the browser'), findsOneWidget);
     expect(find.textContaining('login.example.org'), findsOneWidget);
 
     await app.press('Open the page again');
@@ -145,6 +145,53 @@ void main() {
     expect(find.text(go), findsOneWidget);
   });
 
+  testWidgets('leaves no way back open that nobody needs', variant: platform, (
+    tester,
+  ) async {
+    final app = await atServer(tester);
+    app.account.failure = AccountFailure.refused;
+    await app.press(go);
+    expect(app.browser.opened, isEmpty);
+    expect(app.browser.isListening, isFalse);
+
+    app.account.failure = null;
+    final slow = Completer<void>();
+    app.account.delay = slow.future;
+    await app.press(go);
+    expect(app.browser.isListening, isTrue);
+    await app.lock();
+    expect(app.browser.isListening, isFalse);
+    slow.complete();
+    await app.settle();
+    expect(app.browser.opened, isEmpty);
+
+    // One that is open waits through a lock.
+    await app.unlock();
+    app.account.delay = Future.value();
+    await tester.enterText(find.byType(EditableText), 'example.org');
+    await app.press('Continue');
+    await app.press(go);
+    await app.lock();
+    expect(app.browser.isListening, isTrue);
+  });
+
+  testWidgets('a problem stays with its server', variant: platform, (
+    tester,
+  ) async {
+    final app = await atServer(tester);
+    app.account.failure = AccountFailure.refused;
+    await app.press(go);
+    expect(find.textContaining('refused'), findsOneWidget);
+    app.account.failure = null;
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.settle();
+    expect(find.textContaining('refused'), findsNothing);
+    await tester.enterText(find.byType(EditableText), 'two.example');
+    await app.press('Continue');
+    expect(find.text(go), findsOneWidget);
+    expect(find.textContaining('refused'), findsNothing);
+  });
+
   testWidgets('an answer waits behind the lock', variant: platform, (
     tester,
   ) async {
@@ -168,7 +215,7 @@ void main() {
     await app.press(go);
     await app.lock();
     await app.unlock();
-    expect(find.text('Go on in the browser'), findsOneWidget);
+    expect(find.text('Continue in the browser'), findsOneWidget);
     expect(app.browser.opened, hasLength(1));
     await app.press('Cancel');
     expect(find.text('Server or Matrix ID'), findsOneWidget);
@@ -202,7 +249,7 @@ void main() {
       await app.press('Sign in again');
       expect(find.byType(EditableText), findsNWidgets(1)); // the search
       await app.press(go);
-      expect(find.text('Go on in the browser'), findsOneWidget);
+      expect(find.text('Continue in the browser'), findsOneWidget);
       app.browser.answer();
       await app.settle();
       expect(find.byType(AppDialog), findsNothing);
@@ -227,6 +274,91 @@ void main() {
       await app.settle();
       expect(find.byType(AppDialog), findsNothing);
       expect(find.textContaining('refused'), findsOneWidget);
+    });
+
+    testWidgets('ends with the session', variant: platform, (tester) async {
+      final app = await open(
+        tester,
+        FakeAccount(state: AccountState.passwordNeeded)
+          ..methods = {SignInMethod.browser},
+      );
+      await app.press('Sign in again');
+      await app.press(go);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await app.settle();
+      expect(app.browser.isListening, isTrue);
+      app.account.state = AccountState.signedOut;
+      await app.settle();
+      expect(find.text('Server or Matrix ID'), findsOneWidget);
+      expect(find.text('Continue in the browser'), findsNothing);
+      expect(app.browser.isListening, isFalse);
+      expect(app.account.browserSignIn, isNull);
+    });
+
+    testWidgets('and what went wrong ends with it too', variant: platform, (
+      tester,
+    ) async {
+      final app = await open(
+        tester,
+        FakeAccount(state: AccountState.passwordNeeded)
+          ..methods = {SignInMethod.browser},
+      );
+      await app.press('Sign in again');
+      app.account.failure = AccountFailure.refused;
+      await app.press(go);
+      await app.press('Cancel');
+      expect(find.textContaining('refused'), findsOneWidget);
+      app.account
+        ..failure = null
+        ..state = AccountState.online;
+      await app.settle();
+      app.account.state = AccountState.passwordNeeded;
+      await app.settle();
+      expect(find.textContaining('refused'), findsNothing);
+      expect(find.textContaining('wants you to sign in'), findsOneWidget);
+    });
+
+    testWidgets('closing it opens no page afterwards', variant: platform, (
+      tester,
+    ) async {
+      final app = await open(
+        tester,
+        FakeAccount(state: AccountState.passwordNeeded)
+          ..methods = {SignInMethod.browser},
+      );
+      await app.press('Sign in again');
+      final slow = Completer<void>();
+      app.account.delay = slow.future;
+      await app.press(go);
+      await app.press('Cancel');
+      slow.complete();
+      await app.settle();
+      expect(app.browser.opened, isEmpty);
+      expect(app.browser.isListening, isFalse);
+    });
+
+    testWidgets('the browser first, a password beside it', variant: platform, (
+      tester,
+    ) async {
+      final app = await open(
+        tester,
+        FakeAccount(state: AccountState.passwordNeeded)
+          ..methods = {SignInMethod.browser, SignInMethod.password},
+      );
+      await app.press('Sign in again');
+      expect(find.text('Account password'), findsNothing);
+      await app.press('With user name and password');
+      await tester.enterText(find.byType(EditableText).last, 'invented');
+      await app.press('Continue');
+      expect(app.account.calls.last, 'continueSession invented');
+
+      app.account.state = AccountState.passwordNeeded;
+      await app.settle();
+      await app.press('Sign in again');
+      // By keyboard, as on the page for signing in.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await app.settle();
+      expect(app.browser.opened, hasLength(1));
     });
 
     testWidgets('asks the server which way, also again', variant: platform, (

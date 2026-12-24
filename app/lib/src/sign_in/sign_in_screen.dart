@@ -44,6 +44,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   SignInController get _signIn => ref.read(signInProvider.notifier);
 
   Future<void> _findServer() async {
+    ref.read(browserSignInProvider.notifier).clearProblem();
     await _signIn.findServer(_address.text);
     if (!mounted) return;
     final state = ref.read(signInProvider);
@@ -62,6 +63,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       return unawaited(ref.read(browserSignInProvider.notifier).cancel());
     }
     _password.clear();
+    ref.read(browserSignInProvider.notifier).clearProblem();
     _signIn.back();
   }
 
@@ -159,7 +161,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             key: const ValueKey('browser'),
             leading: browser.isBusy ? null : const BackCorner(),
             title: texts.browserTitle,
-            text: texts.browserText(foreignName(waiting.page.host)),
+            text: texts.browserText(
+              Brand.shortName,
+              foreignName(waiting.page.host),
+            ),
             children: const [BrowserWait()],
           ),
       ],

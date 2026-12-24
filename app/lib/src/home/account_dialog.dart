@@ -204,6 +204,9 @@ class _RenewDialogState extends ConsumerState<RenewDialog> {
   ServerInfo? _server;
   AccountFailure? _failure;
 
+  /// Chosen where the server also offers the browser.
+  bool _wantsPassword = false;
+
   @override
   void initState() {
     super.initState();
@@ -260,6 +263,7 @@ class _RenewDialogState extends ConsumerState<RenewDialog> {
     final methods = _server?.methods ?? const <SignInMethod>{};
     final offersPassword = methods.contains(SignInMethod.password);
     final offersBrowser = methods.contains(SignInMethod.browser);
+    final asksPassword = offersPassword && (_wantsPassword || !offersBrowser);
     final waiting = browser.waiting;
     return AppDialog(
       title: waiting == null ? texts.renewTitle : texts.browserTitle,
@@ -276,13 +280,20 @@ class _RenewDialogState extends ConsumerState<RenewDialog> {
                 unawaited(_ask());
               },
             ),
+          if (offersPassword && !asksPassword)
+            AppButton(
+              label: texts.signInPasswordInstead,
+              onPressed: browser.isBusy
+                  ? null
+                  : () => setState(() => _wantsPassword = true),
+            ),
           if (offersBrowser)
             AppButton(
               label: texts.signInBrowser,
-              kind: offersPassword
+              kind: asksPassword
                   ? AppButtonKind.secondary
                   : AppButtonKind.primary,
-              autofocus: !offersPassword,
+              autofocus: !asksPassword,
               busy: browser.isBusy,
               onPressed: () => unawaited(
                 ref
@@ -290,7 +301,7 @@ class _RenewDialogState extends ConsumerState<RenewDialog> {
                     .begin(_server!, returnPage(texts)),
               ),
             ),
-          if (offersPassword)
+          if (asksPassword)
             AppButton(
               label: texts.next,
               kind: AppButtonKind.primary,
@@ -307,7 +318,10 @@ class _RenewDialogState extends ConsumerState<RenewDialog> {
             child: Text(
               waiting == null
                   ? texts.renewText(foreignId(user))
-                  : texts.browserText(foreignName(waiting.page.host)),
+                  : texts.browserText(
+                      Brand.shortName,
+                      foreignName(waiting.page.host),
+                    ),
               style: theme.text(AppTextSizes.body),
             ),
           ),
@@ -323,7 +337,7 @@ class _RenewDialogState extends ConsumerState<RenewDialog> {
               )
             else if (_server == null)
               const Center(child: AppSpinner())
-            else if (offersPassword)
+            else if (asksPassword)
               AppTextField(
                 label: texts.password,
                 controller: _password,

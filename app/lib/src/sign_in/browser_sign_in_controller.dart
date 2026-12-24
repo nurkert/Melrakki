@@ -45,6 +45,9 @@ final class BrowserSignInController extends Notifier<BrowserSignInState> {
   /// Counts, so that a step that was cancelled changes nothing more.
   var _run = 0;
 
+  /// Whether a way back is open that nobody has gone to yet.
+  var _isPreparing = false;
+
   ChatAccount get _account => ref.read(accountProvider);
   BrowserTrips get _trips => ref.read(browserTripsProvider);
 
@@ -53,7 +56,13 @@ final class BrowserSignInController extends Notifier<BrowserSignInState> {
     final trips = ref.watch(browserTripsProvider);
     final waiting = ref.watch(accountProvider).browserSignIn;
     trips.addListener(_onTrip);
-    ref.onDispose(() => trips.removeListener(_onTrip));
+    ref
+      ..onDispose(() {
+        trips.removeListener(_onTrip);
+        // Locked before there was a page: nothing can come back.
+        if (_isPreparing) unawaited(trips.cancel());
+      })
+      ..listen(accountStateProvider, (_, next) => _onAccount(next));
     if (waiting == null) return const BrowserSignInState();
     if (!waiting.until.isAfter(DateTime.now()) ||
         !trips.resume(waiting.state)) {
@@ -80,6 +89,7 @@ final class BrowserSignInController extends Notifier<BrowserSignInState> {
   Future<void> begin(ServerInfo server, ReturnPage texts) async {
     if (state.isBusy) return;
     final run = ++_run;
+    _isPreparing = true;
     state = const BrowserSignInState(isBusy: true);
     BrowserSignIn? begun;
     final failure = await failureIn(() async {
@@ -99,12 +109,39 @@ final class BrowserSignInController extends Notifier<BrowserSignInState> {
         ),
       );
     });
+    // Whoever ended it has closed the way back.
     if (!ref.mounted || run != _run) return;
+    _isPreparing = false;
     if (begun case final next?) {
       state = BrowserSignInState(waiting: next);
       await _trips.open(next.page, state: next.state);
     } else {
       state = BrowserSignInState(failure: failure);
+      await _trips.cancel();
+    }
+  }
+
+  /// Forgets why the last one failed: it says nothing about the next.
+  void clearProblem() {
+    if (!state.isBusy && state.waiting == null) {
+      state = const BrowserSignInState();
+    }
+  }
+
+  /// A session that goes on or is gone needs no sign-in for it any more. Using
+  /// an answer changes the state too, and is left alone.
+  void _onAccount(AccountState next) {
+    if (next != AccountState.online &&
+        next != AccountState.signedOut &&
+        next != AccountState.ended) {
+      return;
+    }
+    final isUsing = state.waiting != null && state.isBusy;
+    if (isUsing) return;
+    if (state.waiting != null || state.isBusy) {
+      unawaited(cancel());
+    } else {
+      clearProblem();
     }
   }
 
@@ -120,6 +157,7 @@ final class BrowserSignInController extends Notifier<BrowserSignInState> {
   /// Shows at once, whatever browser and server do.
   Future<void> cancel() async {
     _run++;
+    _isPreparing = false;
     state = const BrowserSignInState();
     await _trips.cancel();
     if (ref.mounted) await _forget();

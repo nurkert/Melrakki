@@ -93,9 +93,11 @@ final class BrowserTrips extends ChangeNotifier {
 
   bool isUnderWay(String state) => _state == state;
 
-  /// Ends the trip before and returns the address for the way back.
+  /// Ends the trip before and returns the address for the way back. Whoever
+  /// does not go on to [open] has to [cancel]; the time runs from here on.
   Future<Uri> prepare(ReturnPage texts) async {
     await cancel();
+    _timer = Timer(limit, () => unawaited(cancel()));
     return _gate.prepare(texts);
   }
 

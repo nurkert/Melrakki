@@ -93,6 +93,13 @@ void main() {
       expect(trips.take('two'), isNull);
     });
 
+    testWidgets('leaves no way back open', (tester) async {
+      await trips.prepare(_texts);
+      expect(gate.isListening, isTrue);
+      await tester.pump(const Duration(minutes: 11));
+      expect(gate.isListening, isFalse);
+    });
+
     test('goes on after a restart only where an answer can come', () async {
       expect(trips.resume('one'), isFalse);
       gate.answersAfterRestart = true;
@@ -204,6 +211,16 @@ void main() {
       }
       expect(trips.isUnderWay('one'), isTrue);
       expect((await visit(answer(back, 'one'))).$1, 200);
+    });
+
+    test('does not open after its end', () async {
+      final gate = LoopbackGate((_) async => true);
+      final refused = expectLater(
+        gate.prepare(_texts),
+        throwsA(isA<HttpException>()),
+      );
+      await gate.close();
+      await refused;
     });
 
     test('is closed to the network, and at once after a cancel', () async {

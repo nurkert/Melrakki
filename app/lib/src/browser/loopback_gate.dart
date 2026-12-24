@@ -17,6 +17,9 @@ final class LoopbackGate implements BrowserGate {
   late bool Function(Uri answer) _onAnswer;
   HttpServer? _listener;
 
+  /// Counts, so that a listener that opens after its end closes at once.
+  var _closes = 0;
+
   @override
   bool get answersAfterRestart => false;
 
@@ -28,8 +31,14 @@ final class LoopbackGate implements BrowserGate {
 
   @override
   Future<Uri> prepare(ReturnPage texts) async {
-    await close();
+    final closing = close();
+    final before = _closes;
+    await closing;
     final listener = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    if (_closes != before) {
+      await listener.close();
+      throw const HttpException('nobody waits any more');
+    }
     listener
       ..serverHeader = null
       ..idleTimeout = const Duration(seconds: 5)
@@ -51,6 +60,7 @@ final class LoopbackGate implements BrowserGate {
 
   @override
   Future<void> close() async {
+    _closes++;
     final listener = _listener;
     _listener = null;
     // A page that is being sent still arrives.
