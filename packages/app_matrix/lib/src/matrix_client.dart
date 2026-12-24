@@ -126,6 +126,10 @@ final class MatrixClient extends Client with IdentityGuard {
   }
 
   static const _requestTimeout = Duration(seconds: 35);
+
+  /// The SDK asks for a new token this long before the end of the old one, or a
+  /// little later.
+  static const _margin = Duration(minutes: 2);
   static const _ignoredList = 'm.ignored_user_list';
 
   /// Many times what an honest answer to [ask] or a small picture has.
@@ -262,9 +266,15 @@ final class MatrixClient extends Client with IdentityGuard {
         if (isLeaving) rethrow;
         // Somebody has signed in again meanwhile.
         if (accessToken != before) return;
+      } on NoOAuth {
+        // Until the token has ended for sure this may be a passing fault.
+        if (isLeaving || _endsWithin(_margin) && !_endsWithin(Duration.zero)) {
+          rethrow;
+        }
+        if (accessToken != before) return;
       } catch (_) {
         // The SDK also calls this a minute before the end.
-        if (!_endsWithin(const Duration(minutes: 2))) _deadToken = before;
+        if (!_endsWithin(_margin)) _deadToken = before;
         rethrow;
       }
     }
@@ -299,8 +309,8 @@ final class MatrixClient extends Client with IdentityGuard {
   }
 
   Future<OAuthServer> _authServer() async =>
-      await OAuthServer.find(_network, homeserver!) ??
-      (throw const AccountException(AccountFailure.unreachable));
+      await OAuthServer.describedBy(_network, homeserver!) ??
+      (throw const NoOAuth());
 
   /// Requests that would be refused do not go out.
   Future<String> _usableToken() async {
@@ -311,29 +321,47 @@ final class MatrixClient extends Client with IdentityGuard {
       } on OAuthRefusal {
         // The sync finds out too and asks the user.
         throw const AccountException(AccountFailure.unreachable);
+      } on NoOAuth {
+        throw const AccountException(AccountFailure.unreachable);
       }
     }
     return bearerToken!;
   }
 
-  /// Ends the session on the server. With tokens that are new for sure: for one
-  /// that has run out or was replaced the server says yes and does nothing.
+  /// Ends the session on the server. If possible with tokens that are new for
+  /// sure: for one that has run out or was replaced the server says yes and
+  /// does nothing. Throws [NoOAuth] if the server has no place for it any more.
   Future<void> revoke() async {
+    var isFresh = true;
     try {
       await refreshAccessToken();
-    } on OAuthRefusal {
-      return; // it has ended already
+    } on OAuthRefusal catch (e) {
+      if (e.isOver) return;
+      isFresh = false;
     }
     final (:refresh, :clientId) = await store.sessionAccess();
-    await (await _authServer()).revoke(clientId!, refresh!);
+    final server = await _authServer();
+    try {
+      if (refresh != null) await server.revoke(clientId!, refresh);
+      // The one above takes this along, if the server accepts it.
+      if (!isFresh) {
+        await server.revoke(clientId!, accessToken!, isRefresh: false);
+      }
+    } on OAuthRefusal {
+      throw const AccountException(AccountFailure.refused);
+    }
   }
 
-  /// The server's page for [action], from its own description of itself.
-  Future<Uri> accountPage([String? action, String? deviceId]) async =>
-      (await OAuthServer.find(
+  /// The server's page for [action], from its own description of itself. Null
+  /// if it has none.
+  Future<Uri?> findAccountPage([String? action, String? deviceId]) async =>
+      (await OAuthServer.describedBy(
         _network,
         homeserver!,
-      ))?.accountPage(action, deviceId) ??
+      ))?.accountPage(action, deviceId);
+
+  Future<Uri> accountPage([String? action, String? deviceId]) async =>
+      await findAccountPage(action, deviceId) ??
       (throw const AccountException.refused(RefusalReason.notSupported));
 
   Future<void>? _listing;

@@ -13,11 +13,15 @@ enum SignInMethod { password, browser }
 
 /// A server that answered, and the ways to sign in that it offers.
 final class ServerInfo {
-  ServerInfo(this.address, Set<SignInMethod> methods)
+  ServerInfo(this.address, Set<SignInMethod> methods, {this.usesOAuth = false})
     : methods = Set.unmodifiable(methods);
 
   final Uri address;
   final Set<SignInMethod> methods;
+
+  /// Whether [SignInMethod.browser] is the way with a proof of who asked, and
+  /// not the older one. A sign-in never falls back from it.
+  final bool usesOAuth;
 }
 
 /// Who is signed in, and where.
@@ -178,8 +182,8 @@ abstract interface class ChatAccount {
 
   Future<void> cancelInBrowser();
 
-  /// Whether the server has a page for devices, password and identity, because
-  /// the user has signed in in the browser.
+  /// Whether the server has a page for devices, password and identity, however
+  /// this session was begun.
   bool get hasAccountPage;
 
   /// The address of that page, as the server names it now.

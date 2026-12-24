@@ -27,10 +27,18 @@ final class OAuthTokens {
   final DateTime expiresAt;
 }
 
-/// The server does not accept something that it gave out itself. Asking again
-/// changes nothing.
+/// The server gives no new tokens. Asking again changes nothing.
 final class OAuthRefusal implements Exception {
-  const OAuthRefusal();
+  const OAuthRefusal({this.isOver = false});
+
+  /// Whether it said that what it gave out does not count any more. Everything
+  /// else, such as a request it does not understand, leaves a session alive.
+  final bool isOver;
+}
+
+/// The server answers, and does not say any more that it works this way.
+final class NoOAuth implements Exception {
+  const NoOAuth();
 }
 
 /// The part of a server that signs people in on a page of its own, as the
@@ -42,16 +50,31 @@ final class OAuthRefusal implements Exception {
 final class OAuthServer {
   OAuthServer._(this._http, this._metadata, this._json);
 
-  /// Null if the server does not work this way.
-  ///
-  /// An address without TLS is an error, and so is a server that does not
-  /// answer: neither may lead to typing the password into the app instead.
+  /// Null if this app cannot sign in at the server this way.
   static Future<OAuthServer?> find(SecureHttpClient network, Uri server) async {
+    final found = await describedBy(network, server);
+    return found != null && found._canSignIn ? found : null;
+  }
+
+  /// Null if the server does not work this way. For a session that is here
+  /// already it need not offer all that a sign-in needs.
+  ///
+  /// Only the answer that there is no such thing counts as that. An address
+  /// without TLS, a limit, a block and a fault are errors: none of them may
+  /// lead to typing the password into the app instead.
+  static Future<OAuthServer?> describedBy(
+    SecureHttpClient network,
+    Uri server,
+  ) async {
     final response = await network
         .get(server.resolve('/_matrix/client/v1/auth_metadata'))
         .timeout(_patience);
-    if (response.statusCode >= 500) throw _unreachable;
-    if (response.statusCode != 200) return null;
+    if (response.statusCode == 429) throw _tooMany;
+    if (response.statusCode != 200) {
+      return response.statusCode == 404 || _isUnrecognized(response)
+          ? null
+          : throw _unreachable;
+    }
     final Map<String, Object?> json;
     final GetAuthMetadataResponse metadata;
     try {
@@ -67,14 +90,6 @@ final class OAuthServer {
     } catch (_) {
       return null; // some servers answer every address with a page
     }
-    if (!metadata.codeChallengeMethodsSupported.contains('S256') ||
-        !metadata.responseTypesSupported.contains('code') ||
-        !metadata.grantTypesSupported.toSet().containsAll({
-          'authorization_code',
-          'refresh_token',
-        })) {
-      return null;
-    }
     for (final address in [
       metadata.authorizationEndpoint,
       metadata.tokenEndpoint,
@@ -86,6 +101,24 @@ final class OAuthServer {
     return OAuthServer._(network, metadata, json);
   }
 
+  bool get _canSignIn =>
+      _metadata.codeChallengeMethodsSupported.contains('S256') &&
+      _metadata.responseTypesSupported.contains('code') &&
+      _metadata.grantTypesSupported.toSet().containsAll({
+        'authorization_code',
+        'refresh_token',
+      });
+
+  /// How a Matrix server says that it does not know an address.
+  static bool _isUnrecognized(http.Response response) {
+    try {
+      return (jsonDecode(utf8.decode(response.bodyBytes)) as Map)['errcode'] ==
+          'M_UNRECOGNIZED';
+    } catch (_) {
+      return false;
+    }
+  }
+
   static bool _isSafe(SecureHttpClient network, Uri address) =>
       network.accepts(address) &&
       address.host.isNotEmpty &&
@@ -93,6 +126,7 @@ final class OAuthServer {
 
   static const _patience = Duration(seconds: 30);
   static const _unreachable = AccountException(AccountFailure.unreachable);
+  static const _tooMany = AccountException(AccountFailure.tooManyAttempts);
 
   final SecureHttpClient _http;
   final GetAuthMetadataResponse _metadata;
@@ -235,15 +269,15 @@ final class OAuthServer {
   };
 
   static Never _fail(http.Response response) {
-    if (response.statusCode == 429) {
-      throw const AccountException(AccountFailure.tooManyAttempts);
-    }
+    if (response.statusCode == 429) throw _tooMany;
     if (response.statusCode >= 400 && response.statusCode < 500) {
       Object? error;
       try {
         error = (jsonDecode(utf8.decode(response.bodyBytes)) as Map)['error'];
       } catch (_) {}
-      if (_final.contains(error)) throw const OAuthRefusal();
+      if (_final.contains(error)) {
+        throw OAuthRefusal(isOver: error == 'invalid_grant');
+      }
     }
     throw _unreachable;
   }

@@ -116,6 +116,54 @@ void main() {
     });
   });
 
+  group('a server that does not say what it offers', () {
+    test('is never asked for a password instead', () async {
+      final account = await open();
+      final info = await account.findServer('example.test');
+      final usual = server.overrides['/auth_metadata']!;
+      for (final (answer, failure) in <((int, Object), AccountFailure)>[
+        ((401, 'no'), AccountFailure.unreachable),
+        ((403, {'errcode': 'M_FORBIDDEN'}), AccountFailure.unreachable),
+        ((408, 'late'), AccountFailure.unreachable),
+        (
+          (429, {'errcode': 'M_LIMIT_EXCEEDED'}),
+          AccountFailure.tooManyAttempts,
+        ),
+      ]) {
+        server.overrides['/auth_metadata'] = (_) => answer;
+        await expectLater(
+          account.findServer('example.test'),
+          failsWith(failure),
+          reason: '$answer',
+        );
+        await expectLater(account.begin(info), failsWith(failure));
+      }
+      expect(account.browserSignIn, isNull);
+      server.overrides['/auth_metadata'] = usual;
+      await account.begin(info);
+    });
+
+    test('has no OAuth only if it says so', () async {
+      final account = await open();
+      final info = await account.findServer('example.test');
+      for (final answer in <(int, Object)>[
+        (404, 'nothing here'),
+        (405, {'errcode': 'M_UNRECOGNIZED'}),
+      ]) {
+        server.overrides['/auth_metadata'] = (_) => answer;
+        expect(
+          (await account.findServer('example.test')).methods,
+          contains(SignInMethod.password),
+        );
+        // The older way has no proof of who asked. Nobody has chosen it.
+        await expectLater(
+          account.begin(info),
+          failsWith(AccountFailure.unexpected),
+        );
+      }
+    });
+  });
+
   group('signing in', () {
     test('enters the app, proves who asked, and signs in', () async {
       final account = await open();
@@ -282,6 +330,42 @@ void main() {
       expect(account.state, AccountState.signedOut);
     });
 
+    test('one that a lock interrupts is not forgotten', () async {
+      final first = await open();
+      final answer = signIn.answerTo(await first.begin());
+      final usual = server.overrides['/oauth/token']!;
+      final isAsked = Completer<void>();
+      final late = Completer<void>();
+      server.overrides['/oauth/token'] = (call) async {
+        isAsked.complete();
+        await late.future;
+        return usual(call);
+      };
+      final using = expectLater(
+        first.finishInBrowser(answer),
+        throwsA(isA<AccountException>()),
+      );
+      await isAsked.future;
+      final closing = first.close();
+      late.complete();
+      await using;
+      await closing;
+      expect(signIn.isRevoked, isTrue);
+
+      server.overrides['/oauth/token'] = usual;
+      final account = await open();
+      expect(account.state, AccountState.signedOut);
+      // Out of time, so that the app says that it has to be done again.
+      expect(account.browserSignIn!.until.isBefore(now), isTrue);
+      await expectLater(
+        account.finishInBrowser(answer),
+        failsWith(AccountFailure.signInExpired),
+      );
+      expect(account.browserSignIn, isNull);
+      await close();
+      expect(await storage.dump(), isNot(contains('verifier')));
+    });
+
     test('says that the server refuses the app or the code', () async {
       final account = await open();
       final answer = signIn.answerTo(await account.begin());
@@ -374,6 +458,58 @@ void main() {
       await client.refreshAccessToken();
       await eventually(() => stored.isNotEmpty);
       expect(stored.single, contains(server.validToken!));
+    });
+
+    test('that come while the app closes are kept', () async {
+      final first = await signedIn();
+      final usual = server.overrides['/oauth/token']!;
+      final isAsked = Completer<void>();
+      server.overrides['/oauth/token'] = (call) async {
+        isAsked.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        return usual(call);
+      };
+      final refresh = first.sdkClient!.refreshAccessToken();
+      await isAsked.future;
+      await close();
+      await refresh;
+      server.overrides['/oauth/token'] = usual;
+      final before = refreshes().length;
+      final account = await open();
+      await account.reaches(AccountState.online);
+      expect(account.sdkClient!.accessToken, server.validToken);
+      expect(refreshes().length, before);
+    });
+
+    test('of an older sign-in never replace those of a newer', () async {
+      final account = await signedIn();
+      final store = (account.sdkClient! as MatrixClient).store;
+      final (:refresh, :clientId) = await store.sessionAccess();
+      await store.renewAccess(token: 'a', refresh: 'newer', clientId: 'b');
+      expect(
+        await store.renewAccess(
+          token: 'c',
+          refresh: 'late',
+          clientId: clientId,
+          replaces: refresh,
+        ),
+        isFalse,
+      );
+      expect((await store.sessionAccess()).refresh, 'newer');
+      await store.renewAccess(
+        token: account.sdkClient!.accessToken!,
+        refresh: refresh,
+        clientId: clientId,
+      );
+    });
+
+    test('are renewed as long as the server says where', () async {
+      final account = await signedIn();
+      final before = account.sdkClient!.accessToken;
+      // Not enough to sign in any more, but for this session it is.
+      signIn.metadata['code_challenge_methods_supported'] = ['plain'];
+      await account.sdkClient!.refreshAccessToken();
+      expect(account.sdkClient!.accessToken, isNot(before));
     });
 
     test('without the login page the session waits and goes on', () async {
@@ -480,7 +616,150 @@ void main() {
       expect(left, isNot(contains('invented-')));
     });
   });
+  group('a server that has given up OAuth', () {
+    setUp(() => signIn.lifetime = const Duration(hours: 1));
+
+    void giveUp() =>
+        server.overrides['/auth_metadata'] = (_) =>
+            (404, {'errcode': 'M_UNRECOGNIZED'});
+
+    test('asks to sign in in another way and keeps all', () async {
+      final account = await signedIn();
+      await account.receiveChat(server, [text('still here')]);
+      giveUp();
+      signIn.end();
+      server.push({});
+      await account.reaches(AccountState.passwordNeeded);
+      expect(
+        (await account.ownServer()).methods,
+        contains(SignInMethod.password),
+      );
+      final uploads = server.called('/keys/upload').length;
+      server.overrides['/login'] = (call) {
+        if (call.method == 'GET') {
+          return (
+            200,
+            {
+              'flows': [
+                {'type': 'm.login.password'},
+              ],
+            },
+          );
+        }
+        server.validToken = 'invented-token';
+        return (
+          200,
+          {
+            'access_token': 'invented-token',
+            'user_id': userId,
+            'device_id': call.body['device_id']!,
+          },
+        );
+      };
+      await account.continueSession(password);
+      await account.reaches(AccountState.online);
+      expect(account.chats, hasLength(1));
+      // The device may have gone with the way it was made on.
+      await eventually(() => server.called('/keys/upload').length > uploads);
+    });
+
+    test('can be left', () async {
+      final account = await signedIn();
+      giveUp();
+      signIn.end();
+      server.push({});
+      await account.reaches(AccountState.passwordNeeded);
+      await account.signOut();
+      expect(account.state, AccountState.signedOut);
+
+      signIn = FakeSignIn(server);
+      await account.finishInBrowser(signIn.answerTo(await account.begin()));
+      await account.reaches(AccountState.online);
+      giveUp();
+      // The token still counts, so it is ended like any other.
+      await account.signOut();
+      expect(server.validToken, isNull);
+      expect(server.called('/logout'), hasLength(2));
+    });
+
+    test('is not believed before the token has ended', () async {
+      final account = await signedIn();
+      signIn.lifetime = const Duration(seconds: 3);
+      await account.sdkClient!.refreshAccessToken();
+      final end = account.sdkClient!.accessTokenExpiresAt!;
+      giveUp();
+      server.push({});
+      await account.reaches(AccountState.passwordNeeded);
+      expect(DateTime.now().isBefore(end), isFalse);
+    });
+  });
+
   group('signing out', () {
+    test('ends a session that cannot be renewed', () async {
+      signIn.givesRefresh = false;
+      final account = await signedIn();
+      await account.signOut();
+      expect(refreshes(), isEmpty);
+      final sent = server.called('/oauth/revoke').single.body;
+      expect(sent['token_type_hint'], 'access_token');
+      expect(signIn.isRevoked, isTrue);
+      expect(account.state, AccountState.signedOut);
+    });
+
+    test('ends it too when the server gives no new tokens', () async {
+      final usual = server.overrides['/oauth/token']!;
+      for (final error in [
+        'invalid_request',
+        'invalid_client',
+        'invalid_scope',
+        'unauthorized_client',
+        'unsupported_grant_type',
+      ]) {
+        final account = await open();
+        await account.finishInBrowser(signIn.answerTo(await account.begin()));
+        await account.reaches(AccountState.online);
+        signIn.isRevoked = false;
+        server.overrides['/oauth/token'] = (_) => (400, {'error': error});
+        await account.signOut();
+        expect(signIn.isRevoked, isTrue, reason: error);
+        expect(server.validToken, isNull);
+        server.overrides['/oauth/token'] = usual;
+        await close();
+      }
+    });
+
+    test('fails if the server ends nothing', () async {
+      final account = await signedIn();
+      server.overrides['/oauth/token'] = server.overrides['/oauth/revoke'] = (
+        _,
+      ) => (400, {'error': 'invalid_client'});
+      await expectLater(account.signOut(), failsWith(AccountFailure.refused));
+      expect(account.identity, isNotNull);
+      expect(account.state, isNot(AccountState.signedOut));
+    });
+
+    test('never asks to sign in again on the way', () async {
+      final account = await signedIn();
+      final states = <AccountState>[];
+      final heard = account.states.listen(states.add);
+      final usual = server.overrides['/oauth/revoke']!;
+      server.overrides['/oauth/revoke'] = (call) async {
+        final answer = await usual(call);
+        // The sync hears of the end before the answer is here.
+        final before = refreshes().length;
+        server.push({});
+        while (refreshes().length == before) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        return answer;
+      };
+      await account.signOut();
+      await heard.cancel();
+      expect(states.last, AccountState.signedOut);
+      expect(states, isNot(contains(AccountState.passwordNeeded)));
+    });
+
     test('ends the session with tokens that count for sure', () async {
       final account = await signedIn();
       await account.signOut();
@@ -573,6 +852,46 @@ void main() {
         account.ownIdentity.signOutDevice('OLD', approve: (_) async => null),
         failsWith(AccountFailure.cancelled),
       );
+    });
+
+    test('is there for a session with a password too', () async {
+      server.overrides.remove('/auth_metadata');
+      final account = await open();
+      await account.signInTo(server);
+      expect(account.hasAccountPage, isFalse);
+      // The server moves. It does not take devices away itself any more.
+      server.overrides['/auth_metadata'] = (_) => (200, signIn.metadata);
+      server.overrides['/delete_devices'] = (_) =>
+          (404, {'errcode': 'M_UNRECOGNIZED'});
+      server.goOffline();
+      await account.reaches(AccountState.offline);
+      server.isOnline = true;
+      await account.reaches(AccountState.online);
+      await eventually(() => account.hasAccountPage);
+
+      server.overrides['/devices'] = (_) => (200, {'devices': <Object>[]});
+      final asked = <ApprovalRequest>[];
+      await account.ownIdentity.signOutDevice(
+        'OLD',
+        approve: (request) async {
+          asked.add(request);
+          return 'done';
+        },
+      );
+      expect(asked.single.happensThere, isTrue);
+      expect(asked.single.page!.host, 'login.example.test');
+      expect(server.called('/delete_devices'), isEmpty);
+    });
+
+    test('is missing if the server names none', () async {
+      signIn.metadata.remove('account_management_uri');
+      final account = await signedIn();
+      await eventually(() => !account.hasAccountPage);
+      await expectLater(
+        account.ownIdentity.signOutDevice('OLD', approve: (_) async => ''),
+        failsBecause(RefusalReason.notSupported),
+      );
+      expect(server.called('/delete_devices'), isEmpty);
     });
 
     test('a request for approval cannot name another one', () async {

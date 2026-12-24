@@ -371,6 +371,9 @@ final class MatrixAccount implements ChatAccount {
 
   void _onSyncStatus(SyncStatusUpdate update) {
     if (update.status == SyncStatus.finished) {
+      if (_client case final client? when state != AccountState.online) {
+        unawaited(_lookForPage(client).onError((_, _) {}));
+      }
       _setState(AccountState.online);
       _look(const []);
       unawaited(_listAgain().onError((_, _) {}));
@@ -480,7 +483,7 @@ final class MatrixAccount implements ChatAccount {
     try {
       await api.getVersions().timeout(_lookupTimeout);
       if (await OAuthServer.find(_http, address) != null) {
-        return ServerInfo(address, {SignInMethod.browser});
+        return ServerInfo(address, {SignInMethod.browser}, usesOAuth: true);
       }
       flows = await api.getLoginFlows().timeout(_lookupTimeout) ?? const [];
     } on Exception catch (e) {
@@ -623,7 +626,7 @@ final class MatrixAccount implements ChatAccount {
       await _drop(client.homeserver!, session);
       throw const AccountException(AccountFailure.refused);
     }
-    if (session.oauth != null) {
+    if (session.oauth != null || client.isFromBrowser) {
       // Before the tokens, so that an end of the program does not lose it.
       await _trust.noteOwn(OwnNote.unlisted, 'perhaps');
     }
@@ -659,7 +662,7 @@ final class MatrixAccount implements ChatAccount {
       }
       final attempt = await BrowserAttempt.begin(
         _http,
-        server.address,
+        server,
         returnTo: returnTo,
         app: app,
         deviceId: client?.deviceID,
@@ -681,7 +684,20 @@ final class MatrixAccount implements ChatAccount {
       throw const AccountException(AccountFailure.signInExpired);
     }
     // Before anything is done with it, so that no answer works twice.
+    await _trust.setAttempt(attempt.spent);
+    try {
+      await _use(attempt, answer);
+    } catch (_) {
+      // Whoever opens the app next has to learn that the lock was faster.
+      await _trust
+          .setAttempt(_closing == null ? null : attempt.spent)
+          .onError((_, _) {});
+      rethrow;
+    }
     await _trust.setAttempt(null);
+  });
+
+  Future<void> _use(BrowserAttempt attempt, Uri answer) async {
     final given = attempt.read(answer, _now());
     final client = _client;
     if (attempt.shown.isRenewal
@@ -709,7 +725,7 @@ final class MatrixAccount implements ChatAccount {
             .onError((_, _) {}),
       );
     }
-  });
+  }
 
   Future<_Session> _loginWith(String token, BrowserAttempt attempt) async {
     try {
@@ -770,8 +786,17 @@ final class MatrixAccount implements ChatAccount {
     }
   }
 
+  /// What the server said last. Null until it has answered.
+  bool? _hasPage;
+
+  /// Servers can get such a page, or lose it, during a session.
+  Future<void> _lookForPage(MatrixClient client) async {
+    final page = await client.findAccountPage();
+    if (_client == client) _hasPage = page != null;
+  }
+
   @override
-  bool get hasAccountPage => _client?.isFromBrowser ?? false;
+  bool get hasAccountPage => _hasPage ?? _client?.isFromBrowser ?? false;
 
   @override
   Future<Uri> accountPage() =>
@@ -787,9 +812,9 @@ final class MatrixAccount implements ChatAccount {
     }
     client.isLeaving = true;
     try {
-      await (client.isFromBrowser
-          ? client.revoke()
-          : _logOut(client.homeserver!, client.accessToken!));
+      if (!client.isFromBrowser || !await _revoke(client)) {
+        await _logOut(client.homeserver!, client.accessToken!);
+      }
     } catch (_) {
       client.isLeaving = false;
       rethrow;
@@ -798,6 +823,17 @@ final class MatrixAccount implements ChatAccount {
     await _wipe();
     _setState(AccountState.signedOut);
   });
+
+  /// False if the server has given up the way on which the session was begun.
+  /// Then the token counts like any other, or not at all.
+  Future<bool> _revoke(MatrixClient client) async {
+    try {
+      await client.revoke();
+      return true;
+    } on NoOAuth {
+      return false;
+    }
+  }
 
   /// Ends a session that never came into use here.
   Future<void> _drop(Uri server, _Session session) async {
@@ -864,6 +900,7 @@ final class MatrixAccount implements ChatAccount {
     await _own.detach();
     final client = _client;
     _client = null;
+    _hasPage = null;
     _overviews = null;
     ignoredPeople = const {};
     await _queue?.stop();

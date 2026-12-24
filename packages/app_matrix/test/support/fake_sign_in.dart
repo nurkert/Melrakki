@@ -57,6 +57,9 @@ final class FakeSignIn {
   String? _former;
   var isRevoked = false;
 
+  /// Whether a session can be renewed.
+  var givesRefresh = true;
+
   void end() => refreshToken = _former = _server.validToken = null;
 
   /// What the page leads back to when somebody signs in on it.
@@ -88,7 +91,7 @@ final class FakeSignIn {
       200,
       {
         'access_token': _server.validToken,
-        'refresh_token': refreshToken,
+        if (givesRefresh) 'refresh_token': refreshToken,
         'token_type': 'Bearer',
         'expires_in': lifetime.inSeconds,
       },
@@ -97,7 +100,8 @@ final class FakeSignIn {
 
   (int, Object) _revoke(Call call) {
     // It says yes to all of them.
-    if (call.body['token'] == refreshToken) {
+    final isRefresh = call.body['token_type_hint'] == 'refresh_token';
+    if (call.body['token'] == (isRefresh ? refreshToken : _server.validToken)) {
       isRevoked = true;
       end();
     }

@@ -51,6 +51,22 @@ final class BrowserAttempt {
   /// How long a person has for it. Servers do not wait longer either.
   static const patience = Duration(minutes: 10);
 
+  /// What is left of it while its answer is used: no secret, and out of time,
+  /// so that no answer works twice. If the app is closed meanwhile, this tells
+  /// the next one that the sign-in was interrupted.
+  BrowserAttempt get spent => BrowserAttempt(
+    shown: BrowserSignIn(
+      server: shown.server,
+      page: shown.page,
+      state: shown.state,
+      until: DateTime.fromMillisecondsSinceEpoch(0),
+      isRenewal: shown.isRenewal,
+    ),
+    returnTo: returnTo,
+    deviceId: deviceId,
+    deviceName: deviceName,
+  );
+
   final BrowserSignIn shown;
   final Uri returnTo;
   final String deviceId;
@@ -93,12 +109,13 @@ final class BrowserAttempt {
   /// [deviceId] is that of the session to go on with, if there is one.
   static Future<BrowserAttempt> begin(
     SecureHttpClient network,
-    Uri server, {
+    ServerInfo info, {
     required Uri returnTo,
     required AppIntroduction app,
     required String? deviceId,
     required DateTime now,
   }) async {
+    final server = info.address;
     final device = deviceId ?? generateRandomDeviceId();
     BrowserSignIn shown(Uri page, String state) => BrowserSignIn(
       server: server,
@@ -109,6 +126,10 @@ final class BrowserAttempt {
     );
     final oauth = await OAuthServer.find(network, server);
     if (oauth == null) {
+      // The older way has no proof of who asked, and nobody chose it.
+      if (info.usesOAuth) {
+        throw const AccountException(AccountFailure.unexpected);
+      }
       final state = base64UrlEncodeNoPadding(secureRandomBytes(32));
       final page = server
           .resolve('/_matrix/client/v3/login/sso/redirect')
