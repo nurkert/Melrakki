@@ -624,7 +624,11 @@ void main() {
       await fresh.store(type, await old.getStored(type));
     }
     await ssss.setDefaultKeyId(fresh.keyId);
-    final status = await alice.ownIdentity.shows((s) => !s.hasSecrets);
+    // The secrets change one after the other. A sync in between finds none that
+    // one key opens.
+    final status = await alice.ownIdentity.shows(
+      (s) => !s.hasSecrets && s.takesKey,
+    );
     expect(status.state, IdentityState.confirmed);
     expect(status.lacksRecovery, isFalse);
 
