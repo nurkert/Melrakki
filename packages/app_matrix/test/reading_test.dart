@@ -941,6 +941,8 @@ void main() {
   test('one notice for a message in a thread, until that is read', () async {
     final timeline = await chat([say('root')]);
     await timeline.close();
+    // Before anybody listens.
+    await counts(1);
     final said = <String>[];
     final keeper = NoticeKeeper(
       show: (notice, _) => said.add('${(notice as ChatNotice).count}'),
