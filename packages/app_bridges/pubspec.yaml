@@ -1,5 +1,5 @@
 name: app_bridges
-description: Bridge detection, login and history through the provisioning API.
+description: Profiles of bridges, what their bots say, and the interface to a bridge.
 publish_to: none
 version: 0.1.0
 
@@ -10,6 +10,15 @@ resolution: workspace
 
 dependencies:
   app_core: any
+  # Runs the patterns of a profile, which may come from anybody, in a time that
+  # grows only with the text. Named in section 3 of the plan. MIT, with RE2 from
+  # Google (BSD-3-Clause) inside.
+  re2: 1.1.8
 
 dev_dependencies:
   test: any
+
+# Read by the app; the package itself is plain Dart.
+flutter:
+  assets:
+    - profiles/

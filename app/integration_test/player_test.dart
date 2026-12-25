@@ -46,7 +46,11 @@ MediaSource source(String type, [Uint8List? bytes]) =>
     MediaSource.memory(bytes ?? files[type]!, type: type);
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // Every frame is drawn, as in the real app. Otherwise the binding of the tests
+  // skips those that no test waits for, and it can lose the next one: see 'a
+  // frame that is waited for comes'.
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
+      LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   late AppPlayer app;
   setUp(() => app = AppPlayer());
   tearDown(() => app.closeAll());
@@ -229,38 +233,97 @@ void main() {
     expect((picture!['width'], picture['height']), (80, 60));
   });
 
-  test('refuses a picture that would take gigabytes', () async {
-    // The one that says 160 pixels and holds 9600.
-    final lying = Uint8List.fromList(largeWebmFile);
+  /// [bytes] with every size of 9600 x 9600 replaced by 160 x 160, as far as
+  /// the file says it outside of its pictures.
+  Uint8List lying(Uint8List bytes) {
+    final result = Uint8List.fromList(bytes);
     var changed = 0;
-    for (var i = 0; i < 1000; i++) {
-      if ((lying[i] == 0xb0 || lying[i] == 0xba) &&
-          lying[i + 1] == 0x82 &&
-          lying[i + 2] == 0x25 &&
-          lying[i + 3] == 0x80) {
-        lying.setAll(i + 2, [0, 160]);
-        changed++;
-      }
+    for (var i = 0; i + 4 <= bytes.length; i++) {
+      final isMp4 = listEquals(bytes.sublist(i, i + 4), [37, 128, 37, 128]);
+      final isWebm =
+          i < 1000 &&
+          (bytes[i] == 0xb0 || bytes[i] == 0xba) &&
+          listEquals(bytes.sublist(i + 1, i + 4), [0x82, 37, 128]);
+      if (isMp4) result.setAll(i, [0, 160, 0, 160]);
+      if (isWebm) result.setAll(i + 2, [0, 160]);
+      if (isMp4 || isWebm) changed++;
     }
-    expect(changed, 2);
+    expect(changed, greaterThan(0));
+    return result;
+  }
+
+  /// Tells how many MB more than now the app has needed at most since.
+  int Function() watchMemory() {
+    if (Platform.isLinux) {
+      // Forgets what earlier tests needed.
+      // It may only be written, and the usual mode asks to read it too.
+      File('/proc/self/clear_refs')
+          .writeAsStringSync('5', mode: FileMode.writeOnly);
+    }
     final before = ProcessInfo.maxRss;
-    for (final (type, bytes) in [
-      ('video/mp4', largeMp4File),
-      ('video/webm', largeWebmFile),
-      ('video/webm', lying),
+    return () => (ProcessInfo.maxRss - before) ~/ 1000000;
+  }
+
+  test('refuses a picture that would take gigabytes', () async {
+    final grown = watchMemory();
+    for (final (name, type, bytes) in [
+      ('large mp4', 'video/mp4', largeMp4File),
+      ('large webm', 'video/webm', largeWebmFile),
+      ('lying webm', 'video/webm', lying(largeWebmFile)),
+      ('large mp4 of many pictures', 'video/mp4', manyMp4File),
+      ('lying mp4 of many pictures', 'video/mp4', lying(manyMp4File)),
     ]) {
       final player = app.open(source(type, bytes), isMuted: true);
       await player.opened;
-      await until(() => player.problem != null);
-      expect(player.problem, PlayerProblem.unsupported);
-      expect(player.hasPicture, isFalse);
+      await until(() => player.problem != null, reason: name);
+      expect(player.problem, PlayerProblem.unsupported, reason: name);
+      expect(player.hasPicture, isFalse, reason: name);
+      final watch = Stopwatch()..start();
       await player.close();
-      expect(await app.firstPicture(source(type, bytes)), isNull);
+      // The system was really done, not given up.
+      expect(watch.elapsedMilliseconds, lessThan(1400), reason: name);
+      expect(await app.firstPicture(source(type, bytes)), isNull, reason: name);
+      debugPrint('$name: at most ${grown()} MB more');
     }
-    final grown = (ProcessInfo.maxRss - before) ~/ 1000000;
-    debugPrint('refused pictures: at most $grown MB more');
-    expect(grown, lessThan(700));
+    debugPrint('refused pictures: at most ${grown()} MB more');
+    expect(grown(), lessThan(300));
     await ready(source('video/mp4'));
+  });
+
+  test('refuses pictures that become large later', () async {
+    final grown = watchMemory();
+    // Small ones for a second, so it is ready and has a first picture.
+    final picture = (await app.firstPicture(
+      source('video/mp4', laterMp4File),
+    ))!;
+    expect((picture.width, picture.height), (160, 120));
+    picture.dispose();
+    final player = await ready(source('video/mp4', laterMp4File));
+    await player.play();
+    await until(() => player.problem != null || player.hasEnded);
+    if (!isApple) expect(player.problem, PlayerProblem.unsupported);
+    await player.close();
+    debugPrint('large later: at most ${grown()} MB more');
+    expect(grown(), lessThan(300));
+  });
+
+  test('many large films at once take no more than two', () async {
+    // Each picture has an allowed size, but the decoder must keep sixteen.
+    final grown = watchMemory();
+    final pictures = await Future.wait([
+      for (var i = 0; i < 8; i++)
+        app.firstPicture(source('video/mp4', keepingMp4File)),
+      for (var i = 0; i < 8; i++)
+        app.firstPicture(source('video/mp4', lying(manyMp4File))),
+      app.firstPicture(source('video/mp4')),
+    ]);
+    // An ordinary one among them still gets its picture.
+    expect(pictures.last, isNotNull);
+    for (final picture in pictures) {
+      picture?.dispose();
+    }
+    debugPrint('films at once: at most ${grown()} MB more');
+    expect(grown(), lessThan(1600));
   });
 
   test('refuses sound at a rate that makes no sense', () async {
@@ -348,6 +411,34 @@ void main() {
     await player.seek(const Duration(seconds: 2));
     await player.play();
     await until(() => player.hasEnded);
+  });
+
+  // Between the two halves of a frame the engine runs what is due. A test that
+  // asks for a frame just there got the skipped one, nobody asked the engine
+  // for another, and the next pumpWidget waited for ever.
+  testWidgets('a frame that is waited for comes', (tester) async {
+    // While the window is not to be seen yet, scheduleFrame does nothing.
+    tester.binding
+      ..ensureFrameCallbacksRegistered()
+      ..scheduleFrame();
+    final dispatcher = tester.binding.platformDispatcher;
+    final begin = dispatcher.onBeginFrame!;
+    final between = Completer<void>();
+    dispatcher.onBeginFrame = (time) {
+      dispatcher.onBeginFrame = begin;
+      begin(time);
+      scheduleMicrotask(
+        () => between.complete(tester.pumpWidget(const Center())),
+      );
+    };
+    await between.future;
+    expect(find.byType(Center), findsOneWidget);
+    await tester
+        .pumpWidget(const SizedBox())
+        .timeout(
+          const Duration(seconds: 10),
+          onTimeout: () => fail('the frame did not come'),
+        );
   });
 
   testWidgets('sound goes on without its widget', (tester) async {

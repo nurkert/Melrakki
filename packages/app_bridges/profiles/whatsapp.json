@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "id": "mautrix-whatsapp",
+  "extends": "mautrix-bridgev2",
+  "service": { "id": "whatsapp", "name": "WhatsApp" },
+  "identify": {
+    "bots": ["whatsappbot"],
+    "protocols": ["whatsapp"],
+    "programs": ["mautrix-whatsapp"],
+    "ghosts": "whatsapp_.+"
+  },
+  "prefix": { "default": "!wa" },
+  "reserved": ["accept", "sync", "reset-appstate", "invite-link", "resolve-link", "join"],
+  "logins": [
+    { "flow": "qr", "kind": "qr", "recommended": true },
+    { "flow": "phone", "kind": "phone" }
+  ],
+  "actions": {
+    "resolveIdentifier": { "params": { "person": { "kind": "person", "accepts": ["phone", "id"], "pattern": "\\+?[0-9]+|lid-[0-9]+" } } },
+    "createDm": { "params": { "person": { "kind": "person", "accepts": ["phone", "id"], "pattern": "\\+?[0-9]+|lid-[0-9]+" } } },
+    "createGroup": { "group": { "minPeople": 1, "name": "optional", "maxName": 100 } },
+    "previewLink": {
+      "send": "resolve-link {link}",
+      "params": { "link": { "kind": "link", "pattern": "https://chat\\.whatsapp\\.com/[!-~]+" } },
+      "replies": [
+        { "when": "That invite link points at (?P<name>.+) \\(`(?P<id>[^`]+)`\\)", "then": "done" },
+        { "when": "That doesn't look like a group invite link nor a business message link\\.", "then": "fail", "reason": "wrongInput" }
+      ]
+    },
+    "joinByLink": {
+      "send": "join {link}",
+      "params": { "link": { "kind": "link", "pattern": "https://(?:chat\\.whatsapp\\.com|(?:www\\.)?whatsapp\\.com/channel)/[!-~]+" } },
+      "timeout": 60,
+      "replies": [
+        { "when": "Successfully (?:joined group|followed channel) `(?P<id>[^`]+)`, the portal should be created momentarily", "then": "done" },
+        { "when": "That doesn't look like a WhatsApp invite link", "then": "fail", "reason": "wrongInput" }
+      ]
+    }
+  }
+}

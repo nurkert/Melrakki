@@ -21,6 +21,9 @@ typedef Counts = ({int main, int thread});
 const _private = 'm.read.private';
 const _public = 'm.read';
 
+/// The message that makes a server count again.
+const _wake = 'm-wake';
+
 /// Whether a second device counts the unread messages of a thread as the server
 /// does, whatever order the receipts came in:
 /// sh tool/with_homeserver.sh sh tool/check_app.sh
@@ -111,7 +114,7 @@ void main() {
     if (counts == wanted) return counts;
     secondLooks++;
     await Future<void>.delayed(const Duration(seconds: 35));
-    await chat.write('m-again');
+    await chat.write(_wake);
     final (:main, :thread) = await askServer(reader, chat.id);
     return (main: main - 1, thread: thread);
   }
@@ -226,7 +229,11 @@ void main() {
               if (here != expected || there != expected) {
                 wrong.add('$name: wanted $expected, here $here, server $there');
               }
-              wanted[chat.id] = expected;
+              // [countThere] may have written one more to wake the server.
+              wanted[chat.id] = (
+                main: expected.main + (chat.ids.containsKey(_wake) ? 1 : 0),
+                thread: expected.thread,
+              );
             }
           }
         }
