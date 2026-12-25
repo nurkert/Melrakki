@@ -385,32 +385,40 @@ class _AppBubbleState extends State<AppBubble> {
           ExcludeSemantics(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  if (sender != null)
-                    Flexible(
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Text(
-                          sender,
-                          // The second for an ID that tells two people apart.
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.text(
-                            AppTextSizes.small,
-                            weight: FontWeight.w600,
-                            color: colors.textMuted,
+              child: LayoutBuilder(
+                builder: (context, box) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (sender != null)
+                      // A short name leaves the rest to the lane.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: widget.lane == null
+                              ? box.maxWidth
+                              : box.maxWidth * 0.55,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            sender,
+                            // The second for an ID that tells two people apart.
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.text(
+                              AppTextSizes.small,
+                              weight: FontWeight.w600,
+                              color: colors.textMuted,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  if (sender != null && widget.lane != null)
-                    const SizedBox(width: 10),
-                  if (widget.lane case final lane?)
-                    Flexible(child: _LaneLine(lane)),
-                ],
+                    if (sender != null && widget.lane != null)
+                      const SizedBox(width: 10),
+                    if (widget.lane case final lane?)
+                      Flexible(child: _LaneLine(lane)),
+                  ],
+                ),
               ),
             ),
           ),

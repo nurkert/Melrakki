@@ -9,6 +9,7 @@ import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -144,9 +145,14 @@ void _screens(Look look) {
           .map((m) => m.threadId!)
           .toSet()
           .elementAt(1);
-      drafts
-        ..setThread('3', second)
-        ..keep('3', t('I pay it on Monday', 'Ich überweise am Montag'));
+      drafts.setThread('3', second);
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AppComposer),
+          matching: find.byType(EditableText),
+        ),
+        t('I pay it on Monday', 'Ich überweise am Montag'),
+      );
       await picture('4-writing');
 
       await open('7');
@@ -175,7 +181,11 @@ void _screens(Look look) {
       await app.showMirrored(
         UncontrolledProviderScope(
           container: container,
-          child: const ConversationView(chatId: '3'),
+          child: ActionScope(
+            registry: ActionRegistry(),
+            keymap: Keymap.defaults,
+            child: const ConversationView(chatId: '3'),
+          ),
         ),
       );
       expect(tester.takeException(), isNull);

@@ -331,7 +331,8 @@ class AppLaneTabsState extends State<AppLaneTabs> {
       builder: (context, value, child) => ClipRect(
         clipBehavior: value == height ? Clip.none : Clip.hardEdge,
         child: Align(
-          alignment: Alignment.topCenter,
+          // The first tab stays below the first lane.
+          alignment: AlignmentDirectional.topStart,
           heightFactor: value / AppLaneTabs.heightOf(context),
           child: child,
         ),
