@@ -9,6 +9,7 @@ import 'action_queue.dart';
 import 'attachment_event.dart';
 import 'matrix_client.dart';
 import 'message_index.dart';
+import 'new_content.dart';
 import 'quiet.dart';
 import 'timeline_attachments.dart';
 import 'untrusted.dart';
@@ -500,20 +501,36 @@ final class MatrixTimeline implements ChatTimeline {
   }
 
   @override
-  Future<void> send(String text, {String? replyTo}) => quietly(() async {
+  Future<void> send(String text, {SendTarget target = SendTarget.main}) =>
+      quietly(() async {
+        await _client.post(_room, {
+          'msgtype': MessageTypes.Text,
+          'body': text,
+          ..._prepareSending(target),
+        });
+      });
+
+  @override
+  Future<void> sendNew(
+    NewContent content, {
+    SendTarget target = SendTarget.main,
+  }) => quietly(() async {
+    final event = eventFor(content);
     await _client.post(_room, {
-      'msgtype': MessageTypes.Text,
-      'body': text,
-      ..._prepareSending(replyTo),
-    });
+      ...event.content,
+      ..._prepareSending(target),
+    }, type: event.type);
   });
 
   /// What every new message says besides its content. Fails if none can be sent.
-  Map<String, Object?> _prepareSending(String? replyTo) {
+  /// The only place that says what a new message answers and where it stands.
+  Map<String, Object?> _prepareSending(SendTarget target) {
     _requireKnownIdentities();
-    if (!_rights.canSend) {
+    // A text for a thread never goes to the main lane instead.
+    if (!_rights.canSend || target.threadId != null && !_rights.sendsThreads) {
       throw const AccountException.refused(RefusalReason.notAllowed);
     }
+    final SendTarget(:replyTo) = target;
     final answered = replyTo == null ? null : _index.answerable(replyTo);
     if (replyTo != null && answered == null) throw _refused;
     unawaited(setTyping(false));

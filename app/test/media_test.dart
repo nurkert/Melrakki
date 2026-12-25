@@ -255,6 +255,35 @@ void main() {
       expect(find.text('a draft'), findsOneWidget);
     });
 
+    test('goes out again as the answer that it was', (tester) async {
+      final app = await open(tester, () async {
+        final lake = await sample(Scene.lake, 1200, 800);
+        final asked = message('Where was that?', time: at(0));
+        return [
+          pictured(
+            lake,
+            sender: anna,
+            time: at(1),
+            delivery: Delivery.failed,
+            states: {
+              AttachmentPart.full: AttachmentStatus(
+                file: FakeFile(lake.full, kind: AttachmentKind.picture),
+                problem: AttachmentProblem.tooLarge,
+              ),
+            },
+            replyTo: MessageReference(asked.id, ReferenceState.found, asked),
+          ),
+          (message: asked, files: const {}, states: const {}),
+        ];
+      });
+      final asked = chat.timeline.state.messages.last.id;
+      await app.tap(find.text('Send smaller'));
+      await decode(app);
+      await app.press('Send');
+      await decode(app);
+      expect(chat.files.calls, contains('send 1 > $asked'));
+    });
+
     test('that was not sent can be sent again', (tester) async {
       final app = await open(tester, () async {
         final lake = await sample(Scene.lake, 1200, 800);
