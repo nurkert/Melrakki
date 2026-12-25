@@ -75,6 +75,11 @@ final class Drafts {
   /// lane.
   String? threadOf(String chatId) => _newIn(chatId).threadId;
 
+  /// Where something new goes now. While a message is edited, the answer that
+  /// waits behind it is not meant.
+  SendTarget sendTargetOf(String chatId) =>
+      SendTarget(replyTo: _of(chatId).replyTo, threadId: threadOf(chatId));
+
   /// The text stays in the field and goes to another lane.
   void setThread(String chatId, String? threadId) {
     final next = _newIn(chatId);
