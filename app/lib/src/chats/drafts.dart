@@ -2,6 +2,8 @@
 import 'dart:async';
 import 'dart:ui' show VoidCallback;
 
+import 'package:app_core/app_core.dart' show AccountFailure;
+
 import '../start/local_store.dart';
 
 /// What the text in the field is for, if it is not simply a new message.
@@ -28,6 +30,31 @@ final class Drafts {
 
   /// Every text that waits somewhere.
   List<String> get all => [..._store.all(_text), ..._store.all(_behind)];
+
+  /// Why a text could not be sent, by its chat and the message it changes.
+  /// Only as long as the app is unlocked: later nobody knows what they did.
+  final _failures = <(String, String?), AccountFailure>{};
+
+  static String? _edited(DraftTarget? target) =>
+      target?.use == DraftUse.edit ? target!.messageId : null;
+
+  /// Why the text in the field could not be sent the last time. It belongs to
+  /// that text: another one that takes its place for a while has none.
+  AccountFailure? failureOf(String chatId) =>
+      _failures[(chatId, _edited(targetOf(chatId)))];
+
+  void onFailed(String chatId, DraftTarget? target, AccountFailure failure) {
+    _failures[(chatId, _edited(target))] = failure;
+    // Somebody may have deleted it while it was being stored.
+    if (of(chatId).trim().isEmpty) forgetFailure(chatId);
+    _tell(chatId);
+  }
+
+  /// There is nothing left that could be sent again.
+  void forgetFailure(String chatId) {
+    final key = (chatId, _edited(targetOf(chatId)));
+    if (_failures.remove(key) != null) _tell(chatId);
+  }
 
   /// The chats whose draft was changed by something else than typing.
   Stream<String> get changes => _changes.stream;
@@ -56,6 +83,8 @@ final class Drafts {
 
   /// Takes the text of a message into the field.
   void edit(String chatId, String messageId, String text) {
+    // Begun anew, whatever came of it before.
+    _failures.remove((chatId, messageId));
     if (targetOf(chatId)?.use != DraftUse.edit) {
       _store['$_behind$chatId'] = of(chatId);
       _store['$_behindUse$chatId'] = _store['$_use$chatId'];
@@ -105,6 +134,9 @@ final class Drafts {
     final target = targetOf(chatId);
     if (target == null) return;
     if (target.use == DraftUse.edit) {
+      if (_failures.remove((chatId, target.messageId)) case final failure?) {
+        _failures[(chatId, null)] = failure;
+      }
       final text = of(chatId);
       _stopEditing(chatId);
       keep(chatId, [of(chatId), text].where((t) => t.isNotEmpty).join('\n'));
@@ -115,13 +147,20 @@ final class Drafts {
   }
 
   /// The message got its final ID.
-  void moveTarget(String chatId, String messageId) =>
-      _setTarget(chatId, (use: targetOf(chatId)!.use, messageId: messageId));
+  void moveTarget(String chatId, String messageId) {
+    final before = targetOf(chatId)!;
+    _setTarget(chatId, (use: before.use, messageId: messageId));
+    if (before.use != DraftUse.edit) return;
+    if (_failures.remove((chatId, before.messageId)) case final failure?) {
+      _failures[(chatId, messageId)] = failure;
+    }
+  }
 
   /// [text] is a message now, so it is no draft any more. This is said where
   /// the message is stored, because the field may be gone by then: the chat was
   /// closed, or the app is locking.
   void onSent(String chatId, String text, DraftTarget? target) {
+    _failures.remove((chatId, _edited(target)));
     if (target?.use == DraftUse.edit) {
       if (targetOf(chatId) == target) _stopEditing(chatId);
     } else {

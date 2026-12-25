@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../chats/drafts.dart';
 import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
 import '../identity/identity_providers.dart';
@@ -18,11 +19,11 @@ import 'identity_dialog.dart';
 ///
 /// A name is no setting and may change.
 enum BarRank {
-  /// The recording ends soon. Nothing else here goes by itself.
-  limit,
-
   /// Nothing can be sent until somebody has decided something.
   blocked,
+
+  /// The recording ends soon. Nothing else here goes by itself.
+  limit,
 
   /// Something did not go out.
   notSent,
@@ -33,7 +34,7 @@ enum BarRank {
   /// What the text will bring along.
   preview,
 
-  /// A voice message that waits to be sent.
+  /// A voice message that waits to be sent, or one that has ended by itself.
   recording,
 
   /// Another version of the text.
@@ -150,13 +151,15 @@ ComposerBar noticeBar(
   /// Not where [text] says it all.
   bool showsTitle = true,
 
-  /// For one line, where the [title] is too long to end in time.
+  /// For one line, where the [title] is too long to end in time. It has to be
+  /// understood without the rest.
   String? line,
 }) => (
   rank: rank,
   bar: AppComposerBar(
     id: id,
     name: title,
+    warns: tone == AppNoticeTone.warning,
     build: (context, {required isTight}) => isTight
         ? AppNoticeLine(
             icon: AppIcon(icon),
@@ -216,21 +219,27 @@ ComposerBar? identityBar(WidgetRef ref, String chatId) {
   );
 }
 
-/// The last text could not be stored for sending. It is still in the field.
-ComposerBar? failureBar(WidgetRef ref, String chatId) {
-  final failure = ref.watch(
-    timelineProvider(chatId).select((view) => view.sendFailure),
-  );
+/// The text in the field could not be stored for sending. The title says what
+/// the text is, because the answer or edit itself waits behind this.
+ComposerBar? failureBar(WidgetRef ref, String chatId, {VoidCallback? onAgain}) {
+  final drafts = ref.read(draftsProvider);
+  final failure = drafts.failureOf(chatId);
   if (failure == null) return null;
   final texts = AppLocalizations.of(ref.context);
+  final use = drafts.targetOf(chatId)?.use;
   return noticeBar(
     BarRank.notSent,
     id: 'failure',
     icon: AppIcons.warning,
     tone: AppNoticeTone.warning,
-    title: texts.barNotSent,
+    title: switch (use) {
+      null => texts.barNotSent,
+      DraftUse.reply => texts.barAnswerNotSent,
+      DraftUse.edit => texts.barChangeNotSaved,
+    },
+    line: use == DraftUse.edit ? texts.barNotSaved : texts.barNotSent,
     text: texts.failure(failure),
-    showsTitle: false,
+    ways: [if (onAgain != null) (label: texts.tryAgain, go: onAgain)],
   );
 }
 

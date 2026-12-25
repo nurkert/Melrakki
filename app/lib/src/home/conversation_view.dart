@@ -84,8 +84,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   late final StreamSubscription<String> _draftChanges;
   late final AppLifecycleListener _lifecycle;
 
-  /// Height of what floats at the bottom.
-  double _bottom = 74;
+  /// Height of what floats at the bottom. It can change with every frame, and
+  /// then only the place of the messages follows, not what is in them.
+  final _bottom = ValueNotifier(74.0);
 
   /// Height of what plays, on a phone.
   double _playing = 0;
@@ -155,7 +156,10 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     }
   }
 
-  void _keepDraft() => drafts.keep(widget.chatId, _text.text);
+  void _keepDraft() {
+    drafts.keep(widget.chatId, _text.text);
+    if (_text.text.trim().isEmpty) drafts.forgetFailure(widget.chatId);
+  }
 
   @override
   void dispose() {
@@ -171,6 +175,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     _saying?.cancel();
     _lifecycle.dispose();
     _text.dispose();
+    _bottom.dispose();
     composerFocus.dispose();
     _findFocus.dispose();
     super.dispose();
@@ -353,6 +358,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       if (last?.messages != next.messages || last?.gone != next.gone) {
         _finder.refresh();
       }
+      if (next.failure != null && last?.failure == null) {
+        say(texts.failure(next.failure!));
+      }
     });
     final watched = ref.watch(chatFinderProvider);
     final finder = watched?.chatId == widget.chatId ? watched : null;
@@ -472,6 +480,8 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       canDrop ? drops.take(takeDropped) : drops.leave(takeDropped);
       showWaiting();
     });
+    final toast = _toast(texts, view);
+    final built = <int, Widget>{};
     return AppActions(
       handlers: isCovered
           ? {for (final action in handlers.keys) action: null}
@@ -481,7 +491,20 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         children: [
           Positioned.fill(
             bottom: media.viewInsets.bottom,
-            child: _content(texts, view, chat, safe, ending, finder),
+            child: ValueListenableBuilder(
+              valueListenable: _bottom,
+              builder: (_, bottom, _) => _content(
+                texts,
+                view,
+                chat,
+                safe,
+                ending,
+                finder,
+                bottom: bottom + 24 + safe.bottom,
+                toast: toast,
+                built: built,
+              ),
+            ),
           ),
           Positioned(
             top: 0,
@@ -578,7 +601,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             right: safe.right + 14,
             bottom: 12 + media.viewInsets.bottom + safe.bottom,
             child: AppMeasured(
-              onHeight: (height) => setState(() => _bottom = height),
+              onHeight: (height) => _bottom.value = height,
               child: ComposerArea(
                 chatId: widget.chatId,
                 ending: ending,
@@ -632,14 +655,19 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   double _besideTop(FinderView? finder) =>
       finder == null ? _headerHeight : math.max(_headerHeight, _bar + 28);
 
+  /// Called again when only [bottom] has changed. Then the messages in [built]
+  /// are the same.
   Widget _content(
     AppLocalizations texts,
     TimelineView view,
     Chat? chat,
     EdgeInsets safe,
     ChatEnding? ending,
-    FinderView? finder,
-  ) {
+    FinderView? finder, {
+    required double bottom,
+    required Widget? toast,
+    required Map<int, Widget> built,
+  }) {
     final theme = AppTheme.of(context);
     if (!view.isOpen) {
       // The reason stands at the lower edge.
@@ -653,7 +681,6 @@ class _ConversationViewState extends ConsumerState<ConversationView>
               ),
       );
     }
-    final bottom = _bottom + 24 + safe.bottom;
     final rows = view.rows.rows;
     final ownId = ref.read(accountProvider).identity?.userId;
     if (rows.isEmpty && !view.hasOlder) {
@@ -673,7 +700,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             left: 14,
             right: 14,
             bottom: bottom - 12,
-            child: Center(child: _toast(texts, view)),
+            child: Center(child: toast),
           ),
         ],
       );
@@ -686,7 +713,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         controller: _scroll,
         ids: view.rows.keys,
         startAt: _firstNew == null ? null : view.rows.rowOf(_firstNew!),
-        notice: _toast(texts, view),
+        notice: toast,
         toNewestLabel: (arrived) =>
             arrived == 0 ? texts.toNewest : texts.arrived(arrived),
         topPadding: safe.top + _besideTop(finder) + _playing,
@@ -751,9 +778,10 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           ),
         ),
         itemBuilder: (context, i) {
+          if (built[i] case final same?) return same;
           final row = rows[i];
           final message = row.message;
-          return MessageView(
+          return built[i] = MessageView(
             chatId: widget.chatId,
             row: row,
             gone: view.gone,

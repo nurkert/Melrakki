@@ -6,9 +6,11 @@ import 'dart:math' as math;
 
 import 'package:app/l10n/generated/app_localizations.dart';
 import 'package:app/src/chats/session_providers.dart';
+import 'package:app/src/chats/timeline_controller.dart';
 import 'package:app/src/home/composer_bars.dart';
 import 'package:app/src/home/identity_dialog.dart';
 import 'package:app/src/home/issue_note.dart';
+import 'package:app/src/home/message_view.dart';
 import 'package:app/src/media/recording.dart';
 import 'package:app/src/search/chat_finder.dart';
 import 'package:app_core/app_core.dart';
@@ -142,6 +144,22 @@ void main() {
       ),
     );
 
+    // The table in "Around the field" in DESIGN.md. Everything below takes the
+    // order from the ranks themselves, so only this says that it is right.
+    test('is the one of the design', () {
+      expect(BarRank.values.map((rank) => rank.name), [
+        'blocked',
+        'limit',
+        'notSent',
+        'target',
+        'preview',
+        'recording',
+        'otherDraft',
+        'people',
+        'scheduled',
+      ]);
+    });
+
     test('is by rank, and by age within one', () {
       final all = [
         bar(BarRank.people, 'new'),
@@ -226,7 +244,7 @@ void main() {
             tester.getTopLeft(find.text('bar ${rank.name}')).dy,
         ];
         expect(tops, [...tops]..sort((a, b) => b.compareTo(a)));
-        await tester.tapAt(tester.getCenter(find.text('less')));
+        await tester.tapAt(tester.getCenter(find.text('more')));
         await tester.pump();
         expect(shown(), {there.first.name});
       }
@@ -265,7 +283,7 @@ void main() {
       expect(notices, findsOneWidget);
       await app.tap(
         more(
-          'Not sent; Reply to yourself; Voice message, not sent yet; '
+          'Answer not sent; Reply to yourself; Voice message, not sent yet; '
           'Not everyone can read along; You ignore this person',
           5,
         ),
@@ -273,7 +291,8 @@ void main() {
       final tops = [
         for (final bar in [
           find.textContaining('has a new identity'),
-          find.textContaining('That did not work'),
+          // With so many of them each is one line.
+          find.text('Not sent'),
           find.byType(AppReplyBar),
           find.byType(AppUnsentVoice),
           find.byType(IssueNote),
@@ -353,7 +372,9 @@ void main() {
                       matching: find.byType(AppIcon),
                     )
                     .last
-              : find.text('Less');
+              : find.byWidgetPredicate(
+                  (w) => w is AppIcon && w.icon == AppIcons.chevronDown,
+                );
           Focus.of(tester.element(inside)).requestFocus();
           await tester.pump();
           expect(hasField(tester), isFalse);
@@ -528,6 +549,33 @@ void main() {
         more('Reply to yourself; You ignore this person', 2),
         findsOneWidget,
       );
+      // The recording itself says it too, for when the sentence has to wait.
+      expect(find.text('\u22121:00'), findsOneWidget);
+      // Only what stops everything comes before it.
+      timeline.issues = const [_changed];
+      await app.settle();
+      expect(find.textContaining('has a new identity'), findsOneWidget);
+      expect(find.textContaining('left for this recording'), findsNothing);
+      expect(find.text('\u22121:00'), findsOneWidget);
+      timeline.issues = const [];
+      await app.settle();
+      expect(find.textContaining('left for this recording'), findsOneWidget);
+      // Once it is over it waits like every recording. That it has ended is
+      // seen all the same.
+      sound.microphone.speak(const Duration(seconds: 61));
+      await app.settle();
+      expect(
+        container(app).read(openBarsProvider),
+        'a',
+        reason: 'it has ended just now',
+      );
+      expect(
+        tester.getCenter(find.textContaining('the longest a voice')).dy,
+        lessThan(tester.getCenter(find.byType(AppReplyBar)).dy),
+      );
+      await app.tap(labelled('Less'));
+      expect(find.byType(AppReplyBar), findsOneWidget);
+      expect(find.textContaining('the longest a voice'), findsNothing);
       await app.tap(labelled('Send the voice message'));
       await app.until(() => timeline.attachments.sent.isNotEmpty);
       expect(find.textContaining('left for this recording'), findsNothing);
@@ -576,6 +624,319 @@ void main() {
       expect(find.byType(AppReplyBar), findsNothing);
       expect(find.text('Got it'), findsOneWidget);
     }, variant: _linux);
+  });
+
+  group('a text that was not sent', () {
+    for (final (locale, words, answer, change, again) in const [
+      (
+        Locale('en'),
+        'Not sent',
+        'Answer not sent',
+        'Change not saved',
+        'Try again',
+      ),
+      (
+        Locale('de'),
+        'Nicht gesendet',
+        'Antwort nicht gesendet',
+        'Änderung nicht gespeichert',
+        'Erneut versuchen',
+      ),
+    ]) {
+      testWidgets(
+        'says so in $locale, with and without room',
+        variant: _phone,
+        (tester) async {
+          final texts = lookupAppLocalizations(locale);
+          Future<void> failNow(AppTester app) async {
+            timeline.failure = AccountFailure.unexpected;
+            await app.tap(
+              find.descendant(
+                of: find.byType(AppComposer),
+                matching: labelled(RegExp('${texts.send}|${texts.editSave}')),
+              ),
+            );
+          }
+
+          final app = await open(tester, size: phone, locale: locale);
+          await tester.enterText(field(), 'words');
+          await app.settle();
+          await failNow(app);
+          expect(find.text(words).hitTestable(), findsOneWidget);
+          expect(find.text(texts.failureUnexpected), findsOneWidget);
+          await replyTo(app, 'line 40');
+          expect(find.text(answer).hitTestable(), findsOneWidget);
+          await app.tap(labelled(texts.barsLess));
+          // With the smallest phone and its keyboard on one line.
+          tester.view
+            ..physicalSize = _small * 2
+            ..viewInsets = const FakeViewPadding(bottom: _keyboard * 2);
+          await app.settle();
+          expect(find.text(answer), findsNothing);
+          expect(find.text(words).hitTestable(), findsOneWidget);
+          await app.tap(find.text(words));
+          expect(find.text(texts.failureUnexpected), findsOneWidget);
+          await app.press(again);
+          expect(timeline.calls.last, contains('words'));
+          expect(find.text(words), findsNothing);
+          expect(find.byType(AppReplyBar), findsNothing);
+          tester.view
+            ..physicalSize = phone * 2
+            ..viewInsets = FakeViewPadding.zero;
+          container(app)
+              .read(draftsProvider)
+              .edit('a', idOf('line 40'), 'changed');
+          await app.settle();
+          await failNow(app);
+          expect(find.text(change).hitTestable(), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets('goes with the text and comes back with it', variant: _linux, (
+      tester,
+    ) async {
+      final app = await open(tester);
+      final failed = find.text('Not sent');
+      await fail(app);
+      expect(failed, findsOneWidget);
+      await app.tap(find.text('Somewhere else'));
+      expect(failed, findsNothing);
+      await app.tap(find.text('Ben Brandt'));
+      expect(failed, findsOneWidget);
+      // While another message is changed it is not about that.
+      container(app).read(draftsProvider).edit('a', idOf('line 40'), 'new');
+      await app.settle();
+      expect(failed, findsNothing);
+      expect(find.text('Change not saved'), findsNothing);
+      tester.widget<EditableText>(field()).focusNode.requestFocus();
+      await tester.pump();
+      await escape(app);
+      expect(failed, findsOneWidget);
+      await tester.enterText(field(), '');
+      await app.settle();
+      expect(failed, findsNothing);
+      await tester.enterText(field(), 'something else');
+      await app.settle();
+      expect(failed, findsNothing);
+    });
+
+    for (final (what, begin) in <(String, void Function(ProviderContainer))>[
+      (
+        'Answer not sent',
+        (c) => c.read(draftsProvider).reply('a', idOf('line 40')),
+      ),
+      (
+        'Change not saved',
+        (c) => c.read(draftsProvider).edit('a', idOf('line 40'), 'changed'),
+      ),
+    ]) {
+      testWidgets('$what: Esc lets go of it', variant: _linux, (tester) async {
+        final app = await open(tester);
+        begin(container(app));
+        await app.settle();
+        await tester.enterText(field(), 'changed');
+        await app.settle();
+        timeline.failure = AccountFailure.unexpected;
+        await app.tap(labelled(RegExp(r'^(Send|Save)')));
+        expect(find.text(what), findsOneWidget);
+        expect(find.byType(AppReplyBar), findsNothing);
+        tester.widget<EditableText>(field()).focusNode.requestFocus();
+        await tester.pump();
+        await escape(app);
+        expect(container(app).read(draftsProvider).targetOf('a'), isNull);
+        expect(find.text(what), findsNothing);
+        expect(
+          find.text('Not sent').evaluate(),
+          hasLength(what.startsWith('Answer') ? 1 : 0),
+        );
+      });
+    }
+
+    testWidgets('is not what a reaction that failed is', variant: _linux, (
+      tester,
+    ) async {
+      final app = await open(tester);
+      for (var i = 0; i < 2; i++) {
+        timeline.failure = AccountFailure.unexpected;
+        await container(app)
+            .read(timelineProvider('a').notifier)
+            .react(idOf('line 39'), '+');
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Not sent'), findsNothing);
+        expect(find.byType(AppNotice), findsNothing);
+        expect(find.textContaining('That did not work'), findsOneWidget);
+        await app.tap(find.text('Close'));
+        expect(find.textContaining('That did not work'), findsNothing);
+      }
+    });
+  });
+
+  group('an unsent voice message', () {
+    testWidgets('says so on one line, and behind an answer', variant: _phone, (
+      tester,
+    ) async {
+      final app = await open(tester, size: _small, textScale: 1.3);
+      await keepVoice(app);
+      await app.account.ignore(ben);
+      tester.view.viewInsets = const FakeViewPadding(bottom: _keyboard * 2);
+      await app.settle();
+      expect(find.textContaining('Not sent').hitTestable(), findsOneWidget);
+      expect(find.textContaining('0:12').hitTestable(), findsOneWidget);
+      expect(find.byType(AppWaveform), findsNothing);
+      await replyTo(app, 'line 40');
+      expect(find.byType(AppUnsentVoice), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(AppComposerArea),
+          matching: find.byWidgetPredicate(
+            (w) => w is AppIcon && w.icon == AppIcons.warning,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        more('Voice message, not sent yet; You ignore this person', 2),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('the list', () {
+    testWidgets('stays closed when an answered message gets its final ID', (
+      tester,
+    ) async {
+      final app = await open(tester);
+      timeline.answer = FakeAnswer.waits;
+      await tester.enterText(field(), 'on its way');
+      await app.settle();
+      await app.tap(labelled('Send'));
+      await replyTo(app, 'on its way');
+      final before = idOf('on its way');
+      timeline.issues = const [_changed];
+      await app.settle();
+      expect(container(app).read(openBarsProvider), isNull);
+      timeline.issues = const [];
+      await app.settle();
+      timeline.answer = FakeAnswer.accepts;
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(
+          tester
+              .widgetList<Opacity>(
+                find.ancestor(
+                  of: find.byType(AppReplyBar),
+                  matching: find.byType(Opacity),
+                ),
+              )
+              .map((o) => o.opacity),
+          everyElement(1),
+        );
+      }
+      await app.settle();
+      expect(idOf('on its way'), isNot(before));
+      expect(
+        container(app).read(draftsProvider).targetOf('a')!.messageId,
+        idOf('on its way'),
+      );
+      // And with a warning in front of it.
+      timeline.answer = FakeAnswer.waits;
+      await tester.enterText(field(), 'second');
+      await app.settle();
+      await app.tap(labelled('Send'));
+      await replyTo(app, 'second');
+      timeline.issues = const [_changed];
+      await app.settle();
+      timeline.answer = FakeAnswer.accepts;
+      await app.settle();
+      expect(container(app).read(openBarsProvider), isNull);
+      expect(find.byType(AppReplyBar), findsNothing);
+    }, variant: _linux);
+
+    testWidgets('closes without ending what is heard in the field', (
+      tester,
+    ) async {
+      final app = await open(tester);
+      await app.account.ignore(ben);
+      await replyTo(app, 'line 40');
+      await app.tap(labelled('Record a voice message'));
+      await app.until(() => sound.microphone.isOn);
+      sound.microphone.speak(const Duration(seconds: 5));
+      await app.settle();
+      await app.tap(labelled('Pause recording'));
+      await app.tap(more('You ignore this person'));
+      await app.tap(labelled('Play'));
+      await app.until(
+        () => container(app).read(recordingProvider).preview != null,
+      );
+      await app.tap(labelled('Less'));
+      expect(container(app).read(recordingProvider).preview, isNotNull);
+      expect(labelled('Pause'), findsOneWidget);
+    }, variant: _mac);
+
+    testWidgets('takes no keyboard from a dialog above it', (tester) async {
+      final app = await open(tester);
+      await replyTo(app, 'line 40');
+      timeline.issues = const [_changed];
+      await app.settle();
+      await app.tap(more('Reply to yourself'));
+      await app.press('Check');
+      final dialog = tester.element(find.byType(IdentityDialog));
+      // Somebody clicked beside everything in it.
+      FocusScope.of(dialog).requestScopeFocus();
+      FocusManager.instance.primaryFocus?.unfocus(
+        disposition: UnfocusDisposition.scope,
+      );
+      await tester.pump();
+      timeline.issues = const [];
+      await app.settle();
+      expect(container(app).read(openBarsProvider), isNull);
+      expect(find.byType(IdentityDialog), findsOneWidget);
+      expect(hasField(tester), isFalse);
+    }, variant: _linux);
+
+    for (final (size, scale) in const [
+      (Size(320, 568), 1.3),
+      (Size(360, 640), 2.0),
+    ]) {
+      testWidgets(
+        'shows an answer that was begun, at $size with text x $scale',
+        variant: _phone,
+        (tester) async {
+          final app = await open(
+            tester,
+            size: size,
+            textScale: scale,
+            locale: const Locale('de'),
+          );
+          tester.view.viewInsets = const FakeViewPadding(bottom: _keyboard * 2);
+          await tester.enterText(field(), 'Text');
+          await app.settle();
+          timeline.failure = AccountFailure.unexpected;
+          await app.tap(labelled('Senden'));
+          await app.account.ignore(ben);
+          await replyTo(app, 'line 40');
+          expect(tester.takeException(), isNull);
+          expect(find.text('Nicht gesendet').hitTestable(), findsOneWidget);
+          final answer = find.descendant(
+            of: find.byType(AppReplyBar),
+            matching: find.byType(RichText),
+          );
+          expect(answer.hitTestable(), findsWidgets);
+          // Its words, not only its edge.
+          final words = tester.getRect(answer.first);
+          expect(
+            tester.getRect(find.byType(AppComposerArea)).top,
+            lessThanOrEqualTo(words.top),
+          );
+          expect(
+            words.bottom,
+            lessThan(tester.getRect(labelled('Weniger')).top),
+          );
+        },
+      );
+    }
   });
 
   group('the messages', () {
@@ -663,6 +1024,38 @@ void main() {
       expect(past, lessThan(0.01));
     }, variant: _linux);
 
+    testWidgets('are not built again while they make room', (tester) async {
+      final app = await open(tester);
+      await app.account.ignore(ben);
+      await replyTo(app, 'line 40');
+      final built = <String, int>{};
+      debugOnRebuildDirtyWidget = (element, _) {
+        final name = '${element.widget.runtimeType}';
+        built[name] = (built[name] ?? 0) + 1;
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = null);
+      final before = topOfArea(tester);
+      container(app).read(openBarsProvider.notifier).open('a');
+      var frames = 0;
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (topOfArea(tester) != before) frames++;
+      }
+      debugOnRebuildDirtyWidget = null;
+      expect(frames, greaterThan(10));
+      expect(built['AppTimelineView'], isNotNull, reason: 'counts something');
+      // Once at the beginning, not with every frame.
+      expect(
+        built['MessageView'] ?? 0,
+        lessThan(
+          2 * find.byType(MessageView, skipOffstage: false).evaluate().length,
+        ),
+      );
+      expect(built['ConversationView'] ?? 0, lessThan(3));
+      expect(built['VoiceField'] ?? 0, lessThan(5));
+      expect(built['AppComposer'] ?? 0, lessThan(5));
+    }, variant: _linux);
+
     testWidgets('nothing moves by itself with reduced motion', (tester) async {
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(disableAnimations: true);
@@ -729,7 +1122,6 @@ void main() {
           );
           await app.settle();
           check(name);
-          if (find.byType(IssueNote).evaluate().isEmpty) return;
         }
 
         final all = <String, (void Function(), void Function())>{

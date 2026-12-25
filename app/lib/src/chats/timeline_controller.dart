@@ -22,7 +22,7 @@ final class TimelineView {
     this.isOpen = false,
     this.isLoadingOlder = false,
     this.loadFailure,
-    this.sendFailure,
+    this.failure,
   });
 
   TimelineView.closed({this.loadFailure})
@@ -31,7 +31,7 @@ final class TimelineView {
       gone = const {},
       isOpen = false,
       isLoadingOlder = false,
-      sendFailure = null;
+      failure = null;
 
   final TimelineState state;
   final TimelineRows rows;
@@ -46,9 +46,10 @@ final class TimelineView {
   /// Why the messages, or older ones, could not be loaded.
   final AccountFailure? loadFailure;
 
-  /// Why the last thing that was asked for was not accepted. A text is back in
-  /// the field.
-  final AccountFailure? sendFailure;
+  /// Why the last thing that was asked for was not accepted, such as a reaction.
+  /// Null in between, so that the same twice is heard twice. For a text that was
+  /// not sent there is [Drafts.failureOf].
+  final AccountFailure? failure;
 
   /// Newest first.
   List<Message> get messages => state.messages;
@@ -101,7 +102,7 @@ final class TimelineView {
     Set<String>? gone,
     bool? isLoadingOlder,
     AccountFailure? Function()? loadFailure,
-    AccountFailure? Function()? sendFailure,
+    AccountFailure? Function()? failure,
   }) => TimelineView._(
     state: state ?? this.state,
     rows: rows ?? this.rows,
@@ -109,7 +110,7 @@ final class TimelineView {
     isOpen: state != null || isOpen,
     isLoadingOlder: isLoadingOlder ?? this.isLoadingOlder,
     loadFailure: loadFailure == null ? this.loadFailure : loadFailure(),
-    sendFailure: sendFailure == null ? this.sendFailure : sendFailure(),
+    failure: failure == null ? this.failure : failure(),
   );
 }
 
@@ -287,20 +288,23 @@ final class TimelineController extends Notifier<TimelineView> {
       : SendTarget.main;
 
   /// Whether [text] is stored: as a new message, or in the place of the old
-  /// text. Only then its draft goes, see [Drafts.onSent].
+  /// text. Only then its draft goes, see [Drafts.onSent], and otherwise the
+  /// draft knows why, see [Drafts.failureOf].
   Future<bool> send(String text) async {
     // This controller may be gone when the message is stored.
     final drafts = ref.read(draftsProvider);
     final target = drafts.targetOf(chatId);
     final sent = text.trim();
-    final isStored = await _change(
+    final failure = await _ask(
       (t) => switch (target?.use) {
         DraftUse.edit => t.edit(target!.messageId, sent),
         DraftUse.reply || null => t.send(sent, target: _sendTarget(target)),
       },
     );
-    if (isStored) drafts.onSent(chatId, text, target);
-    return isStored;
+    failure == null
+        ? drafts.onSent(chatId, text, target)
+        : drafts.onFailed(chatId, target, failure);
+    return failure == null;
   }
 
   Future<bool> react(String messageId, String symbol) =>
@@ -362,7 +366,7 @@ final class TimelineController extends Notifier<TimelineView> {
     final timeline = _timeline;
     if (timeline == null) return;
     // Ends the time to undo it.
-    state = state.copyWith();
+    state = state.copyWith(failure: () => null);
     final failure = await _deletions.finish(chatId, timeline, ids);
     if (!ref.mounted) return;
     // The new state is on its way.
@@ -370,7 +374,7 @@ final class TimelineController extends Notifier<TimelineView> {
     if (!ref.mounted) return;
     state = state.copyWith(
       gone: state.gone.difference(ids),
-      sendFailure: () => failure,
+      failure: () => failure,
     );
   }
 
@@ -409,8 +413,9 @@ final class TimelineController extends Notifier<TimelineView> {
 
   Future<bool> _change(Future<void> Function(ChatTimeline) action) async {
     if (_timeline == null) return false;
+    if (state.failure != null) state = state.copyWith(failure: () => null);
     final failure = await _ask(action);
-    if (ref.mounted) state = state.copyWith(sendFailure: () => failure);
+    if (ref.mounted) state = state.copyWith(failure: () => failure);
     return failure == null;
   }
 }

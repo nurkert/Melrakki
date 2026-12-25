@@ -16,6 +16,9 @@ import 'playing.dart';
 import 'recording.dart';
 import 'sound_views.dart';
 
+/// The ID of the bar with a recording that is finished and not sent.
+const keptRecording = 'recording';
+
 /// Reaches a [VoiceField] from outside.
 class VoiceFieldController {
   _VoiceFieldState? _field;
@@ -81,6 +84,7 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
   final _level = ValueNotifier(0.0);
   VoiceRecorder? _heard;
   bool _isNearEnd = false;
+  bool _hasEnded = false;
 
   String get _chatId => widget.chatId;
 
@@ -141,7 +145,7 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
     if (recorder == _heard) return;
     _heard?.removeListener(_onRecorder);
     _heard = recorder?..addListener(_onRecorder);
-    _isNearEnd = false;
+    _isNearEnd = _hasEnded = false;
   }
 
   void _onRecorder() {
@@ -154,7 +158,12 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
       _recording.lock();
     }
     final isNearEnd = recorder.limit - recorder.duration <= Recording.warning;
-    if (isNearEnd != _isNearEnd) setState(() => _isNearEnd = isNearEnd);
+    final hasEnded = recorder.phase == RecorderPhase.full;
+    if ((isNearEnd, hasEnded) == (_isNearEnd, _hasEnded)) return;
+    setState(() {
+      _isNearEnd = isNearEnd;
+      _hasEnded = hasEnded;
+    });
   }
 
   /// The finger let go. While the system still asks, that is no answer to it,
@@ -305,12 +314,13 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
               panel: live == null ? null : panel(),
             ),
       [
-        if (live != null && _isNearEnd && !widget.isEditing)
+        if (live != null && (_isNearEnd || _hasEnded) && !widget.isEditing)
           (
-            rank: BarRank.limit,
+            // Once it is over there is no hurry any more.
+            rank: _hasEnded ? BarRank.recording : BarRank.limit,
             bar: AppComposerBar(
-              id: 'limit',
-              name: texts.barLimit,
+              id: _hasEnded ? 'ended' : 'limit',
+              name: _hasEnded ? texts.barEnded : texts.barLimit,
               room: 66,
               build: (_, {required isTight}) =>
                   _EndNote(recorder: live.recorder, isTight: isTight),
@@ -321,9 +331,10 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
           (
             rank: BarRank.recording,
             bar: AppComposerBar(
-              id: 'recording',
+              id: keptRecording,
               name: texts.voiceUnsent,
               room: 82,
+              warns: true,
               build: (_, {required isTight}) => panel(isTight: isTight),
             ),
           ),
@@ -420,6 +431,12 @@ class _Panel extends StatelessWidget {
           _ => AppRecorderState.resting,
         };
         final length = recorder?.duration ?? kept?.duration ?? Duration.zero;
+        // Seen here too, because the sentence about it can have to wait.
+        final left =
+            state == AppRecorderState.recording &&
+                recorder!.limit - length <= Recording.warning
+            ? Recording.wholeSeconds(recorder.limit - length)
+            : null;
         final preview = this.preview?.phase == PlayerPhase.ready
             ? this.preview
             : null;
@@ -448,7 +465,12 @@ class _Panel extends StatelessWidget {
             play: texts.playPlay,
             send: texts.voiceSend,
           ),
-          time: isBegun ? texts.playedOf(at, length) : texts.length(length),
+          unsent: live == null && isTight ? texts.barNotSent : null,
+          time: left != null
+              ? '\u2212${texts.length(left)}'
+              : isBegun
+              ? texts.playedOf(at, length)
+              : texts.length(length),
           levels:
               recorder?.levels ??
               [

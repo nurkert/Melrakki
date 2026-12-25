@@ -118,7 +118,16 @@ void _screens(Look look) {
       timeline.issues = const [];
       drafts.reply('a', question.id);
       await picture('answer');
+      final field = find.byType(EditableText).last;
+      final text = t('I bring both', 'Ich bringe beides mit');
+      drafts.onFailed('a', drafts.targetOf('a'), AccountFailure.unexpected);
+      expect(drafts.failureOf('a'), isNull, reason: 'there is no text');
+      await tester.enterText(field, text);
+      drafts.onFailed('a', drafts.targetOf('a'), AccountFailure.unexpected);
+      await picture('not-sent');
+      await tester.enterText(field, '');
       drafts.clearTarget('a');
+      await app.settle();
       await app.tap(
         find.bySemanticsLabel(
           t('Record a voice message', 'Sprachnachricht aufnehmen'),
@@ -161,7 +170,9 @@ void _screens(Look look) {
         t('The raclette and the old pan', 'Das Raclette und die alte Pfanne'),
       );
       await picture('keyboard-answer');
-      expect(number, 10);
+      drafts.onFailed('a', drafts.targetOf('a'), AccountFailure.unexpected);
+      await picture('keyboard-not-sent');
+      expect(number, 12);
     },
   );
 }

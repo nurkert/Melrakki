@@ -1532,7 +1532,7 @@
       }
     }
   },
-  "voiceFull": "That is the longest a voice message can be. You can send it and begin a new one.",
+  "voiceFull": "That is the longest a voice message can be. What you said is still here.",
   "voiceCut": "The microphone was disconnected. What you said is still here.",
   "voiceNotAllowed": "The microphone is not allowed. You can change that in the settings of the system.",
   "voiceNoMicrophone": "No microphone is available right now.",
@@ -1568,7 +1568,7 @@
   "ownerTakeBackTitle": "Not yours any more?",
   "ownerTakeBackText": "From now on it gets no older messages and no keys from here. What it already has cannot be taken back: with that it can go on reading older messages and confirm devices in your name. Your other devices may still count it as yours. If you no longer trust it, sign it out.",
   "actionShowBars": "Show everything above the field",
-  "barsMore": "{count} more",
+  "barsMore": "+{count}",
   "@barsMore": {
     "placeholders": {
       "count": {
@@ -1591,5 +1591,9 @@
   "barLimit": "The recording ends soon",
   "barNotSent": "Not sent",
   "barIgnored": "You ignore this person",
-  "barIdentity": "New identity"
+  "barIdentity": "Sending is blocked",
+  "barAnswerNotSent": "Answer not sent",
+  "barChangeNotSaved": "Change not saved",
+  "barNotSaved": "Not saved",
+  "barEnded": "The recording has ended"
 }

@@ -83,6 +83,9 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
   List<String>? _arrived;
   String? _first;
 
+  /// The one that opened the list, because somebody would look for it.
+  String? _missed;
+
   String get _chatId => widget.chatId;
   Drafts get _drafts => ref.read(draftsProvider);
 
@@ -106,7 +109,11 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
     final all = [
       ...ofVoice,
       ?identityBar(ref, _chatId),
-      ?failureBar(ref, _chatId),
+      ?failureBar(
+        ref,
+        _chatId,
+        onAgain: _canSend(view) ? widget.actions.send : null,
+      ),
       if (!view.isOpen || view.state.rights.canSend) ?_targetBar(),
       ?issueBar(ref, _chatId),
       ?ignoredBar(
@@ -127,9 +134,9 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
     final first = ordered.firstOrNull?.bar.id;
     // Nobody looks for what they have just begun, or hears a voice without its
     // controls.
-    final isMissed = ordered
+    final missed = ordered
         .skip(1)
-        .any(
+        .where(
           (bar) =>
               // What comes together with it, such as an answer that could not be
               // sent, is no surprise.
@@ -137,12 +144,14 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
                   before.contains(first) &&
                   bar.rank.isOwnStep &&
                   !before.contains(bar.bar.id) ||
-              bar.rank == BarRank.recording &&
+              bar.bar.id == keptRecording &&
                   bar.bar.id == _first &&
                   ref.read(recordingProvider).preview != null,
-        );
+        )
+        .firstOrNull;
     _first = first;
-    if (isMissed) {
+    if (missed != null) {
+      _missed = missed.bar.id;
       _afterwards(() => _openBars.open(_chatId));
     } else if (ordered.length < 2 && ref.read(openBarsProvider) == _chatId) {
       _afterwards(() => _openBars.close(_chatId));
@@ -189,7 +198,8 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
     return (
       rank: BarRank.target,
       bar: AppComposerBar(
-        id: 'target ${target.use.name} ${target.messageId}',
+        // The ID of the message changes when the server has it.
+        id: 'target ${target.use.name} ${message?.key ?? target.messageId}',
         name: title,
         room: isLost ? 104 : 58,
         build: (context, {required isTight}) => AppReplyBar(
@@ -222,11 +232,24 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
     );
   }
 
-  /// Only of what can be seen: a warning in front of an answer keeps it.
+  /// An answer waits until its message is here.
+  bool _canSend(TimelineView view) {
+    final target = _drafts.targetOf(_chatId);
+    return view.canSend &&
+        (target == null || view.find(target.messageId) != null);
+  }
+
+  /// Only of what can be seen: a warning in front of an answer keeps it. That
+  /// the answer itself was not sent is about nothing else.
   EscapeStep? _step(List<ComposerBar> bars) => nextEscape({
     if (bars.length > 1 && ref.watch(openBarsProvider) == _chatId)
       EscapeStep.bars,
-    if (bars.firstOrNull?.rank == BarRank.target) EscapeStep.target,
+    if (_drafts.targetOf(_chatId) != null &&
+        const [
+          BarRank.target,
+          BarRank.notSent,
+        ].contains(bars.firstOrNull?.rank))
+      EscapeStep.target,
     if (ref.watch(
       chatFinderProvider.select((finder) => finder?.chatId == _chatId),
     ))
@@ -252,16 +275,21 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
       isOpen ? _openBars.open(_chatId) : _openBars.close(_chatId);
 
   void _onClosed() {
-    // It would go on without its controls.
-    if (_first != 'recording') {
-      ref.read(recordingProvider.notifier).stopListening();
-    }
+    _missed = null;
+    // It would go on without its controls. Those of one that is not finished
+    // are in the field.
+    final hasControls =
+        _first == keptRecording ||
+        ref.read(recordingProvider).live?.chatId == _chatId;
+    if (!hasControls) ref.read(recordingProvider.notifier).stopListening();
     _afterwards(_keepFocus);
   }
 
   /// What had the keyboard may be hidden now, and Esc has to be heard.
   void _keepFocus() {
     if (!isTouchPlatform &&
+        // What lies above the chat keeps the keyboard.
+        !AppStage.isCovered(context) &&
         FocusManager.instance.primaryFocus is FocusScopeNode) {
       widget.focusNode.requestFocus();
     }
@@ -287,8 +315,7 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
       );
     }
     final actions = widget.actions;
-    final target = _drafts.targetOf(_chatId);
-    final isEdit = target?.use == DraftUse.edit;
+    final isEdit = _drafts.targetOf(_chatId)?.use == DraftUse.edit;
     final ownLast = view.messages.where(view.canEdit).firstOrNull;
     return VoiceField(
       chatId: _chatId,
@@ -331,12 +358,7 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
               },
               onArrowUp: ownLast == null ? null : () => actions.edit(ownLast),
               onEscape: step == null ? null : () => _escape(step),
-              // An answer waits until its message is here.
-              onSend:
-                  view.canSend &&
-                      (target == null || view.find(target.messageId) != null)
-                  ? actions.send
-                  : null,
+              onSend: _canSend(view) ? actions.send : null,
             ),
           ),
         );
@@ -378,6 +400,7 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
           maxHeight: widget.maxHeight,
           bars: [for (final bar in bars) bar.bar],
           isOpen: isOpen,
+          reveal: _missed,
           onToggle: _show,
           more: texts.barsMore(waiting.length),
           moreLabel: texts.barsMoreLabel(waiting.length, waiting.join('; ')),

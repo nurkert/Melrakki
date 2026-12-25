@@ -886,7 +886,7 @@
   "voiceSlide": "Zum Verwerfen wischen",
   "voiceDiscarded": "Sprachnachricht verworfen",
   "voiceLeft": "Noch {time} für diese Aufnahme. Danach kannst du eine neue beginnen.",
-  "voiceFull": "Länger kann eine Sprachnachricht nicht sein. Du kannst sie senden und eine neue beginnen.",
+  "voiceFull": "Länger kann eine Sprachnachricht nicht sein. Was du gesagt hast, ist noch da.",
   "voiceCut": "Das Mikrofon wurde getrennt. Was du gesagt hast, ist noch da.",
   "voiceNotAllowed": "Das Mikrofon ist nicht erlaubt. Das kannst du in den Einstellungen des Systems ändern.",
   "voiceNoMicrophone": "Gerade ist kein Mikrofon verfügbar.",
@@ -915,11 +915,15 @@
   "ownerTakeBackTitle": "Gehört es dir nicht mehr?",
   "ownerTakeBackText": "Ab jetzt bekommt es von hier keine älteren Nachrichten und keine Schlüssel mehr. Was es schon hat, lässt sich nicht zurückholen: Damit kann es weiter ältere Nachrichten lesen und in deinem Namen Geräte bestätigen. Deine anderen Geräte zählen es vielleicht noch als deins. Wenn du ihm nicht mehr traust, melde es ab.",
   "actionShowBars": "Alles über dem Feld zeigen",
-  "barsMore": "Noch {count}",
+  "barsMore": "+{count}",
   "barsMoreLabel": "{count, plural, =1{Noch eins über dem Feld: {names}} other{Noch {count} über dem Feld: {names}}}",
   "barsLess": "Weniger",
   "barLimit": "Die Aufnahme endet bald",
   "barNotSent": "Nicht gesendet",
   "barIgnored": "Du ignorierst diese Person",
-  "barIdentity": "Neue Identität"
+  "barIdentity": "Senden gesperrt",
+  "barAnswerNotSent": "Antwort nicht gesendet",
+  "barChangeNotSaved": "Änderung nicht gespeichert",
+  "barNotSaved": "Nicht gespeichert",
+  "barEnded": "Die Aufnahme ist zu Ende"
 }
