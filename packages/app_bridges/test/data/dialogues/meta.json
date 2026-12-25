@@ -3,7 +3,7 @@
   "line": "invite",
   "replies": [
    {
-    "is": "note",
+    "is": "aside",
     "content": {
      "msgtype": "m.text",
      "body": "Hello, I'm a Facebook Messenger bridge bot.\n\nUse `help` for help or `login` to log in.\n\nThis room has been marked as your management room."
@@ -27,7 +27,7 @@
   "line": "> help",
   "replies": [
    {
-    "is": "note",
+    "is": "aside",
     "content": {
      "msgtype": "m.notice",
      "body": "This is your management room: prefixing commands with `!fb` is not required.\nParameters in [square brackets] are optional, while parameters in <angle brackets> are required.\n\n#### General\n\n**cancel** - Cancel an ongoing action.\n**help** - Show this help message.\n**set-management-room** - Mark this room as your management room\n**version** - Get the bridge version.\n\n#### Authentication\n\n**list-logins** - List your logins\n**login** [_flow ID_] - Log into the bridge\n**login-matrix** <_access token_> - Enable double puppeting.\n**logout** <_login ID_> - Log out of the bridge\n**logout-matrix** - Disable double puppeting.\n**ping-matrix** - Ping the Matrix server with the double puppet.\n**relogin** <_login ID_> [_flow ID_] - Re-authenticate an existing login\n**set-preferred-login** <_login ID_> - Set the preferred login ID for sending messages to this portal (only relevant when logged into multiple accounts via the bridge)\n**set-profile** <_login ID_> <name|avatar> [_value_] - Update a remote account's name or avatar (omit the value to request removal)\n**set-relay** [_login ID_] - Use your account to relay messages sent by users who haven't logged in\n**unset-relay** - Stop relaying messages sent by users who haven't logged in\n\n#### Starting and managing chats\n\n**block-user** [--report-spam] - Block the recipient of the current DM chat on the remote network\n**bridge** [login ID] <chat ID> - Bridge an existing chat on the remote network to this Matrix room\n**create-group** [_group type_] - Create a new group chat for the current Matrix room\n**create-portal** [login ID] <chat ID> - Create a new Matrix room for an existing chat on the remote network\n**delete-chat** [--for-everyone] - Delete the current chat on the remote network\n**id** - View the internal network ID of the current portal room\n**mute** [duration] - Mute or unmute a chat on the remote network\n**resolve-identifier** [_login ID_] <_identifier_> - Check if a given identifier is on the remote network\n**search** <_query_> - Search for users on the remote network\n**start-chat** [_login ID_] <_identifier_> - Start a direct chat with the given user\n**sync-portal** - Sync the current portal room\n**toggle-encryption** - Toggle Messenger-side encryption for the current room\n**unbridge** - Unbridge the current portal room\n\n#### Miscellaneous\n\n**import-image-pack** <url> - Import a sticker or emoji pack from the remote network\n\n#### Administration\n\n**doin** <_room ID_> <_command_> [_args..._] - Run a command in a different room."
@@ -75,7 +75,7 @@
   "line": "> cancel",
   "replies": [
    {
-    "is": "done",
+    "is": "done remark=No ongoing command.",
     "content": {
      "msgtype": "m.notice",
      "body": "No ongoing command."
@@ -99,7 +99,7 @@
   "line": "> cancel",
   "replies": [
    {
-    "is": "done",
+    "is": "done remark=No ongoing command.",
     "content": {
      "msgtype": "m.notice",
      "body": "No ongoing command."

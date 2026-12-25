@@ -3,21 +3,21 @@
   "line": "invite",
   "replies": [
    {
-    "is": "note",
+    "is": "aside",
     "content": {
      "msgtype": "m.notice",
      "body": "Hello, I'm a Discord bridge bot."
     }
    },
    {
-    "is": "note",
+    "is": "aside",
     "content": {
      "msgtype": "m.notice",
      "body": "This room has been registered as your bridge management/status room."
     }
    },
    {
-    "is": "note",
+    "is": "aside",
     "content": {
      "msgtype": "m.notice",
      "body": "Use `help` for help or `login` to log in."
@@ -41,7 +41,7 @@
   "line": "> help",
   "replies": [
    {
-    "is": "note",
+    "is": "aside",
     "content": {
      "msgtype": "m.notice",
      "body": "This is your management room: prefixing commands with `!discord` is not required.\nParameters in [square brackets] are optional, while parameters in <angle brackets> are required.\n\n#### General\n\n**cancel** - Cancel an ongoing action.\n**help** - Show this help message.\n**version** - Get the bridge version.\n\n#### Authentication\n\n**disconnect** - Disconnect from Discord (without logging out)\n**login-matrix** <_access token_> - Enable double puppeting.\n**login-qr** - Link the bridge to your Discord account by scanning a QR code.\n**login-token** <user/bot/oauth> <_token_> - Link the bridge to your Discord account by extracting the access token manually.\n**logout** - Forget the stored Discord auth token.\n**logout-matrix** - Disable double puppeting.\n**ping** - Check your connection to Discord\n**ping-matrix** - Ping the Matrix server with the double puppet.\n**reconnect** - Reconnect to Discord after disconnecting\n\n#### Portal management\n\n**bridge** [--replace[=delete]] <_channel ID_> - Bridge this room to a specific Discord channel\n**create-portal** <_channel ID_> - Create a portal for a specific channel\n**delete-portal** - Unbridge this room and kick all Matrix users\n**guilds** <status/bridge/unbridge/bridging-mode> [_guild ID_] [...] - Guild bridging management\n**rejoin-space** <_guild ID_/main/dms> - Ask the bridge for an invite to a space you left\n**set-relay** [room ID] <​--url URL> OR <​--create [name]> - Create or set a relay webhook for a portal\n**unbridge** - Unbridge this room from the linked Discord channel\n**unset-relay** [--delete] - Disable the relay webhook and optionally delete it on Discord\n\n#### Discord bot interaction\n\n**commands** search <_query_> OR help <_command_> - View parameters of bot interaction commands on Discord\n**exec** <_command_> [_arg=value ..._] - Run bot interaction commands on Discord"
@@ -183,7 +183,7 @@
   "line": "> cancel",
   "replies": [
    {
-    "is": "note",
+    "is": "aside",
     "content": {
      "msgtype": "m.notice",
      "body": "This bridge does not implement cancelable commands"

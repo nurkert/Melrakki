@@ -137,6 +137,14 @@ final class NoteReply extends BotReply {
   final BridgeText text;
 }
 
+/// It says something about itself that no user has to read, such as where a
+/// command needs its prefix.
+final class AsideReply extends BotReply {
+  const AsideReply(this.text);
+
+  final BridgeText text;
+}
+
 /// It wants something that a chat cannot carry, such as a passkey.
 final class UnsupportedReply extends BotReply {
   const UnsupportedReply(this.text);

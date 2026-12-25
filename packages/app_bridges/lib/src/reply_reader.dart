@@ -9,12 +9,20 @@ import 'sign_in.dart';
 /// Reads the messages of one bot with the help of its profile. Never throws:
 /// what does not fit exactly is [NotUnderstoodReply].
 final class ReplyReader {
-  const ReplyReader(this.profile, {required this.server});
+  const ReplyReader(this.profile, {required this.server, this.clean = _same});
 
   final BotProfile profile;
 
   /// The server of the bot. Links to people elsewhere are left out.
   final String server;
+
+  /// Takes out what must not be shown. It sees every text before it is cut.
+  final String Function(String text) clean;
+
+  static String _same(String text) => text;
+
+  BridgeText _text(String text, {int max = 2000}) =>
+      BridgeText(clean(withoutInvisible(text)), max: max);
 
   static const _maxItems = 500;
   static const _maxOptions = 50;
@@ -31,10 +39,10 @@ final class ReplyReader {
       return AccountReply(
         BridgeLogin(
           id: LoginId(account.login),
-          name: BridgeText(account.name ?? account.login, max: 200),
+          name: _text(account.name ?? account.login, max: 200),
           state: profile.stateOf(account.state),
         ),
-        text == null ? null : BridgeText(text),
+        text == null ? null : _text(text),
       );
     }
     final body = message.body;
@@ -44,15 +52,15 @@ final class ReplyReader {
     for (final (index, rule) in [...own, ...profile.replies].indexed) {
       if (rule.isImage != message.isImage) continue;
       if (time.elapsed > _maxTime) {
-        return NotUnderstoodReply(NotUnderstood.unreadable, BridgeText(body));
+        return NotUnderstoodReply(NotUnderstood.unreadable, _text(body));
       }
       final parts = rule.when.read(body);
       if (parts != null) {
         final isOwn = index < own.length;
-        return _reply(rule, parts, BridgeText(body), isOwn: isOwn);
+        return _reply(rule, parts, _text(body), isOwn: isOwn);
       }
     }
-    return NotUnderstoodReply(NotUnderstood.unknown, BridgeText(body));
+    return NotUnderstoodReply(NotUnderstood.unknown, _text(body));
   }
 
   BotReply _reply(
@@ -73,6 +81,7 @@ final class ReplyReader {
       ReplyKind.fail => FailedReply(rule.reason!, text),
       ReplyKind.retry => RetryReply(rule.reason!, text),
       ReplyKind.note => NoteReply(text),
+      ReplyKind.aside => AsideReply(text),
       ReplyKind.unsupported => UnsupportedReply(text),
     };
   }
@@ -98,12 +107,12 @@ final class ReplyReader {
 
   BotReply _ask(ReplyRule rule, Map<String, String> parts, BridgeText text) {
     final field = parts['field'] ?? '';
-    final name = BridgeText(field, max: 200);
+    final name = _text(field, max: 200);
     final options = _options(rule, parts['options']);
     if (name.isEmpty || options == null) {
       return NotUnderstoodReply(NotUnderstood.badContent, text);
     }
-    final hint = BridgeText(parts['hint'] ?? '');
+    final hint = _text(parts['hint'] ?? '');
     return AskReply(
       name: name,
       kind: options.isNotEmpty
@@ -132,9 +141,7 @@ final class ReplyReader {
           result.any((old) => old.value == value)) {
         return null;
       }
-      result.add(
-        FieldOption(value, BridgeText(option?['name'] ?? value, max: 200)),
-      );
+      result.add(FieldOption(value, _text(option?['name'] ?? value, max: 200)));
     }
     return result;
   }
@@ -160,7 +167,7 @@ final class ReplyReader {
       items.add(
         BotItem(
           id: id,
-          name: BridgeText(_or(parts['name'], id), max: 200),
+          name: _text(_or(parts['name'], id), max: 200),
           state: parts['state'] ?? rule.state,
           user: isClear ? _user(parts['user']) : null,
           room: isClear ? _room(parts['room']) : null,
@@ -186,9 +193,9 @@ final class ReplyReader {
     final remark = parts['remark'];
     return DoneReply(
       isOwn: isOwn,
-      remark: remark == null ? null : BridgeText(remark),
+      remark: remark == null ? null : _text(remark),
       id: id != null && isPlainId(id) ? id : null,
-      name: name == null ? null : BridgeText(name, max: 200),
+      name: name == null ? null : _text(name, max: 200),
       user: _user(parts['user']),
       room: _room(parts['room']),
       version: program == null || version == null
