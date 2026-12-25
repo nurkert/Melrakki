@@ -46,7 +46,11 @@ MediaSource source(String type, [Uint8List? bytes]) =>
     MediaSource.memory(bytes ?? files[type]!, type: type);
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // Every frame is drawn, as in the real app. Otherwise the binding of the tests
+  // skips those that no test waits for, and it can lose the next one: see 'a
+  // frame that is waited for comes'.
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
+      LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   late AppPlayer app;
   setUp(() => app = AppPlayer());
   tearDown(() => app.closeAll());
@@ -405,6 +409,29 @@ void main() {
     await player.seek(const Duration(seconds: 2));
     await player.play();
     await until(() => player.hasEnded);
+  });
+
+  // Between the two halves of a frame the engine runs what is due. A test that
+  // asks for a frame just there got the skipped one, nobody asked the engine
+  // for another, and the next pumpWidget waited for ever.
+  testWidgets('a frame that is waited for comes', (tester) async {
+    tester.binding.scheduleFrame();
+    final dispatcher = tester.binding.platformDispatcher;
+    final begin = dispatcher.onBeginFrame!;
+    final between = Completer<void>();
+    dispatcher.onBeginFrame = (time) {
+      dispatcher.onBeginFrame = begin;
+      begin(time);
+      scheduleMicrotask(() => between.complete(tester.pumpWidget(const Row())));
+    };
+    await between.future;
+    expect(find.byType(Row), findsOneWidget);
+    await tester
+        .pumpWidget(const SizedBox())
+        .timeout(
+          const Duration(seconds: 10),
+          onTimeout: () => fail('the frame did not come'),
+        );
   });
 
   testWidgets('sound goes on without its widget', (tester) async {
