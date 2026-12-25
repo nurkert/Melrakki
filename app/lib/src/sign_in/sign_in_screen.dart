@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
 
-import 'package:app_core/app_core.dart' show AccountFailure, SignInMethod;
+import 'package:app_core/app_core.dart' show AccountFailure, ServerInfo;
 import 'package:app_ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -13,6 +13,8 @@ import '../chats/session_providers.dart';
 import '../shared/action_button.dart';
 import '../shared/failure_text.dart';
 import '../shared/picture.dart';
+import 'browser_sign_in_controller.dart';
+import 'browser_steps.dart';
 import 'sign_in_controller.dart';
 
 /// First the server, then what it asks for.
@@ -42,6 +44,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   SignInController get _signIn => ref.read(signInProvider.notifier);
 
   Future<void> _findServer() async {
+    ref.read(browserSignInProvider.notifier).clearProblem();
     await _signIn.findServer(_address.text);
     if (!mounted) return;
     final state = ref.read(signInProvider);
@@ -53,29 +56,51 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     unawaited(_signIn.signIn(user: _user.text, password: _password.text));
   }
 
+  /// One page back, whichever is in front.
   void _back() {
+    final browser = ref.read(browserSignInProvider);
+    if (browser.waiting != null || browser.isBusy) {
+      return unawaited(ref.read(browserSignInProvider.notifier).cancel());
+    }
     _password.clear();
+    ref.read(browserSignInProvider.notifier).clearProblem();
     _signIn.back();
+  }
+
+  void _openBrowser(ServerInfo server) {
+    final texts = AppLocalizations.of(context);
+    unawaited(
+      ref.read(browserSignInProvider.notifier).begin(server, returnPage(texts)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
     final state = ref.watch(signInProvider);
+    final browser = ref.watch(browserSignInProvider);
     final error = state.failure == null ? null : texts.failure(state.failure!);
     final server = state.server;
     // With a wrong address, too, nobody answers.
     final serverError = state.failure == AccountFailure.unreachable
         ? texts.signInUnreachable
         : error;
+    final at = server == null
+        ? ''
+        : texts.signInAt(foreignName(server.address.authority));
     return AppPageStack(
-      onBack: state.isBusy ? null : _back,
+      // Using an answer cannot be taken back, everything before it can.
+      onBack: state.isBusy || browser.isBusy && browser.waiting != null
+          ? null
+          : _back,
       pages: [
         AppPage(
           key: const ValueKey('server'),
           title: texts.signInTitle,
           text: texts.signInText,
           children: [
+            // After a lock or a restart there is no page above this one.
+            if (server == null) const BrowserProblem(),
             AppTextField(
               label: texts.signInAddress,
               controller: _address,
@@ -100,18 +125,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         ),
         if (server != null)
           AppPage(
-            key: const ValueKey('password'),
+            key: const ValueKey('ways'),
             leading: const BackCorner(),
             title: texts.signInTitle,
-            text: texts.signInAt(foreignName(server.address.authority)),
-            children: state.offersPassword
+            text: at,
+            children: state.offersBrowser
+                ? _browser(texts, state, browser)
+                : state.offersPassword
                 ? _passwordForm(texts, state, error)
                 : [
                     AppNotice(
                       icon: AppIcon(AppIcons.info),
-                      text: (server.methods.contains(SignInMethod.browser)
-                          ? texts.signInBrowserOnly
-                          : texts.signInNoWay)(Brand.shortName),
+                      text: texts.signInNoWay(Brand.shortName),
                     ),
                     const SizedBox(height: 26),
                     Center(
@@ -123,9 +148,59 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     ),
                   ],
           ),
+        if (server != null && state.offersBrowser && state.wantsPassword)
+          AppPage(
+            key: const ValueKey('password'),
+            leading: const BackCorner(),
+            title: texts.signInTitle,
+            text: at,
+            children: _passwordForm(texts, state, error),
+          ),
+        if (browser.waiting case final waiting?)
+          AppPage(
+            key: const ValueKey('browser'),
+            leading: browser.isBusy ? null : const BackCorner(),
+            title: texts.browserTitle,
+            text: texts.browserText(
+              Brand.shortName,
+              foreignName(waiting.page.host),
+            ),
+            children: const [BrowserWait()],
+          ),
       ],
     );
   }
+
+  List<Widget> _browser(
+    AppLocalizations texts,
+    SignInState state,
+    BrowserSignInState browser,
+  ) => [
+    const BrowserProblem(),
+    AppNotice(
+      icon: AppIcon(AppIcons.info),
+      text: texts.signInBrowserText(Brand.shortName),
+    ),
+    const SizedBox(height: 26),
+    Center(
+      child: AppButton(
+        label: texts.signInBrowser,
+        kind: AppButtonKind.primary,
+        autofocus: true,
+        busy: browser.isBusy,
+        onPressed: () => _openBrowser(state.server!),
+      ),
+    ),
+    if (state.offersPassword) ...[
+      const SizedBox(height: 14),
+      Center(
+        child: AppButton(
+          label: texts.signInPasswordInstead,
+          onPressed: browser.isBusy ? null : _signIn.usePassword,
+        ),
+      ),
+    ],
+  ];
 
   List<Widget> _passwordForm(
     AppLocalizations texts,

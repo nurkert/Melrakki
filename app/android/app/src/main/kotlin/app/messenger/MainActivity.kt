@@ -8,11 +8,11 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    // Hands Matrix links from other apps to the app, see `SystemLinks` there.
-    // One that opened the app waits here until somebody asks for it.
-    private var links: MethodChannel? = null
-    private var waiting: String? = null
-    private var isHeard = false
+    // Links to Matrix from other apps, see `SystemLinks` in the app.
+    private val links = Links("app/links")
+
+    // The way back from a sign-in in the browser, see `AppLinkGate`.
+    private val answers = Links("app/browser")
     private val notices by lazy { SystemNotices(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,19 +27,9 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        links.connect(flutterEngine)
+        answers.connect(flutterEngine)
         notices.connect(flutterEngine.dartExecutor.binaryMessenger)
-        isHeard = false
-        links = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app/links").also {
-            it.setMethodCallHandler { call, result ->
-                if (call.method == "take") {
-                    isHeard = true
-                    result.success(waiting)
-                    waiting = null
-                } else {
-                    result.notImplemented()
-                }
-            }
-        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -55,7 +45,34 @@ class MainActivity : FlutterActivity() {
     private fun open(intent: Intent?) {
         notices.open(intent)
         val link = intent?.data ?: return
-        if (intent.action != Intent.ACTION_VIEW || link.scheme?.lowercase() != "matrix") return
-        if (isHeard) links?.invokeMethod("open", link.toString()) else waiting = link.toString()
+        if (intent.action != Intent.ACTION_VIEW) return
+        // The manifest lets in only these two, and the app looks at them again.
+        (if (link.scheme?.lowercase() == "matrix") links else answers).open(link.toString())
+    }
+}
+
+/** Hands links to the app. One that opened it waits here until somebody asks. */
+private class Links(private val name: String) {
+    private var channel: MethodChannel? = null
+    private var waiting: String? = null
+    private var isHeard = false
+
+    fun connect(flutterEngine: FlutterEngine) {
+        isHeard = false
+        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, name).also {
+            it.setMethodCallHandler { call, result ->
+                if (call.method == "take") {
+                    isHeard = true
+                    result.success(waiting)
+                    waiting = null
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
+    }
+
+    fun open(link: String) {
+        if (isHeard) channel?.invokeMethod("open", link) else waiting = link
     }
 }

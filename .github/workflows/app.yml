@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - &flutter
         uses: ./.github/actions/flutter
-      - run: sh tool/with_homeserver.sh sh tool/check_app.sh
+      - run: sh tool/with_homeserver.sh sh tool/with_sign_in_server.sh sh tool/check_app.sh
 
   real-app:
     # The whole app on a virtual screen: set-up, sign-in, messages, lock, restart.

@@ -3,6 +3,7 @@ import 'package:app_core/app_core.dart';
 import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
+import 'browser_attempt.dart';
 import 'schema_steps.dart';
 
 /// A session that the server ended, until its messages are deleted.
@@ -28,6 +29,10 @@ enum OwnNote {
 
   /// The version of the backup whose keys are all here.
   restored,
+
+  /// The server may have forgotten the keys of this device together with the
+  /// session that was here before.
+  unlisted,
 }
 
 /// Whom this account trusts. Kept apart from the SDK, which forgets the
@@ -41,11 +46,16 @@ final class TrustStore {
     this._confirmedSenders,
     this._ownIdentity,
     this._ended,
+    this._attempt,
   );
 
   /// New ones go to the end. Their numbers are given at the merge.
   @visibleForTesting
-  static const steps = <SchemaStep>[_createFirst, _addOwnIdentity];
+  static const steps = <SchemaStep>[
+    _createFirst,
+    _addOwnIdentity,
+    _addBrowserSignIn,
+  ];
 
   final Database _db;
   final Map<String, String> _identities;
@@ -54,10 +64,12 @@ final class TrustStore {
   final Map<(String, String), String> _confirmedSenders;
   final Map<OwnNote, String> _ownIdentity;
   EndedSession? _ended;
+  BrowserAttempt? _attempt;
 
   static Future<TrustStore> open(Database db) async {
     await takeSteps(db, steps);
     final ended = (await db.query('ended_session')).firstOrNull;
+    final attempt = (await db.query('browser_sign_in')).firstOrNull;
     return TrustStore._(
       db,
       {
@@ -92,6 +104,9 @@ final class TrustStore {
                 ended['since']! as int,
               ),
             ),
+      attempt == null
+          ? null
+          : BrowserAttempt.fromJson(attempt['content']! as String),
     );
   }
 
@@ -117,6 +132,9 @@ final class TrustStore {
   static Future<void> _addOwnIdentity(Transaction t) => t.execute(
     'CREATE TABLE own_identity (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
   );
+
+  static Future<void> _addBrowserSignIn(Transaction t) =>
+      t.execute('CREATE TABLE browser_sign_in (content TEXT NOT NULL)');
 
   EndedSession? get ended => _ended;
 
@@ -213,6 +231,20 @@ final class TrustStore {
     }
   }
 
+  /// The sign-in that waits for an answer from the browser.
+  BrowserAttempt? get attempt => _attempt;
+
+  /// Only one waits. Null forgets it.
+  Future<void> setAttempt(BrowserAttempt? next) async {
+    await _db.transaction((t) async {
+      await t.delete('browser_sign_in');
+      if (next != null) {
+        await t.insert('browser_sign_in', {'content': next.toJson()});
+      }
+    });
+    _attempt = next;
+  }
+
   Future<void> markEnded(EndedSession session) async {
     _ended = session;
     await _db.insert('ended_session', {
@@ -230,6 +262,7 @@ final class TrustStore {
       await t.delete('confirmed_senders');
       await t.delete('own_identity');
       await t.delete('ended_session');
+      await t.delete('browser_sign_in');
     });
     _identities.clear();
     _fullDevices.clear();
@@ -237,5 +270,6 @@ final class TrustStore {
     _confirmedSenders.clear();
     _ownIdentity.clear();
     _ended = null;
+    _attempt = null;
   }
 }

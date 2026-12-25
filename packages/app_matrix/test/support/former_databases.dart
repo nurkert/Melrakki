@@ -58,13 +58,24 @@ const _firstTrust = [
       "'https://example.test', 1000)",
 ];
 
+const _secondTrust = [
+  ..._firstTrust,
+  'CREATE TABLE own_identity (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
+  "INSERT INTO own_identity VALUES ('proven', 'own key')",
+];
+
 const formerTrust = <List<String>>[
   [],
   _firstTrust,
+  _secondTrust,
   [
-    ..._firstTrust,
-    'CREATE TABLE own_identity (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
-    "INSERT INTO own_identity VALUES ('proven', 'own key')",
+    ..._secondTrust,
+    'CREATE TABLE browser_sign_in (content TEXT NOT NULL)',
+    'INSERT INTO browser_sign_in VALUES ('
+        '\'{"server":"https://example.test","page":"https://example.test/in",'
+        '"state":"state","until":4102444800000,"is_renewal":true,'
+        '"return_to":"invalid.example:/back","device_id":"PHONE",'
+        '"device_name":"Phone"}\')',
   ],
 ];
 
