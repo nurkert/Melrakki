@@ -184,12 +184,20 @@ final class VoiceRecorder extends ChangeNotifier {
   /// sent. Null if nothing can be heard yet, or if it goes on meanwhile.
   Future<VoiceRecording?> soFar() async {
     final encoder = _encoder;
-    if (encoder == null || !_isAtRest || _levels.isEmpty) return null;
-    final duration = this.duration;
-    final waveform = _loudness.waveform(100);
-    final bytes = await encoder.soFar();
-    if (bytes == null || !_isAtRest || duration != this.duration) return null;
-    return VoiceRecording(bytes, duration, waveform);
+    if (encoder == null) return null;
+    // A microphone hands out its last samples after the pause. Then it is
+    // asked again, but not for ever, if one does not become silent.
+    for (var i = 0; i < 5; i++) {
+      if (!_isAtRest || _levels.isEmpty) return null;
+      final duration = this.duration;
+      final waveform = _loudness.waveform(100);
+      final bytes = await encoder.soFar();
+      if (bytes == null || !_isAtRest) return null;
+      if (duration == this.duration) {
+        return VoiceRecording(bytes, duration, waveform);
+      }
+    }
+    return null;
   }
 
   bool get _isAtRest =>
