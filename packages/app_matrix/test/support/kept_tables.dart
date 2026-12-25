@@ -782,6 +782,11 @@ const keptFiles = {
   'copies': 'files opened in another program, not encrypted; until the lock',
 };
 
+/// Whether [file] is one that [name] in [keptFiles] stands for.
+bool fitsKept(String name, String file) =>
+    RegExp('^${RegExp.escape(name).replaceAll(r'\*', '[^/]+')}\$')
+        .hasMatch(file);
+
 /// What to do when a test finds something that is not listed.
 const howToList =
     'Something is stored that packages/app_matrix/test/support/kept_tables.dart '

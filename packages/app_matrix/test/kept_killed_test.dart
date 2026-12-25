@@ -185,7 +185,10 @@ void main() {
         process.kill(ProcessSignal.sigkill);
       }
       final code = await process.exitCode;
-      expect(code, moment == null ? -9 : anyOf(0, -9), reason: '$point');
+      // A timer more or less makes a point more or less, so the last ones may
+      // lie behind the end. Then nothing was killed, and the rest holds too.
+      final isSure = moment == null && point < points - 3;
+      expect(code, isSure ? -9 : anyOf(0, -9), reason: '$point of $points');
       await check(copy, moment == null ? 'point $point' : '$moment ms');
       await close();
       copy.delete();

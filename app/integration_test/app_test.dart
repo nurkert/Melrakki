@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // The app on a real system against a real Matrix server, with an invented
-// account. tool/test_real_app.sh runs it twice: the second process finds what
-// the first one left.
+// account. tool/test_real_app.sh runs it three times: the second process finds
+// what the first one left, and the third is a workplace device.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -16,6 +16,7 @@ import 'package:app/src/media/send_dialog.dart';
 import 'package:app/src/shared/action_button.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
+import 'package:app/src/workplace/kept_chats_dialog.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:app_matrix/native_library.dart';
@@ -33,6 +34,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 
+import '../../packages/app_matrix/test/support/disk_search.dart';
+import '../../packages/app_matrix/test/support/kept_tables.dart';
 import 'support/files_with.dart';
 import 'support/generated_voice.dart';
 
@@ -126,15 +129,7 @@ void main() {
     await app.waitFor(find.text('New chats appear here.'));
 
     // Somebody else with the same app, but without a screen.
-    final benKey = await testKey();
-    final ben = await TestPerson.signIn(
-      server: Uri.parse(homeserver),
-      user: names.last,
-      password: password,
-      openDatabase: (name) =>
-          EncryptedDatabase.open('${folder.path}/other-$name.db', benKey),
-      loadLibrary: loadEncryptionLibrary,
-    );
+    final ben = await _sideDoor(names.last);
 
     // A new chat and a message in each direction.
     await app.shortcut(LogicalKeyboardKey.keyE);
@@ -485,6 +480,190 @@ void main() {
     await app.end();
     folder.deleteSync(recursive: true);
   });
+
+  _testApp('workplace run', skip: isSecondRun, (tester) async {
+    final since = DateTime.now().subtract(const Duration(seconds: 2));
+    final names = [
+      for (final n in ['anna', 'ben']) await _register(n),
+    ];
+    final [anna, ben] = [for (final name in names) await _sideDoor(name)];
+    // Anna is in three chats, of which one is never chosen here.
+    final token = await _tokenOf(names.first);
+    final me = (await _call('GET', '/account/whoami', token))['user_id']!;
+    final chats = {
+      for (final name in ['kept', 'out', 'never'])
+        name: await ben.inviteToGroup('$marker $name', '$me'),
+    };
+    for (final MapEntry(key: name, value: chat) in chats.entries) {
+      await _call('POST', '/join/${Uri.encodeComponent(chat)}', token);
+      await ben.sendTo(chat, '$marker $name before');
+    }
+
+    // The control: the search for files knows where the app can write.
+    for (final place in [folder, Directory.systemTemp]) {
+      final file = File('${place.path}/control-$run');
+      file.writeAsStringSync(
+        '$marker ${base64Encode(utf8.encode(marker))} '
+        '${utf8.encode(marker).map((b) => b.toRadixString(16)).join()}',
+      );
+      expect(
+        findWritten([Mark('it', marker)], since)['it'],
+        containsAll([
+          for (final spelling in ['utf8', 'base64', 'hex'])
+            '${file.path} $spelling',
+        ]),
+      );
+      file.deleteSync();
+    }
+
+    final app = _App(tester);
+    await app.start();
+    expect(app.phase, isA<FirstStart>());
+    await app.press('Somebody else manages this device');
+    await app.press('Continue');
+    await tester.enterText(find.byType(EditableText).first, passphrase);
+    await tester.enterText(find.byType(EditableText).last, passphrase);
+    await app.press('Continue');
+    final key = tester.widget<AppKeySheet>(find.byType(AppKeySheet)).text;
+    await app.press('I have written it down');
+    await tester.enterText(find.byType(EditableText), key);
+    await app.press('Finish');
+    await app.waitFor(find.text('Server or Matrix ID'));
+    await tester.enterText(find.byType(EditableText), homeserver);
+    await app.press('Continue');
+    await app.waitFor(find.text('User name'));
+    await tester.enterText(find.byType(EditableText).first, names.first);
+    await tester.enterText(find.byType(EditableText).last, password);
+    await app.press('Sign in');
+    await app.press('Later');
+
+    final marks = [
+      Mark('marker', marker),
+      for (final name in names) Mark(name, name),
+      Mark('passphrase', passphrase),
+      Mark('key', key),
+      for (final MapEntry(key: name, value: id) in chats.entries)
+        Mark('chat $name', id),
+    ];
+    void expectNothingReadable(String when) {
+      expect(findWritten(marks, since), isEmpty, reason: when);
+      final left = [
+        for (final entry in vaultFolder.parent.listSync(recursive: true))
+          if (entry is File && !entry.path.contains('/other-'))
+            entry.path.substring(folder.path.length + 1),
+      ];
+      expect(left, isNotEmpty);
+      for (final file in left) {
+        expect(
+          keptFiles.keys.any((name) => fitsKept(name, file)),
+          isTrue,
+          reason: '$howToList $file',
+        );
+      }
+    }
+
+    /// Which chats the vault knows, opened as the app does it.
+    Future<Set<String>> inVault() async {
+      final text = await _rowsOf(app);
+      return {
+        for (final MapEntry(key: name, value: id) in chats.entries)
+          if (text.contains(id) || text.contains('$marker $name')) name,
+      };
+    }
+
+    // Nothing is here until it is chosen.
+    await app.waitFor(find.text('Nothing is stored here yet'));
+    expect(find.textContaining(marker), findsNothing);
+    await app.lock();
+    expect(await inVault(), isEmpty);
+    expectNothingReadable('with no chat');
+    await app.unlock();
+    await app.waitFor(find.text('Nothing is stored here yet'));
+    await app.press('Choose chats');
+    Finder row(String name) => find.descendant(
+      of: find.byType(KeptChatsDialog),
+      matching: find.widgetWithText(AppPersonRow, '$marker $name'),
+    );
+    bool isChosen(String name) =>
+        tester.widget<AppPersonRow>(row(name)).isChosen ?? false;
+    await app.waitFor(row('never'));
+    for (final name in ['kept', 'out']) {
+      await app.tap(row(name));
+      await app.waitForValue(() => isChosen(name) ? true : null);
+    }
+    expect(isChosen('never'), isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.waitFor(find.byType(KeptChatsDialog), isGone: true);
+
+    // A little work with both, while the third one goes on elsewhere.
+    for (final name in ['out', 'kept']) {
+      final content = (app.phase as Unlocked).content;
+      content.read(openChatProvider.notifier).open(chats[name]);
+      await app.waitFor(find.byType(AppComposer));
+      for (final MapEntry(key: other, value: chat) in chats.entries) {
+        await ben.sendTo(chat, '$marker $other while $name');
+      }
+      await app.waitFor(find.text('$marker $name while $name'));
+      await app.send('$marker $name from here');
+      await app.waitFor(find.text('Waiting to be sent'), isGone: true);
+      expect(find.text('Not sent'), findsNothing);
+      await tester.enterText(
+        find.byType(EditableText).last,
+        '$marker $name draft',
+      );
+    }
+    expectNothingReadable('while it is used');
+    await app.lock();
+    expect(await inVault(), {'kept', 'out'});
+    expectNothingReadable('locked');
+
+    // One is taken out.
+    await app.unlock();
+    await app.waitFor(find.textContaining('$marker kept'));
+    await _runAction(app, AppAction.openWorkplaceChats);
+    await app.waitFor(row('out'));
+    await app.tap(row('out'));
+    await app.press('Remove');
+    await app.waitForValue(() => isChosen('out') ? null : true);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.waitFor(find.byType(KeptChatsDialog), isGone: true);
+    await ben.sendTo(chats['out']!, '$marker out too late');
+    await ben.sendTo(chats['kept']!, '$marker kept at last');
+    await app.waitFor(find.text('$marker kept at last'));
+    expect(find.textContaining('$marker out'), findsNothing);
+    await app.lock();
+    expect(await inVault(), {'kept'});
+    expectNothingReadable('after a chat was taken out');
+
+    // The user ends every session from elsewhere.
+    await app.unlock();
+    await app.waitFor(find.textContaining('$marker kept'));
+    await _call('POST', '/logout/all', token);
+    await app.waitFor(find.textContaining('$marker kept'), isGone: true);
+    await app.waitForValue(
+      () => switch (app.phase) {
+        Unlocked(:final content)
+            when const {
+              AccountState.ended,
+              AccountState.signedOut,
+            }.contains(content.read(accountProvider).state) =>
+          true,
+        _ => null,
+      },
+    );
+    await app.lock();
+    expect(await inVault(), isEmpty);
+    final text = await _rowsOf(app);
+    for (final name in names) {
+      expect(text, isNot(contains(name)));
+    }
+    expectNothingReadable('signed out from elsewhere');
+
+    await ben.close();
+    await anna.close();
+    await app.end();
+    folder.deleteSync(recursive: true);
+  });
 }
 
 /// Without a tree for screen readers from the start, as in the app itself.
@@ -539,6 +718,72 @@ Future<String> _register(String prefix) async {
   );
   expect(response.statusCode, 200);
   return name;
+}
+
+/// The same app without a screen, for somebody else or on another device.
+Future<TestPerson> _sideDoor(String name) async {
+  final key = await testKey();
+  return TestPerson.signIn(
+    server: Uri.parse(homeserver),
+    user: name,
+    password: password,
+    openDatabase: (file) =>
+        EncryptedDatabase.open('${folder.path}/other-$name-$file.db', key),
+    loadLibrary: loadEncryptionLibrary,
+  );
+}
+
+Future<Map<String, Object?>> _call(
+  String method,
+  String path, [
+  String? token,
+  Object? body,
+]) async {
+  final request =
+      http.Request(method, Uri.parse('$homeserver/_matrix/client/v3$path'))
+        ..headers.addAll({if (token != null) 'authorization': 'Bearer $token'})
+        ..body = method == 'GET' ? '' : jsonEncode(body ?? {});
+  final response = await http.Response.fromStream(await request.send());
+  expect(response.statusCode, 200);
+  return jsonDecode(response.body) as Map<String, Object?>;
+}
+
+/// Of another session, which has nothing but this.
+Future<String> _tokenOf(String name) async =>
+    (await _call('POST', '/login', null, {
+          'type': 'm.login.password',
+          'identifier': {'type': 'm.id.user', 'user': name},
+          'password': password,
+        }))['access_token']!
+        as String;
+
+/// Every value in every database of the locked vault, opened as the app does.
+Future<String> _rowsOf(_App app) async {
+  final session = await app.vault.unlockWithPassphrase(passphrase);
+  final text = StringBuffer();
+  for (final file in vaultFolder.listSync()) {
+    final name = file.uri.pathSegments.last;
+    if (!name.endsWith('.db')) continue;
+    final database = await session.openDatabase(name);
+    for (final table in await database.query(
+      'sqlite_master',
+      where: "type = 'table'",
+    )) {
+      for (final row in await database.query('${table['name']}')) {
+        text.writeln(
+          row.values.map((v) => v is Uint8List ? latin1.decode(v) : v),
+        );
+      }
+    }
+  }
+  await session.lock();
+  return '$text';
+}
+
+Future<void> _runAction(_App app, AppAction action) async {
+  final context = app.tester.element(find.byType(AppSplit).first);
+  ActionScope.registryOf(context).run(action);
+  await app.tester.pump(const Duration(milliseconds: 400));
 }
 
 /// Searches every file of the vault, in both encodings a database can use.
@@ -718,6 +963,14 @@ final class _App {
     await tester.enterText(find.byType(EditableText), passphrase);
     await press('Unlock');
     await waitForValue(() => phase is Unlocked ? true : null);
+  }
+
+  Vault get vault => _controller.vault;
+
+  Future<void> lock() async {
+    unawaited(_controller.lock());
+    await closed();
+    await waitFor(find.text('Unlock'));
   }
 
   Future<void> closed() async {

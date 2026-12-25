@@ -12,6 +12,7 @@ import 'package:matrix/matrix.dart';
 
 import '../support/homeserver.dart';
 import '../support/kept_vault.dart';
+import '../support/meddler.dart';
 import '../support/storage.dart';
 import '../support/world.dart';
 
@@ -190,6 +191,211 @@ void main() {
     await reads(world.chosen, 'badger');
     expect(work.chats.map((c) => c.id), [world.chosen]);
   });
+
+  test('old messages go, and everything that hangs on them goes on', () async {
+    final line = Meddler();
+    final aged = _Aged();
+    line.change = aged.change;
+    await work.close();
+    await open(KeptDays.seven, line);
+    final kept = work.keptChats!;
+    final quiet = world.rooms['pair']!;
+    await kept.add(world.chosen);
+    await kept.add(quiet);
+    final friend = await writer('friend');
+    final pair = await writer('pair');
+    await inside(friend, RoomId(world.chosen));
+    await inside(pair, RoomId(quiet));
+    final there = friend.getRoomById(RoomId(world.chosen))!;
+    final inQuiet = pair.getRoomById(RoomId(quiet))!;
+
+    Future<List<String>> shown(String chat) async {
+      final timeline = await work.openTimeline(chat);
+      for (var i = 0; i < 50 && timeline.state.hasOlder; i++) {
+        await timeline.loadOlder();
+      }
+      expect(timeline.state.hasOlder, isFalse);
+      final texts = [
+        for (final message in timeline.state.messages.reversed)
+          if (message.content case TextContent(:final text)) text,
+      ];
+      await timeline.close();
+      return texts;
+    }
+
+    Future<void> isHere(String chat, String? id) => eventually(
+      'the message here',
+      () async =>
+          (await storage.rows('box_events')).keys.any((k) => k == '$chat|$id')
+          ? true
+          : null,
+    );
+
+    // Old ones, with everything that hangs on a message.
+    final old = <String>[];
+    for (var i = 0; i < 12; i++) {
+      old.add((await there.sendTextEvent('marmot $i'))!);
+    }
+    await there.sendTextEvent('marmot changed', editEventId: EventId(old[1]));
+    await there.sendReaction(EventId(old[0]), 'x');
+    await friend.redactEvent(there.id, EventId(old[2]), 'redact');
+    final mine = await work.openTimeline(world.chosen);
+    await mine.send('marmot of my own');
+    await mine.message('marmot of my own', Delivery.sent);
+    await mine.close();
+    final last = await inQuiet.sendTextEvent('marmot in the quiet chat');
+    await isHere(quiet, last);
+    final reply = await there.sendTextEvent('marmot at last');
+    await isHere(world.chosen, reply);
+    expect(await shown(quiet), contains('marmot in the quiet chat'));
+    expect(await shown(world.chosen), contains('marmot changed'));
+    // Between two moments of the server.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final fresh = await there.sendTextEvent('badger 0');
+    final event = await eventually(
+      'its time',
+      () async => await there.getEventById(EventId(fresh!)),
+    );
+    aged.end = event.originServerTs.subtract(const Duration(milliseconds: 1));
+    // New ones about old ones, and with the same keys.
+    final late = await there.sendTextEvent(
+      'badger changed late',
+      editEventId: EventId(old[3]),
+    );
+    await there.sendReaction(EventId(old[4]), 'y');
+    final newest = await there.sendTextEvent('badger 1');
+    await isHere(world.chosen, late);
+    await isHere(world.chosen, newest);
+    // Written here and never sent.
+    line.answer = (request) =>
+        request.path.contains('/send/') ? (502, <String, Object?>{}) : null;
+    final writing = await work.openTimeline(quiet);
+    await writing.send('still to be sent');
+    await writing.message('still to be sent', Delivery.sending);
+    await writing.close();
+    await storage.isIndexed(work);
+    await work.close();
+    line.answer = null;
+    expect(
+      (await storage.traces('marmot')).keys,
+      containsAll(['box_events', 'texts_content']),
+    );
+    final before = await storage.rows('box_events');
+    final keys = await storage.rows('box_inbound_group_session');
+    final limit = aged.end.millisecondsSinceEpoch;
+    final gone = {
+      for (final MapEntry(:key, :value) in before.entries)
+        if ((value['origin_server_ts']! as int) < limit && key.contains(r'|$'))
+          key,
+    };
+    expect(
+      openedBy(keys, before, gone, world.me.id),
+      hasLength(greaterThan(12)),
+    );
+
+    // So much happens meanwhile that the next answer leaves a gap, and there is
+    // no message in it. The SDK then asks for the newest by itself.
+    for (var i = 0; i < 15; i++) {
+      await world.people['pair']!.call(
+        'PUT',
+        '/rooms/${path(quiet)}/state/org.example.note/$i',
+        {'number': i},
+      );
+    }
+
+    // What the SDK complains about from here on.
+    final faults = <String>[];
+    void listen() {
+      final client = work.sdkClient!;
+      client.onEncryptionError.stream.listen((e) => faults.add('$e'));
+      client.onSyncStatus.stream
+          .where((status) => status.status == SyncStatus.error)
+          .listen((status) => faults.add('${status.error?.exception}'));
+    }
+
+    await open(KeptDays.one, line);
+    listen();
+    expect(await storage.traces('marmot'), isEmpty);
+    final left = await storage.rows('box_inbound_group_session');
+    expect(openedBy(left, before, gone, world.me.id), isEmpty);
+    await work.reaches(AccountState.online);
+
+    // Everybody goes on, also with the keys of before.
+    final again = await inQuiet.sendTextEvent('badger with the old key');
+    await isHere(quiet, again);
+    await reads(quiet, 'badger with the old key');
+    for (final (chat, room) in [(world.chosen, there), (quiet, inQuiet)]) {
+      final timeline = await work.openTimeline(chat);
+      await timeline.send('badger sent');
+      final sent = await timeline.message('badger sent', Delivery.sent);
+      await timeline.close();
+      final arrived = await eventually('the message there', () async {
+        final event = await room.getEventById(EventId(sent.id));
+        return event?.type == EventTypes.Message ? event : null;
+      });
+      expect(arrived.body, 'badger sent');
+    }
+    // What waited went out, and older pages end where the days do.
+    expect(
+      await shown(quiet),
+      unorderedEquals([
+        'still to be sent',
+        'badger with the old key',
+        'badger sent',
+      ]),
+    );
+    final now = await shown(world.chosen);
+    expect(now, containsAllInOrder(['badger 0', 'badger 1', 'badger sent']));
+    expect(now.where((text) => text.contains('marmot')), isEmpty);
+    await storage.isIndexed(work);
+    expect(await storage.traces('marmot'), isEmpty);
+
+    // And after another start.
+    await work.close();
+    await open(KeptDays.one, line);
+    listen();
+    await work.reaches(AccountState.online);
+    expect(await shown(world.chosen), now);
+    expect(await storage.traces('marmot'), isEmpty);
+    expect(faults, isEmpty);
+
+    // The control: only the limit keeps them out. The server has them all, and
+    // a device that takes the chat anew with more days gets them.
+    await work.close();
+    final other = await Storage.temporary();
+    addTearDown(other.delete);
+    final personal = await other.openAccount(httpClient: line);
+    addTearDown(personal.close);
+    await personal.signInAs(world.me.name);
+    await personal.reaches(AccountState.online);
+    final timeline = await personal.openTimeline(world.chosen);
+    for (var i = 0; i < 50 && timeline.state.hasOlder; i++) {
+      await timeline.loadOlder();
+    }
+    expect(
+      timeline.state.messages.map((message) => message.id),
+      contains(old.first),
+    );
+  });
+}
+
+/// Makes everything that was sent before [end] two days older, in every answer
+/// of the server.
+final class _Aged {
+  DateTime end = DateTime.utc(2100);
+
+  Object? change(Passing request, Object? json) => switch (json) {
+    final List<Object?> list => [for (final one in list) change(request, one)],
+    final Map<String, Object?> map => {
+      for (final MapEntry(:key, :value) in map.entries)
+        key: key == 'origin_server_ts' && value is int
+            ? value < end.millisecondsSinceEpoch
+                  ? value - const Duration(days: 2).inMilliseconds
+                  : value
+            : change(request, value),
+    },
+    _ => json,
+  };
 }
 
 /// The server, which names another time when it is asked for its versions.

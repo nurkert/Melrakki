@@ -186,7 +186,7 @@
   "accountServer": "Server",
   "accountState": "State",
   "signOut": "Sign out",
-  "signOutText": "This ends the session and deletes its messages and keys on this device.",
+  "signOutText": "This ends the session and deletes its messages and keys on this device, and everything you have not sent.",
   "signOutKeysText": "Some messages can be read only on this device, because their keys are stored nowhere else. If you sign out now, they are lost.",
   "signOutAnyway": "Sign out and lose them",
   "actionScrollUp": "One page up",

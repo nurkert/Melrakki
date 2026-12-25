@@ -114,12 +114,6 @@ Future<String> _written(AppTester app) => _inMain(app, (main) async {
   return bytes;
 });
 
-/// Whether [file] is one that [name] stands for.
-bool _fits(String name, String file) =>
-    file == name ||
-    RegExp('^${RegExp.escape(name).replaceAll(r'\*', '[^/]+')}\$')
-        .hasMatch(file);
-
 void main() {
   setUpAll(loadPictureFont);
   final onMac = TargetPlatformVariant.only(TargetPlatform.macOS);
@@ -352,7 +346,7 @@ void main() {
       expect(open, contains('vault/${VaultSession.mainDatabase}'));
       for (final file in {...open, ...locked}) {
         expect(
-          keptFiles.keys.any((name) => _fits(name, file)),
+          keptFiles.keys.any((name) => fitsKept(name, file)),
           isTrue,
           reason: '$howToList $file',
         );
