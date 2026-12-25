@@ -444,7 +444,9 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
     _afterFrame(() {
       if (_cursor != day) return;
       _cursor = null;
-      _days[day.daysSince(_firstCell)].requestFocus();
+      // Another moment from outside may have led to another month.
+      final cell = day.daysSince(_firstCell);
+      if (cell >= 0 && cell < _cells) _days[cell].requestFocus();
     });
   }
 
