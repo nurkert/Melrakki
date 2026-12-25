@@ -30,6 +30,7 @@ Message message(
   MessageContent? content,
   bool isNameShared = false,
   MessageReference? replyTo,
+  String? threadId,
   MessageEdit? edit,
   List<Reaction> reactions = const [],
   List<ReadReceipt> readBy = const [],
@@ -44,6 +45,7 @@ Message message(
   protection: protection,
   delivery: delivery ?? (sender == anna ? Delivery.sent : null),
   replyTo: replyTo,
+  threadId: threadId,
   edit: edit,
   reactions: reactions,
   readBy: readBy,
@@ -154,6 +156,9 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
   List<Person> _typing = const [];
   ChatRights _rights = everything;
   String? _readUpTo;
+  Map<String?, String> _readUpToOf = const {};
+  Map<String, int> _unreadOf = const {};
+  Map<String, ThreadHistory> _threads = const {};
   bool _isMember = true;
   Set<String> _ignored = const {};
   FakeAnswer _answer = FakeAnswer.accepts;
@@ -185,6 +190,11 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
   set typing(List<Person> value) => _set(() => _typing = value);
   set rights(ChatRights value) => _set(() => _rights = value);
   set readUpTo(String? value) => _set(() => _readUpTo = value);
+  set readUpToOf(Map<String?, String> value) =>
+      _set(() => _readUpToOf = {...value});
+  set unreadOf(Map<String, int> value) => _set(() => _unreadOf = {...value});
+  set threads(Map<String, ThreadHistory> value) =>
+      _set(() => _threads = {...value});
   set isMember(bool value) => _set(() => _isMember = value);
 
   /// People of whom nothing is shown.
@@ -247,6 +257,7 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     protection: m.protection,
     delivery: delivery ?? m.delivery,
     replyTo: m.replyTo,
+    threadId: m.threadId,
     edit: edit ?? m.edit,
     mentionsMe: m.mentionsMe,
     reactions: reactions ?? m.reactions,
@@ -268,6 +279,7 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     ),
     protection: Protection.unconfirmed,
     delivery: m.delivery,
+    threadId: m.threadId,
     readBy: m.readBy,
     pending: m.pending,
   );
@@ -339,6 +351,9 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
       pins: _pinned(),
       rights: _isMember ? _rights : const ChatRights(),
       readUpTo: _readUpTo,
+      readUpToOf: _readUpToOf,
+      unreadOf: _unreadOf,
+      threads: _threads,
       isMember: _isMember,
     );
     if (identical(next.messages, state.messages) &&
@@ -348,6 +363,9 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
         sameItems(next.pins, state.pins) &&
         next.rights == state.rights &&
         next.readUpTo == state.readUpTo &&
+        sameEntries(next.readUpToOf, state.readUpToOf) &&
+        sameEntries(next.unreadOf, state.unreadOf) &&
+        sameEntries(next.threads, state.threads) &&
         next.isMember == state.isMember) {
       return;
     }
@@ -380,6 +398,7 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
         content: found.content,
         protection: found.protection,
         delivery: found.delivery,
+        threadId: found.threadId,
         edit: found.edit,
         mentionsMe: found.mentionsMe,
       ),
@@ -509,23 +528,47 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     return true;
   }
 
+  /// The message that something new answers, if it may be sent there.
+  Message? _requireSendable(SendTarget target) {
+    _requireOpen();
+    _requireKnownIdentities();
+    require(state.rights.canSend);
+    require(target.threadId == null || state.rights.sendsThreads);
+    return target.replyTo == null ? null : _present(target.replyTo!);
+  }
+
+  /// [target] as it stands in [calls].
+  static String toldOf(SendTarget target) => [
+    if (target.replyTo case final id?) ' > $id',
+    if (target.threadId case final id?) ' in $id',
+  ].join();
+
+  /// Only among [calls]: how it looks comes with each kind.
+  @override
+  Future<void> sendNew(
+    NewContent content, {
+    SendTarget target = SendTarget.main,
+  }) async {
+    _requireSendable(target);
+    await storing;
+    await call('sendNew ${content.runtimeType}${toldOf(target)}');
+  }
+
   /// Storing a message waits for this.
   Future<void> storing = Future.value();
 
   @override
-  Future<void> send(String text, {String? replyTo}) async {
-    _requireOpen();
-    _requireKnownIdentities();
-    require(state.rights.canSend);
-    final answered = replyTo == null ? null : _present(replyTo);
+  Future<void> send(String text, {SendTarget target = SendTarget.main}) async {
+    final answered = _requireSendable(target);
     await storing;
-    await call(answered == null ? 'send $text' : 'send $text > ${answered.id}');
+    await call('send $text${toldOf(target)}');
     receive(
       message(
         text,
         sender: anna,
         delivery: Delivery.sending,
         replyTo: answered == null ? null : reference(answered.id),
+        threadId: target.threadId,
       ),
     );
     _settle();

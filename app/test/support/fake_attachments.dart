@@ -137,9 +137,14 @@ final class FakeAttachments with FakeCalls implements ChatAttachments {
   Future<int?> uploadLimit() async => limit;
 
   @override
-  Future<void> send(List<NewAttachment> files, {String? replyTo}) async {
+  Future<void> send(
+    List<NewAttachment> files, {
+    SendTarget target = SendTarget.main,
+  }) async {
+    final SendTarget(:replyTo, :threadId) = target;
     require(_timeline.state.rights.canSend);
-    await call('send ${files.length}${replyTo == null ? '' : ' > $replyTo'}');
+    require(threadId == null || _timeline.state.rights.sendsThreads);
+    await call('send ${files.length}${FakeTimeline.toldOf(target)}');
     sent.addAll(files);
     for (final (i, file) in files.indexed) {
       final bytes = BytesBuilder();
@@ -151,6 +156,7 @@ final class FakeAttachments with FakeCalls implements ChatAttachments {
         replyTo: i == 0 && replyTo != null
             ? _timeline.reference(replyTo)
             : null,
+        threadId: threadId,
         content: AttachmentContent(
           kind: file.kind,
           name: file.name,

@@ -239,9 +239,14 @@ abstract interface class ChatAccount {
   ///
   /// The own devices always learn it, and so does the server. The others in
   /// the chat are told only with [tellOthers].
+  ///
+  /// [lanes] takes the place of [messageId] when only some lanes were on
+  /// screen: the newest message that was seen of each, by [Message.threadId].
+  /// The others stay unread.
   Future<void> markRead(
     String chatId, {
     String? messageId,
+    Map<String?, String>? lanes,
     required bool tellOthers,
   });
 
