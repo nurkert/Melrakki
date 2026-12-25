@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "id": "mautrix-messenger",
+  "extends": "mautrix-bridgev2",
+  "service": { "id": "messenger", "name": "Messenger" },
+  "identify": {
+    "bots": ["facebookbot", "messengerbot", "metabot"],
+    "protocols": ["facebookgo", "facebook"],
+    "programs": ["mautrix-meta", "mautrix-facebook", "mautrix-messenger"],
+    "called": ["Facebook Messenger", "Messenger", "Facebook"],
+    "ghosts": "(?:facebook|messenger|meta)_.+"
+  },
+  "prefix": { "default": "!fb" },
+  "reserved": ["toggle-encryption"],
+  "logins": [
+    { "flow": "facebook", "kind": "web", "recommended": true },
+    { "flow": "messenger", "kind": "web" },
+    { "flow": "messenger-lite", "kind": "password" },
+    { "flow": "messenger-lite-android", "kind": "password" }
+  ],
+  "actions": {
+    "createGroup": { "group": { "minPeople": 2, "name": "none" } }
+  },
+  "fields": {
+    "Username or email address": "username",
+    "Phone number or email": "username",
+    "Six-digit code": "code",
+    "One-time code sent to you": "code",
+    "Verification code": "code",
+    "Backup code": "code",
+    "Secure storage PIN": "password"
+  },
+  "web": {
+    "facebook": {
+      "url": "https://www.facebook.com/",
+      "domains": ["facebook.com"],
+      "desktop": true,
+      "done": "https://www\\.facebook\\.com/(?:messages/(?:e2ee/)?(?:t/[0-9]+/?)?)?(?:\\?.*)?",
+      "values": [
+        { "name": "xs", "from": "cookie", "domain": "facebook.com" },
+        { "name": "c_user", "from": "cookie", "domain": "facebook.com" },
+        { "name": "datr", "from": "cookie", "domain": "facebook.com" }
+      ]
+    },
+    "messenger": {
+      "url": "https://www.messenger.com/?no_redirect=true",
+      "domains": ["messenger.com"],
+      "desktop": true,
+      "done": "https://www\\.messenger\\.com/(?:e2ee/)?(?:t/[0-9]+/?)?(?:\\?.*)?",
+      "values": [
+        { "name": "xs", "from": "cookie", "domain": "messenger.com" },
+        { "name": "c_user", "from": "cookie", "domain": "messenger.com" },
+        { "name": "datr", "from": "cookie", "domain": "messenger.com" }
+      ]
+    }
+  },
+  "risk": "raised"
+}

@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "id": "mautrix-instagram",
+  "extends": "mautrix-bridgev2",
+  "service": { "id": "instagram", "name": "Instagram" },
+  "identify": {
+    "bots": ["igbot", "instagrambot", "metabot"],
+    "protocols": ["instagramgo", "instagram"],
+    "programs": ["mautrix-instagram", "mautrix-meta"],
+    "ghosts": "(?:ig|instagram|meta)_.+"
+  },
+  "prefix": { "default": "!ig" },
+  "reserved": ["toggle-encryption"],
+  "logins": [
+    { "flow": "instagram", "kind": "web", "recommended": true },
+    { "flow": "android", "kind": "password" },
+    { "flow": "instagram-password", "kind": "password" }
+  ],
+  "actions": {
+    "createGroup": { "group": { "minPeople": 2, "name": "none" } }
+  },
+  "fields": {
+    "Email or username": "username",
+    "Username or email address": "username",
+    "Verification code": "code",
+    "Six-digit code": "code",
+    "One-time code sent to you": "code",
+    "Backup code": "code"
+  },
+  "web": {
+    "instagram": {
+      "url": "https://www.instagram.com/accounts/login/",
+      "domains": ["instagram.com"],
+      "desktop": true,
+      "done": "https://www\\.instagram\\.com/(?:direct/(?:inbox/|t/[0-9]+/)?|accounts/onetap/)?(?:\\?.*)?",
+      "values": [
+        { "name": "sessionid", "from": "cookie", "domain": "instagram.com" },
+        { "name": "csrftoken", "from": "cookie", "domain": "instagram.com" },
+        { "name": "ds_user_id", "from": "cookie", "domain": "instagram.com" },
+        { "name": "mid", "from": "cookie", "domain": "instagram.com" },
+        { "name": "ig_did", "from": "cookie", "domain": "instagram.com" },
+        { "name": "rur", "from": "cookie", "domain": "instagram.com", "optional": true },
+        { "name": "shbid", "from": "cookie", "domain": "instagram.com", "optional": true },
+        { "name": "shbts", "from": "cookie", "domain": "instagram.com", "optional": true }
+      ]
+    }
+  },
+  "risk": "raised"
+}

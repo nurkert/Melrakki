@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "id": "mautrix-bridgev2",
+  "identify": {
+    "welcome": "Hello, I'm an? (?P<service>[^\\n]+) bridge bot\\.\\n\\nUse `[^`\\n]{0,30}help` for help(?: or `login` to log in)?\\.(?:\\n\\nThis room has been marked as your management room\\.)?"
+  },
+  "prefix": {
+    "default": "!bridge",
+    "learn": "This is (?:not )?your management room: prefixing commands with `(?P<prefix>[^`\\s]+)` is (?:not )?required\\.(?s:\\n.*)?"
+  },
+  "reserved": [
+    "help", "version", "cancel", "login", "relogin", "list-logins", "logout",
+    "set-preferred-login", "prefer", "login-matrix", "ping-matrix", "logout-matrix",
+    "search", "resolve-identifier", "start-chat", "pm", "create-group", "create",
+    "create-portal", "id", "bridge", "unbridge", "sync-portal", "mute", "unmute",
+    "delete-chat", "delete-portal", "delete-all-portals", "block-user", "unblock-user",
+    "filter", "set-relay", "unset-relay", "set-profile", "set-management-room",
+    "set-pl", "set-power-level", "import-image-pack", "discard-megolm-session",
+    "discard-session", "debug-register-push", "debug-account-data", "debug-reset-network",
+    "sudo", "doas", "do-as", "runas", "run-as", "doin", "do-in", "runin", "run-in"
+  ],
+  "actions": {
+    "help": { "send": "help" },
+    "version": {
+      "send": "version",
+      "replies": [
+        { "when": "\\[(?P<program>[a-z0-9-]+)\\]\\(https://[^)\\s]+\\) \\[?v?(?P<version>[0-9][0-9A-Za-z.+-]*)(?s:[\\] ].*)?", "then": "done" }
+      ]
+    },
+    "flows": {
+      "send": "login ?",
+      "replies": [
+        { "when": "Invalid login flow `[^\\n]*`\\. Available options:\\n\\n(?P<list>(?s:.+))", "then": "items", "each": "\\* `(?P<id>[^`]+)` - (?P<name>.*)" }
+      ]
+    },
+    "login": {
+      "send": "login {flow}",
+      "params": { "flow": { "kind": "flow" } }
+    },
+    "relogin": {
+      "send": "relogin {account} {flow}",
+      "params": { "account": { "kind": "account" }, "flow": { "kind": "flow" } }
+    },
+    "accounts": {
+      "send": "list-logins",
+      "replies": [
+        { "when": "You're not logged in", "then": "items" },
+        { "when": "(?P<list>\\* `(?s:.*))", "then": "items", "each": "\\* `(?P<id>[^`]+)` \\((?P<name>.*)\\) - `(?P<state>[A-Z_]*)`" }
+      ]
+    },
+    "logout": {
+      "send": "logout {account}",
+      "params": { "account": { "kind": "account" } },
+      "replies": [{ "when": "Logged out", "then": "done" }]
+    },
+    "cancel": {
+      "send": "cancel",
+      "replies": [{ "when": "Login cancelled\\.|No ongoing command\\.", "then": "done" }]
+    },
+    "search": {
+      "send": "search {account} {query}",
+      "params": { "account": { "kind": "account" }, "query": { "kind": "text" } },
+      "replies": [
+        { "when": "Search results:", "then": "items" },
+        { "when": "Search results:\\n\\n(?P<list>(?s:.+))", "then": "items", "each": "\\* `(?P<id>[^`]+)`(?: / (?:\\[(?P<name>.*?)\\]\\(https://matrix\\.to/#/(?P<user>(?:@|%40)[^()\\s]+)\\)|[^\\[].*?))?(?: - DM portal: \\[.*\\]\\(https://matrix\\.to/#/(?P<room>(?:!|%21)[^()?\\s]+)(?:\\?[^()\\s]*)?\\))?" }
+      ]
+    },
+    "resolveIdentifier": {
+      "send": "resolve-identifier {account} {person}",
+      "params": { "account": { "kind": "account" }, "person": { "kind": "person", "accepts": ["id"] } },
+      "replies": [
+        { "when": "Found `(?P<id>[^`]+)`(?: / (?:\\[(?P<name>.*)\\]\\(https://matrix\\.to/#/(?P<user>(?:@|%40)[^()\\s]+)\\)|[^\\[\\n]*))?", "then": "done" },
+        { "when": "Identifier [^\\n]+ not found", "then": "fail", "reason": "notFound" }
+      ]
+    },
+    "createDm": {
+      "send": "start-chat {account} {person}",
+      "params": { "account": { "kind": "account" }, "person": { "kind": "person", "accepts": ["id"] } },
+      "timeout": 60,
+      "replies": [
+        { "when": "(?:Created chat with|You already have a direct chat with) `(?P<id>[^`]+)`(?s:.*)\\]\\(https://matrix\\.to/#/(?P<room>(?:!|%21)[^()?\\s]+)(?:\\?[^()\\s]*)?\\)", "then": "done" },
+        { "when": "Identifier [^\\n]+ not found", "then": "fail", "reason": "notFound" }
+      ]
+    },
+    "createGroup": {
+      "send": "create-group {account}",
+      "where": "newRoom",
+      "params": { "account": { "kind": "account" } },
+      "timeout": 60,
+      "replies": [
+        { "when": "Successfully created group `(?P<id>[^`]+)`(?:\\n+(?P<remark>(?s:.+)))?", "then": "done" }
+      ]
+    }
+  },
+  "replies": [
+    { "when": "(?P<data>[^\\n]+)", "image": true, "then": "qr" },
+    { "when": "`(?P<data>[A-Za-z0-9-]{4,16})`", "then": "code" },
+    { "when": "`?(?P<data>(?:[\\p{So}\\x{200D}\\x{20E3}\\x{FE0F}\\x{1F3FB}-\\x{1F3FF}]+ ?){1,12})`?", "then": "emoji" },
+    { "when": "Login URL: <(?P<url>[^<>\\s]+)>(?s:\\n\\n.*)?", "then": "web" },
+    { "when": "Run the following JS on <[^<>\\s]+>(?s:.*)", "then": "unsupported" },
+    { "when": "This login flow requires a client that supports client HTTP requests", "then": "unsupported" },
+    { "when": "Unsupported display type [^\\n]*", "then": "unsupported" },
+    { "when": "Please enter your (?P<field>[^\\n]+)(?P<hint>(?:\\n[^\\n]*)*?)(?:\\nOptions: (?P<options>[^\\n]+))?(?:\\nEnter `(?P<skip>[^`\\n]+)` to skip this field)?", "then": "ask", "each": "`(?P<value>[^`]+)`(?: \\((?P<name>.*)\\))?" },
+    { "when": "(?:Successfully l|L)ogged in as (?P<name>[^\\n]+)", "then": "done" },
+    { "when": "Invalid value(?: for [^\\n]+?)?: (?s:.*)", "then": "retry", "reason": "wrongInput" },
+    { "when": "Missing some keys: \\[(?s:.*)\\]", "then": "retry", "reason": "wrongInput" },
+    { "when": "Some keys can't be extracted from a cURL request: (?s:.*)", "then": "retry", "reason": "wrongInput" },
+    { "when": "Input is not valid JSON|Failed to parse (?:input as JSON|curl|cookie [^\\n]+?): (?s:.*)", "then": "retry", "reason": "wrongInput" },
+    { "when": "(?i:incorrect|invalid) (?:phone number|code|login code|password|verification code|email|username)(?:[.,:!] ?[^\\n]*)?", "then": "retry", "reason": "wrongInput" },
+    { "when": "Login cancelled\\.", "then": "fail", "reason": "cancelled" },
+    { "when": "Login failed: context canceled", "then": "fail", "reason": "cancelled" },
+    { "when": "You already have an ongoing [^\\n]+", "then": "fail", "reason": "busy" },
+    { "when": "You have reached the maximum number of logins (?s:.*)", "then": "fail", "reason": "tooManyAccounts" },
+    { "when": "(?:Login failed|Failed to [^:\\n]+): (?s:.*)maximum number of linked devices(?s:.*)", "then": "fail", "reason": "tooManyAccounts" },
+    { "when": "(?:Login failed|Failed to [^:\\n]+): (?s:.*)(?:timed out|not? scanned in time|wasn't scanned in time|expired)(?s:.*)", "then": "fail", "reason": "expired" },
+    { "when": "(?:Login failed|Failed to [^:\\n]+): (?s:.*)(?i:rate[ -]?limit|too many (?:requests|attempts)|FLOOD_WAIT)(?s:.*)", "then": "fail", "reason": "limitedByService" },
+    { "when": "(?:Login failed|Failed to [^:\\n]+): (?s:.*)(?i:captcha)(?s:.*)", "then": "fail", "reason": "captcha" },
+    { "when": "Failed to [^:\\n]+: not logged in|You're not logged in|That command requires you to be logged in\\.|Login not found|Not logged in|No login found with (?:the provided )?ID[^\\n]*|Login `[^\\n]*` (?:not found|is not logged in)", "then": "fail", "reason": "notSignedIn" },
+    { "when": "You do(?:n't| not) have permissions? [^\\n]+|That command (?:is limited to bridge administrators|requires room admin rights|can only be ran in portal rooms)\\.", "then": "fail", "reason": "notAllowed" },
+    { "when": "This bridge does not support [^\\n]+|No login flows available\\.|No group creation types defined in network capabilities|Invalid login flow `(?s:.*)", "then": "fail", "reason": "notSupported" },
+    { "when": "Unknown command, use the `help` command for help\\.", "then": "fail", "reason": "unknownCommand" },
+    { "when": "⚠️? Your message was not bridged: your device is not trusted[^\\n]*", "then": "fail", "reason": "deviceNotTrusted" },
+    { "when": "⚠️? Your message was not bridged: (?s:.*)", "then": "fail", "reason": "notReadable" },
+    { "when": "(?:\\*\\*)?Usage:(?s:.*)|Please specify (?:a login flow|type of group to create)(?s:.*)|Invalid (?:number of )?extra parameters (?s:.*)", "then": "fail", "reason": "wrongInput" },
+    { "when": "(?:Login failed|Failed to [^:\\n]+): (?s:.*)", "then": "fail", "reason": "bridgeError" },
+    { "when": "⚠️? This is not your management room\\. (?s:.*)", "then": "note" },
+    { "when": "Hello, I'm an? [^\\n]+ bridge bot\\.(?s:.*)", "then": "note" },
+    { "when": "This is (?:not )?your management room: prefixing commands with (?s:.*)", "then": "note" },
+    { "when": "State update for (?s:.*)|Management room updated|This room is already your management room", "then": "note" },
+    { "when": "(?:Scan|Enter|Input|Choose|Compare|Check|Approve|Confirm|Open|You have two-factor|Please enter the) [^\\n]+", "then": "note" }
+  ],
+  "fields": {
+    "Phone number": "phone",
+    "Password": "password",
+    "Code": "code"
+  },
+  "states": {
+    "STARTING": "connecting",
+    "CONNECTING": "connecting",
+    "BACKFILLING": "importing",
+    "CONNECTED": "connected",
+    "RUNNING": "connected",
+    "TRANSIENT_DISCONNECT": "interrupted",
+    "BRIDGE_UNREACHABLE": "interrupted",
+    "UNKNOWN_ERROR": "interrupted",
+    "BAD_CREDENTIALS": "signInAgain",
+    "LOGGED_OUT": "signedOut"
+  }
+}

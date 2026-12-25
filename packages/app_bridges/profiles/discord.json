@@ -1,0 +1,131 @@
+{
+  "schema": 1,
+  "id": "mautrix-discord-legacy",
+  "service": { "id": "discord", "name": "Discord" },
+  "identify": {
+    "bots": ["discordbot"],
+    "protocols": ["discordgo"],
+    "programs": ["mautrix-discord"],
+    "welcome": "Hello, I'm a (?P<service>Discord) bridge bot\\.",
+    "ghosts": "discord_.+"
+  },
+  "prefix": {
+    "default": "!discord",
+    "learn": "This is (?:not )?your management room: prefixing commands with `(?P<prefix>[^`\\s]+)` is (?:not )?required\\.(?s:\\n.*)?"
+  },
+  "reserved": [
+    "help", "version", "cancel", "login-matrix", "logout-matrix", "ping-matrix",
+    "discard-megolm-session", "discard-session", "set-pl", "set-power-level",
+    "login-token", "login-qr", "login", "logout", "ping", "disconnect", "reconnect",
+    "connect", "rejoin-space", "set-relay", "unset-relay", "guilds", "servers", "guild",
+    "server", "bridge", "unbridge", "create-portal", "delete-portal",
+    "delete-all-portals", "commands", "cmds", "cs", "exec", "command", "cmd", "c", "e"
+  ],
+  "logins": [
+    {
+      "flow": "qr", "kind": "qr", "recommended": true,
+      "action": {
+        "send": "login-qr",
+        "timeout": 180,
+        "replies": [
+          { "when": "(?P<data>https://discord(?:app)?\\.com/ra/[!-~]+)", "image": true, "then": "qr" },
+          { "when": "Error logging in: (?s:.*)CAPTCHAs(?s:.*)", "then": "fail", "reason": "captcha" },
+          { "when": "Error logging in: (?:<nil>|%!v\\(<nil>\\))", "then": "fail", "reason": "declined" },
+          { "when": "Error logging in: (?s:.*)(?i:timed? ?out)(?s:.*)", "then": "fail", "reason": "expired" }
+        ]
+      }
+    },
+    {
+      "flow": "browser", "kind": "web",
+      "action": {
+        "send": "login-token user {token}",
+        "timeout": 60,
+        "params": { "token": { "kind": "secret", "web": "discord", "pattern": "[\\w-]+\\.[\\w-]+\\.[\\w-]+" } }
+      }
+    },
+    {
+      "flow": "bot", "kind": "token", "expert": true,
+      "action": {
+        "send": "login-token bot {token}",
+        "timeout": 60,
+        "params": { "token": { "kind": "secret", "pattern": "[\\w-]+\\.[\\w-]+\\.[\\w-]+" } }
+      }
+    }
+  ],
+  "actions": {
+    "help": { "send": "help" },
+    "version": {
+      "send": "version",
+      "replies": [
+        { "when": "\\[(?P<program>[a-z0-9-]+)\\]\\(https://[^)\\s]+\\) \\[?v?(?P<version>[0-9][0-9A-Za-z.+-]*)(?s:[\\] ].*)?", "then": "done" }
+      ]
+    },
+    "accounts": {
+      "send": "ping",
+      "replies": [
+        { "when": "You're not logged in", "then": "items" },
+        { "when": "(?P<list>You're logged in as @[^\\n]+)", "then": "items", "each": "You're logged in as @(?P<name>.+) \\(`(?P<id>[0-9]+)`\\)", "state": "CONNECTED" },
+        { "when": "You're logged in, but the Discord connection seems to be dead [^\\n]*|You have a Discord token stored, but are not connected for some reason [^\\n]*", "then": "fail", "reason": "bridgeError" }
+      ]
+    },
+    "logout": {
+      "send": "logout",
+      "replies": [{ "when": "Logged out successfully\\.|You weren't logged in, but data was re-cleared just to be safe\\.", "then": "done" }]
+    },
+    "communities": {
+      "send": "guilds status",
+      "replies": [
+        { "when": "No guilds found", "then": "items" },
+        { "when": "List of guilds:\\n+(?P<list>(?s:.+))", "then": "items", "each": "\\* (?P<name>.+) \\(`(?P<id>[0-9]+)`\\) - (?P<state>never|bridge) .+" }
+      ]
+    },
+    "addCommunity": {
+      "send": "guilds bridge {id}",
+      "params": { "id": { "kind": "id", "pattern": "[0-9]+" } },
+      "timeout": 120,
+      "replies": [{ "when": "Successfully bridged guild", "then": "done" }]
+    },
+    "removeCommunity": {
+      "send": "guilds unbridge {id}",
+      "params": { "id": { "kind": "id", "pattern": "[0-9]+" } },
+      "timeout": 120,
+      "replies": [{ "when": "Successfully unbridged guild", "then": "done" }]
+    },
+    "openChannel": {
+      "send": "create-portal {id}",
+      "params": { "id": { "kind": "id", "pattern": "[0-9]+" } },
+      "replies": [
+        { "when": "(?:Portal created|That channel is already bridged): (?s:.*)\\]\\(https://matrix\\.to/#/(?P<room>(?:!|%21)[^()?\\s]+)(?:\\?[^()\\s]*)?\\)", "then": "done" }
+      ]
+    }
+  },
+  "replies": [
+    { "when": "Connecting to Discord as user ID [0-9]+", "then": "note" },
+    { "when": "Successfully logged in as @(?P<name>[^\\n]*)", "then": "done" },
+    { "when": "You're already logged in", "then": "fail", "reason": "alreadySignedIn" },
+    { "when": "Invalid token|Token type must be [^\\n]+|(?:\\*\\*)?Usage(?:\\*\\*)?:(?s:.*)|Unknown subcommand (?s:.*)", "then": "fail", "reason": "wrongInput" },
+    { "when": "Error (?:un)?bridging guild: guild not found|Channel not found|Guild not found", "then": "fail", "reason": "notFound" },
+    { "when": "That channel can't be bridged|That guild is set to not bridge any messages\\. [^\\n]+", "then": "fail", "reason": "notAllowed" },
+    { "when": "You're not logged in|That command requires you to be logged in\\.", "then": "fail", "reason": "notSignedIn" },
+    { "when": "You are not whitelisted to use this bridge\\.[^\\n]*|That command (?:is limited to bridge administrators|requires room admin rights|can only be ran in portal rooms)\\.", "then": "fail", "reason": "notAllowed" },
+    { "when": "Unknown command, use the `help` command for help\\.", "then": "fail", "reason": "unknownCommand" },
+    { "when": "⚠️? Your message was not bridged: (?s:.*)(?:not trusted|untrusted|unverified)(?s:.*)", "then": "fail", "reason": "deviceNotTrusted" },
+    { "when": "⚠️? Your message was not bridged: (?s:.*)", "then": "fail", "reason": "notReadable" },
+    { "when": "(?:Error|Failed) (?s:.*)", "then": "fail", "reason": "bridgeError" },
+    { "when": "No ongoing command\\.|This bridge does not implement cancelable commands", "then": "note" },
+    { "when": "Hello, I'm a Discord bridge bot\\.|Use `[^`\\n]{0,30}help` for help(?: or `login` to log in)?\\.", "then": "note" },
+    { "when": "This (?:is (?:not )?your management room|room has been (?:registered|marked) as your)(?s:.*)", "then": "note" }
+  ],
+  "states": { "CONNECTED": "connected" },
+  "web": {
+    "discord": {
+      "url": "https://discord.com/login",
+      "domains": ["discord.com"],
+      "desktop": true,
+      "values": [
+        { "name": "token", "from": "header", "key": "Authorization", "url": "https://discord\\.com/api/.*", "pattern": "[\\w-]+\\.[\\w-]+\\.[\\w-]+" }
+      ]
+    }
+  },
+  "risk": "high"
+}
