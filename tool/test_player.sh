@@ -18,6 +18,32 @@ stop() {
   app=
 }
 trap 'stop; rm -rf "$work"' EXIT
+# Lets a hung app say where each of its threads stands. Only names, never what
+# was read. Threads that all wait mean that the test waits for something.
+stacks() {
+  echo "The threads of the hung app:"
+  if [ "$(uname -s)" = Darwin ]; then
+    sample "$app" 1 -mayDie 2>/dev/null | sed '/^Binary Images/,$d' || true
+    return
+  fi
+  kill -USR2 "$app" || true
+  waited=0
+  until grep -q '^End of the threads' "$log" || [ "$waited" -ge 60 ]; do
+    waited=$((waited + 1))
+    sleep 1
+  done
+  # The own code has no names for others, but it is built with line numbers.
+  sed -n '/^Thread /,/^End of the threads/p' "$log" | while read -r line; do
+    case "$line" in
+      */bundle/*'(+0x'*)
+        place="${line#*(+}"
+        echo "  $line $(addr2line -Cfpe "${line%%(*}" "${place%%)*}" 2>/dev/null || true)"
+        ;;
+      Thread*) echo "$line" ;;
+      *) echo "  $line" ;;
+    esac
+  done
+}
 log="$work/log"
 calls="$work/calls"
 
@@ -34,11 +60,11 @@ if [ "$(uname -s)" = Darwin ]; then
   DYLD_INSERT_LIBRARIES="$tracer" "$program/MacOS/app" >"$log" 2>&1 &
 else
   (cd app && flutter build linux --debug --target integration_test/player_test.dart)
-  # A computer of many processors, whatever this one has.
-  clang -shared -fPIC -O tool/many_processors.c -o "$work/many_processors.so" -ldl
+  # A computer of many processors, whatever this one has, and what stacks() asks.
+  clang -shared -fPIC -O tool/many_processors.c tool/thread_stacks.c -o "$work/preload.so" -ldl
   # With -D the app is our child and gets the signal that ends it. -Y names the
   # threads, and GStreamer names those after its parts.
-  strace -D -f -Y --seccomp-bpf -qq -s 200 -E LD_PRELOAD="$work/many_processors.so" -e trace=open,openat,openat2,creat,bind,connect -o "$calls" \
+  strace -D -f -Y --seccomp-bpf -qq -s 200 -E LD_PRELOAD="$work/preload.so" -e trace=open,openat,openat2,creat,bind,connect -o "$calls" \
     "$(echo app/build/linux/*/debug/bundle/app)" >"$log" 2>&1 &
 fi
 app=$!
@@ -55,13 +81,16 @@ if ! kill -0 "$app" 2>/dev/null; then
   status=0
   wait "$app" 2>/dev/null || status=$?
   app=
+elif ! grep -q 'All tests passed!\|Some tests failed' "$log"; then
+  stacks >"$work/stacks" 2>&1
 fi
 stop
 # On the Mac "flutter: " stands before every line.
-grep -Ev '^TRACE |^(flutter: )?CASE |^$' "$log" || true
+sed '/^Thread /,/^End of the threads/d' "$log" | grep -Ev '^TRACE |^(flutter: )?CASE |^$' || true
 if ! grep -q 'All tests passed!\|Some tests failed' "$log"; then
   if [ -z "$status" ]; then
     echo "The app gave no result within $seconds seconds."
+    cat "$work/stacks"
   elif [ "$status" -gt 128 ]; then
     echo "The app is gone: signal $((status - 128)), SIG$(kill -l "$((status - 128))")."
   else
