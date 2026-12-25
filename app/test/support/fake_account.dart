@@ -381,10 +381,16 @@ final class FakeAccount with FakeCalls implements ChatAccount {
   Future<void> markRead(
     String chatId, {
     String? messageId,
+    Map<String?, String>? lanes,
     required bool tellOthers,
   }) async {
-    await call('markRead $chatId $messageId $tellOthers');
+    await call('markRead $chatId ${lanes ?? messageId} $tellOthers');
     _chat(chatId);
+    if (lanes != null) {
+      final timeline = timelines[chatId];
+      timeline?.readUpToOf = {...timeline.state.readUpToOf, ...lanes};
+      return;
+    }
     final messages = timelines[chatId]?.state.messages ?? const <Message>[];
     int? positionOf(String? id) {
       final i = messages.indexWhere((m) => m.id == id);

@@ -1020,9 +1020,12 @@ final class MatrixAccount implements ChatAccount {
   Future<void> markRead(
     String chatId, {
     String? messageId,
+    Map<String?, String>? lanes,
     required bool tellOthers,
   }) => quietly(() async {
     final room = _joined(chatId);
+    // Not possible yet. Reading everything instead would hide what is unread.
+    if (lanes != null) throw const AccountException(AccountFailure.refused);
     final queue = _queue!;
     final index = MessageIndex(_client!, room, queue)
       ..update(await _client!.store.getEventList(room, limit: 100));
