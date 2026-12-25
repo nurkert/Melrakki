@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -106,6 +107,13 @@ class AppTimelineController {
   void show(String id, {bool takesFocus = false}) =>
       _view?._show(id, takesFocus: takesFocus);
 
+  /// Call it right before items go or come anywhere, such as when lanes are
+  /// hidden. The item closest to the middle that stays keeps its place, also
+  /// while the view scrolls. [part] names what must not move inside an item
+  /// whose own height can change, such as the bubble above a time.
+  void hold({RenderBox? Function(BuildContext item)? part}) =>
+      _view?._hold(part);
+
   /// The item, as long as it is on the screen or close to it.
   BuildContext? contextOf(String id) => _view?._items[id]?.context;
 }
@@ -152,6 +160,19 @@ class _AppTimelineViewState extends State<AppTimelineView> {
   /// False for the one frame that is needed to measure the first place.
   bool _isPlaced = true;
   bool _isPlacing = false;
+
+  /// What can be held, best first, with how far its part begins above the
+  /// lower edge of the item. Only until the next frame.
+  List<(String, double)>? _holdable;
+  RenderBox? Function(BuildContext item)? _heldPart;
+
+  /// What is held during this layout.
+  (String, double)? _held;
+  bool _isHolding = false;
+
+  /// Too few items were left to fill the view around the held one. It stays
+  /// where it is until somebody scrolls.
+  bool _isApart = false;
 
   @override
   void initState() {
@@ -236,11 +257,97 @@ class _AppTimelineViewState extends State<AppTimelineView> {
       _noticeHeight = 0;
     }
     if (identical(old.ids, widget.ids)) return;
+    if (_holdable?.isNotEmpty ?? false) return _keepPlace(old.ids);
     final ids = widget.ids;
     final known = ids.indexWhere(_above.contains);
     _newer = known < 0 ? 0 : known;
     _above = ids.skip(_newer).toSet();
     _checkLater();
+  }
+
+  void _hold(RenderBox? Function(BuildContext item)? part) {
+    if (!_scroll.hasClients) return;
+    final height = context.size!.height;
+    final middle = (widget.topPadding + height - widget.bottomPadding) / 2;
+    final near = <(String, double)>[];
+    for (final id in _items.keys) {
+      final place = _placeOf(id);
+      if (place == null || _spotOf(id).keptAlive) continue;
+      final away = math.max(place.top - middle, middle - place.bottom);
+      near.add((id, math.max(0, away)));
+    }
+    near.sort((a, b) => a.$2.compareTo(b.$2));
+    _heldPart = part;
+    _holdable = [for (final (id, _) in near) (id, _partOf(id))];
+    WidgetsBinding.instance.addPostFrameCallback((_) => _holdable = null);
+  }
+
+  /// Makes the held item the fixed point, without moving it.
+  void _keepPlace(List<String> before) {
+    final ids = widget.ids;
+    final left = ids.toSet();
+    final (middle, _) = _holdable!.first;
+    _held = _holdable!.where((item) => left.contains(item.$1)).firstOrNull;
+    final id = _held?.$1 ?? _nearest(before, middle, left);
+    _scroll.position.correctBy(_fromFixed(_held?.$1 ?? middle));
+    _newer = id == null ? 0 : ids.indexOf(id);
+    _above = ids.skip(_newer).toSet();
+    // New lists, because the old ones remember other places.
+    _center = GlobalKey();
+    _isHolding = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _isHolding = false;
+      _held = null;
+      if (!mounted || !_scroll.hasClients) return;
+      final position = _scroll.position;
+      _isApart = position.outOfRange && !position.isScrollingNotifier.value;
+    });
+    _checkLater();
+  }
+
+  /// The closest item in the order that is left, if none on the screen is.
+  static String? _nearest(List<String> ids, String id, Set<String> left) {
+    final at = ids.indexOf(id);
+    for (var by = 1; by < ids.length; by++) {
+      for (final i in [at - by, at + by]) {
+        if (i >= 0 && i < ids.length && left.contains(ids[i])) return ids[i];
+      }
+    }
+    return null;
+  }
+
+  SliverMultiBoxAdaptorParentData _spotOf(String id) {
+    RenderObject? box = _items[id]!.context.findRenderObject();
+    while (box!.parentData is! SliverMultiBoxAdaptorParentData) {
+      box = box.parent;
+    }
+    return box.parentData! as SliverMultiBoxAdaptorParentData;
+  }
+
+  /// How far the lower edge of a built item lies below the fixed point.
+  /// Independent of the scrolling since the last layout.
+  double _fromFixed(String id) {
+    final offset = _spotOf(id).layoutOffset!;
+    return _above.contains(id) ? -offset : offset + _rowOf(id)!.height;
+  }
+
+  _RenderRow? _rowOf(String id) =>
+      _items[id]?.context.findRenderObject() as _RenderRow?;
+
+  double _partOf(String id) {
+    final row = _rowOf(id)!;
+    final part = _heldPart?.call(_items[id]!.context);
+    if (part == null) return 0;
+    return row.height - part.localToGlobal(Offset.zero, ancestor: row).dy;
+  }
+
+  /// Called in the layout: how much the held item grew below its part.
+  double _grownBelowPart() {
+    final held = _held;
+    if (held == null || _rowOf(held.$1) == null) return 0;
+    final now = _partOf(held.$1);
+    _held = (held.$1, now);
+    return now - held.$2;
   }
 
   /// A change of the items is followed by a new layout only if it is visible.
@@ -444,8 +551,13 @@ class _AppTimelineViewState extends State<AppTimelineView> {
       children: [
         NotificationListener<ScrollMetricsNotification>(
           onNotification: (n) => _onMetrics(n.metrics),
-          child: NotificationListener<ScrollUpdateNotification>(
-            onNotification: (n) => _onMetrics(n.metrics),
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              if (n is ScrollStartNotification && n.dragDetails != null) {
+                _isApart = false;
+              }
+              return n is ScrollUpdateNotification && _onMetrics(n.metrics);
+            },
             child: Semantics(
               explicitChildNodes: true,
               child: Opacity(
@@ -457,12 +569,18 @@ class _AppTimelineViewState extends State<AppTimelineView> {
                     center: _center,
                     // The fixed point lies above the floating field.
                     anchor: (bottom / height).clamp(0, 1),
-                    physics: _FollowNewest(isPlacing: () => _isPlacing),
+                    physics: _FollowNewest(
+                      isPlacing: () => _isPlacing,
+                      isHolding: () => _isHolding,
+                      isApart: () => _isApart,
+                      grownBelowPart: _grownBelowPart,
+                    ),
                     slivers: [
                       SliverToBoxAdapter(child: SizedBox(height: bottom)),
                       // Laid out away from the fixed point, so the order is
                       // the other way round.
                       SliverList.builder(
+                        key: ValueKey(_center),
                         itemCount: _newer,
                         itemBuilder: (context, i) =>
                             _item(context, _newer - 1 - i),
@@ -618,9 +736,20 @@ class _ItemState extends State<_Item> {
   }
 
   @override
-  void dispose() {
+  void activate() {
+    super.activate();
+    widget.view._items[widget.id] = this;
+  }
+
+  @override
+  void deactivate() {
     final items = widget.view._items;
     if (items[widget.id] == this) items.remove(widget.id);
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
     if (_hasFocus && widget.view.mounted) {
       // The view may not change while its items go.
       scheduleMicrotask(() {
@@ -657,19 +786,40 @@ class _ItemState extends State<_Item> {
   }
 
   @override
-  Widget build(BuildContext context) => Focus(
-    focusNode: _node,
-    // The bubble says it itself, together with its text.
-    includeSemantics: false,
-    onFocusChange: _onFocus,
-    onKeyEvent: _onKey,
-    child: _ItemFocus(
-      hasFocus: _hasFocus,
-      child: widget.glow == null
-          ? widget.child
-          : _Glow(key: ValueKey(widget.glow), child: widget.child),
+  Widget build(BuildContext context) => _Row(
+    child: Focus(
+      focusNode: _node,
+      // The bubble says it itself, together with its text.
+      includeSemantics: false,
+      onFocusChange: _onFocus,
+      onKeyEvent: _onKey,
+      child: _ItemFocus(
+        hasFocus: _hasFocus,
+        child: widget.glow == null
+            ? widget.child
+            : _Glow(key: ValueKey(widget.glow), child: widget.child),
+      ),
     ),
   );
+}
+
+class _Row extends SingleChildRenderObjectWidget {
+  const _Row({required super.child});
+
+  @override
+  _RenderRow createRenderObject(BuildContext context) => _RenderRow();
+}
+
+/// Remembers its height, because the size of a render object may not be read
+/// from outside during the layout.
+class _RenderRow extends RenderProxyBox {
+  double height = 0;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    height = size.height;
+  }
 }
 
 /// Shows which item was looked for.
@@ -710,14 +860,47 @@ class _ItemFocus extends InheritedWidget {
 /// Stays at the newest message if it was there before the content changed, and
 /// below the finger while the space changes.
 class _FollowNewest extends ScrollPhysics {
-  const _FollowNewest({required this.isPlacing, super.parent});
+  const _FollowNewest({
+    required this.isPlacing,
+    required this.isHolding,
+    required this.isApart,
+    required this.grownBelowPart,
+    super.parent,
+  });
 
   /// While the view goes to another message on purpose.
   final ValueGetter<bool> isPlacing;
 
+  /// While items go or come around a message that stays, and afterwards if they
+  /// do not fill the view.
+  final ValueGetter<bool> isHolding, isApart;
+  final ValueGetter<double> grownBelowPart;
+
   @override
-  _FollowNewest applyTo(ScrollPhysics? ancestor) =>
-      _FollowNewest(isPlacing: isPlacing, parent: buildParent(ancestor));
+  _FollowNewest applyTo(ScrollPhysics? ancestor) => _FollowNewest(
+    isPlacing: isPlacing,
+    isHolding: isHolding,
+    isApart: isApart,
+    grownBelowPart: grownBelowPart,
+    parent: buildParent(ancestor),
+  );
+
+  /// Flutter begins a fling anew whenever the length of the list changes, here
+  /// almost in every frame. The way it slows down on macOS begins anew too, so
+  /// the fling would go another way after each change. The one of iOS does not.
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    // The held message would be pulled to where the items end.
+    if ((isHolding() || isApart()) && position.outOfRange) return null;
+    final parent = this.parent;
+    return parent is BouncingScrollPhysics
+        ? BouncingScrollPhysics(parent: parent.parent)
+              .createBallisticSimulation(position, velocity)
+        : super.createBallisticSimulation(position, velocity);
+  }
 
   @override
   double adjustPositionForNewDimensions({
@@ -727,6 +910,7 @@ class _FollowNewest extends ScrollPhysics {
     required double velocity,
   }) {
     if (isPlacing()) return newPosition.pixels;
+    if (isHolding()) return newPosition.pixels + grownBelowPart();
     if (!isScrolling &&
         newPosition.minScrollExtent < oldPosition.minScrollExtent &&
         oldPosition.pixels - oldPosition.minScrollExtent < 1) {
