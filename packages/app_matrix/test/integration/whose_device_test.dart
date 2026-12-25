@@ -226,8 +226,15 @@ void main() {
     );
 
     // Taken back.
-    received.clear();
     await alice.ownIdentity.setOwner(work.deviceID!, isMine: false);
+    // Answers to what it asked before the no are on their way until here.
+    await atAlice.send('taken back');
+    await eventually(
+      'what was sent before',
+      () async =>
+          (await readable(work, chat)).contains('taken back') ? true : null,
+    );
+    received.clear();
     await askForAll(alice, work, chat, locked);
     await atAlice.send('last');
     await eventually(
