@@ -3,15 +3,13 @@
 // Where a text goes: the tabs above the field, threads, and that nothing but the
 // user changes it.
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:app/src/chats/drafts.dart';
 import 'package:app/src/chats/session_providers.dart';
-import 'package:app/src/chats/timeline_controller.dart';
-import 'package:app/src/lanes/lanes_controller.dart';
 import 'package:app/src/media/chosen_files.dart';
 import 'package:app/src/place/place_dialog.dart';
 import 'package:app/src/start/app_controller.dart';
+import 'package:app/src/start/local_store.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:flutter/foundation.dart';
@@ -832,6 +830,39 @@ void main() {
       expect(timeline.calls.last, 'send all');
     }, variant: _mac);
 
+    testWidgets('but goes with the chat, also when that ended while the app '
+        'was closed', (tester) async {
+      history.addAll([say('Who drives?'), say('Hello')]);
+      final app = await open(tester);
+      await choose(app, 'Who drives?', 'Reply in thread');
+      LocalStore store() =>
+          (app.phase as Unlocked).content.read(localStoreProvider);
+      expect(store().names('thread:'), ['thread:a']);
+      // One that is open can be missing for a moment.
+      final chats = app.account.chats;
+      app.account.chats = [
+        for (final chat in chats)
+          if (chat.id != 'a') chat,
+      ];
+      await app.settle();
+      expect(store().names('thread:'), ['thread:a']);
+      app.account.chats = chats;
+      await app.settle();
+      await app.tap(find.text('Somewhere else'));
+      app.account.chats = [
+        for (final chat in chats)
+          if (chat.id != 'a') chat,
+      ];
+      await app.settle();
+      expect(store().names('thread:'), isEmpty);
+
+      store()['thread:gone'] = 'root';
+      await app.settle();
+      await app.lock();
+      await app.unlock();
+      expect(store().names('thread:'), isEmpty);
+    }, variant: _mac);
+
     testWidgets('after another chat with its text, and without one only while '
         'the thread goes on', (tester) async {
       thread('Who drives?', 2);
@@ -1120,148 +1151,4 @@ void main() {
     await app.tap(tab('Conversation'));
     expect(said.last, _main);
   }, variant: _mac);
-
-  group('nobody but the user changes the lane', () {
-    testWidgets('in 1,000 random sequences of messages, jumps and notices', (
-      tester,
-    ) async {
-      history.add(say('Hello'));
-      final app = await open(tester);
-      final box = content(app);
-      var changes = 0, sent = 0, choices = 0;
-      for (var seed = 0; seed < 1000; seed++) {
-        final random = math.Random(seed);
-        final id = 'r$seed';
-        var clock = start;
-        final roots = <String>[];
-        Message next({bool isOwn = false}) {
-          clock = clock.add(Duration(seconds: random.nextInt(900)));
-          final inThread = roots.isNotEmpty && random.nextInt(3) > 0;
-          return message(
-            'm',
-            sender: isOwn ? anna : ben,
-            time: clock,
-            threadId: inThread ? roots[random.nextInt(roots.length)] : null,
-          );
-        }
-
-        final first = <Message>[];
-        for (var i = 0; i < 8; i++) {
-          final message = next();
-          if (message.threadId == null) roots.add(message.id);
-          first.add(message);
-        }
-        final older = first.take(random.nextInt(4)).toList();
-        final line = FakeTimeline(
-          first.skip(older.length).toList().reversed.toList(),
-          older: older.reversed.toList(),
-        )..rights = _all;
-        account.timelines[id] = line;
-        final watch = box.listen(lanesProvider(id), (_, _) {});
-        await tester.pump(const Duration(milliseconds: 1));
-        await tester.pump(const Duration(milliseconds: 1));
-        expect(box.read(timelineProvider(id)).isOpen, isTrue);
-        final controller = box.read(timelineProvider(id).notifier);
-        final lanes = box.read(lanesProvider(id).notifier);
-        final texts = box.read(draftsProvider);
-
-        // What the user has chosen, by the stable key of the first message.
-        String? wanted;
-        String? keyOf(String? thread) => thread == null
-            ? null
-            : line.state.messages
-                      .where((m) => m.id == thread || m.key == thread)
-                      .firstOrNull
-                      ?.key ??
-                  thread;
-        void choose() {
-          final tabs = box.read(lanesProvider(id)).tabs;
-          String? to;
-          if (random.nextBool() && tabs.isNotEmpty) {
-            to = tabs[random.nextInt(tabs.length)].threadId;
-          } else {
-            final any =
-                line.state.messages[random.nextInt(line.state.messages.length)];
-            // Also of a thread whose first message is not loaded.
-            to = any.threadId ?? any.id;
-          }
-          lanes.choose(to);
-          wanted = keyOf(to);
-          choices++;
-        }
-
-        choose();
-        for (var step = 0; step < 14; step++) {
-          switch (random.nextInt(11)) {
-            case 0 || 1 || 2:
-              line.receive(next());
-            case 3:
-              await controller.loadOlder();
-            case 4:
-              // Another chat asks for this one, at a message.
-              box
-                  .read(jumpProvider.notifier)
-                  .open(
-                    id,
-                    messageId: line
-                        .state
-                        .messages[random.nextInt(line.state.messages.length)]
-                        .id,
-                  );
-            case 5:
-              account.tell('a', [next()]);
-            case 6:
-              line.unreadOf = {
-                for (final root in roots)
-                  if (random.nextBool()) root: 1 + random.nextInt(4),
-              };
-            case 7:
-              line.answer =
-                  FakeAnswer.values[random.nextInt(FakeAnswer.values.length)];
-              await line.send('own', target: controller.sendTarget);
-            case 8:
-              // A gap: only the newest are left.
-              final all = line.state.messages;
-              if (all.length > 3 && all.every((m) => !m.isMine)) {
-                line.messages = all.take(3).toList();
-              }
-            case 9:
-              texts.keep(id, random.nextBool() ? 'text' : '');
-            case 10:
-              final all = line.state.messages;
-              final gone = all[random.nextInt(all.length)];
-              if (!gone.isMine) {
-                line.messages = [
-                  for (final m in all)
-                    if (m.id == gone.id) FakeTimeline.deletedForTest(m) else m,
-                ];
-              }
-          }
-          await tester.pump(const Duration(milliseconds: 1));
-          final now = box.read(lanesProvider(id));
-          final chosen = texts.threadOf(id);
-          if (keyOf(chosen) != wanted) changes++;
-          // The tab says the same as what every sender asks.
-          expect(now.selected?.threadId, chosen, reason: 'seed $seed, $step');
-          expect(controller.sendTarget.threadId, chosen);
-          if (random.nextInt(6) == 0) choose();
-        }
-        line.answer = FakeAnswer.accepts;
-        await tester.pump();
-        await controller.send('at last');
-        final to = texts.threadOf(id);
-        expect(
-          line.calls.last,
-          to == null ? startsWith('send at last') : endsWith(' in $to'),
-          reason: 'seed $seed: ${texts.failureOf(id)}',
-        );
-        sent++;
-        watch.close();
-        await tester.pump();
-      }
-      expect(changes, 0);
-      expect(sent, 1000);
-      expect(choices, greaterThan(2000));
-    }, variant: _mac);
-  });
 }

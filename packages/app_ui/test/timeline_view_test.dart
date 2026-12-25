@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:math' as math;
+
 import 'package:app_ui/app_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -116,6 +118,75 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text('0')).dy, 50);
   });
+
+  for (final count in [1, 3, 8, 12, 60]) {
+    testWidgets('no empty space at either end of $count items, whatever '
+        'happens', (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      for (var seed = 0; seed < 12; seed++) {
+        final random = math.Random(seed);
+        var (oldest, newest) = (100, 99 + count);
+        var height = 600.0;
+        tester.view.physicalSize = Size(800, height);
+        await pump(tester, newestFirst(oldest, newest));
+        for (var step = 0; step < 14; step++) {
+          final what = random.nextInt(8);
+          switch (what) {
+            case 0:
+              controller.show(
+                '${oldest + random.nextInt(newest - oldest + 1)}',
+                takesFocus: false,
+              );
+            case 1:
+              controller.show('$oldest', takesFocus: false);
+            case 2:
+              update(
+                () => ids = newestFirst(oldest -= random.nextInt(4), newest),
+              );
+            case 3:
+              update(() => ids = newestFirst(oldest, ++newest));
+            case 4:
+              // A window that changes its size.
+              height = 320.0 + random.nextInt(500);
+              tester.view.physicalSize = Size(800, height);
+            case 5:
+              // The keyboard of a phone comes or goes.
+              update(() => bottom = bottom > 60 ? 60 : 200);
+            case 6 || 7:
+              await tester.fling(
+                find.byType(AppTimelineView),
+                Offset(0, what == 6 ? 200 : -200),
+                2500,
+              );
+          }
+          await tester.pumpAndSettle();
+          final reason = '$count, seed $seed, step $step: $what';
+          expect(tester.takeException(), isNull, reason: reason);
+          var all = 0.0;
+          for (final id in ids) {
+            all += heightOf(id);
+          }
+          if (all <= height - 50 - bottom) continue;
+          final (first, last) = (find.text('$oldest'), find.text('$newest'));
+          if (first.evaluate().isNotEmpty) {
+            expect(
+              tester.getTopLeft(first).dy,
+              lessThan(50.01),
+              reason: reason,
+            );
+          }
+          if (last.evaluate().isNotEmpty) {
+            expect(
+              bottomOf(tester, '$newest'),
+              greaterThan(height - bottom - 0.01),
+              reason: reason,
+            );
+          }
+        }
+      }
+    });
+  }
 
   testWidgets('a notice lies below the newest message, not on it', (
     tester,

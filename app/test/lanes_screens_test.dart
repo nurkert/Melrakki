@@ -19,7 +19,24 @@ import 'support/fake_account.dart';
 
 void main() {
   setUpAll(loadPictureFont);
-  for (final look in looks) {
+  for (final look in [
+    ...looks,
+    // The largest text that a system commonly offers.
+    (
+      name: 'phone-huge',
+      locale: const Locale('de'),
+      size: const Size(360, 640),
+      scale: 2.0,
+      brightness: Brightness.light,
+    ),
+    (
+      name: 'desktop-huge',
+      locale: const Locale('en'),
+      size: desktop,
+      scale: 2.0,
+      brightness: Brightness.dark,
+    ),
+  ]) {
     _screens(look);
   }
 }
