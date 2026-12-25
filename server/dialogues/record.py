@@ -78,7 +78,7 @@ class Server:
         return self
 
     def __exit__(self, *_):
-        subprocess.run(["docker", "compose", "down", "-v", "--remove-orphans"], cwd=self.folder,
+        subprocess.run(["docker", "compose", "down", "-v", "--rmi", "local", "--remove-orphans"], cwd=self.folder,
                        env=self.environment, check=False, capture_output=True)
         shutil.rmtree(self.folder)
 

@@ -122,7 +122,6 @@ services:
     <<: *bridge
     profiles: [simulated]
     build: ./simulated
-    image: simulated-bridge
     entrypoint: ["/usr/bin/bridge", "-n", "-c", "/data/config.yaml"]
     ports: ["127.0.0.1:18323:8080"]
     volumes: ["./data/simulated:/data", "./data/tls:/tls:ro"]

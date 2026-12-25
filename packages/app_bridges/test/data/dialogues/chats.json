@@ -163,6 +163,241 @@
   ]
  },
  {
+  "line": "> start-chat expire",
+  "replies": [
+   {
+    "is": "failed notFound",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Identifier `expire` not found"
+    }
+   },
+   {
+    "is": "account 15550105 signInAgain",
+    "content": {
+     "msgtype": "m.text",
+     "body": "State update for +15550105: `BAD_CREDENTIALS` (`example-logged-out`): You were logged out from another device",
+     "fi.mau.bridge_state": {
+      "error": "example-logged-out",
+      "info": {
+       "personal_filtering_space": "!room"
+      },
+      "message": "You were logged out from another device",
+      "remote_id": "15550105",
+      "remote_name": "+15550105",
+      "remote_profile": {
+       "name": "Anna Example",
+       "phone": "+15550105"
+      },
+      "source": "bridge",
+      "state_event": "BAD_CREDENTIALS",
+      "timestamp": 1798204999,
+      "ttl": 3600,
+      "user_action": "RELOGIN",
+      "user_id": "@chats:matrix.test"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "line": "~ BAD_CREDENTIALS",
+  "replies": []
+ },
+ {
+  "line": "> list-logins",
+  "replies": [
+   {
+    "is": "items [15550105 | +15550105 | BAD_CREDENTIALS]",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "* `15550105` (+15550105) - `BAD_CREDENTIALS`"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> start-chat +15550111",
+  "replies": [
+   {
+    "is": "failed notSignedIn",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Failed to resolve identifier: not logged in"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> relogin 15550105",
+  "replies": [
+   {
+    "is": "failed wrongInput",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please specify a login flow, e.g. `relogin 15550105 qr`.\n\n* `qr` - Example flow qr\n* `qr-timeout` - Example flow qr-timeout\n* `code` - Example flow code\n* `phone` - Example flow phone\n* `cookies` - Example flow cookies\n* `select` - Example flow select\n* `approve` - Example flow approve\n* `passkey` - Example flow passkey\n* `late` - Example flow late\n* `fail` - Example flow fail"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> relogin 15550105 code",
+  "replies": [
+   {
+    "is": "ask phone \"Phone number\"",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please enter your Phone number\nInclude the country code with +"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> +15550105",
+  "replies": [
+   {
+    "is": "note",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Input the pairing code in the Example app"
+    }
+   },
+   {
+    "is": "show code ABCD-EFGH",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "`ABCD-EFGH`"
+    }
+   }
+  ]
+ },
+ {
+  "line": "~ Successfully",
+  "replies": [
+   {
+    "is": "done name=+15550105",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Successfully logged in as +15550105"
+    }
+   },
+   {
+    "is": "account 15550105 connected",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "State update for +15550105: `CONNECTED`",
+     "fi.mau.bridge_state": {
+      "info": {
+       "personal_filtering_space": "!room"
+      },
+      "remote_id": "15550105",
+      "remote_name": "+15550105",
+      "remote_profile": {
+       "name": "Anna Example",
+       "phone": "+15550105"
+      },
+      "source": "bridge",
+      "state_event": "CONNECTED",
+      "timestamp": 1798205006,
+      "ttl": 21600,
+      "user_id": "@chats:matrix.test"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "line": "> list-logins",
+  "replies": [
+   {
+    "is": "items [15550105 | +15550105 | CONNECTED]",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "* `15550105` (+15550105) - `CONNECTED`"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> logout 15550105",
+  "replies": [
+   {
+    "is": "done",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Logged out"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> logout 15550105",
+  "replies": [
+   {
+    "is": "failed notSignedIn",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Login `15550105` not found"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> list-logins",
+  "replies": [
+   {
+    "is": "items",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "You're not logged in"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login code",
+  "replies": [
+   {
+    "is": "ask phone \"Phone number\"",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please enter your Phone number\nInclude the country code with +"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> +15550105",
+  "replies": [
+   {
+    "is": "note",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Input the pairing code in the Example app"
+    }
+   },
+   {
+    "is": "show code ABCD-EFGH",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "`ABCD-EFGH`"
+    }
+   }
+  ]
+ },
+ {
+  "line": "~ Successfully",
+  "replies": [
+   {
+    "is": "done name=+15550105",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Successfully logged in as +15550105"
+    }
+   }
+  ]
+ },
+ {
   "line": "group Climbers 15550111 15550112",
   "replies": []
  },
@@ -206,164 +441,6 @@
     "content": {
      "msgtype": "m.notice",
      "body": "Failed to create group: Must have at least 2 members (in addition to yourself)"
-    }
-   }
-  ]
- },
- {
-  "line": "invite",
-  "replies": [
-   {
-    "is": "note",
-    "content": {
-     "msgtype": "m.text",
-     "body": "Hello, I'm a Example bridge bot.\n\nUse `!ex help` for help."
-    }
-   }
-  ]
- },
- {
-  "line": "> !ex start-chat expire",
-  "replies": [
-   {
-    "is": "failed notFound",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "Identifier `expire` not found"
-    }
-   }
-  ]
- },
- {
-  "line": "> !ex list-logins",
-  "replies": [
-   {
-    "is": "items [15550105 | +15550105 | BAD_CREDENTIALS]",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "* `15550105` (+15550105) - `BAD_CREDENTIALS`"
-    }
-   }
-  ]
- },
- {
-  "line": "> !ex start-chat +15550111",
-  "replies": [
-   {
-    "is": "failed notSignedIn",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "Failed to resolve identifier: not logged in"
-    }
-   }
-  ]
- },
- {
-  "line": "> !ex relogin 15550105",
-  "replies": [
-   {
-    "is": "failed wrongInput",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "Please specify a login flow, e.g. `relogin 15550105 qr`.\n\n* `qr` - Example flow qr\n* `qr-timeout` - Example flow qr-timeout\n* `code` - Example flow code\n* `phone` - Example flow phone\n* `cookies` - Example flow cookies\n* `select` - Example flow select\n* `approve` - Example flow approve\n* `passkey` - Example flow passkey\n* `late` - Example flow late\n* `fail` - Example flow fail"
-    }
-   }
-  ]
- },
- {
-  "line": "> !ex relogin 15550105 code",
-  "replies": [
-   {
-    "is": "note",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "⚠️ This is not your management room. Entering login info must be prefixed with `!ex` like other commands."
-    }
-   },
-   {
-    "is": "ask phone \"Phone number\"",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "Please enter your Phone number\nInclude the country code with +"
-    }
-   }
-  ]
- },
- {
-  "line": "> !ex +15550105",
-  "replies": [
-   {
-    "is": "note",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "Input the pairing code in the Example app"
-    }
-   },
-   {
-    "is": "show code ABCD-EFGH",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "`ABCD-EFGH`"
-    }
-   }
-  ]
- },
- {
-  "line": "~ Successfully",
-  "replies": [
-   {
-    "is": "done name=+15550105",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "Successfully logged in as +15550105"
-    }
-   }
-  ]
- },
- {
-  "line": "> !ex list-logins",
-  "replies": [
-   {
-    "is": "items [15550105 | +15550105 | CONNECTED]",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "* `15550105` (+15550105) - `CONNECTED`"
-    }
-   }
-  ]
- },
- {
-  "line": "> !ex logout 15550105",
-  "replies": [
-   {
-    "is": "done",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "Logged out"
-    }
-   }
-  ]
- },
- {
-  "line": "> !ex logout 15550105",
-  "replies": [
-   {
-    "is": "failed notSignedIn",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "Login `15550105` not found"
-    }
-   }
-  ]
- },
- {
-  "line": "> !ex list-logins",
-  "replies": [
-   {
-    "is": "items",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "You're not logged in"
     }
    }
   ]
