@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:app_core/app_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:matrix/matrix.dart';
 
 import '../support/homeserver.dart';
 import '../support/own_app.dart';
@@ -46,10 +47,27 @@ void main() {
       );
       // Ten at once, then one in five seconds.
       expect(watch.elapsed, greaterThan(const Duration(seconds: 10)));
+      final sent = timeline.state.messages.reversed.toList();
       expect([
-        for (final message in timeline.state.messages.reversed)
+        for (final message in sent)
           if (message.content case TextContent(:final text)) text,
       ], texts);
+
+      // One sent twice would arrive once the server lets it, which is within
+      // five seconds. Only the server knows of all.
+      await Future<void>.delayed(const Duration(seconds: 15));
+      final page = await account.sdkClient!.getRoomEvents(
+        RoomId(chat),
+        Direction.f,
+        limit: 100,
+      );
+      expect(
+        [
+          for (final event in page.chunk)
+            if (event.type == EventTypes.Encrypted) event.eventId.value,
+        ],
+        [for (final message in sent) message.id],
+      );
     },
   );
 
