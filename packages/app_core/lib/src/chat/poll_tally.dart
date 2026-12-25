@@ -79,6 +79,7 @@ final class PollTally {
     this.unencrypted = 0,
     this.rejected = 0,
     this.hasFalseEnd = false,
+    this.leavesOutIgnored = false,
     this.votes = PollVotesState.complete,
   }) : voters = Map.unmodifiable(voters),
        ownOptionIds = Set.unmodifiable(ownOptionIds),
@@ -129,6 +130,10 @@ final class PollTally {
   /// Somebody said that the poll is over, but it stays open: they may not end
   /// it, or it is not certain that it was them.
   final bool hasFalseEnd;
+
+  /// The user ignores somebody here. Their votes are missing whether there are
+  /// some or not: a server does not even send them.
+  final bool leavesOutIgnored;
   final PollVotesState votes;
 
   bool get isEnded => endedAt != null;
@@ -138,6 +143,9 @@ final class PollTally {
 
   /// Whether nothing is known that could still change it.
   bool get isFinal => isEnded && isComplete;
+
+  /// Whether an option has won. Nothing has while something could change it.
+  bool isWinner(String optionId) => isFinal && winners.contains(optionId);
 
   int countOf(String optionId) => voters[optionId]?.length ?? 0;
 
@@ -160,6 +168,7 @@ final class PollTally {
           other.unencrypted == unencrypted &&
           other.rejected == rejected &&
           other.hasFalseEnd == hasFalseEnd &&
+          other.leavesOutIgnored == leavesOutIgnored &&
           other.votes == votes &&
           other.ownOptionIds.length == ownOptionIds.length &&
           other.ownOptionIds.containsAll(ownOptionIds) &&
@@ -208,6 +217,7 @@ PollTally countPoll(
   required Protection ofPoll,
   required Iterable<PollVote> votes,
   required Iterable<PollEnd> ends,
+  bool leavesOutIgnored = false,
   PollVotesState state = PollVotesState.complete,
 }) {
   final end = _firstEnd(ends, ofPoll);
@@ -288,6 +298,7 @@ PollTally countPoll(
     unencrypted: unencrypted.length,
     rejected: late.union(spoiled).length,
     hasFalseEnd: hasFalseEnd,
+    leavesOutIgnored: leavesOutIgnored,
     votes: state,
   );
 }

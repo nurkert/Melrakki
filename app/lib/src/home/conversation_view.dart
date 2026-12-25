@@ -26,6 +26,7 @@ import '../media/playing.dart';
 import '../media/recording.dart';
 import '../media/sound_views.dart';
 import '../media/voice_field.dart';
+import '../messages/poll_view.dart';
 import '../people/chat_dialog.dart';
 import '../people/matrix_link_dialog.dart';
 import '../place/map_address.dart';
@@ -932,6 +933,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     );
   }
 
+  @override
+  void showPoll(String pollId) => unawaited(_show(pollId));
+
   String _linkLabel(AppLocalizations texts, Uri address) {
     final link = ref.read(accountProvider).directory.readLink('$address');
     return link != null
@@ -1483,6 +1487,25 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             ),
             entry(texts.placeCopy, AppIcons.copy, _copyText),
           ],
+          if (message.content case final PollContent poll
+              when canShowResult(
+                poll,
+                isShown: ref.read(shownResultsProvider).contains(message.key),
+              ))
+            entry(
+              texts.pollShowResult,
+              AppIcons.eye,
+              (m) => ref.read(shownResultsProvider.notifier).show(m.key),
+            ),
+          if (message.content case PollEndedContent(
+            :final pollId,
+            isConfirmed: true,
+          ))
+            AppContextMenuEntry(
+              texts.pollShow,
+              AppIcons.rules,
+              () => showPoll(pollId),
+            ),
           if (_hasFile(message)) ...[
             entry(texts.attachmentOpen, AppIcons.enlarge, openAttachment),
             if (system.canSave && here.length < 2)

@@ -14,6 +14,7 @@ import 'place_event.dart';
 import 'quiet.dart';
 import 'room_threads.dart';
 import 'timeline_attachments.dart';
+import 'timeline_polls.dart';
 import 'untrusted.dart';
 import 'work_store.dart';
 
@@ -39,6 +40,8 @@ final class MatrixTimeline implements ChatTimeline {
     _index,
     _prepareSending,
   );
+  @override
+  final polls = TimelinePolls();
   Timer? _update;
   Future<void>? _loading;
 

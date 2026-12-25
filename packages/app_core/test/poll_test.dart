@@ -297,7 +297,10 @@ void main() {
     test('is safe only with nothing missing', () {
       final ends = [_end(50)];
       expect(_count(votes, ends: ends).isFinal, isTrue);
+      expect(_count(votes, ends: ends).isWinner('b'), isTrue);
+      expect(_count(votes, ends: ends).isWinner('a'), isFalse);
       expect(_count(votes).isFinal, isFalse);
+      expect(_count(votes).isWinner('b'), isFalse);
       for (final state in [PollVotesState.waiting, PollVotesState.missing]) {
         expect(_count(votes, ends: ends, state: state).isFinal, isFalse);
       }
@@ -616,6 +619,7 @@ void main() {
       PollTally(unencrypted: 1),
       PollTally(rejected: 1),
       PollTally(hasFalseEnd: true),
+      PollTally(leavesOutIgnored: true),
       PollTally(votes: PollVotesState.missing),
     ];
     for (final (i, a) in all.indexed) {
