@@ -1,0 +1,370 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'package:app_ui/app_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late StateSetter update;
+  late List<AppComposerBar> bars;
+  late bool isOpen;
+  late double maxHeight;
+  late AppearanceSettings settings;
+  Widget? tabs;
+  Widget? panel;
+  final toggles = <bool>[];
+  final text = TextEditingController();
+  final focus = FocusNode();
+  final builds = <String>[];
+
+  setUp(() {
+    bars = const [];
+    isOpen = false;
+    maxHeight = 400;
+    settings = const AppearanceSettings();
+    tabs = panel = null;
+    toggles.clear();
+    builds.clear();
+    text.clear();
+  });
+  tearDownAll(() {
+    text.dispose();
+    focus.dispose();
+  });
+
+  AppComposerBar bar(String id, {double height = 60, bool canFocus = false}) =>
+      AppComposerBar(
+        id: id,
+        name: 'about $id',
+        room: height,
+        build: (context, {required isTight}) => canFocus
+            ? AppButton(label: 'act $id', onPressed: () {})
+            : SizedBox(
+                key: ValueKey('bar $id'),
+                height: isTight ? 44 : height,
+                child: Text('$id ${isTight ? 'tight' : 'full'}'),
+              ),
+      );
+
+  Future<void> pump(
+    WidgetTester tester, {
+    TextDirection direction = TextDirection.ltr,
+  }) async {
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: AppColors.light.accent,
+        builder: (_, child) => AppTheme(settings: settings, child: child!),
+        localizationsDelegates: const [DefaultWidgetsLocalizations.delegate],
+        pageRouteBuilder: <T>(route, builder) => PageRouteBuilder<T>(
+          settings: route,
+          pageBuilder: (context, _, _) => builder(context),
+        ),
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            update = setState;
+            return Directionality(
+              textDirection: direction,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: AppComposerArea(
+                  bars: bars,
+                  tabs: tabs,
+                  panel: panel,
+                  isOpen: isOpen,
+                  maxHeight: maxHeight,
+                  onToggle: (value) {
+                    toggles.add(value);
+                    setState(() => isOpen = value);
+                  },
+                  more: '${bars.length - 1} more',
+                  moreLabel:
+                      '${bars.length - 1} more: '
+                      '${bars.skip(1).map((b) => b.name).join('; ')}',
+                  less: 'Less',
+                  composer: AppComposer(
+                    controller: text,
+                    focusNode: focus,
+                    label: 'Message',
+                    sendLabel: 'Send',
+                    onSend: () {},
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  double topOf(WidgetTester tester, String id) =>
+      tester.getTopLeft(find.byKey(ValueKey('bar $id'))).dy;
+  Rect field(WidgetTester tester) => tester.getRect(find.byType(AppComposer));
+
+  testWidgets('one bar is shown, and the others open above it', (tester) async {
+    final semantics = tester.ensureSemantics();
+    bars = [bar('a'), bar('b'), bar('c')];
+    await pump(tester);
+    expect(find.text('a full'), findsOneWidget);
+    expect(find.text('b full'), findsNothing);
+    expect(find.text('c full'), findsNothing);
+    final more = find.bySemanticsLabel('2 more: about b; about c');
+    expect(
+      tester.getSemantics(more),
+      isSemantics(
+        isButton: true,
+        hasExpandedState: true,
+        isExpanded: false,
+        hasTapAction: true,
+      ),
+    );
+    final place = topOf(tester, 'a');
+    final button = tester.getRect(more);
+    final composer = field(tester);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(toggles, [true]);
+    // What was there has not moved, also not the button.
+    expect(topOf(tester, 'a'), place);
+    expect(field(tester), composer);
+    final less = find.bySemanticsLabel('Less');
+    expect(tester.getRect(less), button);
+    expect(
+      tester.getSemantics(less),
+      isSemantics(isButton: true, isExpanded: true, hasExpandedState: true),
+    );
+    expect(topOf(tester, 'b'), lessThan(place));
+    expect(topOf(tester, 'c'), lessThan(topOf(tester, 'b')));
+    await tester.tap(less);
+    await tester.pumpAndSettle();
+    expect(find.text('b full'), findsNothing);
+    expect(topOf(tester, 'a'), place);
+    semantics.dispose();
+  });
+
+  testWidgets('the keyboard opens and closes them', (tester) async {
+    bars = [bar('a'), bar('b')];
+    await pump(tester);
+    focus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('b full'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(find.text('b full'), findsNothing);
+  });
+
+  testWidgets('a bar comes up softly, and the field never moves', (
+    tester,
+  ) async {
+    await pump(tester);
+    focus.requestFocus();
+    text.text = 'half a sen';
+    await tester.pump();
+    final composer = field(tester);
+    void still() {
+      final now = field(tester);
+      expect(now.bottom, closeTo(composer.bottom, 0.001));
+      expect(now.top, closeTo(composer.top, 0.001));
+    }
+
+    double height() => tester.getSize(find.byType(AppComposerArea)).height;
+    final before = height();
+    update(() => bars = [bar('a')]);
+    await tester.pump();
+    final heights = <double>[];
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      heights.add(height());
+      still();
+      expect(focus.hasFocus, isTrue);
+      expect(text.text, 'half a sen');
+    }
+    expect(heights.first, lessThan(before + 30));
+    for (var i = 1; i < heights.length; i++) {
+      expect(heights[i], greaterThanOrEqualTo(heights[i - 1]));
+      expect(heights[i] - heights[i - 1], lessThan(20), reason: 'no jump');
+    }
+    expect(heights.last, before + 60 + AppComposerArea.gap);
+    // Another one, then none. There is never more than one.
+    update(() => bars = [bar('b', height: 100)]);
+    await tester.pump();
+    expect(find.text('a full'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(height(), before + 100 + AppComposerArea.gap);
+    update(() => bars = const []);
+    await tester.pump();
+    expect(find.text('b full'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(height(), greaterThan(before));
+    await tester.pumpAndSettle();
+    expect(height(), before);
+    still();
+  });
+
+  testWidgets('with reduced motion everything is there at once', (
+    tester,
+  ) async {
+    settings = const AppearanceSettings(reduceMotion: true);
+    await pump(tester);
+    final before = tester.getSize(find.byType(AppComposerArea)).height;
+    update(() => bars = [bar('a'), bar('b')]);
+    await tester.pump();
+    expect(
+      tester.getSize(find.byType(AppComposerArea)).height,
+      before + 60 + AppComposerArea.gap,
+    );
+    final opacity = tester.widget<Opacity>(
+      find.ancestor(of: find.text('a full'), matching: find.byType(Opacity)),
+    );
+    expect(opacity.opacity, 1);
+    await tester.tapAt(tester.getCenter(find.text('1 more')));
+    await tester.pump();
+    expect(find.text('b full'), findsOneWidget);
+    expect(tester.binding.transientCallbackCount, 0);
+    // Only the press itself still answers.
+    await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  testWidgets('what is there from the beginning does not move in', (
+    tester,
+  ) async {
+    bars = [bar('a')];
+    await pump(tester);
+    expect(
+      tester
+          .widget<Opacity>(
+            find.ancestor(
+              of: find.text('a full'),
+              matching: find.byType(Opacity),
+            ),
+          )
+          .opacity,
+      1,
+    );
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
+  testWidgets('with little room a bar is one line, and the rest scrolls', (
+    tester,
+  ) async {
+    bars = [bar('a', height: 160), bar('b', height: 100), bar('c')];
+    maxHeight = 290;
+    await pump(tester);
+    expect(find.text('a full'), findsOneWidget);
+    // Opening leaves it as it is, and the others take what is left.
+    update(() => isOpen = true);
+    await tester.pumpAndSettle();
+    expect(find.text('a full'), findsOneWidget);
+    expect(find.text('b tight'), findsOneWidget);
+    expect(find.text('c tight'), findsOneWidget);
+    double height() => tester.getSize(find.byType(AppComposerArea)).height;
+    expect(height(), lessThanOrEqualTo(290));
+    await tester.drag(find.text('b tight'), const Offset(0, 80));
+    await tester.pumpAndSettle();
+    expect(find.text('c tight').hitTestable(), findsOneWidget);
+    update(() => maxHeight = 180);
+    await tester.pumpAndSettle();
+    expect(find.text('a tight'), findsOneWidget);
+    expect(height(), lessThanOrEqualTo(180));
+    update(() => isOpen = false);
+    // A long text leaves one line for the bar, and scrolls itself.
+    text.text = 'line\n' * 9;
+    await tester.pumpAndSettle();
+    expect(find.text('a tight'), findsOneWidget);
+    expect(height(), lessThanOrEqualTo(180));
+    // Nothing is less than a line of each.
+    update(() => maxHeight = 0);
+    await tester.pumpAndSettle();
+    expect(find.text('a tight').hitTestable(), findsOneWidget);
+    expect(field(tester).height, greaterThanOrEqualTo(54));
+  });
+
+  testWidgets('a bar that is higher than it said is measured', (tester) async {
+    bars = [
+      AppComposerBar(
+        id: 'a',
+        name: 'about a',
+        room: 50,
+        build: (_, {required isTight}) => SizedBox(
+          height: isTight ? 44 : 300,
+          child: Text(isTight ? 'a tight' : 'a full'),
+        ),
+      ),
+      bar('b'),
+    ];
+    maxHeight = 250;
+    await pump(tester);
+    await tester.pump();
+    expect(find.text('a tight'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('a tight'), findsOneWidget);
+    update(() => maxHeight = 500);
+    await tester.pumpAndSettle();
+    expect(find.text('a full'), findsOneWidget);
+    // With so little left, the others could not be seen beside it.
+    update(() => maxHeight = 380);
+    await tester.pumpAndSettle();
+    expect(find.text('a full'), findsOneWidget);
+    update(() => isOpen = true);
+    await tester.pumpAndSettle();
+    expect(find.text('a tight'), findsOneWidget);
+    expect(find.text('b tight').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('from right to left the button is on the left', (tester) async {
+    bars = [bar('a'), bar('b')];
+    await pump(tester, direction: TextDirection.rtl);
+    final button = tester.getRect(
+      find
+          .ancestor(of: find.text('1 more'), matching: find.byType(AppGlass))
+          .first,
+    );
+    expect(button.left, lessThan(60));
+    expect(
+      tester.getRect(find.byKey(const ValueKey('bar a'))).left,
+      button.right + AppComposerArea.gap,
+    );
+  });
+
+  testWidgets('a bar with the keyboard is not taken away', (tester) async {
+    bars = [bar('a', canFocus: true)];
+    await pump(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final button = Focus.of(tester.element(find.text('act a')));
+    expect(button.hasFocus, isTrue);
+    update(() => bars = [bar('b'), bar('a', canFocus: true)]);
+    await tester.pumpAndSettle();
+    expect(toggles, [true]);
+    expect(find.text('b full'), findsOneWidget);
+    expect(button.hasFocus, isTrue);
+    expect(Focus.of(tester.element(find.text('act a'))), button);
+  });
+
+  testWidgets(
+    'tabs lie at the field, and a panel where the keyboard is',
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.linux,
+    }),
+    (tester) async {
+      bars = [bar('a')];
+      tabs = const SizedBox(key: ValueKey('tabs'), height: 40);
+      panel = const SizedBox(key: ValueKey('panel'), height: 90);
+      await pump(tester);
+      final row = tester.getRect(find.byKey(const ValueKey('tabs')));
+      final sheet = tester.getRect(find.byKey(const ValueKey('panel')));
+      expect(row.bottom, field(tester).top);
+      expect(topOf(tester, 'a'), lessThan(row.top));
+      isTouchPlatform
+          ? expect(sheet.top, field(tester).bottom)
+          : expect(sheet.bottom, lessThanOrEqualTo(topOf(tester, 'a')));
+    },
+  );
+}

@@ -213,59 +213,75 @@ class AppNotice extends StatelessWidget {
   }
 }
 
-/// A notice that was read before: one line that opens the rest.
+/// A notice on one line that opens the rest, because it was read before or
+/// there is no room for more.
 class AppNoticeLine extends StatelessWidget {
   const AppNoticeLine({
     super.key,
     required this.icon,
     required this.text,
     required this.onPressed,
+    this.tone = AppNoticeTone.info,
+    this.isTight = false,
   });
 
   final Widget icon;
   final String text;
-  final VoidCallback onPressed;
+
+  /// Null if the line says everything.
+  final VoidCallback? onPressed;
+  final AppNoticeTone tone;
+
+  /// Never more than one line, however long the text is.
+  final bool isTight;
 
   @override
   Widget build(BuildContext context) {
     final theme = AppTheme.of(context);
     final colors = theme.colors;
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: AppPressable(
-        onPressed: onPressed,
-        minSize: isTouchPlatform ? AppControlSizes.touch : 0,
-        builder: (context, state) => Container(
-          padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 14, 6),
-          decoration: BoxDecoration(
-            color: state.hovered
-                ? Color.alphaBlend(colors.hover, colors.card)
-                : colors.card,
-            borderRadius: theme.radius(AppRadii.full),
+    final warns = tone == AppNoticeTone.warning;
+    Widget line({required bool isHovered}) => Container(
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 14, 6),
+      decoration: BoxDecoration(
+        color: isHovered
+            ? Color.alphaBlend(colors.hover, colors.card)
+            : colors.card,
+        borderRadius: theme.radius(AppRadii.full),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconTheme(
+            data: IconThemeData(
+              size: AppTextSizes.title,
+              color: warns ? colors.warning : colors.textMuted,
+            ),
+            child: icon,
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconTheme(
-                data: IconThemeData(
-                  size: AppTextSizes.title,
-                  color: colors.textMuted,
-                ),
-                child: icon,
-              ),
-              const SizedBox(width: 7),
-              Flexible(
-                child: Text(
-                  text,
-                  style: theme.text(
-                    AppTextSizes.small,
-                    color: colors.textMuted,
-                  ),
-                ),
-              ),
-            ],
+          const SizedBox(width: 7),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: isTight ? 1 : null,
+              overflow: isTight ? TextOverflow.ellipsis : null,
+              style: theme.text(AppTextSizes.small, color: colors.textMuted),
+            ),
           ),
-        ),
+        ],
+      ),
+    );
+    return Semantics(
+      liveRegion: warns,
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        heightFactor: 1,
+        child: onPressed == null
+            ? line(isHovered: false)
+            : AppPressable(
+                onPressed: onPressed,
+                minSize: isTouchPlatform ? AppControlSizes.touch : 0,
+                builder: (context, state) => line(isHovered: state.hovered),
+              ),
       ),
     );
   }

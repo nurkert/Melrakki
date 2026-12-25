@@ -376,6 +376,7 @@ class AppVoiceRecorder extends StatefulWidget {
     this.isBusy = false,
     this.focusNode,
     this.onDiscard,
+    this.onEscape,
     this.onPause,
     this.onGoOn,
     this.onPlay,
@@ -401,6 +402,9 @@ class AppVoiceRecorder extends StatefulWidget {
   final bool isBusy;
   final FocusNode? focusNode;
   final VoidCallback? onDiscard;
+
+  /// What Esc does while something else has to go first. Null discards.
+  final VoidCallback? onEscape;
   final VoidCallback? onPause;
 
   /// Records on. Null if that is over.
@@ -422,7 +426,7 @@ class _AppVoiceRecorderState extends State<AppVoiceRecorder> {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final AppVoiceRecorder(:state, :onStep) = widget;
     final action = switch (event.logicalKey) {
-      LogicalKeyboardKey.escape => widget.onDiscard,
+      LogicalKeyboardKey.escape => widget.onEscape ?? widget.onDiscard,
       // A button takes these for itself.
       LogicalKeyboardKey.enter ||
       LogicalKeyboardKey.numpadEnter when node.hasPrimaryFocus => widget.onSend,
@@ -509,6 +513,7 @@ class _AppVoiceRecorderState extends State<AppVoiceRecorder> {
               color: colors.text,
               isLive: state != AppRecorderState.resting,
             );
+      final buttons = isRecording || widget.onGoOn != null ? 4 : 3;
       content = LayoutBuilder(
         builder: (context, room) => Row(
           children: [
@@ -531,7 +536,7 @@ class _AppVoiceRecorderState extends State<AppVoiceRecorder> {
               constraints: BoxConstraints(
                 maxWidth: math.max(
                   0,
-                  (room.maxWidth - 4 * AppControlSizes.touch - 20) * 0.65,
+                  (room.maxWidth - buttons * AppControlSizes.touch - 20) * 0.65,
                 ),
               ),
               child: FittedBox(fit: BoxFit.scaleDown, child: time),
@@ -603,21 +608,27 @@ class _AppVoiceRecorderState extends State<AppVoiceRecorder> {
 /// A recording that is not sent yet. It stands above the field, which stays
 /// free: somebody may have to write something else first.
 class AppUnsentVoice extends StatelessWidget {
-  const AppUnsentVoice({super.key, required this.recorder});
+  const AppUnsentVoice({
+    super.key,
+    required this.recorder,
+    this.isTight = false,
+  });
 
   final AppVoiceRecorder recorder;
 
+  /// Only the controls, which say to a screen reader what they are for.
+  final bool isTight;
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: AppGlass(
-      radius: AppRadii.xl,
-      isSolid: true,
-      padding: const EdgeInsets.fromLTRB(5, 8, 5, 5),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
+  Widget build(BuildContext context) => AppGlass(
+    radius: AppRadii.xl,
+    isSolid: true,
+    padding: isTight ? EdgeInsets.zero : const EdgeInsets.fromLTRB(5, 8, 5, 5),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!isTight)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             // Its recorder says it to a screen reader.
@@ -629,9 +640,9 @@ class AppUnsentVoice extends StatelessWidget {
               ),
             ),
           ),
-          recorder,
-        ],
-      ),
+        // The same one when the line above goes.
+        KeyedSubtree(key: const ValueKey('recorder'), child: recorder),
+      ],
     ),
   );
 }
