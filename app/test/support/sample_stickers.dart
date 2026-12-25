@@ -224,6 +224,7 @@ MediaMessage stickered(
   int? width = 320,
   int? height = 320,
   bool hasSize = true,
+  bool isGone = false,
   AttachmentKind kind = AttachmentKind.picture,
   bool cameUnencrypted = false,
   Delivery? delivery,
@@ -253,6 +254,8 @@ MediaMessage stickered(
       ),
     ),
   ),
-  files: {AttachmentPart.full: FakeFile(bytes, kind: kind, type: type)},
+  files: {
+    if (!isGone) AttachmentPart.full: FakeFile(bytes, kind: kind, type: type),
+  },
   states: states,
 );

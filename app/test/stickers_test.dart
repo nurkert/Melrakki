@@ -97,7 +97,10 @@ void main() {
   }
 
   Future<void> openMenu(AppTester app) async {
-    await app.tester.tap(sticker.last, buttons: kSecondaryButton);
+    await app.tester.tap(
+      find.byType(StickerView).last,
+      buttons: kSecondaryButton,
+    );
     await app.settle();
   }
 
@@ -187,7 +190,13 @@ void main() {
         final app = await open(tester, one, prepare: prepare);
         expect(chat_.files.calls, isEmpty);
         expect(sticker, findsNothing);
-        expect(find.textContaining('A waving fox'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(AppStickerNote),
+            matching: find.textContaining('A waving fox'),
+          ),
+          findsOneWidget,
+        );
         final load = find.textContaining('Load · ');
         expect(
           tester.getSize(find.byType(AppStickerNote)).width,
@@ -572,6 +581,7 @@ void main() {
         ],
       );
       expect(dialog, findsOneWidget);
+      // Somebody in the two others is called so too.
       await tester.enterText(field, 'ben');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await app.settle();

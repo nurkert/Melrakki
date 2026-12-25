@@ -3,8 +3,8 @@
 // Stickers in every state and the way to send one on, in the looks of
 // screens_test.dart, which also says how to see the pictures.
 import 'package:app/l10n/generated/app_localizations.dart';
-import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/messages/pass_on_dialog.dart';
+import 'package:app/src/start/app_controller.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:flutter/gestures.dart';
@@ -40,17 +40,19 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     (tester) async {
       final app = await AppTester.create(tester);
-      await app.start(size: const Size(360, 720), textScale: 1.3);
+      await app.createVault();
       final fox = (await tester.runAsync(() => paintedSticker(Figure.fox)))!;
       final talk = MediaChat.of([stickered(fox, time: DateTime(2026, 5, 1))]);
-      talk.account.chats = [
-        ...talk.account.chats,
-        chat('p', name: 'ساحة المدينة', isDirect: false, isEncrypted: false),
-      ];
-      final opened = ProviderContainer(
-        overrides: [accountProvider.overrideWithValue(talk.account)],
-      );
-      addTearDown(opened.dispose);
+      talk.account
+        ..chats = [
+          ...talk.account.chats,
+          chat('p', name: 'ساحة المدينة', isDirect: false, isEncrypted: false),
+        ]
+        ..timelines['p'] = FakeTimeline([]);
+      app.account = talk.account;
+      await app.start(size: const Size(360, 720), textScale: 1.3);
+      await app.unlock();
+      final opened = (app.phase as Unlocked).content;
       await app.showMirrored(
         UncontrolledProviderScope(
           container: opened,
@@ -122,6 +124,15 @@ void _stickers(Look look) {
     states: const {},
   );
 
+  /// Of the newest one.
+  Future<void> openMenu(WidgetTester tester) {
+    final sticker = find.byType(AppSticker).hitTestable();
+    final newest = sticker.at(sticker.evaluate().length == 1 ? 0 : 1);
+    return look.size == desktop
+        ? tester.tap(newest, buttons: kSecondaryButton)
+        : tester.longPress(newest);
+  }
+
   group(look.name, () {
     testWidgets('in a chat', variant: platform, (tester) async {
       final app = await open(tester, () async {
@@ -170,13 +181,7 @@ void _stickers(Look look) {
       });
       await app.until(() => find.byType(AppPictureTag).evaluate().isNotEmpty);
       await app.picture('stickers-1-chat-${look.name}');
-      await tester.tap(
-        find.byType(AppBubble).hitTestable().last,
-        buttons: look.size == desktop ? kSecondaryButton : kPrimaryButton,
-      );
-      if (look.size != desktop) {
-        await tester.longPress(find.byType(AppBubble).hitTestable().last);
-      }
+      await openMenu(tester);
       await app.settle();
       await app.picture('stickers-2-menu-${look.name}');
       expect(tester.takeException(), isNull);
@@ -185,11 +190,6 @@ void _stickers(Look look) {
     testWidgets('that are not shown', variant: platform, (tester) async {
       final app = await open(tester, () async {
         final fox = await paintedSticker(Figure.fox);
-        const missing = {
-          AttachmentPart.full: AttachmentStatus(
-            problem: AttachmentProblem.missing,
-          ),
-        };
         const damaged = {
           AttachmentPart.full: AttachmentStatus(
             problem: AttachmentProblem.damaged,
@@ -209,8 +209,10 @@ void _stickers(Look look) {
             },
           ),
           stickered(fox, time: at(4), cameUnencrypted: true),
-          stickered(fox, time: at(3), states: damaged),
-          stickered(fox, time: at(2), states: missing),
+          // Looked at without a press only if its size is known.
+          stickered(fox, time: at(4), hasSize: false, states: damaged),
+          stickered(fox, time: at(3), kind: AttachmentKind.file),
+          stickered(fox, time: at(2), isGone: true),
           stickered(
             fox,
             name: t('A fox that sleeps', 'Ein Fuchs, der schläft'),
@@ -238,10 +240,7 @@ void _stickers(Look look) {
           ),
         ],
       );
-      final bubble = find.byType(AppBubble).hitTestable();
-      look.size == desktop
-          ? await tester.tap(bubble, buttons: kSecondaryButton)
-          : await tester.longPress(bubble);
+      await openMenu(tester);
       await app.settle();
       await tester.ensureVisible(find.text(texts.passOn));
       await app.settle();

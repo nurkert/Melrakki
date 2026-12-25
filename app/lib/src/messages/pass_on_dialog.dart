@@ -140,25 +140,32 @@ class _PassOnDialogState extends ConsumerState<PassOnDialog> {
     );
   }
 
-  /// The chats that match what is typed, the newest activity first.
-  List<Chat> get _found {
+  bool get _isTyped => _search.text.trim().isNotEmpty;
+
+  /// The chats that match what is typed, those that are called so before those
+  /// with somebody in them who is. Otherwise the newest activity first.
+  List<Chat> _found(List<Chat> chats) {
     final words = SearchText.fold(_search.text)
         .split(RegExp(r'\s+'))
         .where((word) => word.isNotEmpty);
-    return [
-      for (final chat in ref.watch(chatsProvider))
-        if (SearchText.fold([?chat.name, ...chat.people].join(' '))
-            case final names when words.every(names.contains))
-          chat,
-    ];
+    bool fits(List<String?> names) =>
+        words.every(SearchText.fold(names.nonNulls.join(' ')).contains);
+    final called = <Chat>[];
+    final others = <Chat>[];
+    for (final chat in chats) {
+      if (fits([chat.name])) {
+        called.add(chat);
+      } else if (fits([chat.name, ...chat.people])) {
+        others.add(chat);
+      }
+    }
+    return [...called, ...others];
   }
 
   AppDialogPage _chatsPage(AppLocalizations texts) {
     final theme = AppTheme.of(context);
-    final found = _found;
+    final found = _found(ref.watch(chatsProvider));
     final namesakes = ref.watch(namesakesProvider);
-    // Enter leads on to the question, it never sends.
-    final isTyped = _search.text.trim().isNotEmpty;
     return AppDialogPage(
       key: const ValueKey('chats'),
       title: texts.passOnTitle,
@@ -172,8 +179,11 @@ class _PassOnDialogState extends ConsumerState<PassOnDialog> {
           touch: isTouchPlatform,
           autofocus: !isTouchPlatform,
           onChanged: (_) => setState(() {}),
+          // It leads on to the question and never sends.
           onSubmitted: (_) {
-            if (isTyped && found.isNotEmpty) _choose(found.first);
+            // As typed now, which may not be drawn yet.
+            final found = _found(ref.read(chatsProvider));
+            if (_isTyped && found.isNotEmpty) _choose(found.first);
           },
         ),
       ),
@@ -207,7 +217,7 @@ class _PassOnDialogState extends ConsumerState<PassOnDialog> {
                   title: texts.chatName(chat),
                   text: about.isEmpty ? null : about.join(' · '),
                   isWhole: true,
-                  isNext: isTyped && i == 0,
+                  isNext: _isTyped && i == 0,
                   onPressed: () => _choose(chat),
                 );
               },

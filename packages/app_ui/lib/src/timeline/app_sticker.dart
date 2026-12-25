@@ -67,9 +67,10 @@ class AppSticker extends StatelessWidget {
           AppPicture(image: image, isCut: false, hasGround: false),
           if (middle != null) Center(child: middle),
           if (isResting)
+            // Reactions reach up from below.
             PositionedDirectional(
-              bottom: 4,
-              start: 4,
+              top: 4,
+              end: 4,
               child: AppPictureTag(icon: AppIcons.play),
             ),
         ],
@@ -169,11 +170,17 @@ class AppStickerNote extends StatelessWidget {
               onPressed: onPressed,
               label: action,
               minSize: AppControlSizes.touch,
-              builder: (context, state) => Text(
-                action!,
-                style: theme
-                    .text(AppTextSizes.small, weight: FontWeight.w600)
-                    .copyWith(decoration: TextDecoration.underline),
+              // A short word begins where the others do.
+              builder: (context, state) => ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: AppControlSizes.touch,
+                ),
+                child: Text(
+                  action!,
+                  style: theme
+                      .text(AppTextSizes.small, weight: FontWeight.w600)
+                      .copyWith(decoration: TextDecoration.underline),
+                ),
               ),
             ),
         ],

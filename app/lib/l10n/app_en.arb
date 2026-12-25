@@ -1805,7 +1805,6 @@
   "actionPassOn": "Send sticker on",
   "passOn": "Send on",
   "passOnTitle": "Send sticker on",
-  "passOnTo": "Send to",
   "passOnSearch": "Search chats",
   "passOnNothing": "No chat matches.",
   "passOnNote": "It goes out as a new sticker from you. Nobody sees where you have it from.",
