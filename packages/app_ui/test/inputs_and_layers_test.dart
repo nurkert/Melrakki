@@ -26,6 +26,44 @@ Widget app(
 );
 
 void main() {
+  testWidgets('a text that fits again is seen from its beginning', (
+    tester,
+  ) async {
+    final text = TextEditingController(text: '');
+    final focus = FocusNode();
+    addTearDown(text.dispose);
+    addTearDown(focus.dispose);
+    Future<void> show(double width) => tester.pumpWidget(
+      app(
+        SizedBox(
+          width: width,
+          child: AppTextField(
+            label: 'Coordinates',
+            controller: text,
+            focusNode: focus,
+            autofocus: true,
+          ),
+        ),
+      ),
+    );
+    await show(200);
+    double moved() => tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byType(EditableText),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position
+        .pixels;
+    await tester.enterText(find.byType(EditableText), '52.51628, 13.37770');
+    await tester.pumpAndSettle();
+    expect(moved(), greaterThan(0));
+    await show(500);
+    await tester.pumpAndSettle();
+    expect(moved(), 0);
+  });
+
   testWidgets('a dialog that is held stays, and its foot does not scroll', (
     tester,
   ) async {

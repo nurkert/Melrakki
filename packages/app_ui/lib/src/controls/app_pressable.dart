@@ -60,6 +60,21 @@ class AppPressable extends StatefulWidget {
 }
 
 class _AppPressableState extends State<AppPressable> {
+  /// A key that is held is one press. Otherwise it would go on in what the press
+  /// has opened, and answer a question there that nobody has read.
+  static const _keys = <ShortcutActivator, Intent>{
+    SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
+        ActivateIntent(),
+    SingleActivator(LogicalKeyboardKey.numpadEnter, includeRepeats: false):
+        ActivateIntent(),
+    SingleActivator(LogicalKeyboardKey.space, includeRepeats: false):
+        ActivateIntent(),
+    // The repeats, which the app would take for a press as well.
+    SingleActivator(LogicalKeyboardKey.enter): DoNothingIntent(),
+    SingleActivator(LogicalKeyboardKey.numpadEnter): DoNothingIntent(),
+    SingleActivator(LogicalKeyboardKey.space): DoNothingIntent(),
+  };
+
   bool _hovered = false;
   bool _pressed = false;
   bool _focused = false;
@@ -114,11 +129,7 @@ class _AppPressableState extends State<AppPressable> {
         mouseCursor: _enabled ? SystemMouseCursors.click : MouseCursor.defer,
         onShowHoverHighlight: (v) => setState(() => _hovered = v),
         onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
+        shortcuts: _keys,
         actions: {
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) => widget.onPressed?.call(),

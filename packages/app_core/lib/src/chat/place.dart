@@ -20,7 +20,7 @@ final class PlaceContent extends MessageContent {
   /// When somebody was there, as they say.
   final DateTime? time;
 
-  /// Whether it is where the sender was. Otherwise any place.
+  /// Whether the sender says that they were there. Otherwise any place.
   final bool isOwnPlace;
 
   @override
@@ -33,6 +33,16 @@ final class PlaceContent extends MessageContent {
 
   @override
   int get hashCode => Object.hash(point, description, time, isOwnPlace);
+}
+
+/// A place that somebody chose to send. It is any place, and does not claim that
+/// somebody is there.
+///
+/// Whoever wants to send only about where it is gives [GeoPoint.area].
+final class NewPlace extends NewContent {
+  const NewPlace(this.point);
+
+  final GeoPoint point;
 }
 
 /// Somebody began to share where they are for a while. Nothing of it is read or

@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../brand.g.dart';
 import '../chats/chat_actions.dart';
 import '../chats/drafts.dart';
 import '../chats/emoji.dart';
@@ -27,6 +28,8 @@ import '../media/sound_views.dart';
 import '../media/voice_field.dart';
 import '../people/chat_dialog.dart';
 import '../people/matrix_link_dialog.dart';
+import '../place/map_address.dart';
+import '../place/place_dialog.dart';
 import '../search/chat_finder.dart';
 import '../search/find_bar.dart';
 import '../shared/action_button.dart';
@@ -424,7 +427,11 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       AppAction.toNewest: view.isOpen ? _scroll.toNewest : null,
       AppAction.previousMessage: view.isOpen ? _scroll.focusOlder : null,
       AppAction.nextMessage: view.isOpen ? _scroll.focusNewer : null,
-      AppAction.copyMessage: on(focused, _hasText, _copyText),
+      AppAction.copyMessage: on(
+        focused,
+        (m) => _hasText(m) || m.content is PlaceContent,
+        _copyText,
+      ),
       // Never without a chosen message: nothing brings its text back.
       AppAction.takeBackFailed: on(
         focused,
@@ -460,6 +467,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           ? () => attach(fieldPlace())
           : null,
       AppAction.recordVoiceMessage: canAttach(view) ? _voice.start : null,
+      AppAction.shareLocation: canAttach(view) ? _sharePlace : null,
       AppAction.playVoiceMessage: _playByKey(view, focused),
       AppAction.openAttachment: on(focused, _hasFile, openAttachment),
       AppAction.saveAttachment: system.canSave
@@ -887,8 +895,13 @@ class _ConversationViewState extends ConsumerState<ConversationView>
 
   static bool _hasFile(Message message) => message.content is AttachmentContent;
 
+  /// Of a place these are its numbers, without the words of the sender.
   void _copyText(Message message) {
-    if (_words(message.content) case final text?) _copy(text);
+    final text = switch (message.content) {
+      PlaceContent(:final point) => point.coordinates,
+      final content => _words(content),
+    };
+    if (text != null) _copy(text);
   }
 
   void _copy(String text) =>
@@ -904,6 +917,19 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       return say(AppLocalizations.of(context).linkBroken);
     }
     _open(LinkDialog(address: address));
+  }
+
+  @override
+  void openPlace(PlaceContent place) {
+    final texts = AppLocalizations.of(context);
+    final (:address, :map) = mapOf(place.point);
+    _open(
+      LinkDialog(
+        address: address,
+        title: texts.placeOpen,
+        text: texts.placeOpenText(Brand.shortName, map ?? texts.placeMapApp),
+      ),
+    );
   }
 
   String _linkLabel(AppLocalizations texts, Uri address) {
@@ -927,7 +953,29 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         : () => unawaited(playing.toggle(widget.chatId, message));
   }
 
-  // Files.
+  // Files and places.
+
+  @override
+  void openAttachMenu(Rect place) => openSources(
+    place,
+    others: [
+      AppContextMenuEntry(
+        AppLocalizations.of(context).placeOther,
+        AppIcons.place,
+        _sharePlace,
+      ),
+    ],
+  );
+
+  void _sharePlace() => _open(
+    PlaceDialog(
+      chatId: widget.chatId,
+      to: chatName,
+      onStored: () {
+        if (mounted) onStored();
+      },
+    ),
+  );
 
   @override
   void openAttachment(Message message) {
@@ -1427,6 +1475,14 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             entry(texts.actionReply, AppIcons.reply, reply),
           if (_hasText(message))
             entry(texts.copyText, AppIcons.copy, _copyText),
+          if (message.content case final PlaceContent place) ...[
+            AppContextMenuEntry(
+              texts.placeOpen,
+              AppIcons.open,
+              () => openPlace(place),
+            ),
+            entry(texts.placeCopy, AppIcons.copy, _copyText),
+          ],
           if (_hasFile(message)) ...[
             entry(texts.attachmentOpen, AppIcons.enlarge, openAttachment),
             if (system.canSave && here.length < 2)

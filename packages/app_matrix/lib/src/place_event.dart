@@ -45,8 +45,25 @@ PlaceContent? placeIn(Map<String, Object?> content) {
     time: time is int && time > 0 && time < _latest
         ? DateTime.fromMillisecondsSinceEpoch(time, isUtc: true)
         : null,
-    isOwnPlace: const {null, 'm.self'}.contains(asset['type']),
+    // MSC3488 takes a missing one for the sender's own place. Bridges leave it
+    // out for both, and that somebody is there must not be claimed for them.
+    isOwnPlace: asset['type'] == 'm.self',
   );
+}
+
+/// What Element sends for a place that somebody chose, not for where they are.
+/// It has nothing but the numbers: no name, no time and no picture.
+Map<String, Object?> placeContentFor(GeoPoint point) {
+  final words = 'Location ${point.uri}';
+  return {
+    'msgtype': MessageTypes.Location,
+    // For apps and bridges that know no places.
+    'body': words,
+    'geo_uri': point.uri,
+    'org.matrix.msc1767.text': words,
+    'org.matrix.msc3488.location': {'uri': point.uri},
+    'org.matrix.msc3488.asset': {'type': 'm.pin'},
+  };
 }
 
 /// The year 9999.
