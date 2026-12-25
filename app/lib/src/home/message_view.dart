@@ -132,6 +132,7 @@ class MessageView extends ConsumerWidget {
       _ => null,
     };
     final isText = file != null || message.content is TextContent && !isGone;
+    final isSaid = !isGone && saysSomething(message.content);
     final isDeleted = isGone || message.content is RedactedContent;
     final refused = [
       for (final m in messages)
@@ -151,7 +152,7 @@ class MessageView extends ConsumerWidget {
     final time = texts.clock(context, message.time);
     // In a chat without encryption the header says it once for all, and a text
     // that is deleted or locked already says what is wrong with it.
-    final doubt = !isText
+    final doubt = !isSaid
         ? null
         : switch (message.protection) {
             Protection.none when chat?.isEncrypted ?? true =>
@@ -159,11 +160,11 @@ class MessageView extends ConsumerWidget {
             Protection.unconfirmed when !isMine => texts.messageUnconfirmed,
             _ => null,
           };
-    final hidden = isText && (message.edit?.hidesNewer ?? false)
+    final hidden = isSaid && (message.edit?.hidesNewer ?? false)
         ? texts.editHidden
         : null;
     // The server could have put it there, so nobody vouches for the sender.
-    final origin = isText && message.protection == Protection.restored
+    final origin = isSaid && message.protection == Protection.restored
         ? texts.messageRestored
         : null;
     final problems = {
@@ -223,7 +224,7 @@ class MessageView extends ConsumerWidget {
         ? null
         : texts.quoted(answered, ownId: ownId);
     final quotedMessage = answered?.message;
-    final edit = isText ? message.edit : null;
+    final edit = isSaid ? message.edit : null;
     final mark = edit == null
         ? null
         : changes.contains(ChangeKind.edit)
@@ -321,9 +322,15 @@ class MessageView extends ConsumerWidget {
             mark: mark,
             onMark: edit == null ? null : () => actions.openDetails(message),
             found: [
-              if (!isGone && searchTextOf(message.content) != null)
-                for (final mark in found?.marksIn(text) ?? const <TextMark>[])
-                  TextRange(start: mark.start, end: mark.end),
+              if (isSaid)
+                if (ChatTexts.wordsIn(message.content) case final words?
+                    when text.contains(words))
+                  for (final mark
+                      in found?.marksIn(words) ?? const <TextMark>[])
+                    TextRange(
+                      start: mark.start + text.lastIndexOf(words),
+                      end: mark.end + text.lastIndexOf(words),
+                    ),
             ],
             links: [
               if (isText)

@@ -1566,5 +1566,49 @@
   "deviceNotCompared": "not compared here",
   "ownerTakeBack": "Not mine any more",
   "ownerTakeBackTitle": "Not yours any more?",
-  "ownerTakeBackText": "From now on it gets no older messages and no keys from here. What it already has cannot be taken back: with that it can go on reading older messages and confirm devices in your name. Your other devices may still count it as yours. If you no longer trust it, sign it out."
+  "ownerTakeBackText": "From now on it gets no older messages and no keys from here. What it already has cannot be taken back: with that it can go on reading older messages and confirm devices in your name. Your other devices may still count it as yours. If you no longer trust it, sign it out.",
+  "contentPoll": "Poll: {question}",
+  "@contentPoll": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPollEnded": "Poll ended",
+  "contentPollEndedOf": "Poll ended: {question}",
+  "@contentPollEndedOf": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPollEndClaimed": "This message says that a poll has ended. That is not confirmed.",
+  "contentSticker": "Sticker",
+  "contentStickerNamed": "Sticker: {name}",
+  "@contentStickerNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPlace": "Location",
+  "contentPlaceAt": "Location: {place}",
+  "@contentPlaceAt": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPlaceLive": "Live location. {appName} cannot show this.",
+  "@contentPlaceLive": {
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  }
 }

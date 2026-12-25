@@ -8,7 +8,18 @@ String? searchTextOf(MessageContent content) => switch (content) {
   TextContent(:final text) => text,
   AttachmentContent(:final name, :final caption) =>
     caption.isEmpty ? name : '$name\n$caption',
-  RedactedContent() || UndecryptableContent() || UnsupportedContent() => null,
+  PollContent(:final question, :final options) => [
+    question,
+    for (final option in options) option.text,
+  ].join('\n'),
+  StickerContent(:final name) => name.isEmpty ? null : name,
+  // Never the coordinates.
+  PlaceContent(:final description) => description,
+  PollEndedContent() ||
+  LivePlaceContent() ||
+  RedactedContent() ||
+  UndecryptableContent() ||
+  UnsupportedContent() => null,
 };
 
 /// A message that was found. Two are equal if they look the same.
@@ -25,6 +36,7 @@ final class SearchHit {
     this.isNameShared = false,
     required this.time,
     required this.text,
+    this.content,
   });
 
   final String chatId;
@@ -40,6 +52,9 @@ final class SearchHit {
   /// All of it. See [SearchQuery.marksIn] for what to mark.
   final String text;
 
+  /// What the text is from, so that a poll can be told from a sentence.
+  final MessageContent? content;
+
   @override
   bool operator ==(Object other) =>
       other is SearchHit &&
@@ -50,7 +65,8 @@ final class SearchHit {
       other.isMine == isMine &&
       other.isNameShared == isNameShared &&
       other.time == time &&
-      other.text == text;
+      other.text == text &&
+      other.content == content;
 
   @override
   int get hashCode => Object.hash(chatId, messageId, text);

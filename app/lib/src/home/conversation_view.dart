@@ -321,7 +321,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   String? _firstUnread(TimelineView view) {
     final unread = _chatIn(ref.read(chatsProvider))?.unread ?? 0;
     if (unread == 0) return null;
-    final messages = view.messages;
+    final messages = [...view.messages.where((m) => m.content.isNews)];
     final read = messages.indexWhere((m) => m.id == view.state.readUpTo);
     if (read >= 0) {
       return messages.take(read).where((m) => !m.isMine).lastOrNull?.key;

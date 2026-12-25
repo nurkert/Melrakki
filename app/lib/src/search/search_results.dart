@@ -245,7 +245,12 @@ class _SearchResultsViewState extends ConsumerState<SearchResultsView> {
         : foreignName(who);
     // In a chat with one person only the own ones need a word about it.
     final names = hit.isMine || !(chat?.isDirect ?? false);
-    final (:text, :found) = hitText(hit.text, view.query!);
+    final (text: words, found: marks) = hitText(hit.text, view.query!);
+    final (text, start) = texts.hit(hit.content, words);
+    final found = [
+      for (final mark in marks)
+        TextRange(start: mark.start + start, end: mark.end + start),
+    ];
     return AppSearchHit(
       avatar: ChatAvatar(
         chat: chat,

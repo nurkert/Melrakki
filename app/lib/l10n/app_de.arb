@@ -913,5 +913,14 @@
   "deviceNotCompared": "hier nicht verglichen",
   "ownerTakeBack": "Gehört mir nicht mehr",
   "ownerTakeBackTitle": "Gehört es dir nicht mehr?",
-  "ownerTakeBackText": "Ab jetzt bekommt es von hier keine älteren Nachrichten und keine Schlüssel mehr. Was es schon hat, lässt sich nicht zurückholen: Damit kann es weiter ältere Nachrichten lesen und in deinem Namen Geräte bestätigen. Deine anderen Geräte zählen es vielleicht noch als deins. Wenn du ihm nicht mehr traust, melde es ab."
+  "ownerTakeBackText": "Ab jetzt bekommt es von hier keine älteren Nachrichten und keine Schlüssel mehr. Was es schon hat, lässt sich nicht zurückholen: Damit kann es weiter ältere Nachrichten lesen und in deinem Namen Geräte bestätigen. Deine anderen Geräte zählen es vielleicht noch als deins. Wenn du ihm nicht mehr traust, melde es ab.",
+  "contentPoll": "Umfrage: {question}",
+  "contentPollEnded": "Umfrage beendet",
+  "contentPollEndedOf": "Umfrage beendet: {question}",
+  "contentPollEndClaimed": "Laut dieser Nachricht ist eine Umfrage beendet. Das ist nicht bestätigt.",
+  "contentSticker": "Sticker",
+  "contentStickerNamed": "Sticker: {name}",
+  "contentPlace": "Standort",
+  "contentPlaceAt": "Standort: {place}",
+  "contentPlaceLive": "Live-Standort. Das kann {appName} nicht anzeigen."
 }

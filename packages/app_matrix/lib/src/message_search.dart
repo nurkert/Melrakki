@@ -267,6 +267,7 @@ final class MatrixSearch implements MessageSearch {
           isNameShared: message.isNameShared,
           time: message.time,
           text: text,
+          content: message.content,
         ),
       );
     }

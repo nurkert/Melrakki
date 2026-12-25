@@ -10,6 +10,19 @@ import '../media/attachment_texts.dart';
 import 'chat_names.dart';
 import 'failure_text.dart';
 
+/// Whether a message is something that its sender said. How sure that is, and
+/// whether there is a newer version, is told about those.
+bool saysSomething(MessageContent content) => switch (content) {
+  TextContent() ||
+  AttachmentContent() ||
+  PollContent() ||
+  PollEndedContent() ||
+  StickerContent() ||
+  PlaceContent() ||
+  LivePlaceContent() => true,
+  RedactedContent() || UndecryptableContent() || UnsupportedContent() => false,
+};
+
 /// Chats, messages and times in words.
 extension ChatTexts on AppLocalizations {
   /// The name alone on its line. Several are kept apart by marks, see
@@ -64,13 +77,61 @@ extension ChatTexts on AppLocalizations {
       !chat.isDirect ||
       chat.contactId != null && message.senderId != chat.contactId;
 
+  /// A message on a line anywhere: in the list, a quote, a notice. Where
+  /// somebody is belongs only into the conversation, see [contentInFull].
   String content(MessageContent content) => switch (content) {
     TextContent(:final text) => text,
     final AttachmentContent file => attachment(file),
+    PollContent(:final question) => contentPoll(_oneLine(question)),
+    PollEndedContent(isConfirmed: false) => contentPollEndClaimed,
+    PollEndedContent(:final question?) => contentPollEndedOf(
+      _oneLine(question),
+    ),
+    PollEndedContent() => contentPollEnded,
+    StickerContent(:final name) =>
+      name.isEmpty ? contentSticker : contentStickerNamed(_oneLine(name)),
+    PlaceContent() => contentPlace,
+    LivePlaceContent() => contentPlaceLive(Brand.shortName),
     RedactedContent() => contentDeleted,
     UndecryptableContent() => contentLocked,
     UnsupportedContent() => contentUnsupported(Brand.shortName),
   };
+
+  /// The same in the conversation, with the coordinates of a place. What its
+  /// sender calls it stands after them and can be false.
+  String contentInFull(MessageContent content) => switch (content) {
+    PlaceContent(:final point, :final description) => contentPlaceAt(
+      [
+        // Numbers with a sign would be turned in Arabic, for example.
+        '\u2066${point.coordinates}\u2069',
+        if (description != null) _oneLine(description),
+      ].join(' · '),
+    ),
+    _ => this.content(content),
+  };
+
+  /// The words of the sender that stand somewhere in [contentInFull]. Null if
+  /// all of it is from this app.
+  static String? wordsIn(MessageContent content) => switch (content) {
+    TextContent(:final text) => text,
+    AttachmentContent(:final caption) => caption,
+    PollContent(:final question) => question,
+    StickerContent(:final name) => name,
+    PlaceContent(:final description) => description,
+    _ => null,
+  };
+
+  /// What was found, with a word about what it is if that is no text. The
+  /// second value is where [text] begins.
+  (String, int) hit(MessageContent? content, String text) {
+    final line = switch (content) {
+      PollContent() => contentPoll(_oneLine(text)),
+      StickerContent() => contentStickerNamed(_oneLine(text)),
+      PlaceContent() => contentPlaceAt(_oneLine(text)),
+      _ => text,
+    };
+    return (line, line.lastIndexOf(text));
+  }
 
   /// Somebody by name alone, inside a sentence. With the ID if the name is one
   /// of the [shared] ones, which are given as [comparableName] returns them.
@@ -92,7 +153,10 @@ extension ChatTexts on AppLocalizations {
 
   /// The text in the conversation. A deleted message says who deleted it, if
   /// that was not its sender, and why.
-  String words(Message message, {required String? ownId}) {
+  String words(Message message, {required String? ownId}) =>
+      _deletion(message, ownId: ownId) ?? contentInFull(message.content);
+
+  String? _deletion(Message message, {required String? ownId}) {
     if (message.content case RedactedContent(
       :final byId,
       :final byName,
@@ -106,7 +170,7 @@ extension ChatTexts on AppLocalizations {
       final why = _oneLine(reason ?? '');
       return why.isEmpty ? deleted : deletedReason(deleted, why);
     }
-    return content(message.content);
+    return null;
   }
 
   /// What somebody else wrote, inside a sentence.
@@ -122,10 +186,10 @@ extension ChatTexts on AppLocalizations {
       switch (reference.state) {
         ReferenceState.notLoaded => quoteLoading,
         ReferenceState.missing => quoteMissing,
-        ReferenceState.found => words(
-          reference.message!,
-          ownId: ownId,
-        ).replaceAll(RegExp(r'\s+'), ' '),
+        ReferenceState.found =>
+          (_deletion(reference.message!, ownId: ownId) ??
+                  content(reference.message!.content))
+              .replaceAll(RegExp(r'\s+'), ' '),
       };
 
   /// A foreign symbol cannot turn the words around it either.
