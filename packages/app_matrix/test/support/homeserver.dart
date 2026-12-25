@@ -207,6 +207,38 @@ final class RawUser {
     return event['event_id']! as String;
   }
 
+  static var _questions = 0;
+
+  /// How many messages of [room] the server counts as unread, for a client that
+  /// asks for each thread: in the main lane, and by first message in threads.
+  Future<({int main, Map<String, int> threads})> unreadIn(String room) async {
+    final filter = jsonEncode({
+      'room': {
+        'rooms': [room],
+        'timeline': {
+          // It gives its old answer to the same question for minutes.
+          'limit': 1 + ++_questions % 100,
+          'unread_thread_notifications': true,
+        },
+      },
+    });
+    final sync = await call(
+      'GET',
+      '/sync?filter=${Uri.encodeQueryComponent(filter)}',
+    );
+    final counts = ((sync['rooms']! as Map)['join'] as Map)[room] as Map;
+    int of(Object? counts) =>
+        (counts as Map?)?['notification_count'] as int? ?? 0;
+    final threads = counts['unread_thread_notifications'] as Map? ?? const {};
+    return (
+      main: of(counts['unread_notifications']),
+      threads: {
+        for (final MapEntry(:key, :value) in threads.entries)
+          if (of(value) > 0) key as String: of(value),
+      },
+    );
+  }
+
   Future<void> redact(String room, String event) => call(
     'PUT',
     '/rooms/${Uri.encodeComponent(room)}/redact/${Uri.encodeComponent(event)}/${_sent++}',
