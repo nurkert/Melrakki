@@ -80,7 +80,9 @@ void main() {
     account = null;
   }
 
-  Future<ChatTimeline> chat() async {
+  Future<ChatTimeline> chat([
+    List<Map<String, Object?>> state = const [],
+  ]) async {
     account = await storage.openAccount(httpClient: server);
     await account!.signInTo(server);
     await account!.receiveChat(
@@ -88,7 +90,10 @@ void main() {
       [
         {...text('question', sender: bob), 'event_id': questionId},
       ],
-      state: [member(bob, name: 'Bob')],
+      state: [
+        member(bob, name: 'Bob'),
+        ...state,
+      ],
     );
     return account!.openTimeline(roomId);
   }
@@ -232,7 +237,10 @@ void main() {
   );
 
   test('nothing for a thread goes to the main lane instead', () async {
-    final timeline = await chat();
+    // A bridge that says nothing about threads.
+    final timeline = await chat([
+      event('m.bridge', {'protocol': <String, Object?>{}}, stateKey: 'x'),
+    ]);
     expect(timeline.state.rights.canSend, isTrue);
     expect(timeline.state.rights.canStartThread, isFalse);
     expect(timeline.state.rights.sendsThreads, isFalse);

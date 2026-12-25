@@ -112,6 +112,13 @@ final class ElementWeb {
       (await _do('answerInThread', {'id': id, 'text': text}))! as String;
   Future<List<ElementMessage>> readThread() => _messages('readThread');
 
+  /// Changes the own message [id] of the open thread.
+  Future<void> editInThread(String id, String text) =>
+      _do('editInThread', {'id': id, 'text': text});
+  Future<void> reactInThread(String id, String symbol) =>
+      _do('reactInThread', {'id': id, 'symbol': symbol});
+  Future<void> deleteInThread(String id) => _do('deleteInThread', {'id': id});
+
   Future<void> vote(String question, String choice) =>
       _do('vote', {'question': question, 'choice': choice});
 
@@ -165,11 +172,23 @@ final class ElementWeb {
   Future<ElementMessage> shows(
     String what,
     bool Function(ElementMessage message) fits,
+  ) => _shows(what, fits, readTimeline);
+
+  /// The same for the open thread.
+  Future<ElementMessage> showsInThread(
+    String what,
+    bool Function(ElementMessage message) fits,
+  ) => _shows(what, fits, readThread);
+
+  Future<ElementMessage> _shows(
+    String what,
+    bool Function(ElementMessage message) fits,
+    Future<List<ElementMessage>> Function() read,
   ) async {
     try {
       return await eventually(
         '$what in Element',
-        () async => (await readTimeline()).where(fits).firstOrNull,
+        () async => (await read()).where(fits).firstOrNull,
       );
     } on StateError {
       await _do('look', {'name': what});
@@ -211,6 +230,7 @@ final class ElementMessage {
       text = json['text']! as String,
       quote = json['quote'] as String?,
       summary = json['summary'] as String?,
+      reactions = (json['reactions']! as List<Object?>).join(' '),
       pictures = (json['pictures']! as List<Object?>).cast(),
       choices = (json['choices']! as List<Object?>).cast();
 
@@ -225,6 +245,9 @@ final class ElementMessage {
 
   /// What stands below the first message of a thread.
   final String? summary;
+
+  /// The symbols below it, with how many people chose them.
+  final String reactions;
 
   /// Only those that were loaded and are visible.
   final List<Map<String, Object?>> pictures;

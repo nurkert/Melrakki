@@ -263,6 +263,7 @@ final class MatrixAccount implements ChatAccount {
     _publishChats();
     _look([...client.rooms]);
     search.attach(client, queue);
+    unawaited(client.store.threads.noteAllOlder());
     await client.resumeSending();
     queue.start();
   }
