@@ -618,7 +618,7 @@ Rules from [prototype 14](prototypes/14-threads-and-holding.md):
 - A message for a thread names the last message of the thread that is not deleted, looked up when it leaves. If the server refuses the thread, the message is marked and never goes out without it by itself.
 - Whether a bridged room reports threads is read in `app_matrix`, from the state events that bridges of any service write (`m.bridge`, `com.beeper.room_features`). It knows no single service. A bridge that says nothing gets no threads.
 - A receipt for a thread names the newest event of the lane that is not deleted; the server refuses a deleted one. While all lanes are shown, one receipt for everything goes out as before. While some are hidden, each shown lane gets its own and `m.fully_read` stays where it is. This is the default until the maintainer decides otherwise.
-- A message is read if it is at or before the position for everything or that of its own lane. `m.fully_read` counts for the main lane only, and an own message ends the unread ones of its lane.
+- A message is read if it is at or before the position for everything or that of its own lane. `m.fully_read` counts for the main lane only, and an own message ends the unread ones of its lane. An own reaction, change or deletion, a deleted message and one sent by a schedule end nothing: they do not show that somebody has read. An own message does not take away the user's mark for an unread chat.
 - A receipt that the server refuses is never repeated without its thread. The lane stays read on this device alone. A server without Matrix 1.4 is told nothing while lanes are hidden, and everything once all are shown.
 - The message that stays in the middle is held exactly, also while the list scrolls.
 
