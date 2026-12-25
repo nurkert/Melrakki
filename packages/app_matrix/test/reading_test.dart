@@ -934,7 +934,68 @@ void main() {
       await counts(4);
       // Nothing is guessed about the lanes.
       final timeline = await account!.openTimeline(roomId);
+      await timeline.shows((s) => s.unreadOf[null] == 1);
       expect(timeline.state.unreadOf, {null: 1});
+      await pause();
+      await counts(4);
+    });
+
+    test('of a thread end where that was read, also by a reaction', () async {
+      final first = await chat([
+        say('root'),
+        say('t1'),
+        {...reaction(idOf('t1'), '👍', sender: bob), 'event_id': idOf('like')},
+        say('t2'),
+        say('t3'),
+        for (var i = 0; i < 150; i++) say('m$i'),
+      ], unread: 154);
+      await first.close();
+      server
+        ..pushEphemeral('m.receipt', receipt('like', thread: root))
+        ..pushEphemeral('m.receipt', receipt('m149', thread: 'main'))
+        ..pushRoom(unread: 2);
+      await counts(2);
+      final timeline = await account!.openTimeline(roomId);
+      await timeline.shows((s) => s.unreadOf[root] == 2);
+      expect(timeline.state.unreadOf, {root: 2});
+    });
+
+    // Not all are looked at, wherever the end of the main lane comes from.
+    for (final isTold in [true, false]) {
+      test('are counted by the server if there are very many, '
+          '${isTold ? 'after a receipt' : 'after an answer'}', () async {
+        final first = await chat([
+          say('root'),
+          for (var i = 0; i < 130; i++) say('t$i'),
+          for (var i = 0; i < 110; i++) say('m$i'),
+          if (!isTold) say('mine', sender: userId),
+        ], unread: 241);
+        await first.close();
+        if (isTold) {
+          server.pushEphemeral('m.receipt', receipt('m109', thread: 'main'));
+        }
+        server.pushRoom(unread: 130);
+        await counts(130);
+        await pause();
+        await counts(130);
+      });
+    }
+
+    test('from before a gap are not taken for another lane', () async {
+      final timeline = await chat([for (final name in talk) say(name)]);
+      server
+        ..pushRoom(timeline: [redaction(idOf('m3'), sender: bob)])
+        ..pushRoom(timeline: [say('late')], gapFrom: 'gap');
+      await timeline.shows((s) => s.messages.length == 1);
+      await expectLater(read({null: 't1'}), failsWith(AccountFailure.refused));
+      await expectLater(read({root: 'm1'}), failsWith(AccountFailure.refused));
+      // The server refuses a deleted one.
+      await read({null: 'm3'});
+      await pause();
+      expect(told(), isEmpty);
+      await read({root: 't2'});
+      await eventually(() => told().isNotEmpty);
+      expect(told(), [(idOf('t2'), root, private)]);
     });
   });
 
@@ -969,13 +1030,20 @@ void main() {
   });
 
   test('the mark for everything read says nothing to the server', () async {
-    final timeline = await chat([for (final name in talk) say(name)]);
+    account = await storage.openAccount(httpClient: server);
+    await account!.signInTo(server);
+    await account!.receiveChat(server, const []);
     // Another app has read the thread and moved the mark to the same event.
     // The main lane is read up to there, but the server still counts it.
     server
+      ..pushRoom(
+        timeline: [for (final name in talk) say(name)],
+        unread: 5,
+        gapFrom: 'before',
+      )
       ..pushEphemeral('m.receipt', receipt('t3', thread: root))
-      ..pushAccountData('m.fully_read', {'event_id': idOf('t3')})
-      ..pushRoom(unread: 5);
+      ..pushAccountData('m.fully_read', {'event_id': idOf('t3')});
+    final timeline = await account!.openTimeline(roomId);
     await timeline.shows((s) => s.unreadOf[null] == 1);
     expect(timeline.state.unreadOf, {null: 1});
     await counts(1);
