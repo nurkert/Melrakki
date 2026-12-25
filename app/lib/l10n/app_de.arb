@@ -364,6 +364,7 @@
   "refusedNotAllowed": "Das darfst du hier nicht.",
   "refusedInvalid": "Damit kann der Server nichts anfangen. Prüfe deine Eingabe.",
   "refusedTooLong": "Das ist zu lang. Kürze es.",
+  "refusedTimePassed": "Diese Zeit ist schon vorbei. Wähle eine spätere.",
   "refusedAddressTaken": "Diese Adresse ist vergeben. Wähle eine andere.",
   "refusedNotEncrypted": "Diese Unterhaltung ist nicht verschlüsselt. Deshalb wurde sie nicht geöffnet.",
   "refusedNotSupported": "Dein Server kann das nicht.",

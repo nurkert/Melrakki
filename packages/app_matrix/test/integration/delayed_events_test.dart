@@ -60,7 +60,7 @@ void main() {
     final answer = await api.schedule(
       room,
       await client.sealForLater(room, textOf(body)),
-      transaction: 'transaction of $body',
+      transaction: 'transaction ${body.hashCode}',
       time: time,
     );
     expect(answer.sentAs, isNull);
