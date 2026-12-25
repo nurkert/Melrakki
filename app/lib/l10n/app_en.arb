@@ -364,6 +364,7 @@
   "refusedNotAllowed": "You are not allowed to do that here.",
   "refusedInvalid": "The server cannot use this. Check what you typed.",
   "refusedTooLong": "This is too long. Make it shorter.",
+  "refusedTimePassed": "This time has passed. Choose a later one.",
   "refusedAddressTaken": "This address is taken. Choose another one.",
   "refusedNotEncrypted": "This chat is not encrypted, so it was not opened.",
   "refusedNotSupported": "Your server cannot do this.",
