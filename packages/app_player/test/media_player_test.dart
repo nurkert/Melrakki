@@ -127,6 +127,38 @@ void main() {
   void pass(FakeAsync async, double seconds) =>
       async.elapse(Duration(milliseconds: (seconds * 1000).round()));
 
+  test('sound can go and come back while it plays', () async {
+    final loud = await opened();
+    final film = await opened(memory('video/mp4'));
+    await loud.play();
+    await film.setMuted(isMuted: true);
+    await film.play();
+    expect(loud.isPlaying, isTrue, reason: 'it hears nothing of the film');
+    await film.setMuted(isMuted: false);
+    expect(film.isMuted, isFalse);
+    expect(loud.isPlaying, isFalse);
+    expect(system.calls.where((c) => c.startsWith('mute')), [
+      'mute ${idOf(film)} true',
+      'mute ${idOf(film)} false',
+    ]);
+    final preview = app.open(memory('video/mp4'), isMuted: true);
+    expect(() => preview.setMuted(isMuted: false), throwsStateError);
+  });
+
+  test(
+    'is silent from the start if that was said before it was open',
+    () async {
+      final film = app.open(memory('video/mp4'));
+      unawaited(film.setMuted(isMuted: true));
+      unawaited(film.play());
+      await pumpEventQueue();
+      expect(
+        system.calls,
+        containsAllInOrder(['mute ${idOf(film)} true', 'play ${idOf(film)}']),
+      );
+    },
+  );
+
   test('opens, plays, pauses and closes', () async {
     final player = app.open(memory());
     expect(player.phase, PlayerPhase.opening);
@@ -257,6 +289,22 @@ void main() {
     expect(player.problem, PlayerProblem.notAvailable);
     expect(system.calls, isEmpty);
     expect(await app.firstPicture(memory('video/mp4')), isNull);
+  });
+
+  test('tells also of a failure that it knows at once', () async {
+    for (final (platform, length, problem) in [
+      (TargetPlatform.windows, 1000, PlayerProblem.notAvailable),
+      (TargetPlatform.macOS, 0, PlayerProblem.damaged),
+    ]) {
+      debugDefaultTargetPlatformOverride = platform;
+      final heard = <PlayerProblem?>[];
+      final player = app.open(memory('audio/mpeg', length));
+      player.addListener(() => heard.add(player.problem));
+      unawaited(player.play());
+      await player.opened;
+      expect(heard.last, problem);
+      expect(player.isPlaying, isFalse);
+    }
   });
 
   test('gives up on a file that never loads, but not on a slow source', () {
@@ -489,6 +537,27 @@ void main() {
     );
     expect(bars, hasLength(20));
     expect(await app.waveform(memory('audio/ogg')), isNull);
+  });
+
+  test('gives no waveform of what is too long or not wanted', () async {
+    final voice = MediaSource.memory(
+      voiceFile(tone(const Duration(seconds: 3))),
+      type: 'audio/ogg',
+    );
+    Future<List<int>?> bars(int seconds) =>
+        app.waveform(voice, longest: Duration(seconds: seconds));
+    expect(await bars(2), isNull);
+    expect(await bars(4), isNotNull);
+    // This one never ends by itself.
+    final still = MediaSource.memory(
+      standingStill(voiceFile(tone(const Duration(minutes: 5)))),
+      type: 'audio/ogg',
+    );
+    final gone = Completer<void>();
+    final read = app.waveform(still, cancelled: gone.future);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    gone.complete();
+    expect(await read.timeout(const Duration(seconds: 3)), isNull);
   });
 
   testWidgets('the first picture is small and the right way round', (

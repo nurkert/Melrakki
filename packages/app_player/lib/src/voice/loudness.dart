@@ -31,13 +31,14 @@ final class Loudness {
   /// [bars] values from 0 to [loudest]. The strongest one is always
   /// [loudest], so that a quiet voice is seen as well, unless all is silent.
   List<int> waveform(int bars) {
-    if (_count > 0) _next();
-    if (_values.isEmpty) return List.filled(bars, 0);
+    final values = [..._values, if (_count > 0) sqrt(_sum / _count) / 32768];
+    if (values.isEmpty) return List.filled(bars, 0);
     final result = [
       for (var i = 0; i < bars; i++)
         _mean(
-          _values.length * i ~/ bars,
-          max(_values.length * i ~/ bars + 1, _values.length * (i + 1) ~/ bars),
+          values,
+          values.length * i ~/ bars,
+          max(values.length * i ~/ bars + 1, values.length * (i + 1) ~/ bars),
         ),
     ];
     final highest = result.reduce(max);
@@ -48,10 +49,10 @@ final class Loudness {
     ];
   }
 
-  double _mean(int start, int end) {
+  static double _mean(List<double> values, int start, int end) {
     var sum = 0.0;
     for (var i = start; i < end; i++) {
-      sum += _values[i] * _values[i];
+      sum += values[i] * values[i];
     }
     return sqrt(sum / (end - start));
   }

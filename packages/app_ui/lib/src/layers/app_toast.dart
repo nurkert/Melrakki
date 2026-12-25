@@ -34,6 +34,56 @@ class AppToast extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = AppTheme.of(context);
     final colors = theme.colors;
+    final label = actionLabel;
+    // Long words on a phone keep the whole width.
+    final isBelow =
+        MediaQuery.sizeOf(context).width < 500 &&
+        MediaQuery.textScalerOf(context).scale(text.length.toDouble()) > 60;
+    final action = label == null
+        ? null
+        : AppTooltip(
+            text: label,
+            shortcut: shortcut,
+            child: AppPressable(
+              onPressed: onAction,
+              minSize: isTouchPlatform ? AppControlSizes.touch : 0,
+              builder: (context, state) => Container(
+                margin: const EdgeInsets.symmetric(horizontal: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: state.hovered ? colors.hover : null,
+                  borderRadius: theme.radius(AppRadii.full),
+                ),
+                child: Text(
+                  label,
+                  style: theme.text(
+                    AppTextSizes.small,
+                    weight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          );
+    final line = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(width: 18),
+        if (isBusy) ...[
+          const AppSpinner(size: AppTextSizes.title),
+          const SizedBox(width: 10),
+        ],
+        Flexible(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(text, style: theme.text(AppTextSizes.small)),
+          ),
+        ),
+        if (action != null && !isBelow) action else const SizedBox(width: 18),
+      ],
+    );
     return Semantics(
       container: true,
       liveRegion: true,
@@ -46,51 +96,17 @@ class AppToast extends StatelessWidget {
             minHeight: AppControlSizes.touch,
             maxWidth: 460,
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(width: 18),
-              if (isBusy) ...[
-                const AppSpinner(size: AppTextSizes.title),
-                const SizedBox(width: 10),
-              ],
-              Flexible(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(text, style: theme.text(AppTextSizes.small)),
+          child: action == null || !isBelow
+              ? line
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Row(children: [Expanded(child: line)]),
+                    action,
+                    const SizedBox(height: 4),
+                  ],
                 ),
-              ),
-              if (actionLabel case final actionLabel?)
-                AppTooltip(
-                  text: actionLabel,
-                  shortcut: shortcut,
-                  child: AppPressable(
-                    onPressed: onAction,
-                    minSize: isTouchPlatform ? AppControlSizes.touch : 0,
-                    builder: (context, state) => Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 6),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: state.hovered ? colors.hover : null,
-                        borderRadius: theme.radius(AppRadii.full),
-                      ),
-                      child: Text(
-                        actionLabel,
-                        style: theme.text(
-                          AppTextSizes.small,
-                          weight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                )
-              else
-                const SizedBox(width: 18),
-            ],
-          ),
         ),
       ),
     );

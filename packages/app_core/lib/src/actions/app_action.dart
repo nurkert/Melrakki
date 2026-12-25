@@ -43,6 +43,7 @@ enum AppAction {
   muteChat(ActionGroup.conversation, 'alt+N', apple: 'primary+alt+N'),
   chatDetails(ActionGroup.conversation, 'primary+shift+I'),
   attachFiles(ActionGroup.conversation, 'primary+O'),
+  recordVoiceMessage(ActionGroup.conversation, 'primary+shift+R'),
   searchChat(ActionGroup.conversation, 'primary+F'),
   nextHit(ActionGroup.conversation, 'primary+G'),
   previousHit(ActionGroup.conversation, 'primary+shift+G'),
@@ -76,6 +77,13 @@ enum AppAction {
   zoomOut(ActionGroup.message, 'primary+-'),
   zoomToFit(ActionGroup.message, 'primary+0'),
   playVoiceMessage(ActionGroup.message, 'alt+P', apple: 'primary+alt+P'),
+  playbackSpeed(
+    ActionGroup.message,
+    'alt+shift+S',
+    apple: 'primary+alt+shift+S',
+  ),
+  showPlaying(ActionGroup.message, 'alt+shift+O', apple: 'primary+alt+shift+O'),
+  stopPlaying(ActionGroup.message, 'alt+shift+X', apple: 'primary+alt+shift+X'),
   openLastMail(ActionGroup.message, 'alt+M', apple: 'primary+shift+M'),
 
   openAccount(ActionGroup.app, 'primary+shift+A'),
@@ -98,7 +106,6 @@ enum AppAction {
     previousLane,
     highlightLane,
     finishLane,
-    playVoiceMessage,
     openLastMail,
     openAppearance,
   };

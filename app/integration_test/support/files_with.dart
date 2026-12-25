@@ -2,6 +2,26 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+/// Where this app, or the system for it, could leave something.
+List<Directory> writableFolders() {
+  final home = Platform.environment['HOME'];
+  return [
+    Directory.systemTemp,
+    if (Platform.isLinux) ...[
+      Directory('/tmp'),
+      Directory('/dev/shm'),
+      Directory('$home/.cache'),
+      Directory('$home/.local'),
+    ] else ...[
+      // The container of the app, as it has no other place.
+      Directory('$home/Library/Caches'),
+      Directory('$home/Library/Application Support'),
+      Directory('$home/Library/Saved Application State'),
+      Directory('$home/tmp'),
+    ],
+  ];
+}
+
 /// The files below [folders] that hold one of [pieces].
 List<String> filesWith(List<Uint8List> pieces, Iterable<Directory> folders) {
   final found = <String>[];

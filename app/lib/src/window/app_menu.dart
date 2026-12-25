@@ -54,6 +54,7 @@ const _conversation = [
   [
     AppAction.focusComposer,
     AppAction.attachFiles,
+    AppAction.recordVoiceMessage,
     AppAction.scrollUp,
     AppAction.scrollDown,
     AppAction.scrollToTop,
@@ -84,6 +85,12 @@ const _message = [
     AppAction.zoomIn,
     AppAction.zoomOut,
     AppAction.zoomToFit,
+  ],
+  [
+    AppAction.playVoiceMessage,
+    AppAction.playbackSpeed,
+    AppAction.showPlaying,
+    AppAction.stopPlaying,
   ],
   [AppAction.reportMessage, AppAction.deleteMessage],
   [AppAction.undo, AppAction.retryFailed, AppAction.takeBackFailed],

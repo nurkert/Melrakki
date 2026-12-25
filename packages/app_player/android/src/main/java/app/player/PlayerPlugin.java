@@ -89,6 +89,7 @@ public final class PlayerPlugin implements FlutterPlugin, MethodChannel.MethodCa
       case "play" -> player.play();
       case "pause" -> player.pause();
       case "seek" -> player.player.seekTo(call.<Number>argument("ms").longValue());
+      case "mute" -> player.setMuted(Boolean.TRUE.equals(call.argument("value")));
       // The pitch stays as it is.
       case "speed" -> player.player.setPlaybackParameters(
           new PlaybackParameters(call.<Double>argument("value").floatValue()));
@@ -135,18 +136,7 @@ public final class PlayerPlugin implements FlutterPlugin, MethodChannel.MethodCa
       bytes = new ByteReader(channel, id, length);
       player = new ExoPlayer.Builder(context).build();
       player.addListener(this);
-      if (isMuted) {
-        player.setVolume(0);
-      } else {
-        // Other programs become quiet, and it pauses for calls and when headphones are taken off.
-        AudioAttributes attributes =
-            new AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                .build();
-        player.setAudioAttributes(attributes, true);
-        player.setHandleAudioBecomingNoisy(true);
-      }
+      setMuted(isMuted);
       surface.setCallback(
           new TextureRegistry.SurfaceProducer.Callback() {
             @Override
@@ -164,6 +154,21 @@ public final class PlayerPlugin implements FlutterPlugin, MethodChannel.MethodCa
           new ProgressiveMediaSource.Factory(() -> new CallbackSource(bytes))
               .createMediaSource(MediaItem.fromUri("vault://media")));
       player.prepare();
+    }
+
+    /**
+     * With sound, other programs become quiet, and it pauses for calls and when headphones are taken
+     * off.
+     */
+    void setMuted(boolean isMuted) {
+      AudioAttributes attributes =
+          new AudioAttributes.Builder()
+              .setUsage(C.USAGE_MEDIA)
+              .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+              .build();
+      player.setAudioAttributes(attributes, !isMuted);
+      player.setHandleAudioBecomingNoisy(!isMuted);
+      player.setVolume(isMuted ? 0 : 1);
     }
 
     void play() {

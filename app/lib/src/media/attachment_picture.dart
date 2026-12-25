@@ -392,10 +392,9 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
         onPressed: () => _load(part),
       );
     } else if (isVideo) {
-      // Playing comes with the player. Until then it opens elsewhere.
       middle = AppPictureButton(
         icon: AppIcons.play,
-        label: texts.attachmentOpen,
+        label: texts.playPlay,
         onPressed: () => presses.onOpen(message),
       );
     }

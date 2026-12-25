@@ -117,8 +117,11 @@ final class OggOpusWriter {
     _encoder = native.encoderCreate(_comments, opusRate, 1, 0, error);
     malloc.free(error);
     const setBitrate = 4002;
+    const setDecisionDelay = 14000;
     if (_encoder == nullptr ||
-        native.encoderControl(_encoder, setBitrate, bitrate) != 0) {
+        native.encoderControl(_encoder, setBitrate, bitrate) != 0 ||
+        // Otherwise [soFar] would lack the last two seconds.
+        native.encoderControl(_encoder, setDecisionDelay, 0) != 0) {
       throw StateError('the encoder did not start');
     }
   }
@@ -135,6 +138,13 @@ final class OggOpusWriter {
     malloc.free(copy);
     if (result != 0) throw StateError('encoding failed');
     _collect(flush: 0);
+  }
+
+  /// A file with everything until now but the last few milliseconds. Writing
+  /// goes on after it.
+  Uint8List soFar() {
+    _collect(flush: 1);
+    return _file.toBytes();
   }
 
   Uint8List finish() {

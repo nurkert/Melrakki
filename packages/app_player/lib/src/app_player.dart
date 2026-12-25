@@ -10,12 +10,19 @@ import 'voice/sample_source.dart';
 import 'voice/voice_file.dart';
 import 'voice/voice_recorder.dart';
 
+/// What [AppPlayer.look] finds. Whoever gets it disposes the picture.
+typedef MediaLook = ({Duration? duration, ui.Size size, ui.Image? picture});
+
 /// Everything that plays and records. There is one while the vault is open,
 /// and [closeAll] ends it with the lock.
 final class AppPlayer {
-  AppPlayer({this._microphone = Microphone.new});
+  AppPlayer({this._microphone = Microphone.new, this._isSilent = false});
 
   final SampleSource Function() _microphone;
+
+  /// Everything plays without a sound, for tests on a computer that somebody
+  /// works at.
+  final bool _isSilent;
   final _players = <MediaPlayer>{};
   final _voices = <VoiceFile>{};
   VoiceRecorder? _recorder;
@@ -37,7 +44,7 @@ final class AppPlayer {
     _checkOpen();
     final player = MediaPlayer.create(
       source,
-      isMuted: isMuted,
+      isMuted: isMuted || _isSilent,
       longest: longest,
       onPlay: _pauseOthers,
       onClosed: _players.remove,
@@ -72,16 +79,33 @@ final class AppPlayer {
     );
   }
 
+  /// Ends the recording that is not finished yet and hands it out, whoever
+  /// has begun it. The microphone is free at once, and [closeAll] does not
+  /// take it away. Null if there is none.
+  Future<VoiceRecording?> finishRecording() async {
+    final recorder = _recorder;
+    _recorder = null;
+    return recorder?.stop();
+  }
+
   /// Reads an Ogg/Opus file without playing it, and returns [bars] values from
-  /// 0 to [loudest]. Null if it cannot be read.
-  Future<List<int>?> waveform(MediaSource source, {int bars = 100}) async {
+  /// 0 to [loudest]. Null if it cannot be read, if it lasts more than
+  /// [longest], or once [cancelled] completes.
+  Future<List<int>?> waveform(
+    MediaSource source, {
+    int bars = 100,
+    Duration? longest,
+    Future<void>? cancelled,
+  }) async {
     _checkOpen();
+    final end = Future.any([_closed.future, ?cancelled]);
     VoiceFile? voice;
     try {
-      voice = await VoiceFile.open(source, cancelled: _closed.future);
+      voice = await VoiceFile.open(source, cancelled: end);
       if (_closing != null) return null;
       _voices.add(voice);
-      return await voice.waveform(bars);
+      if (longest != null && voice.duration > longest) return null;
+      return await Future.any([voice.waveform(bars), end.then((_) => null)]);
     } on Exception {
       return null;
     } finally {
@@ -95,21 +119,32 @@ final class AppPlayer {
   Future<ui.Image?> firstPicture(
     MediaSource source, {
     int longest = 800,
-  }) async {
+  }) async => (await look(source, longest: longest))?.picture;
+
+  /// What can be said about a file without playing it: how long it is, how
+  /// large its picture is shown, and that picture as in [firstPicture]. Null
+  /// if it does not play here.
+  Future<MediaLook?> look(MediaSource source, {int longest = 800}) async {
     // The system makes it small, so that a large one is not copied here.
     final player = _open(source, isMuted: true, longest: longest);
     try {
       await player.opened;
-      if (player.phase != PlayerPhase.ready || player.size.isEmpty) return null;
-      final picture = await _shown(player);
-      return picture == null
-          ? null
-          : await _drawn(
-              picture,
-              // Android gives it the right way round.
-              picture['isTurned'] == true ? 0 : player.quarterTurns,
-              longest,
-            );
+      if (player.phase != PlayerPhase.ready) return null;
+      final size = player.size;
+      final duration = player.duration;
+      final picture = size.isEmpty ? null : await _shown(player);
+      return (
+        duration: duration,
+        size: size,
+        picture: picture == null
+            ? null
+            : await _drawn(
+                picture,
+                // Android gives it the right way round.
+                picture['isTurned'] == true ? 0 : player.quarterTurns,
+                longest,
+              ),
+      );
     } on Exception {
       return null;
     } finally {
