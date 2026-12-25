@@ -282,6 +282,37 @@ void main() {
     }
   });
 
+  test(
+    'many go at once, with every word and name that is not needed',
+    () async {
+      await index.apply([
+        for (var i = 0; i < 300; i++) document('$i', 'marmot $i'),
+        document('300', 'badger'),
+        document('5', 'marmot of the other', place: 'b', sender: eve),
+      ], []);
+      final before = await file.content();
+      expect(before, contains('marmot'));
+      expect(before, contains(eve));
+
+      await index.tidy([
+        for (var i = 0; i < 300; i++) (place: 'a', item: '$i'),
+        (place: 'a', item: 'unknown'),
+        (place: 'unknown', item: '300'),
+      ], (_) => false);
+      // The same item in another chat stays, with the names that belong to it.
+      expect(await find('marmot'), ['5']);
+      expect(await find('badger'), ['300']);
+      expect(await file.content(), allOf(contains(bob), contains(eve)));
+
+      await index.tidy([(place: 'b', item: '5')], (name) => name == bob);
+      final after = await file.content();
+      expect(after, isNot(contains('marmot')));
+      expect(after, isNot(contains(eve)));
+      expect(after, allOf(contains('badger'), contains(bob)));
+      expect(await find('badger', place: 'a', sender: bob), ['300']);
+    },
+  );
+
   test('odd texts and queries break nothing', () async {
     final texts = [
       '" OR words : "x',
