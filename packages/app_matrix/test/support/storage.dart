@@ -189,7 +189,19 @@ extension AccountWaiting on ChatAccount {
 
 extension IdentityWaiting on OwnIdentity {
   Future<IdentityStatus> shows(bool Function(IdentityStatus status) matches) =>
-      until(statuses, () => status, matches);
+      until(
+        statuses,
+        () => status,
+        matches,
+        describe: (s) => [
+          s.state.name,
+          'backup ${s.backup.name}',
+          'shown key ${s.shownKey.name}',
+          if (s.takesKey) 'takes a key',
+          if (s.hasSecrets) 'has the secrets',
+          if (s.hasOtherDevices) 'has other devices',
+        ].join(', '),
+      );
 
   Future<IdentityStatus> reaches(IdentityState wanted) =>
       shows((s) => s.state == wanted);
