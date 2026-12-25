@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/action_labels.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../shared/action_button.dart';
+import '../workplace/kept_chats.dart';
 import 'shortcuts.dart';
 
 /// Every command with its keys, to look them up and to change them. Any key
@@ -112,13 +113,10 @@ class _ShortcutsDialogState extends ConsumerState<ShortcutsDialog> {
     final change = _shortcuts.keymap.restore(action, system: keySystem);
     _change(
       change.keymap,
-      _done(
-        change,
-        _texts.shortcutSet(
-          _texts.action(action),
-          _keys(change.keymap.comboFor(action)),
-        ),
-      ),
+      _done(change, switch (change.keymap.comboFor(action)) {
+        null => _texts.shortcutLost(_texts.action(action)),
+        final combo => _texts.shortcutSet(_texts.action(action), _keys(combo)),
+      }),
     );
   }
 
@@ -174,6 +172,7 @@ class _ShortcutsDialogState extends ConsumerState<ShortcutsDialog> {
       for (final action in AppAction.values)
         if (action.isOffered &&
             !(action.isForWindow && isTouchPlatform) &&
+            !(action.isForWorkplace && ref.read(keptChatsProvider) == null) &&
             SearchText.fold(texts.action(action)).contains(wanted))
           action,
     ];
@@ -289,7 +288,10 @@ class _ShortcutsDialogState extends ConsumerState<ShortcutsDialog> {
           if (keymap.isChanged(action))
             AppIconButton(
               icon: AppIcon(AppIcons.retry, size: AppTextSizes.title),
-              label: texts.shortcutRestore(name, _keys(first)),
+              label: texts.shortcutRestore(
+                name,
+                first == null ? texts.shortcutNone : _keys(first),
+              ),
               touch: isTouchPlatform,
               onPressed: () => _restore(action),
             ),

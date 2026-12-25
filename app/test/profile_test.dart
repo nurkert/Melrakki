@@ -6,14 +6,12 @@ import 'dart:io';
 import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/setup/setup_screen.dart';
 import 'package:app/src/start/app_controller.dart';
-import 'package:app/src/start/environment.dart';
 import 'package:app/src/start/local_store.dart';
 import 'package:app/src/start/profile_store.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:app_vault/testing_vault.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -82,11 +80,12 @@ void main() {
       tester,
     ) async {
       final app = await AppTester.create(tester);
-      app.offersWorkplace = true;
       await app.start();
       await app.press(_manager);
-      // Says what is missing as long as it is.
-      expect(find.text('Not finished yet'), findsOneWidget);
+      // Says what it cannot do.
+      for (final part in ['nothing can be deleted', 'act as you', 'backups']) {
+        expect(find.textContaining(part), findsOneWidget);
+      }
       AppChoices<KeptDays> choices() =>
           tester.widget(find.byType(AppChoices<KeptDays>));
       expect(choices().value, KeptDays.seven);
@@ -116,7 +115,6 @@ void main() {
 
     testWidgets('a change of mind makes it personal again', (tester) async {
       final app = await AppTester.create(tester);
-      app.offersWorkplace = true;
       await app.start();
       await app.press(_manager);
       await app.tap(find.bySemanticsLabel('Back'));
@@ -133,7 +131,6 @@ void main() {
       tester,
     ) async {
       final app = await AppTester.create(tester);
-      app.offersWorkplace = true;
       await app.start();
       Future<void> key(LogicalKeyboardKey key) async {
         await tester.sendKeyEvent(key);
@@ -177,7 +174,6 @@ void main() {
         variant: onMac,
         (tester) async {
           final app = await AppTester.create(tester);
-          app.offersWorkplace = true;
           await app.start(
             size: size,
             textScale: scale,
@@ -203,7 +199,7 @@ void main() {
           }
           await app.picture('work-keyboard-${size.width.round()}');
           // What limits the profile was on the way.
-          final limit = find.textContaining('kann mitlesen');
+          final limit = find.textContaining('in deinem Namen');
           expect(placeOf(limit).top, greaterThanOrEqualTo(0));
           expect(placeOf(limit).bottom, lessThan(placeOf(next).top));
         },
@@ -214,7 +210,6 @@ void main() {
       tester,
     ) async {
       final app = await AppTester.create(tester);
-      app.offersWorkplace = true;
       await app.start();
       await app.press(_manager);
       expect(
@@ -240,7 +235,6 @@ void main() {
         tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
       );
       final app = await AppTester.create(tester);
-      app.offersWorkplace = true;
       await app.start(size: const Size(360, 640), textScale: 1.3);
       await app.showMirrored(const SetupScreen());
       await app.press(_manager);
@@ -250,14 +244,6 @@ void main() {
       await app.tap(find.text('1 day'));
       await app.press('Continue');
       expect(find.byType(EditableText), findsNWidgets(2));
-    });
-
-    testWidgets('is offered in builds for development only', (tester) async {
-      expect(const AppEnvironment().offersWorkplace, kDebugMode);
-      final app = await AppTester.create(tester);
-      await app.start();
-      expect(find.text('Get started'), findsOneWidget);
-      expect(find.text(_manager), findsNothing);
     });
   });
 
@@ -513,11 +499,11 @@ void main() {
 
     testWidgets('one that is not known opens nothing', (tester) async {
       for (final (kind, days) in [
-        // The final name: until then nothing says that a vault is protected.
-        ('workplace', 7),
-        ('workplace-unfinished', null),
-        ('workplace-unfinished', 2),
-        ('workplace-unfinished', 'seven'),
+        // From before such a device was protected.
+        ('workplace-unfinished', 7),
+        ('workplace', null),
+        ('workplace', 2),
+        ('workplace', 'seven'),
         ('personal', 7),
         ('of a newer version', null),
       ]) {
@@ -562,7 +548,6 @@ void main() {
       Future<Map<String, int>> files({required bool isWorkplace}) async {
         final app = await AppTester.create(tester);
         app
-          ..offersWorkplace = true
           ..deviceKeys = TestDeviceKeys()
           ..newAccount = () =>
               FakeAccount(chats: [chat('a', name: 'Ben Brandt')]);

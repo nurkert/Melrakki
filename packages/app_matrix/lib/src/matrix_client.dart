@@ -1051,21 +1051,6 @@ final class MatrixClient extends Client with IdentityGuard {
     );
   }
 
-  @override
-  Future<RoomId> joinRoomById(
-    RoomId roomId, {
-    String? reason,
-    ThirdPartySigned? thirdPartySigned,
-  }) async {
-    return _entered(
-      super.joinRoomById(
-        roomId,
-        reason: reason,
-        thirdPartySigned: thirdPartySigned,
-      ),
-    );
-  }
-
   /// Not from a workplace device: the answer is an invitation, which it never
   /// takes.
   @override

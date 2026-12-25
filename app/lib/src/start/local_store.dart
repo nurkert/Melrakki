@@ -49,6 +49,17 @@ final class LocalStore {
     return _writing = _writing.then((_) => _write());
   }
 
+  /// The same, but fails if something could not be written. After it, what was
+  /// removed is not in the files any more either.
+  Future<void> settle() async {
+    await flush();
+    if (_changed.isNotEmpty) throw StateError('not written');
+    final result = await _database.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    if (result.firstOrNull?.values.firstOrNull == 1) {
+      throw StateError('the journal is in use');
+    }
+  }
+
   Future<void> _write() async {
     final names = [..._changed];
     if (names.isEmpty) return;

@@ -243,11 +243,7 @@ void main() {
       });
 
       testWidgets('first start at work', variant: platform, (tester) async {
-        final app = await open(
-          tester,
-          withVault: false,
-          prepare: (app) => app.offersWorkplace = true,
-        );
+        final app = await open(tester, withVault: false);
         await app.picture('work-1-${look.name}');
         await app.press(
           t(

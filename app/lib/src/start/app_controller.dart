@@ -13,6 +13,7 @@ import '../browser/browser_trips.dart';
 import '../browser/system_gate.dart';
 import '../chats/session_providers.dart';
 import '../commands/shortcuts.dart';
+import '../lock/unlock_controller.dart';
 import '../media/chosen_files.dart';
 import '../media/file_drops.dart';
 import '../media/recording.dart';
@@ -20,6 +21,8 @@ import '../media/system_files.dart';
 import '../notices/notice_center.dart';
 import '../notices/system_notices.dart';
 import '../sign_in/browser_sign_in_controller.dart';
+import '../workplace/kept_chats.dart';
+import '../workplace/kept_notes.dart';
 import 'appearance.dart';
 import 'environment.dart';
 import 'former_drafts.dart';
@@ -229,6 +232,13 @@ final class AppController extends Notifier<AppPhase> {
     state = const FirstStart();
   }
 
+  /// From inside. What goes wrong is said on the lock screen, where erasing can
+  /// be tried again.
+  Future<void> _eraseDevice() async {
+    await lock();
+    if (state is Locked) await ref.read(unlockProvider.notifier).erase();
+  }
+
   /// Checking a passphrase takes seconds. Somebody may lock the computer or
   /// close its lid meanwhile, and must not find everything open afterwards.
   Future<void> _open(Future<VaultSession> Function() open) async {
@@ -331,6 +341,9 @@ final class AppController extends Notifier<AppPhase> {
         // First, so that no text of another account is moved.
         store.belongTo(opened.identity?.userId);
         await moveFormerDrafts(store, opened.moveDrafts);
+        if (opened.keptChats case final kept?) {
+          await forgetOthers(store, kept.chosen, kept.oldest);
+        }
       }
     } catch (error) {
       // The drafts are where they were, and the next try goes on.
@@ -361,6 +374,7 @@ final class AppController extends Notifier<AppPhase> {
       drops: _drops ??= ref.read(environmentProvider).drops ?? FileDrops(),
       files: _files,
       closesWhenLeft: _closesWhenLeft,
+      eraseDevice: _eraseDevice,
     );
     state = Unlocked(content.container);
   }
@@ -470,6 +484,7 @@ final class _Content {
     required FileDrops drops,
     required WaitingFiles files,
     required bool closesWhenLeft,
+    required Future<void> Function() eraseDevice,
   }) : container = ProviderContainer(
          overrides: [
            accountProvider.overrideWithValue(_account),
@@ -487,6 +502,7 @@ final class _Content {
            fileDropsProvider.overrideWithValue(drops),
            waitingFilesProvider.overrideWithValue(files),
            closesWhenLeftProvider.overrideWithValue(closesWhenLeft),
+           eraseDeviceProvider.overrideWithValue(eraseDevice),
          ],
        ) {
     _store.belongTo(_account.identity?.userId);
@@ -496,6 +512,8 @@ final class _Content {
     );
     // An answer from the browser counts whatever is on the screen.
     container.listen(browserSignInProvider, (_, _) {});
+    // So does a chat that goes, on a workplace device.
+    container.listen(chosenChatsProvider, (_, _) {});
   }
 
   final ChatAccount _account;

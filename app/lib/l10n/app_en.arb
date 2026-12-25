@@ -1631,10 +1631,8 @@
     }
   },
   "workplaceBegin": "Somebody else manages this device",
-  "workplaceTitle": "A device somebody else manages",
-  "workplaceText": "For a device from work or one you borrow. {appName} locks here once you have not used it for a minute, even if you go on working in other programs.",
-  "workplaceUnfinishedTitle": "Not finished yet",
-  "workplaceUnfinishedText": "So far no conversation can be chosen here, so {appName} shows none, and it deletes nothing by itself. Your choice below does nothing yet. Once this is finished, {appName} will no longer open what you set up now; you then have to erase it and start again. Do not sign in with an account that matters to you.",
+  "workplaceTitle": "Keep little here",
+  "workplaceText": "For a computer at work or one you borrow. You choose which chats are stored here. Everything else stays on your own devices. {appName} locks once you have not used it for a minute, even if you go on working in other programs.",
   "workplaceDays": "How long should messages stay here?",
   "workplaceKept": "{days, plural, =1{1 day} other{{days} days}}",
   "@workplaceKept": {
@@ -1644,11 +1642,11 @@
       }
     }
   },
-  "workplaceLimit": "Somebody who controls this device while {appName} is open can read along and act as you.",
-  "workplaceFixed": "You cannot change this later. To start again, choose “{forgotten}” on the lock screen and then “{erase}”.",
+  "workplaceLimit": "Limits what is stored here. Someone who controls this computer while {appName} is open can still act as you.",
+  "workplaceFixed": "You cannot change this later. To start again, open “{account}” and choose “{erase}”.",
   "@workplaceFixed": {
     "placeholders": {
-      "forgotten": {},
+      "account": {},
       "erase": {}
     }
   },
@@ -1730,5 +1728,79 @@
         "type": "String"
       }
     }
-  }
+  },
+  "workplaceSweep": "While {appName} is locked or closed, nothing can be deleted. It happens as soon as you open it.",
+  "@workplaceSweep": {
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
+  "workplaceElsewhere": "Your server, your other devices and backups of this computer keep what they have.",
+  "actionOpenWorkplaceChats": "Choose chats",
+  "actionEraseDevice": "Erase everything here",
+  "eraseSignOutFirst": "Sign out first. Otherwise your account still lists this device.",
+  "keptNoneTitle": "Nothing is stored here yet",
+  "keptHere": "Stored here: {count, plural, =1{1 chat} other{{count} chats}}, {days, plural, =1{1 day} other{{days} days}}",
+  "@keptHere": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "chooseChatsTitle": "Which chats do you need here?",
+  "chooseChatsText": "Only these are stored. Older messages stay on your other devices.",
+  "chooseChatsSeen": "Your server sees which chats you choose.",
+  "chooseChatsLocked": "In an encrypted chat, messages from before you add it stay locked here.",
+  "chooseChatsSearch": "Find a chat",
+  "chooseChatsLoading": "Asking your server for your chats",
+  "chooseChatsAdding": "Adding …",
+  "chooseChatsNone": "No chat has this name.",
+  "chooseChatsEmpty": "You are not in any chat yet.",
+  "removeChatTitle": "Remove from this device?",
+  "removeChatText": "Remove “{chat}” from this device? Its messages here are deleted. You stay in the chat.",
+  "@removeChatText": {
+    "placeholders": {
+      "chat": {
+        "type": "String"
+      }
+    }
+  },
+  "removeChat": "Remove",
+  "removeChatAnyway": "Remove anyway",
+  "removeChatLost": "This is lost as well",
+  "removeChatMessages": "{count, plural, =1{1 message that was not sent} other{{count} messages that were not sent}}",
+  "@removeChatMessages": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removeChatChanges": "{count, plural, =1{1 change your server does not know yet} other{{count} changes your server does not know yet}}",
+  "@removeChatChanges": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removeChatDraft": "The text in the field",
+  "removeChatRecording": "A recording that was not sent",
+  "olderElsewhere": "Older messages are on your other devices.",
+  "endedGone": "The server ended the session of {user}. Its messages and keys are deleted from this device.",
+  "@endedGone": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "endedAgain": "Sign in again",
+  "failureUnsent": "Something in this chat was not sent yet."
 }

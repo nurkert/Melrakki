@@ -19,6 +19,7 @@ import '../search/search_results.dart';
 import '../shared/action_button.dart';
 import '../sign_in/browser_sign_in_controller.dart';
 import '../sign_in/browser_steps.dart';
+import '../workplace/kept_chats.dart';
 import 'account_dialog.dart';
 import 'chat_tile.dart';
 import 'chat_toast.dart';
@@ -321,6 +322,22 @@ class _Chats extends ConsumerWidget {
               chat: chat,
               isNarrow: isNarrow,
               now: now,
+            );
+          }
+          if (ref.watch(keptChatsProvider) != null) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+              child: Center(
+                child: AppButton(
+                  label: texts.actionOpenWorkplaceChats,
+                  kind: isNarrow
+                      ? AppButtonKind.primary
+                      : AppButtonKind.secondary,
+                  onPressed: () =>
+                      ActionScope.registryOf(context)
+                          .run(AppAction.openWorkplaceChats),
+                ),
+              ),
             );
           }
           return Padding(

@@ -45,6 +45,9 @@ abstract interface class KeptChats {
   /// How long messages stay. Chosen with the profile, so it does not change.
   KeptDays get days;
 
+  /// Nothing that was sent before is here.
+  DateTime get oldest;
+
   /// IDs of the chosen chats. One that was just added can still be missing in
   /// [ChatAccount.chats].
   Set<String> get chosen;

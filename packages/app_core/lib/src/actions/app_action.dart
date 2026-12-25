@@ -99,10 +99,18 @@ enum AppAction {
   openShortcuts(ActionGroup.app, 'primary+/'),
   closeWindow(ActionGroup.app, 'primary+W'),
   minimizeWindow(ActionGroup.app, 'primary+M'),
-  toggleFullScreen(ActionGroup.app, 'F11');
+  toggleFullScreen(ActionGroup.app, 'F11'),
+
+  openWorkplaceChats.keyless(ActionGroup.app),
+  eraseDevice.keyless(ActionGroup.app);
 
   const AppAction(this.group, this._defaultCombo, {String? apple})
     : _appleCombo = apple ?? _defaultCombo;
+
+  /// Found in the palette, and people can give it a combination.
+  const AppAction.keyless(this.group)
+    : _defaultCombo = null,
+      _appleCombo = null;
 
   /// Not built yet. Such an action keeps its keys, but nobody is shown it:
   /// a command that never works would be a promise nobody keeps.
@@ -122,14 +130,21 @@ enum AppAction {
   bool get isForWindow =>
       this == closeWindow || this == minimizeWindow || this == toggleFullScreen;
 
+  /// Only on a device that somebody else manages.
+  bool get isForWorkplace => this == openWorkplaceChats || this == eraseDevice;
+
   final ActionGroup group;
-  final String _defaultCombo;
+  final String? _defaultCombo;
 
   /// On a Mac, Option with a letter types a character, such as the tilde of a
   /// Spanish n, and Option with an arrow to the side jumps over a word. The
   /// field keeps both, so Command comes in addition.
-  final String _appleCombo;
+  final String? _appleCombo;
 
-  KeyCombo defaultCombo({required bool isApple}) =>
-      KeyCombo.tryParse(isApple ? _appleCombo : _defaultCombo)!;
+  /// Null for one that has none at first.
+  KeyCombo? defaultCombo({required bool isApple}) =>
+      switch (isApple ? _appleCombo : _defaultCombo) {
+        null => null,
+        final combo => KeyCombo.tryParse(combo)!,
+      };
 }

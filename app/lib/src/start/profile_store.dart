@@ -7,10 +7,10 @@ import 'package:sqflite_common/sqlite_api.dart';
 abstract final class ProfileStore {
   static const _personal = 'personal';
 
-  /// Not the final name: such a vault holds what a workplace device must not.
-  /// Once it is protected, this becomes `workplace`. The vaults from before
-  /// are then unknown and open nothing.
-  static const _workplace = 'workplace-unfinished';
+  /// Before such a device was protected it was called `workplace-unfinished`.
+  /// These vaults hold what they must not, so they are unknown and open
+  /// nothing.
+  static const _workplace = 'workplace';
 
   /// Only for a new vault, see `Vault.create`. A personal one gets its row as
   /// well, so that both look the same from outside.

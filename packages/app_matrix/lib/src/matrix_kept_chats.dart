@@ -64,6 +64,9 @@ final class MatrixKeptChats implements KeptChats {
   KeptDays get days => _limits.days;
 
   @override
+  DateTime get oldest => _limits.oldest;
+
+  @override
   Set<String> get chosen => _limits.chosen;
 
   @override

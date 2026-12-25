@@ -21,6 +21,8 @@ import '../shared/failure_text.dart';
 import '../sign_in/browser_sign_in_controller.dart';
 import '../sign_in/browser_steps.dart';
 import '../sign_in/sign_in_controller.dart';
+import '../workplace/kept_chats.dart';
+import '../workplace/kept_chats_dialog.dart';
 import 'account_page_dialog.dart';
 import 'identity_dialog.dart' show inGroups;
 
@@ -102,6 +104,22 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
                 value: texts.backup(ref.watch(identityStatusProvider)),
               ),
               const SizedBox(height: 14),
+              if (ref.watch(keptChatsProvider) case final kept?)
+                AppRow(
+                  icon: AppIcons.check,
+                  title: texts.actionOpenWorkplaceChats,
+                  text: texts.keptHere(
+                    ref.watch(chosenChatsProvider).length,
+                    kept.days.days,
+                  ),
+                  onPressed: () => unawaited(
+                    showAppDialog<void>(
+                      context,
+                      closeLabel: texts.close,
+                      builder: (_) => const KeptChatsDialog(),
+                    ),
+                  ),
+                ),
               if (ref.read(accountProvider).hasAccountPage)
                 AppRow(
                   icon: AppIcons.shield,
@@ -142,6 +160,13 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
                       )
                     : const SizedBox(),
               ),
+              if (ref.watch(keptChatsProvider) != null)
+                AppRow(
+                  icon: AppIcons.trash,
+                  title: texts.actionEraseDevice,
+                  warns: true,
+                  onPressed: () => unawaited(askToEraseDevice(context, ref)),
+                ),
             ],
           ),
         ),

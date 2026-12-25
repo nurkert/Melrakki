@@ -13,6 +13,7 @@ import '../chats/session_providers.dart';
 import '../shared/action_button.dart';
 import '../shared/failure_text.dart';
 import '../shared/picture.dart';
+import '../workplace/kept_chats.dart';
 import 'browser_sign_in_controller.dart';
 import 'browser_steps.dart';
 import 'sign_in_controller.dart';
@@ -257,10 +258,14 @@ class SessionEndedScreen extends ConsumerWidget {
     final (:isBusy, :failure) = ref.watch(sessionRenewalProvider);
     final drafts = ref.watch(draftsProvider).all;
     final user = ref.read(accountProvider).identity?.userId ?? '';
+    // On a workplace device everything is gone already.
+    final isKept = ref.read(keptChatsProvider) == null;
     return AppPage(
       picture: pictureFor(AppScene.locked),
       title: texts.endedTitle,
-      text: texts.endedText(foreignId(user)),
+      text: isKept
+          ? texts.endedText(foreignId(user))
+          : texts.endedGone(foreignId(user)),
       children: [
         if (failure != null) ...[
           AppNotice(
@@ -298,9 +303,13 @@ class SessionEndedScreen extends ConsumerWidget {
         ],
         Center(
           child: AppButton(
-            label: texts.endedDelete,
+            label: isKept ? texts.endedDelete : texts.endedAgain,
             busy: isBusy,
-            onPressed: () => unawaited(_askToDelete(context, ref, texts)),
+            onPressed: () => unawaited(
+              isKept
+                  ? _askToDelete(context, ref, texts)
+                  : ref.read(sessionRenewalProvider.notifier).deleteEnded(),
+            ),
           ),
         ),
       ],

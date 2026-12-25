@@ -12,6 +12,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../chats/timeline_controller.dart';
 import '../shared/action_button.dart';
 import '../shared/failure_text.dart';
+import '../workplace/kept_chats.dart';
 import 'chat_finder.dart';
 
 /// Searches the open chat, in the place of its title.
@@ -138,7 +139,9 @@ class _FindBarState extends ConsumerState<FindBar> {
       else if (view.readiness == SearchReadiness.behind)
         texts.searchBehind
       else if (reach.isComplete)
-        texts.findAll
+        ref.read(keptChatsProvider) == null
+            ? texts.findAll
+            : texts.olderElsewhere
       else if (reach.since case final since?)
         texts.findSince(day(since)),
       if (reach.hasGap) texts.findGap,

@@ -340,6 +340,21 @@ final class Recording extends Notifier<RecordingView> {
     if (recording != null) _keep(chatId, recording);
   }
 
+  /// Throws away what was recorded in [chats], for good.
+  Future<void> forget(Set<String> chats) async {
+    if (chats.contains(state.discarded?.chatId)) {
+      _undoing?.cancel();
+      _set(discarded: () => null);
+    }
+    for (final chatId in chats) {
+      if (state.live?.chatId == chatId || state.kept.containsKey(chatId)) {
+        await _take(chatId);
+        if (!ref.mounted) return;
+      }
+      _settled(chatId);
+    }
+  }
+
   /// Before everything here ends with the lock. What is recorded now goes into
   /// the vault: the state is of no use any more.
   Future<void> finish() async {

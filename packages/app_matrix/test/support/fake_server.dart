@@ -20,7 +20,7 @@ typedef Call = ({
   Map<String, Object?> body,
   Map<String, String> headers,
 });
-typedef Answer = FutureOr<(int, Object)> Function(Call call);
+typedef Answer = FutureOr<(int, Object)?> Function(Call call);
 
 /// Answers like a Matrix server in the cases a real one cannot be brought to.
 /// It holds no keys and says nothing about encryption between devices.
@@ -369,6 +369,10 @@ final class FakeServer extends BaseClient {
 
   Future<(int, Object)> _sync(BaseRequest request) async {
     final query = request.url.queryParameters;
+    var isAborted = false;
+    if (request case Abortable(:final abortTrigger?)) {
+      unawaited(abortTrigger.then((_) => isAborted = true));
+    }
     if (_pending.isEmpty &&
         query.containsKey('since') &&
         query['timeout'] != '0') {
@@ -378,6 +382,8 @@ final class FakeServer extends BaseClient {
       );
       if (!isOnline) throw const SocketException('offline');
       if (!_hasToken(request)) return _unknownToken;
+      // Nobody reads this one, so a real server would say the same again.
+      if (isAborted) return (200, <String, Object?>{});
     }
     return (
       200,

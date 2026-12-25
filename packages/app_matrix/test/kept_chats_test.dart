@@ -1,0 +1,610 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:app_core/app_core.dart';
+import 'package:app_matrix/app_matrix.dart';
+import 'package:app_matrix/src/chat_names.dart';
+import 'package:app_matrix/src/file_store.dart';
+import 'package:app_matrix/src/matrix_client.dart';
+import 'package:app_matrix/src/trust_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:matrix/matrix.dart';
+
+import 'support/fake_device.dart';
+import 'support/fake_server.dart';
+import 'support/kept_vault.dart';
+import 'support/matchers.dart';
+import 'support/storage.dart';
+
+const bob = '@bob:example.test';
+const carol = '@carol:example.test';
+
+/// The chat that is added and taken out. In everything of it stands [mark].
+const mark = 'marmot';
+const added = '!$mark:example.test';
+
+/// Is only there with it.
+const dan = '@dan-$mark:example.test';
+
+/// Everything a server says of a chat to somebody who is in it.
+Map<String, Object?> chatOf({
+  String? name,
+  String? type,
+  List<String> people = const [bob],
+  List<Map<String, Object?>> timeline = const [],
+}) => {
+  'state': {
+    'events': [
+      event('m.room.create', {'type': ?type}, stateKey: ''),
+      member(userId, name: 'Alice'),
+      for (final id in people) member(id, name: id.split(':').first),
+      if (name != null) event('m.room.name', {'name': name}, stateKey: ''),
+    ],
+  },
+  'timeline': {'events': timeline, 'limited': true, 'prev_batch': 'before'},
+};
+
+void main() {
+  late FakeServer server;
+  late Storage storage;
+  late List<String> asked;
+  MatrixAccount? account;
+
+  /// What the server has of each chat, for a request that starts anew.
+  late Map<String, Map<String, Object?>> chats;
+  late Map<String, Object?> direct;
+
+  /// Such a request has its filter in the address. That of the session has a
+  /// name there.
+  Map<String, Object?>? filterOf(Call call) =>
+      switch (call.url.queryParameters['filter']) {
+        final String filter when filter.startsWith('{') =>
+          jsonDecode(filter) as Map<String, Object?>,
+        _ => null,
+      };
+
+  setUpAll(loadLibrary);
+  setUp(() async {
+    server = FakeServer();
+    storage = await Storage.temporary();
+    asked = [];
+    direct = {
+      bob: [roomId],
+      dan: [added],
+    };
+    chats = {
+      roomId: chatOf(name: 'Stays', timeline: [text('badger one')]),
+      added: chatOf(
+        name: 'The $mark',
+        people: [bob, dan],
+        timeline: [
+          text('$mark one', sender: dan),
+          text('$mark two'),
+        ],
+      ),
+    };
+    server.overrides['/sync'] = (call) {
+      final filter = filterOf(call);
+      asked.add(filter == null ? 'news' : 'aside');
+      if (filter == null) return null;
+      final rooms = (filter['room']! as Map)['rooms'] as List?;
+      return (
+        200,
+        {
+          'next_batch': 'aside',
+          'rooms': {
+            'join': {
+              for (final MapEntry(:key, :value) in chats.entries)
+                if (rooms?.contains(key) ?? true) key: value,
+            },
+          },
+          if (rooms == null)
+            'account_data': {
+              'events': [
+                {'type': 'm.direct', 'content': direct},
+              ],
+            },
+        },
+      );
+    };
+    server.overrides['/user/${Uri.encodeComponent(userId)}/filter'] = (call) {
+      final rooms = (call.body['room']! as Map)['rooms']! as List;
+      asked.add('filter ${rooms.join(' ')}');
+      return null;
+    };
+    server.overrides['/user/${Uri.encodeComponent(userId)}/account_data/'] =
+        (call) => switch (call.path.split('/').last) {
+          'm.direct' => (200, direct),
+          'm.push_rules' => (
+            200,
+            {
+              'global': {
+                'room': [
+                  for (final id in chats.keys)
+                    {
+                      'rule_id': id,
+                      'default': false,
+                      'enabled': true,
+                      'actions': <Object?>[],
+                    },
+                ],
+              },
+            },
+          ),
+          _ => null,
+        };
+  });
+  tearDown(() async {
+    await account?.close();
+    account = null;
+    storage.delete();
+  });
+
+  Future<MatrixAccount> open({Set<String>? chosen}) async =>
+      account = await storage.openAccount(
+        profile: const WorkplaceProfile(KeptDays.seven),
+        chosenChats: chosen,
+        httpClient: server,
+      );
+
+  Future<void> close() async {
+    await account?.close();
+    account = null;
+  }
+
+  MatrixClient client() => account!.sdkClient! as MatrixClient;
+  KeptChats kept() => account!.keptChats!;
+  List<String> shown() => [for (final chat in account!.chats) chat.id]..sort();
+
+  Future<void> settled() async {
+    final last = client().onSync.stream.firstWhere(
+      (s) => s.deviceOneTimeKeysCount?['signed_curve25519'] == 77,
+    );
+    server.push({
+      'device_one_time_keys_count': {'signed_curve25519': 77},
+    });
+    await last;
+    await client().onSyncStatus.stream.firstWhere(
+      (s) => s.status == SyncStatus.finished,
+    );
+    await client().store.transaction(() async {});
+  }
+
+  Future<void> signIn() async {
+    await open();
+    await account!.signInTo(server);
+  }
+
+  test('a personal device has nothing to choose', () async {
+    account = await storage.openAccount(httpClient: server);
+    expect(account!.keptChats, isNull);
+  });
+
+  test('begins without a chat and says which there are', () async {
+    chats['!space:example.test'] = chatOf(name: 'A space', type: 'm.space');
+    chats['!nameless:example.test'] = chatOf(people: [bob, carol]);
+    direct[carol] = ['!direct:example.test'];
+    chats['!direct:example.test'] = chatOf(people: [carol]);
+    await signIn();
+    await settled();
+    expect(kept().chosen, isEmpty);
+    expect(kept().days, KeptDays.seven);
+    expect(account!.chats, isEmpty);
+
+    final names = {for (final chat in await kept().available()) chat.id: chat};
+    expect(names.keys, {
+      roomId,
+      added,
+      '!nameless:example.test',
+      '!direct:example.test',
+    });
+    expect(names[added]!.name, 'The $mark');
+    expect(names['!nameless:example.test']!.name, isNull);
+    expect(names['!nameless:example.test']!.people, ['@bob', '@carol']);
+    expect(names['!nameless:example.test']!.isDirect, isFalse);
+    expect(names['!direct:example.test']!.isDirect, isTrue);
+    expect(names['!direct:example.test']!.people, ['@carol']);
+
+    // It asks for no messages, and nothing of the answer stays.
+    final filter = filterOf(server.called('/sync').last)!;
+    expect(filter['room'], containsPair('timeline', {'limit': 0}));
+    expect(filter['account_data'], {
+      'types': ['m.direct'],
+    });
+    expect(account!.chats, isEmpty);
+    expect(client().rooms, isEmpty);
+    expect(await storage.traces(mark), isEmpty);
+    expect(await storage.traces('Stays'), isEmpty);
+  });
+
+  test('odd names in the answer harm nobody', () async {
+    final names = await readChatNames(
+      utf8.encode(
+        jsonEncode({
+          'account_data': {
+            'events': [
+              7,
+              {
+                'type': 'm.direct',
+                'content': {'odd': 1, bob: 'odd'},
+              },
+            ],
+          },
+          'rooms': {
+            'join': {
+              'odd': <String, Object?>{},
+              roomId: {
+                'state': {
+                  'events': [
+                    null,
+                    event('m.room.name', {'name': 7}, stateKey: ''),
+                    event('m.room.member', {
+                      'membership': 'join',
+                      'displayname': ['odd'],
+                    }, stateKey: bob),
+                  ],
+                },
+              },
+              added: {'state': 'odd', 'timeline': <Object?>[]},
+            },
+          },
+        }),
+      ),
+      userId,
+    );
+    expect(names.map((c) => c.id), [roomId, added]);
+    expect(names.first.name, isNull);
+    expect(names.first.people, hasLength(1));
+  });
+
+  test('an added chat comes with what the server has of it', () async {
+    await signIn();
+    await settled();
+    final changes = <Set<String>>[];
+    final listening = kept().changes.listen(changes.add);
+    addTearDown(listening.cancel);
+    asked.clear();
+    await kept().add(roomId);
+    await kept().add(added);
+    expect(shown(), [added, roomId]..sort());
+    expect(kept().chosen, {roomId, added});
+    expect(changes, [
+      {roomId},
+      {roomId, added},
+    ]);
+    // First the new filter and an answer under it, so that nothing between is
+    // missed.
+    final order = asked.where((a) => a != 'news').toList();
+    expect(order, [
+      'filter $roomId',
+      'aside',
+      'filter $roomId $added',
+      'aside',
+    ]);
+    expect(
+      asked.sublist(0, asked.indexOf('aside')),
+      ['filter $roomId', 'news', 'news'].take(asked.indexOf('aside')),
+    );
+
+    final timeline = await account!.openTimeline(added);
+    expect(
+      timeline.state.messages.map((m) => (m.content as TextContent).text),
+      ['$mark two', '$mark one'],
+    );
+    expect(client().accountData['m.direct']!.content, direct);
+    expect('${client().accountData['m.push_rules']!.content}', contains(added));
+    // What the other answer was about does not count for the session.
+    expect(client().prevBatch, isNot('aside'));
+    await close();
+
+    server.calls.clear();
+    await open();
+    expect(shown(), [added, roomId]..sort());
+    await account!.reaches(AccountState.online);
+    await settled();
+    expect(server.called('/sync').map(filterOf).nonNulls, isEmpty);
+  });
+
+  test('news that come while a chat is fetched are not lost', () async {
+    await signIn();
+    await settled();
+    final usual = server.overrides['/sync']!;
+    var isFirst = true;
+    server.overrides['/sync'] = (call) async {
+      if (filterOf(call) != null && isFirst) {
+        isFirst = false;
+        final answer = await usual(call);
+        // Written after the server made its answer, and delivered before.
+        final late = text('badger late', sender: bob);
+        chats[roomId] = chatOf(
+          name: 'Stays',
+          timeline: [text('badger one'), late],
+        );
+        server.pushRoom(timeline: [late]);
+        await until(
+          account!.chatUpdates,
+          () => account!.chats,
+          (chats) => chats.isNotEmpty,
+        );
+        return answer;
+      }
+      return usual(call);
+    };
+    await kept().add(roomId);
+    final timeline = await account!.openTimeline(roomId);
+    expect(
+      timeline.state.messages.map((m) => (m.content as TextContent).text),
+      ['badger late', 'badger one'],
+    );
+  });
+
+  test('a chat that the user is not in cannot be chosen', () async {
+    await signIn();
+    for (final id in ['!strange:example.test', '!a|b:example.test', 'odd']) {
+      await expectLater(
+        kept().add(id),
+        throwsA(isA<AccountException>()),
+        reason: id,
+      );
+      expect(kept().chosen, isEmpty);
+      expect(await storage.traces(id), isEmpty);
+    }
+  });
+
+  test('without a connection a chat is not chosen', () async {
+    await signIn();
+    server.goOffline();
+    await account!.reaches(AccountState.offline);
+    await expectLater(kept().add(added), failsWith(AccountFailure.unreachable));
+    expect(kept().chosen, isEmpty);
+    expect(await storage.traces(added), isEmpty);
+    await expectLater(
+      kept().available(),
+      failsWith(AccountFailure.unreachable),
+    );
+  });
+
+  test('a chat that was chosen before the end is fetched later', () async {
+    await signIn();
+    await close();
+    await storage.inspect(
+      'matrix_trust',
+      (db) async =>
+          (await TrustStore.open(db)).keepChat(added, isFetched: false),
+    );
+    await open();
+    await until(account!.chatUpdates, shown, (shown) => shown.isNotEmpty);
+    expect(kept().chosen, {added});
+    expect(await storage.traces('$mark one'), isNotEmpty);
+  });
+
+  test('a chat that is created there is chosen and fetched', () async {
+    await signIn();
+    server.overrides['/createRoom'] = (_) => (200, {'room_id': added});
+    chats[added] = {
+      ...chatOf(name: 'The $mark', timeline: [text('$mark one')]),
+    };
+    ((chats[added]!['state']! as Map)['events']! as List).add(encryption());
+    final id = await account!.createChat([bob], name: 'The $mark');
+    expect(id, added);
+    expect(kept().chosen, {added});
+    await until(account!.chatUpdates, shown, (shown) => shown.isNotEmpty);
+  });
+
+  /// Both chats, with everything that can hang on one.
+  Future<void> fill() async {
+    await signIn();
+    await kept().add(roomId);
+    await kept().add(added);
+    FakeDevice(dan, 'MARMOT').shareSession(server, chat: added);
+    FakeDevice(bob, 'PHONE').shareSession(server);
+    server
+      ..pushOther('join', added, {
+        'account_data': {
+          'events': [
+            {
+              'type': 'm.tag',
+              'content': {
+                'tags': {'u.$mark': <String, Object?>{}},
+              },
+            },
+          ],
+        },
+        'ephemeral': {
+          'events': [
+            {
+              'type': 'm.receipt',
+              'content': {
+                r'$receipt': {
+                  'm.read': {
+                    dan: {'ts': 1},
+                  },
+                },
+              },
+            },
+          ],
+        },
+      })
+      ..push({
+        'device_lists': {
+          'changed': [dan, bob],
+        },
+      });
+    await settled();
+    await account!.saveDraft(added, const Draft('$mark draft'));
+    await account!.saveDraft(roomId, const Draft('badger draft'));
+    final files = await FileStore.open(
+      await storage.open('matrix_files'),
+      budget: FileStore.smallBudget,
+    );
+    files.accountOf = () => userId;
+    for (final id in [added, roomId]) {
+      await files.add((
+        chatId: id,
+        messageId: r'$file',
+        part: AttachmentPart.full,
+      ), Stream.value(utf8.encode('picture of $id')));
+    }
+    await files.close();
+    await storage.isIndexed(account!);
+  }
+
+  const places = {
+    'box_events',
+    'box_rooms',
+    'box_timeline_fragments',
+    'box_room_members',
+    'box_preload_room_states',
+    'box_room_account_data',
+    'box_inbound_group_session',
+    'box_account_data',
+    'box_read_receipts',
+    'kept_chats',
+    'kept_keys',
+    'shared',
+    'files',
+    'pieces',
+    'places',
+    'texts_content',
+  };
+
+  test('a chat that is taken out is nowhere any more', () async {
+    await fill();
+    final traces = await storage.traces(mark);
+    expect(traces.keys, containsAll(places));
+    final timeline = await account!.openTimeline(added);
+    final isClosed = timeline.states.drain<void>();
+    final settings = await account!.openSettings(added);
+    final before = await storage.traces('badger');
+    server.calls.clear();
+
+    expect((await kept().unsentIn(added)).hasDraft, isTrue);
+    await expectLater(
+      kept().remove(added),
+      failsWith(AccountFailure.unsentMessages),
+    );
+    expect(await storage.traces('$mark one'), isNotEmpty);
+    await kept().remove(added, loseUnsent: true);
+
+    // At once, not only after the next start.
+    expect(await storage.traces(mark), isEmpty);
+    expect(shown(), [roomId]);
+    expect(kept().chosen, {roomId});
+    await isClosed;
+    await expectLater(settings.setName('x'), throwsA(anything));
+    expect((await account!.search.find(SearchQuery(mark))).hits, isEmpty);
+    // The other chat is as it was.
+    expect(await storage.traces('badger'), before);
+    expect(account!.draftOf(roomId)!.text, 'badger draft');
+    expect(client().accountData['m.direct']!.content, {
+      bob: [roomId],
+    });
+    // Nobody is told: the user stays in it.
+    expect(
+      server.calls.where((c) => c.path.contains(Uri.encodeComponent(added))),
+      isEmpty,
+    );
+
+    // Also what a server says of it all the same.
+    FakeDevice(dan, 'OTHER').shareSession(server, chat: added);
+    server.pushOther('join', added, chats[added]!);
+    server.push({
+      'account_data': {
+        'events': [
+          {'type': 'm.direct', 'content': direct},
+        ],
+      },
+    });
+    await settled();
+    // A key that the SDK had in its memory comes with none of its rows.
+    expect(await storage.traces(mark), isEmpty);
+    await close();
+    expect(await storage.traces(mark), isEmpty);
+    await open();
+    expect(shown(), [roomId]);
+  });
+
+  test('a chat can come back and has only what is fetched', () async {
+    await fill();
+    await kept().remove(added, loseUnsent: true);
+    chats[added] = chatOf(
+      name: 'The $mark',
+      people: [dan],
+      timeline: [text('$mark three', sender: dan)],
+    );
+    await kept().add(added);
+    final timeline = await account!.openTimeline(added);
+    expect(
+      timeline.state.messages.map((m) => (m.content as TextContent).text),
+      ['$mark three'],
+    );
+    expect(await storage.traces('$mark one'), isEmpty);
+    expect(account!.draftOf(added), isNull);
+  });
+
+  test('what was cut off in between is finished by the next start', () async {
+    await fill();
+    await close();
+    final filled = storage;
+    for (final (name, table, event) in [
+      ('matrix', 'box_events', 'DELETE'),
+      ('matrix', 'box_inbound_group_session', 'DELETE'),
+      ('matrix', 'box_account_data', 'UPDATE'),
+      ('matrix_trust', 'kept_keys', 'DELETE'),
+      ('matrix_work', 'shared', 'DELETE'),
+      ('matrix_files', 'files', 'DELETE'),
+    ]) {
+      storage = filled.snapshot();
+      final free = await storage.jam(name, table, event: event);
+      await open();
+      await account!.reaches(AccountState.online);
+      await expectLater(
+        kept().remove(added, loseUnsent: true),
+        throwsA(isA<AccountException>()),
+        reason: table,
+      );
+      await close();
+      expect(await storage.traces(mark), isNotEmpty, reason: table);
+      await free();
+      await open();
+      expect(await storage.traces(mark), isEmpty, reason: table);
+      expect(await storage.traces('badger one'), isNotEmpty);
+      await close();
+      storage.delete();
+    }
+    storage = filled;
+  });
+
+  test('a chat that ends is not chosen any more', () async {
+    await fill();
+    await account!.leave(added);
+    expect(kept().chosen, {roomId});
+    expect(await storage.traces(added), isEmpty);
+    expect(
+      server.calls.where(
+        (c) => c.path == '/rooms/${Uri.encodeComponent(added)}/leave',
+      ),
+      hasLength(1),
+    );
+    // On another device.
+    server.pushLeave();
+    await until(kept().changes, () => kept().chosen, (c) => c.isEmpty);
+    await settled();
+    expect(await storage.traces('badger one'), isEmpty);
+  });
+
+  test('a session that the server ends leaves nothing', () async {
+    await fill();
+    server.endSession(soft: false);
+    await account!.reaches(AccountState.ended);
+    expect(account!.identity?.userId, userId);
+    for (final word in [mark, 'badger', roomId, userId]) {
+      expect(await storage.traces(word), isEmpty, reason: word);
+    }
+    await close();
+    await open();
+    expect(account!.state, AccountState.signedOut);
+    expect(kept().chosen, isEmpty);
+  });
+}
