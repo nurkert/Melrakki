@@ -2,11 +2,10 @@
 @Timeout(Duration(minutes: 5))
 library;
 
-import 'dart:convert';
-
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:app_matrix/src/matrix_client.dart';
+import 'package:app_matrix/src/message_index.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/encryption.dart';
@@ -69,7 +68,6 @@ void main() {
     return (main: count(null), thread: count(thread));
   }
 
-  var questions = 0;
   var cases = 0;
   var secondLooks = 0;
   tearDownAll(
@@ -78,30 +76,17 @@ void main() {
     ),
   );
 
+  /// What the app makes of the same.
+  Counts countInApp(List<Event> events, MatrixClient client, Room room) {
+    final unread = (MessageIndex(client, room)..update(events)).reading.unread;
+    final inMain = unread.where((m) => m.threadId == null).length;
+    return (main: inMain, thread: unread.length - inMain);
+  }
+
   /// What the server tells a client that asks for each thread.
   Future<Counts> askServer(RawUser reader, String chat) async {
-    final filter = jsonEncode({
-      'room': {
-        'rooms': [chat],
-        'timeline': {
-          // It gives its old answer to the same question for minutes.
-          'limit': 1 + ++questions % 100,
-          'unread_thread_notifications': true,
-        },
-      },
-    });
-    final sync = await reader.call(
-      'GET',
-      '/sync?filter=${Uri.encodeQueryComponent(filter)}',
-    );
-    final counts = ((sync['rooms']! as Map)['join'] as Map)[chat] as Map;
-    int of(Object? counts) =>
-        (counts as Map?)?['notification_count'] as int? ?? 0;
-    final threads = counts['unread_thread_notifications'] as Map? ?? const {};
-    return (
-      main: of(counts['unread_notifications']),
-      thread: threads.values.fold<int>(0, (sum, c) => sum + of(c)),
-    );
+    final (:main, :threads) = await reader.unreadIn(chat);
+    return (main: main, thread: threads.values.fold(0, (sum, n) => sum + n));
   }
 
   /// Synapse adds up its counts every 30 seconds. In a lane that was never read
@@ -199,10 +184,10 @@ void main() {
               ? events
               : null;
         });
-        return (
-          here: countHere(events, room.receiptState, room),
-          there: await countThere(reader, chat, wanted),
-        );
+        final here = countHere(events, room.receiptState, room);
+        // The rule and the app are the same.
+        expect(countInApp(events, client, room), here);
+        return (here: here, there: await countThere(reader, chat, wanted));
       }
 
       test('for all and for the thread, in every order', () async {
@@ -257,7 +242,7 @@ void main() {
           );
           final room = client.getRoomById(id)!;
           final events = await client.store.getEventList(room);
-          after[chat] = countHere(events, room.receiptState, room);
+          after[chat] = countInApp(events, client, room);
           final there = third.getRoomById(id)!;
           fresh[chat] = countHere(events, there.receiptState, there);
         }
