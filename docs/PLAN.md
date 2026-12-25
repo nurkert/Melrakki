@@ -25,6 +25,7 @@ A Dart workspace of small packages. Dependencies only point inward to `app_core`
 | `app_matrix` | Adapter around the Matrix SDK, sync, verification, rooms, attachments |
 | `app_bridges` | Finding bridges, connectors, profiles, capabilities, native sign-in |
 | `app_mail` | IMAP, SMTP, MIME, rendering, OpenPGP |
+| `app_player` | Plays video, sound and voice messages with the player of each system, records voice messages, everything in memory |
 | `app_streams` | Rules, suggestions, objects built from mails |
 | `app_ai` | Provider interface, local inference, transcription, model files. Created when stage 1b first needs it |
 | `app_ui` | Design system, own components |
@@ -33,6 +34,8 @@ A Dart workspace of small packages. Dependencies only point inward to `app_core`
 Libraries: `matrix` (Famedly) with `vodozemac`, `sqlite3` with SQLCipher, `flutter_secure_storage`, `riverpod`, `re2`, and `enough_mail` (MPL-2.0) behind our own interface, at least 3.0.0 because older versions have serious security bugs. If it fails the stage 3a check (QRESYNC, IDLE, OAuth, large mailboxes, malformed mails), a Rust IMAP and MIME library takes its place.
 
 Pictures are read by Flutter and written by `image`; `mime` names the type of a file. `blurhash_dart` has had no release since 2023. It stays because it only turns a short text into a tiny picture and back, and that text is checked for its length and its number of parts first. If it breaks, a preview without a blurhash takes its place.
+
+For video and sound: AVPlayer on Apple systems, GStreamer (LGPL-2.1, from the Linux distribution, not shipped by us), Media3 (Apache-2.0) on Android, `record` (BSD-3-Clause) for the microphone, and `libogg`, `libopus`, `libopusenc` and `opusfile` (all BSD-3-Clause) for voice messages. A build hook downloads the sources of these four, checks their SHA-256 and compiles them. No scanner watches them, so their releases are checked by hand before each of ours.
 
 **UI library:** none off the shelf. forui, shadcn_ui and Material give Melrakki the look of other apps. We build about 25 components of our own on Flutter's primitives for focus, keyboard and screen readers.
 
@@ -510,9 +513,9 @@ Tests: access refused, limited and withdrawn; one number in two entries; numbers
 
 ## 5a. Chat features from the start
 
-- **Media:** photo albums, videos, files, full-screen view, selectable compression; metadata such as location is removed before sending. Pictures are always drawn again. Videos and other files go out as they are, and the app says before sending that they can tell place, device and author.
+- **Media:** photo albums, videos, files, full-screen view, selectable compression; metadata such as location is removed before sending. Everything that is chosen, pasted or dropped is shown before it goes out, with caption, order and size. Pictures are always drawn again. Videos and other files go out as they are, and the app says before sending that they can tell place, device and author.
 - **Voice:** recording with waveform, 1x, 1.5x and 2x, playback continues after switching chats, on-device transcription.
-- **Playing and recording** never leave memory: no temporary file, no local port. No published package does that everywhere, so one small plugin of our own hands the bytes to the player of the system: AVPlayer, GStreamer, Media3 and Media Foundation. Voice messages are written and, where the system cannot read them, read with the Opus library. WebM does not play on Apple systems; Melrakki says so and offers to save the file. Results and limits are in [prototype 11](prototypes/11-playback.md); Windows is still open there.
+- **Playing and recording** never leave memory: no temporary file, no local port. No published package does that everywhere, so one small plugin of our own hands the bytes to the player of the system: AVPlayer, GStreamer, Media3 and Media Foundation. Voice messages are written and, where the system cannot read them, read with the Opus library. WebM does not play on Apple systems; Melrakki says so and offers to save the file. Results and limits are in [prototype 11](prototypes/11-playback.md). `app_player` is built from it. On Windows it reads and writes voice messages but does not play yet: the app shows that this is not available there.
 - **Conversation:** replies, threads, reactions, editing, deleting, read receipts, typing indicator, polls, location, scheduled messages, stickers, GIFs, link previews, search.
 - **Calls** come after 1.0 (see section 10). Until then the app shows no call buttons.
 
@@ -776,7 +779,8 @@ Tests check each of these defaults. If one changes, the build fails.
 
 **Nothing leaks past the vault:**
 - Attachments are stored in chunks inside an encrypted database and decrypted in memory for playback, never to a temporary file or local port.
-- Opening a file in another program is an explicit export. A picture, video or sound gets the extension of the type its first bytes say, not the one of its sender: a web page can begin like a picture. Melrakki deletes its copy on lock and on start.
+- Opening a file in another program is an explicit export. A picture, video or sound gets the extension of the type its first bytes say, not the one of its sender: a web page can begin like a picture. Melrakki deletes its copy on lock and on start. A program, by its extension or its first bytes, is never opened: the app says what it can do and only saves it. On Windows the copy carries the mark of a file from the internet.
+- Opened pictures stay in memory only while they are on the screen, and up to 64 MB of those seen last. They go with the lock and when the system needs memory.
 - One-time codes use the system's sensitive clipboard flag and expiry where offered.
 - The logger accepts event codes only. There is no automatic crash upload.
 - Swap and hibernation rely on the system's disk encryption. Melrakki says so and recommends it.

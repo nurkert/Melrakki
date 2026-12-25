@@ -550,6 +550,14 @@ void main() {
       // The way back and the toast come and go.
       if (action == AppAction.goBack || action == AppAction.undo) continue;
       if (action.isForWindow) continue;
+      // These belong to a picture in large, see media_test.dart.
+      if (const {
+        AppAction.zoomIn,
+        AppAction.zoomOut,
+        AppAction.zoomToFit,
+      }.contains(action)) {
+        continue;
+      }
       expect(
         registry.isRegistered(action),
         action.isOffered,

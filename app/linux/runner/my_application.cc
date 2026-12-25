@@ -2,6 +2,7 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include "file_drops.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "window_frame.h"
 
@@ -50,6 +51,7 @@ static void my_application_activate(GApplication* application) {
                            self);
   gtk_widget_realize(GTK_WIDGET(view));
   window_frame_connect(frame);
+  file_drops_connect(view);
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 

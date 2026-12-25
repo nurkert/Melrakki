@@ -99,6 +99,7 @@ final class NewAttachment {
     this.blurhash,
     this.preview,
     this.isCleaned = false,
+    this.size,
   });
 
   final AttachmentKind kind;
@@ -119,6 +120,9 @@ final class NewAttachment {
   /// Nothing is left of the original but what can be seen. Otherwise it goes
   /// out as it is, and can tell the place, the device and the author.
   final bool isCleaned;
+
+  /// How many [bytes] there are, if that is known before they are read.
+  final int? size;
 }
 
 final class AttachmentPreview {

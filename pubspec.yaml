@@ -10,6 +10,7 @@ workspace:
   - packages/app_matrix
   - packages/app_bridges
   - packages/app_mail
+  - packages/app_player
   - packages/app_streams
   - packages/app_ui
 dev_dependencies:

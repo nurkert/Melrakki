@@ -4,6 +4,7 @@ import FlutterMacOS
 class MainFlutterWindow: NSWindow {
   private let systemLock = SystemLock()
   private var controls: WindowFrame?
+  private var drops: FileDrops?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -18,6 +19,7 @@ class MainFlutterWindow: NSWindow {
     BrowserSession.shared.connect(flutterViewController.engine.binaryMessenger)
     SystemNotices.shared.connect(flutterViewController.engine.binaryMessenger)
     controls = WindowFrame(window: self, content: flutterViewController)
+    drops = FileDrops(window: self, messenger: flutterViewController.engine.binaryMessenger)
     setUpFrame()
 
     super.awakeFromNib()
@@ -34,6 +36,21 @@ class MainFlutterWindow: NSWindow {
 
   override func sendEvent(_ event: NSEvent) {
     if controls?.take(event) != true { super.sendEvent(event) }
+  }
+}
+
+/// The view of the app takes no files itself, so they come to its window.
+extension MainFlutterWindow: NSDraggingDestination {
+  func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    drops?.entered(sender) ?? []
+  }
+
+  func draggingExited(_ sender: NSDraggingInfo?) {
+    drops?.left()
+  }
+
+  func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    drops?.dropped(sender) ?? false
   }
 }
 

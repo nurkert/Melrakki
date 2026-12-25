@@ -12,6 +12,7 @@ import 'package:app/src/app.dart';
 import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/home/chat_list.dart';
 import 'package:app/src/home/conversation_view.dart';
+import 'package:app/src/media/send_dialog.dart';
 import 'package:app/src/shared/action_button.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
@@ -23,6 +24,7 @@ import 'package:app_matrix/testing.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:app_vault/testing.dart' show testKey;
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -191,25 +193,48 @@ void main() {
     await app.waitFor(find.text('Waiting to be sent'), isGone: true);
     expect(find.text('Not sent'), findsNothing);
 
-    // A picture and a file there, a file back. The library that encrypts them
-    // is loaded once more in a helper, from where this app has it. There is no
-    // screen for it yet, only the names.
-    final timeline = await app.openChat();
-    final picture = await preparedPicture(
-      await _drawing(),
-      name: '$marker.png',
-      caption: '$marker caption',
-    );
-    final drawn = await picture.bytes.first;
-    await timeline.attachments.send([
-      NewAttachment(
-        kind: picture.kind,
-        name: picture.name,
-        bytes: Stream.value(drawn),
-        caption: picture.caption,
-        width: picture.width,
-        height: picture.height,
+    // A picture, dropped into the window as a file of this computer. It is
+    // drawn again before it goes out.
+    final drawing = File('${folder.path}/$marker.png');
+    drawing.writeAsBytesSync(await _drawing());
+    (app.phase as Unlocked).content.read(fileDropsProvider).drop([
+      drawing.path,
+    ]);
+    await app.waitFor(find.byType(SendDialog));
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(SendDialog),
+        matching: find.byType(EditableText),
       ),
+      '$marker caption',
+    );
+    await app.press('Send');
+    await app.waitFor(find.byType(SendDialog), isGone: true);
+    // What waits to be sent is in the vault, and needs the file no longer.
+    drawing.deleteSync();
+    await app.waitFor(find.text('$marker caption'));
+    await app.waitFor(find.text('Waiting to be sent'), isGone: true);
+    await app.waitFor(find.textContaining('Being sent, '), isGone: true);
+    expect(find.textContaining('Not sent'), findsNothing);
+    final got = await app.waitForFile(() => ben.loadFile('$marker.png'));
+    expect(got.sublist(1, 4), 'PNG'.codeUnits);
+    final shown = find.descendant(
+      of: find.byType(AppTimelineView),
+      matching: find.byWidgetPredicate(
+        (w) => w is AppPicture && w.image != null,
+      ),
+    );
+    await app.waitFor(shown);
+    await app.tap(shown);
+    await app.waitFor(find.byType(AppViewer));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.waitFor(find.byType(AppViewer), isGone: true);
+
+    // A file there, and one back. The library that encrypts them is loaded once
+    // more in a helper, from where this app has it.
+    final timeline = await app.openChat();
+    await timeline.attachments.send([
       NewAttachment(
         kind: AttachmentKind.file,
         name: '$marker.txt',
@@ -221,7 +246,6 @@ void main() {
       await app.waitForFile(() => ben.loadFile('$marker.txt')),
       _file('there'),
     );
-    expect(await app.waitForFile(() => ben.loadFile('$marker.png')), drawn);
     await app.waitFor(find.text('Waiting to be sent'), isGone: true);
     expect(find.text('Not sent'), findsNothing);
     await ben.sendFile('$marker back.txt', _file('back'));
@@ -251,7 +275,7 @@ void main() {
     expect(find.byType(AppRequest), findsNothing);
     // Back to the other chat, which is below it.
     await app.step(LogicalKeyboardKey.arrowDown);
-    await app.waitFor(find.text('$marker one'));
+    await app.waitFor(find.text('$marker.txt'));
 
     // Both compare who they are.
     await app.tap(find.byType(AppTitlePill));
@@ -276,18 +300,24 @@ void main() {
     _expectNothingReadable([...names, ...keys, passphrase]);
 
     await app.unlock();
-    await app.waitFor(find.text('$marker one'));
-    await app.waitFor(find.text('$marker two'));
+    await app.waitFor(find.text('$marker.txt'));
+    await app.scrollTo(find.text('$marker two'), -60);
+    await app.scrollTo(find.text('$marker one'), -60);
     expect(find.text('$marker draft'), findsOneWidget);
     // Also while it is open.
     _expectNothingReadable([...names, ...keys, passphrase]);
 
+    await app.scrollTo(find.text('$marker.txt'), 60);
+
     // From the group, which is above or below it, to a message in this chat.
     await app.step(LogicalKeyboardKey.arrowUp);
-    if (find.text('$marker one').evaluate().isNotEmpty) {
+    final isHere = find.byWidgetPredicate(
+      (w) => w is AppFileRow && w.name == '$marker.txt',
+    );
+    if (isHere.evaluate().isNotEmpty) {
       await app.step(LogicalKeyboardKey.arrowDown);
     }
-    await app.waitFor(find.text('$marker one'), isGone: true);
+    await app.waitFor(isHere, isGone: true);
     await app.shortcut(LogicalKeyboardKey.keyF, shift: true);
     await app.type(find.byType(AppSearchField), '$marker tw');
     await app.tap(find.byType(AppSearchHit));
@@ -340,8 +370,9 @@ void main() {
     await app.press('Unlock');
     await app.waitFor(find.text('That passphrase is not right.'));
     await app.unlock();
-    await app.waitFor(find.text('$marker one'));
-    await app.waitFor(find.text('$marker two'));
+    await app.waitFor(find.text('$marker.txt'));
+    await app.scrollTo(find.text('$marker two'), -60);
+    await app.scrollTo(find.text('$marker one'), -60);
     expect(find.text('$marker draft'), findsOneWidget);
     final timeline = await app.openChat();
     for (final (name, words) in [('', 'there'), (' back', 'back')]) {
@@ -516,6 +547,19 @@ final class _App {
     }
     fail('the message with the file did not come');
   }
+
+  /// Turns the wheel until a message of the open chat is there.
+  Future<void> scrollTo(Finder message, double by) => waitForValue(() {
+    if (message.evaluate().isNotEmpty) return true;
+    final center = tester.getCenter(find.byType(AppTimelineView));
+    // Without the source it counts as a mouse of the system, which a test does
+    // not let through.
+    tester.binding.handlePointerEventForSource(
+      PointerScrollEvent(position: center, scrollDelta: Offset(0, by)),
+      source: TestBindingEventSource.test,
+    );
+    return null;
+  });
 
   Future<void> waitFor(Finder finder, {bool isGone = false}) =>
       waitForValue(() => finder.evaluate().isEmpty == isGone ? true : null);

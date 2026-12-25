@@ -313,6 +313,32 @@ void main() {
     }
   });
 
+  test('an own picture is shown whenever it can be sent clean', () async {
+    // Both are more than is opened from a stranger.
+    final film = _File(emptyFilm(2100, 2000), AttachmentKind.picture);
+    final photo = _File(
+      img.encodePng(img.Image(width: 5100, height: 5000, numChannels: 1)),
+      AttachmentKind.picture,
+    );
+    for (final (file, isFilm, height) in [
+      (film, true, 95),
+      (photo, false, 99),
+    ]) {
+      await expectLater(
+        openPicture(file, longest: 100),
+        failsBecause(RefusalReason.invalidInput),
+      );
+      final own = await ownPicture(file, longest: 100);
+      expect((own.isMoving, own.image.width), (isFilm, 100));
+      expect(own.image.height, closeTo(height, 1));
+      own.image.dispose();
+    }
+    await expectLater(
+      ownPicture(_File(Uint8List(5), AttachmentKind.picture), longest: 100),
+      failsBecause(RefusalReason.invalidInput),
+    );
+  });
+
   test('a film is opened, and one picture after the other', () async {
     var reading = 0;
     var most = 0;
