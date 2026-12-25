@@ -415,6 +415,19 @@ void main() {
     );
   });
 
+  test('a film that is left while it opens keeps nobody waiting', () async {
+    final film = _File(emptyFilm(1500, 1500), AttachmentKind.picture);
+    for (var i = 0; i < 20; i++) {
+      final codec = await openPicture(film, longest: 1500);
+      final frame = codec.getNextFrame();
+      codec
+        ..dispose()
+        ..dispose();
+      (await frame.timeout(const Duration(seconds: 10))).image.dispose();
+      expect(isOpeningPicture, isFalse);
+    }
+  });
+
   test('a film is opened, and one picture after the other', () async {
     var reading = 0;
     var most = 0;

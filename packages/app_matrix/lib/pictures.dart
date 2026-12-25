@@ -370,6 +370,7 @@ final class _CodecInTurn implements Codec {
 
   final Codec _codec;
   var _isDisposed = false;
+  var _isReading = false;
 
   @override
   int get frameCount => _codec.frameCount;
@@ -380,13 +381,22 @@ final class _CodecInTurn implements Codec {
   @override
   Future<FrameInfo> getNextFrame() => _inTurn(() async {
     if (_isDisposed) throw StateError('Disposed');
-    return _codec.getNextFrame();
+    _isReading = true;
+    try {
+      return await _codec.getNextFrame();
+    } finally {
+      _isReading = false;
+      if (_isDisposed) _codec.dispose();
+    }
   });
 
+  /// A frame that is being decoded would never come after this, and nobody else
+  /// would get their turn. So it is awaited.
   @override
   void dispose() {
+    if (_isDisposed) return;
     _isDisposed = true;
-    _codec.dispose();
+    if (!_isReading) _codec.dispose();
   }
 }
 

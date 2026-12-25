@@ -539,7 +539,11 @@ If a bridge cannot do something, Melrakki does not show it there.
 
 Scheduled **mail** waits in the vault and needs a running, unlocked Melrakki; the dialog says so. If the time has passed, Melrakki asks before sending.
 
-**Stickers** use Matrix image packs, imported from files or received through a bridge. **GIFs** are uploaded as encrypted media in encrypted chats, so recipients never contact a provider. They come from files, the clipboard and the keyboard. GIF search is off until the user enters the address of a small proxy on their own server; the search service then sees only that server.
+**Stickers** are imported from files, taken over from a received one, or come from the Matrix image pack of a room or bridge. Own ones lie in the vault and not on the server, because the pictures of a Matrix pack are never encrypted. In an encrypted chat a sticker is sent encrypted. A received one can be sent on to any chat without a pack: it is drawn again and goes out as a new one. Own stickers are not shared between devices; the panel says so and saves a pack as a folder. Creating packs in rooms comes after 0.1.0.
+
+Whether a picture or a sticker of others loads by itself follows the stricter of two rules: ours, which never loads in chats with strangers, and the setting of the account (`m.media_preview_config`).
+
+**GIFs** are uploaded as encrypted media in encrypted chats, so recipients never contact a provider. They come from files, the clipboard and the keyboard. GIF search is off until the user enters the address of a small proxy on their own server; the search service then sees only that server.
 
 **Location** sends one position after a tap, exact or as an area of about one kilometre, and shows coordinates with "Open in maps". Coordinates can also be typed; that is sent as a place and not as where somebody is. No map tiles are loaded, and live location is not in version 1.
 

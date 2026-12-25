@@ -201,7 +201,6 @@ void main() {
       );
       for (final (words, isQuiet) in [
         ('Poll: ', false),
-        ('Sticker: ', false),
         ('Poll ended: ', true),
         ('not confirmed', true),
         ('Live location', true),
@@ -210,6 +209,11 @@ void main() {
         expect(found, isNotEmpty, reason: words);
         expect(found.map((b) => b.isQuiet), everyElement(isQuiet));
       }
+      // A sticker has no bubble that could hold its words.
+      final sticker = bubbles.singleWhere(
+        (b) => b.semanticLabel.contains('Sticker: '),
+      );
+      expect((sticker.text, sticker.media!.isBare), ('', true));
       // A poll, a place and the rest say what is wrong with them.
       for (final (words, doubt) in [
         ('ماذا نطبخ', 'Sender not confirmed'),

@@ -208,7 +208,7 @@ class _StickerViewState extends ConsumerState<StickerView> {
                 .attachments
                 ?.loadsByItself ??
             true);
-    final problem = picture == null ? status?.problem : null;
+    final problem = file == null ? status?.problem : null;
     final progress = status?.progress;
     final note = _note(
       texts,

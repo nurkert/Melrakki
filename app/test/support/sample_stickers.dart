@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui';
+
+import 'package:app_core/app_core.dart';
+
+import 'fake_account.dart';
+import 'fake_attachments.dart';
+import 'media_chat.dart';
+
+/// Invented stickers, drawn here. Nobody has to be asked for them.
+enum Figure { fox, cloud, cup }
+
+/// A PNG with holes. [turn] moves a part of the figure, from -1 to 1.
+Future<Uint8List> paintedSticker(
+  Figure figure, {
+  int width = 320,
+  int height = 320,
+  double turn = 0,
+}) async {
+  final recorder = PictureRecorder();
+  final canvas = Canvas(recorder)..scale(width / 100, height / 100);
+  switch (figure) {
+    case Figure.fox:
+      _fox(canvas, turn);
+    case Figure.cloud:
+      _cloud(canvas, turn);
+    case Figure.cup:
+      _cup(canvas, turn);
+  }
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(width, height);
+  final data = await image.toByteData(format: ImageByteFormat.png);
+  image.dispose();
+  picture.dispose();
+  return data!.buffer.asUint8List();
+}
+
+Paint _paint(int color) => Paint()..color = Color(color);
+
+/// With a pale edge, as stickers have it.
+void _drawn(Canvas canvas, Path path, int color) => canvas
+  ..drawPath(
+    path,
+    Paint()
+      ..color = const Color(0xFFFFFFFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..strokeJoin = StrokeJoin.round,
+  )
+  ..drawPath(path, _paint(color));
+
+void _fox(Canvas canvas, double turn) {
+  final left = Path()
+    ..moveTo(18, 50)
+    ..lineTo(20 + 5 * turn, 10)
+    ..lineTo(46, 32)
+    ..close();
+  final right = Path()
+    ..moveTo(82, 50)
+    ..lineTo(80 + 5 * turn, 10)
+    ..lineTo(54, 32)
+    ..close();
+  final face = Path()
+    ..moveTo(14, 46)
+    ..quadraticBezierTo(50, 14, 86, 46)
+    ..quadraticBezierTo(76, 78, 50, 90)
+    ..quadraticBezierTo(24, 78, 14, 46)
+    ..close();
+  _drawn(canvas, left, 0xFFC65A1E);
+  _drawn(canvas, right, 0xFFC65A1E);
+  _drawn(canvas, face, 0xFFE8772E);
+  canvas
+    ..drawPath(
+      Path()
+        ..moveTo(18, 54)
+        ..quadraticBezierTo(38, 56, 50, 76)
+        ..quadraticBezierTo(62, 56, 82, 54)
+        ..quadraticBezierTo(74, 78, 50, 90)
+        ..quadraticBezierTo(26, 78, 18, 54)
+        ..close(),
+      _paint(0xFFFFF3E6),
+    )
+    ..drawCircle(Offset(36 + turn, 52), 4, _paint(0xFF2B1B12))
+    ..drawCircle(Offset(64 + turn, 52), 4, _paint(0xFF2B1B12))
+    ..drawOval(const Rect.fromLTWH(44, 74, 12, 8), _paint(0xFF2B1B12));
+}
+
+void _cloud(Canvas canvas, double turn) {
+  final cloud = Path()
+    ..addOval(const Rect.fromLTWH(8, 34, 40, 36))
+    ..addOval(const Rect.fromLTWH(26, 18, 46, 46))
+    ..addOval(const Rect.fromLTWH(54, 34, 38, 36))
+    ..addRect(const Rect.fromLTWH(28, 44, 46, 26));
+  _drawn(canvas, cloud, 0xFF9CC4E8);
+  for (var i = 0; i < 3; i++) {
+    canvas.drawOval(
+      Rect.fromLTWH(26 + i * 20, 76 + 6 * turn * (i.isEven ? 1 : -1), 6, 12),
+      _paint(0xFF3D7DB8),
+    );
+  }
+}
+
+void _cup(Canvas canvas, double turn) {
+  final cup = Path()
+    ..moveTo(20, 40)
+    ..lineTo(72, 40)
+    ..lineTo(66, 88)
+    ..lineTo(26, 88)
+    ..close();
+  canvas.drawArc(
+    const Rect.fromLTWH(60, 46, 28, 26),
+    -math.pi / 2,
+    math.pi,
+    false,
+    Paint()
+      ..color = const Color(0xFF2F8F83)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6,
+  );
+  _drawn(canvas, cup, 0xFF2F8F83);
+  for (final x in [34.0, 46.0, 58.0]) {
+    canvas.drawPath(
+      Path()
+        ..moveTo(x, 34)
+        ..quadraticBezierTo(x + 8 * turn, 24, x, 14),
+      Paint()
+        ..color = const Color(0xFF8A8F98)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+}
+
+/// A PNG that moves, each frame for a tenth of a second.
+Future<Uint8List> movingSticker(
+  Figure figure, {
+  int frames = 6,
+  int side = 160,
+}) async {
+  final film = BytesBuilder();
+  var number = 0;
+  Uint8List numbers(List<int> values) {
+    final data = ByteData(values.length * 4);
+    for (final (i, value) in values.indexed) {
+      data.setUint32(i * 4, value);
+    }
+    return data.buffer.asUint8List();
+  }
+
+  void add(String name, List<int> data) {
+    final body = [...name.codeUnits, ...data];
+    film
+      ..add(numbers([data.length]))
+      ..add(body)
+      ..add(numbers([_crc(body)]));
+  }
+
+  for (var i = 0; i < frames; i++) {
+    final still = await paintedSticker(
+      figure,
+      width: side,
+      height: side,
+      turn: math.sin(i / frames * 2 * math.pi),
+    );
+    final parts = _chunks(still);
+    if (i == 0) {
+      film.add(still.sublist(0, 8));
+      add('IHDR', parts.firstWhere((p) => p.$1 == 'IHDR').$2);
+      add('acTL', numbers([frames, 0]));
+    }
+    add('fcTL', [
+      ...numbers([number++, side, side, 0, 0]),
+      ...[0, 1, 0, 10, 1, 0],
+    ]);
+    for (final (name, data) in parts) {
+      if (name != 'IDAT') continue;
+      i == 0
+          ? add('IDAT', data)
+          : add('fdAT', [
+              ...numbers([number++]),
+              ...data,
+            ]);
+    }
+  }
+  add('IEND', const []);
+  return film.takeBytes();
+}
+
+List<(String, Uint8List)> _chunks(Uint8List png) {
+  final data = ByteData.sublistView(png);
+  final found = <(String, Uint8List)>[];
+  for (var at = 8; at < png.length;) {
+    final length = data.getUint32(at);
+    found.add((
+      String.fromCharCodes(png, at + 4, at + 8),
+      Uint8List.sublistView(png, at + 8, at + 8 + length),
+    ));
+    at += length + 12;
+  }
+  return found;
+}
+
+int _crc(List<int> bytes) {
+  var crc = 0xFFFFFFFF;
+  for (final byte in bytes) {
+    crc ^= byte;
+    for (var i = 0; i < 8; i++) {
+      crc = crc.isOdd ? 0xEDB88320 ^ (crc >> 1) : crc >> 1;
+    }
+  }
+  return crc ^ 0xFFFFFFFF;
+}
+
+/// A message with the sticker in [bytes], which comes when it is asked for.
+MediaMessage stickered(
+  Uint8List bytes, {
+  String name = 'A waving fox',
+  String type = 'image/png',
+  String sender = mira,
+  required DateTime time,
+  int? width = 320,
+  int? height = 320,
+  bool hasSize = true,
+  AttachmentKind kind = AttachmentKind.picture,
+  bool cameUnencrypted = false,
+  Delivery? delivery,
+  Protection protection = Protection.confirmed,
+  MessageReference? replyTo,
+  List<Reaction> reactions = const [],
+  Map<AttachmentPart, AttachmentStatus> states = const {},
+}) => (
+  message: message(
+    '',
+    sender: sender,
+    time: time,
+    delivery: delivery,
+    protection: protection,
+    replyTo: replyTo,
+    reactions: reactions,
+    content: StickerContent(
+      name: name,
+      picture: AttachmentContent(
+        kind: AttachmentKind.picture,
+        name: name,
+        type: type,
+        size: hasSize ? bytes.length : null,
+        width: width,
+        height: height,
+        cameUnencrypted: cameUnencrypted,
+      ),
+    ),
+  ),
+  files: {AttachmentPart.full: FakeFile(bytes, kind: kind, type: type)},
+  states: states,
+);
