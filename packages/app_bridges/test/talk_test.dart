@@ -434,6 +434,17 @@ void main() {
       expect((s.step as SignInFailed).text!.value, 'Is anybody there?');
     });
 
+    scene('an old question that becomes readable late', (s) {
+      s.start('silent');
+      final id = s.step.id;
+      s.bot
+        ..deliverLate('Please enter your Password')
+        ..deliverLate('`ABCD-EFGH`');
+      s.pass();
+      expect(s.step.id, id);
+      expect(s.visible('ABCD'), isEmpty);
+    });
+
     scene('an unknown question is marked, and hidden like a password', (s) {
       s.start('silent');
       s.bot.forge('Please enter your Favourite colour');
@@ -559,6 +570,29 @@ void main() {
       s.start('late');
       expect(s.result(s.signIn.cancel()), CancelResult.mayRunOutLater);
       expect(s.visible('/link#'), isEmpty);
+    });
+
+    scene('while the list is asked for, whose answer comes late', (s) {
+      s.start('silent');
+      s.bot
+        ..isSilent = true
+        ..forge('Successfully logged in as Mallory');
+      s.pass();
+      int lists() => s.bot.sent.where((text) => text == 'list-logins').length;
+      expect(lists(), 2);
+      s.bot.isSilent = false;
+      expect(
+        s.result(s.signIn.cancel(), const Duration(seconds: 5)),
+        CancelResult.mayRunOutLater,
+      );
+      Object? list;
+      s.talk.accounts().then((now) => list = now).ignore();
+      s.pass(const Duration(seconds: 10));
+      expect(lists(), 2);
+      s.bot.forge("You're not logged in");
+      s.pass();
+      expect(lists(), 3);
+      expect(list, isNotNull);
     });
 
     scene('before anything was sent', (s) {

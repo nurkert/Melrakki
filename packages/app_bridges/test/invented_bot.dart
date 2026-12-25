@@ -205,6 +205,13 @@ final class InventedBot implements BotRoom {
     });
   }
 
+  /// An old message becomes readable below newer ones.
+  void deliverLate(String text) {
+    final message = _add(text, isMine: false);
+    _last = _ids + 1;
+    _deliver(_said(message));
+  }
+
   /// The same person writes from another device.
   void forgeCommand(String text) => _read(_add('$prefix $text', isMine: true));
 
