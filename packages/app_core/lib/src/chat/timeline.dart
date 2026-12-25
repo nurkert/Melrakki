@@ -204,8 +204,9 @@ final class TimelineState {
   final List<Pin> pins;
   final ChatRights rights;
 
-  /// The newest message up to which nothing is unread in any lane, on any
-  /// device. Null if it is not among [messages].
+  /// The newest message up to which none of [messages] is unread in any lane,
+  /// on any device. Null if it is not among them. Further up a thread can still
+  /// have some: only [unreadOf] tells.
   final String? readUpTo;
 
   /// The last read message of each lane that was read on its own, by

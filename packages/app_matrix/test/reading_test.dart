@@ -534,6 +534,26 @@ void main() {
       ]);
     });
 
+    test('names no message that is only here', () async {
+      final timeline = await chat([for (final name in talk) say(name)]);
+      server.goOffline();
+      await timeline.send('own');
+      final own = await timeline.message('own', Delivery.sending);
+      expect(own.id, isNot(startsWith(r'$')));
+      // Nor is a thread told that begins with it.
+      await account!.markRead(
+        roomId,
+        lanes: {null: own.id, own.id: own.id},
+        tellOthers: false,
+      );
+      expect(timeline.state.unreadOf, {root: 3});
+      server.isOnline = true;
+      await eventually(() => told().isNotEmpty);
+      await timeline.message('own', Delivery.sent);
+      await pause();
+      expect(told(), [(idOf('m4'), 'main', private)]);
+    });
+
     test('ends the mark for an unread chat', () async {
       await chat([for (final name in talk) say(name)]);
       Iterable<Object?> marked() => server.calls
@@ -916,6 +936,104 @@ void main() {
       final timeline = await account!.openTimeline(roomId);
       expect(timeline.state.unreadOf, {null: 1});
     });
+  });
+
+  test('one notice for a message in a thread, until that is read', () async {
+    final timeline = await chat([say('root')]);
+    await timeline.close();
+    final said = <String>[];
+    final keeper = NoticeKeeper(
+      show: (notice, _) => said.add('${(notice as ChatNotice).count}'),
+      withdraw: (_) => said.add('gone'),
+    )..level = NoticeLevel.full;
+    final listening = account!.news.listen(keeper.take);
+    addTearDown(() async {
+      keeper.close();
+      await listening.cancel();
+    });
+    server.pushRoom(timeline: [say('t1')], unread: 2);
+    await eventually(() => said.isNotEmpty);
+    // The main lane is read elsewhere, which says nothing about the thread.
+    server
+      ..pushEphemeral('m.receipt', receipt('root', thread: 'main'))
+      ..pushRoom(unread: 1);
+    await counts(1);
+    await Future<void>.delayed(NoticeKeeper.pause);
+    expect(said, ['1']);
+    server.pushEphemeral('m.receipt', receipt('t1', thread: root));
+    await eventually(() => said.length > 1);
+    expect(said, ['1', 'gone']);
+    await counts(0);
+  });
+
+  test('the mark for everything read says nothing to the server', () async {
+    final timeline = await chat([for (final name in talk) say(name)]);
+    // Another app has read the thread and moved the mark to the same event.
+    // The main lane is read up to there, but the server still counts it.
+    server
+      ..pushEphemeral('m.receipt', receipt('t3', thread: root))
+      ..pushAccountData('m.fully_read', {'event_id': idOf('t3')})
+      ..pushRoom(unread: 5);
+    await timeline.shows((s) => s.unreadOf[null] == 1);
+    expect(timeline.state.unreadOf, {null: 1});
+    await counts(1);
+  });
+
+  test('a workplace device tells only of chats chosen there', () async {
+    const other = '!other:example.test';
+    account = await storage.openAccount(
+      httpClient: server,
+      profile: const WorkplaceProfile(KeptDays.seven),
+      chosenChats: {roomId},
+    );
+    await account!.signInTo(server);
+    Map<String, Object?> chatWith(String id) => {
+      'unread_notifications': {'notification_count': 2},
+      'state': {
+        'events': [event('m.room.create', {}, stateKey: ''), member(userId)],
+      },
+      'timeline': {
+        'events': [
+          for (final (name, sender) in [
+            ('root', bob),
+            ('t1', bob),
+            ('t-own', userId),
+          ])
+            {
+              ...say(
+                '$name/$id',
+                sender: sender,
+                thread: name == 'root' ? null : idOf('root/$id'),
+              ),
+              if (sender == userId)
+                'unsigned': {'transaction_id': 'sent from here $id'},
+            },
+        ],
+      },
+    };
+    server.push({
+      'rooms': {
+        'join': {roomId: chatWith(roomId), other: chatWith(other)},
+      },
+    });
+    await eventually(() => told().isNotEmpty);
+    await expectLater(
+      account!.markRead(
+        other,
+        lanes: {null: idOf('root/$other')},
+        tellOthers: false,
+      ),
+      failsWith(AccountFailure.refused),
+    );
+    await pause();
+    // The control: the same in the chosen one.
+    expect(told(), [(idOf('t1/$roomId'), idOf('root/$roomId'), private)]);
+    expect(
+      server.calls.where(
+        (c) => '${c.url}${c.body}'.contains(RegExp('other(:|%3A)example')),
+      ),
+      isEmpty,
+    );
   });
 
   test('the end of a poll stands in the lane of the poll', () async {
