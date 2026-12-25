@@ -105,7 +105,15 @@ void main() {
     expect(calls.last, 'send 1 > ${other.id}');
     expect(drafts.targetOf('a'), isNull);
 
-    drafts.reply('a', other.id);
+    drafts.setThread('a', 'root');
+    expect(await controller.sendFiles([file()], ''), isTrue);
+    expect(calls.last, 'send 1 in root');
+    drafts.keep('a', 'a text');
+    expect(await controller.send('a text'), isTrue);
+    expect(timeline.calls.last, 'send a text in root');
+    drafts
+      ..setThread('a', null)
+      ..reply('a', other.id);
     const refused = (
       messageIds: <String>[],
       caption: '',

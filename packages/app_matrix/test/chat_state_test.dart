@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:io';
 
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
@@ -494,6 +495,150 @@ void main() {
       await account!.close();
       account = null;
       expect(await storage.dump(), isNot(contains('secret draft')));
+    });
+
+    test('keep their thread and the text behind an edit', () async {
+      await chat([text('first')]);
+      const answer = Draft('half', replyTo: r'$x', threadId: r'$root');
+      const edit = Draft('new words', editOf: r'$y', behind: answer);
+      await account!.saveDraft(roomId, answer);
+      await restart();
+      expect(account!.draftOf(roomId), answer);
+      await account!.saveDraft(roomId, edit);
+      expect(account!.drafts, {roomId: edit});
+      // Killed, so nothing was written while closing.
+      final killed = storage.snapshot();
+      addTearDown(killed.delete);
+      final again = await killed.openAccount(httpClient: server);
+      expect(again.draftOf(roomId), edit);
+      await again.close();
+    });
+
+    test('are written while closing, without waiting for the pause', () async {
+      await chat([text('first')]);
+      account!.saveDraft(roomId, const Draft('the last words')).ignore();
+      await restart();
+      expect(account!.draftOf(roomId), const Draft('the last words'));
+    });
+
+    test('go with a message that was stored just before closing', () async {
+      final timeline = await chat([text('first')]);
+      await account!.saveDraft(roomId, const Draft('only once'));
+      await timeline.send('only once');
+      // The field hears of it when the account is closing already.
+      final closing = account!.close();
+      expect(account!.draftOf(roomId), const Draft('only once'));
+      account!.saveDraft(roomId, null).ignore();
+      await closing;
+      await open();
+      expect(account!.draftOf(roomId), isNull);
+      final again = await account!.openTimeline(roomId);
+      expect(again.state.messages, hasLength(2));
+    });
+
+    test('go with a message, however late during the closing', () async {
+      await chat([text('first')]);
+      await account!.saveDraft(roomId, const Draft('only once'));
+      final closing = account!.close();
+      // By now what was unsaved at the beginning is written.
+      for (var i = 0; i < 3; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await account!.saveDraft(roomId, null);
+      await closing;
+      await open();
+      expect(account!.draftOf(roomId), isNull);
+    });
+
+    test('that were sent do not come back after a crash', () async {
+      final timeline = await chat([text('first')]);
+      await account!.saveDraft(roomId, const Draft('only once'));
+      await timeline.send('only once');
+      await account!.saveDraft(roomId, null, isUrgent: true);
+      final killed = storage.snapshot();
+      addTearDown(killed.delete);
+      final again = await killed.openAccount(httpClient: server);
+      expect(again.draftOf(roomId), isNull);
+      final reopened = await again.openTimeline(roomId);
+      expect(reopened.state.messages, hasLength(2));
+      await again.close();
+    });
+
+    test('of another account change nothing here', () async {
+      await chat([text('first')]);
+      await account!.close();
+      await storage.inspect(
+        'matrix_work',
+        (db) => db.insert('shared', {
+          'account_id': bob,
+          'kind': 'drafts',
+          'key': roomId,
+          'value': '{"text":"of Bob"}',
+          'version': 1,
+          'changed_at': 1000,
+          'device_id': 'TV',
+          'is_deleted': 0,
+        }),
+      );
+      await open();
+      expect(account!.drafts, isEmpty);
+      final told = <String>[];
+      final watch = account!.draftChanges.listen(told.add);
+      server.pushLeave();
+      await until<List<Chat>>(
+        account!.chatUpdates,
+        () => account!.chats,
+        (chats) => chats.isEmpty,
+      );
+      await account!.close();
+      account = null;
+      await watch.cancel();
+      expect(told, isEmpty);
+      expect(await storage.dump(), isNot(contains('of Bob')));
+    });
+
+    test('go also if the program was stopped while signing out', () async {
+      await chat([text('first')]);
+      await account!.saveDraft(roomId, const Draft('secret draft'));
+      // Stopped when all but the drafts was deleted.
+      final before = storage.snapshot();
+      addTearDown(before.delete);
+      await account!.signOut();
+      await account!.close();
+      account = null;
+      for (final end in ['', '-wal', '-shm']) {
+        final file = File('${storage.directory.path}/matrix_work.db$end');
+        if (file.existsSync()) file.deleteSync();
+        final old = File('${before.directory.path}/matrix_work.db$end');
+        if (old.existsSync()) old.copySync(file.path);
+      }
+      expect(await storage.dump(), contains('secret draft'));
+      expect((await open()).state, AccountState.signedOut);
+      await account!.close();
+      account = null;
+      expect(await storage.dump(), isNot(contains('secret draft')));
+    });
+
+    test('are still there after the server has ended the session', () async {
+      await chat([text('first')]);
+      const draft = Draft('secret draft');
+      account!.saveDraft(roomId, draft).ignore();
+      server.endSession(soft: false);
+      await account!.reaches(AccountState.ended);
+      for (var i = 0; i < 2; i++) {
+        expect(account!.draftOf(roomId), isNull);
+        await expectLater(
+          account!.saveDraft(roomId, null),
+          failsWith(AccountFailure.wrongState),
+        );
+        expect(account!.drafts, {roomId: draft});
+        await restart();
+      }
+      await account!.deleteEndedData();
+      expect(account!.drafts, isEmpty);
+      await account!.close();
+      account = null;
+      expect(await storage.dump(), isNot(contains('secret')));
     });
 
     test('and open work go when the account signs out', () async {

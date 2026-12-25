@@ -6,6 +6,7 @@ import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
 import 'schema_steps.dart';
+import 'shared_store.dart';
 
 /// What the queue of [StoredAction]s does. The names are in the database.
 enum ActionKind { delete, takeBackReaction, pin, unpin, read, markUnread }
@@ -49,14 +50,25 @@ final class StoredAction {
 /// told yet, the chats the user has asked to join, and those that others have
 /// ended.
 final class WorkStore {
-  WorkStore._(this._db, this._drafts, this.actions, this.asked, this.endings);
+  WorkStore._(
+    this._db,
+    this._now,
+    this.shared,
+    this.actions,
+    this.asked,
+    this.endings, {
+    required this._hasMoved,
+  });
 
   /// New ones go to the end. Their numbers are given at the merge.
   @visibleForTesting
-  static const steps = <SchemaStep>[_createFirst];
+  static const steps = <SchemaStep>[_createFirst, _shareDrafts];
 
   final Database _db;
-  final Map<(String, String), Draft> _drafts;
+  final DateTime Function() _now;
+
+  /// Holds the drafts, and all else that the devices of an account may share.
+  final SharedStore shared;
 
   /// As they were when the store was opened, oldest first.
   final List<StoredAction> actions;
@@ -68,21 +80,19 @@ final class WorkStore {
   /// What the user has not dismissed yet, by the IDs of the chats.
   final Map<String, ChatEnding> endings;
 
-  final _nextDrafts = <(String, String), (String, Draft?)>{};
-  Future<void>? _writing;
+  /// Whether the drafts of an earlier version were taken over, see
+  /// [moveDrafts].
+  bool _hasMoved;
 
-  static Future<WorkStore> open(Database db) async {
+  static Future<WorkStore> open(
+    Database db, {
+    DateTime Function() now = DateTime.now,
+  }) async {
     await takeSteps(db, steps);
     return WorkStore._(
       db,
-      {
-        for (final row in await db.query('drafts', where: 'is_deleted = 0'))
-          (row['account_id']! as String, row['chat_id']! as String): Draft(
-            row['text']! as String,
-            replyTo: row['reply_to'] as String?,
-            editOf: row['edit_of'] as String?,
-          ),
-      },
+      now,
+      await SharedStore.open(db),
       [
         for (final row in await db.query('actions', orderBy: 'position'))
           StoredAction(
@@ -109,6 +119,7 @@ final class WorkStore {
             time: DateTime.fromMillisecondsSinceEpoch(row['time']! as int),
           ),
       },
+      hasMoved: (await db.query('moved')).isNotEmpty,
     );
   }
 
@@ -139,67 +150,122 @@ final class WorkStore {
     );
   }
 
-  Draft? draftOf(String accountId, String chatId) =>
-      _drafts[(accountId, chatId)];
-
-  /// While one is written, only the newest of the next ones waits.
-  Future<void> saveDraft(
-    String accountId,
-    String deviceId,
-    String chatId,
-    Draft? draft,
-  ) {
-    final key = (accountId, chatId);
-    final next = draft == null || draft.isEmpty ? null : draft;
-    next == null ? _drafts.remove(key) : _drafts[key] = next;
-    _nextDrafts[key] = (deviceId, next);
-    // The one that is running may have passed this chat already.
-    final before = _writing;
-    return _writing = () async {
-      await before?.onError((_, _) {});
-      await _writeDrafts();
-    }();
+  /// The drafts become shared records. They keep their IDs, versions and times.
+  static Future<void> _shareDrafts(Transaction t) async {
+    // In SQL alone, so that no later change of the code changes this step.
+    await t.execute(
+      'CREATE TABLE shared ('
+      'id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), '
+      'account_id TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, '
+      'value TEXT, version INTEGER NOT NULL, changed_at INTEGER NOT NULL, '
+      'device_id TEXT NOT NULL, is_deleted INTEGER NOT NULL, '
+      'seen TEXT, unknown TEXT, shared_at INTEGER, shared_by TEXT, '
+      'others TEXT, known TEXT, UNIQUE (account_id, kind, key))',
+    );
+    await t.execute(
+      'INSERT INTO shared (id, account_id, kind, key, value, version, '
+      'changed_at, device_id, is_deleted) '
+      "SELECT id, account_id, 'drafts', chat_id, "
+      "CASE is_deleted WHEN 0 THEN json_object('text', text, "
+      "'replyTo', reply_to, 'editOf', edit_of, 'threadId', NULL, "
+      "'behind', NULL) END, "
+      'version, max(changed_at, 1), device_id, is_deleted FROM drafts',
+    );
+    await t.execute('DROP TABLE drafts');
+    // What was taken over from another database file.
+    await t.execute('CREATE TABLE moved (name TEXT PRIMARY KEY)');
   }
 
-  Future<void> _writeDrafts() async {
-    if (_nextDrafts.isEmpty) return;
-    final next = {..._nextDrafts};
-    _nextDrafts.clear();
-    try {
-      await _db.transaction((t) async {
-        for (final MapEntry(key: (account, chat), value: (device, draft))
-            in next.entries) {
-          await t.rawInsert(
-            'INSERT INTO drafts (account_id, chat_id, version, changed_at, '
-            'device_id, is_deleted, text, reply_to, edit_of) '
-            'VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?) '
-            'ON CONFLICT (account_id, chat_id) DO UPDATE SET '
-            'version = version + 1, changed_at = excluded.changed_at, '
-            'device_id = excluded.device_id, '
-            'is_deleted = excluded.is_deleted, text = excluded.text, '
-            'reply_to = excluded.reply_to, edit_of = excluded.edit_of',
-            [
-              account,
-              chat,
-              DateTime.now().millisecondsSinceEpoch,
-              device,
-              if (draft == null) 1 else 0,
-              draft?.text ?? '',
-              draft?.replyTo,
-              draft?.editOf,
-            ],
-          );
-        }
-      });
-    } catch (_) {
-      // Tried again with the next one, unless that is newer.
-      next.forEach((key, value) => _nextDrafts.putIfAbsent(key, () => value));
-      rethrow;
+  static SharedPlace _placeOf(String accountId, String chatId) =>
+      (accountId: accountId, kind: SharedKind.drafts, key: chatId);
+
+  static Draft? _draftIn(LocalRecord? row) => switch (row?.record.value) {
+    null => null,
+    final value => Draft.fromJson(value),
+  };
+
+  Draft? draftOf(String accountId, String chatId) =>
+      _draftIn(shared[_placeOf(accountId, chatId)]);
+
+  /// By their chats.
+  Map<String, Draft> draftsOf(String accountId) => {
+    for (final MapEntry(:key, value: row)
+        in shared.of(accountId, SharedKind.drafts).entries)
+      key: ?_draftIn(row),
+  };
+
+  /// Completes once it is written, see [SharedStore.put]. That does not wait
+  /// for the pause if it [isUrgent].
+  Future<void> saveDraft(
+    String accountId,
+    String chatId,
+    Draft? draft, {
+    bool isUrgent = false,
+  }) {
+    final place = _placeOf(accountId, chatId);
+    final row = shared[place];
+    final next = draft == null || draft.isEmpty ? null : draft;
+    final isWritten = next == _draftIn(row)
+        ? shared.written()
+        : shared.put(place, _changed(place, row, next));
+    return isUrgent ? shared.flush() : isWritten;
+  }
+
+  /// [next] is null only where there is a [row].
+  LocalRecord _changed(
+    SharedPlace place,
+    LocalRecord? row,
+    Draft? next, {
+    bool keepsOld = false,
+  }) {
+    final value = next?.toJson();
+    if (row == null) {
+      return LocalRecord.first(
+        place.key,
+        value!,
+        device: shared.device,
+        now: _now(),
+      );
     }
+    // Fields of a newer version of the app stay here too.
+    if ((row.record.value?['behind'], value?['behind'])
+        case (final Map<String, Object?> old, final Map<String, Object?> behind)
+        when !keepsOld) {
+      value!['behind'] = {...old, ...behind};
+    }
+    return row.changed(
+      value,
+      device: shared.device,
+      now: _now(),
+      keepsOld: keepsOld,
+    );
+  }
+
+  /// Takes over what an earlier version kept in another database file. That it
+  /// is done is noted together with the drafts: whoever is stopped before the
+  /// other file is cleared must not get older texts back over newer ones.
+  Future<void> moveDrafts(String accountId, Map<String, Draft> drafts) async {
+    if (_hasMoved) return;
+    for (final MapEntry(key: chatId, value: draft) in drafts.entries) {
+      final place = _placeOf(accountId, chatId);
+      final row = shared[place];
+      if (draft.isEmpty || draft == _draftIn(row)) continue;
+      // The field showed the one that comes now. The other one is not lost.
+      final hasOther = row != null && !row.record.isDeleted;
+      shared
+          .put(place, _changed(place, row, draft, keepsOld: hasOther))
+          .ignore();
+    }
+    await shared.flush(
+      within: (t) => t.execute("INSERT INTO moved VALUES ('drafts')"),
+    );
+    _hasMoved = true;
   }
 
   /// Completes when all drafts are written.
-  Future<void> finish() async => await _writing;
+  Future<void> finish() => shared.flush();
+
+  Future<void> close() => shared.close();
 
   /// Stores [added] and removes the actions it makes needless, together.
   Future<void> replace(Iterable<String> removed, [StoredAction? added]) =>
@@ -257,18 +323,21 @@ final class WorkStore {
     await _db.delete('ended_chats', where: 'chat_id = ?', whereArgs: [chatId]);
   }
 
-  /// Nothing of a chat that the user has left stays, except for an ending.
-  Future<void> removeChat(String chatId) async {
-    await finish().onError((_, _) {});
-    _drafts.removeWhere((key, _) => key.$2 == chatId);
-    _nextDrafts.removeWhere((key, _) => key.$2 == chatId);
+  /// Nothing of a chat that the user is no longer in stays, except for an
+  /// ending and that a draft was deleted. With [keepsDraft] the draft stays too.
+  Future<void> removeChat(String chatId, {bool keepsDraft = false}) async {
+    if (!keepsDraft) {
+      shared.deleteAll(SharedKind.drafts, chatId, now: _now());
+    }
     actions.removeWhere((action) => action.chatId == chatId);
     asked.remove(chatId);
-    await _db.transaction((t) async {
-      for (final table in ['drafts', 'actions', 'asked_chats']) {
-        await t.delete(table, where: 'chat_id = ?', whereArgs: [chatId]);
-      }
-    });
+    await shared.flush(
+      within: (t) async {
+        for (final table in ['actions', 'asked_chats']) {
+          await t.delete(table, where: 'chat_id = ?', whereArgs: [chatId]);
+        }
+      },
+    );
   }
 
   Future<void> clearActions() async {
@@ -277,11 +346,8 @@ final class WorkStore {
   }
 
   Future<void> clear() async {
-    await finish().onError((_, _) {});
-    _drafts.clear();
-    _nextDrafts.clear();
+    await shared.clear();
     await clearActions();
-    await _db.delete('drafts');
     asked.clear();
     await _db.delete('asked_chats');
     endings.clear();

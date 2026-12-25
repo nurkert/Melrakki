@@ -61,7 +61,15 @@ final class FakeAccount with FakeCalls implements ChatAccount {
   final _news = StreamController<AccountNews>.broadcast();
   final timelines = <String, FakeTimeline>{};
   final settings = <String, FakeSettings>{};
-  final _drafts = <String, Draft>{};
+  final _draftChanges = StreamController<String>.broadcast();
+
+  /// The drafts by who wrote them and by their chats. They outlast the account,
+  /// as a database does, when the next one gets the same map.
+  Map<String, Map<String, Draft>> storedDrafts = {};
+
+  /// The chats whose draft was stored without a pause.
+  final urgentDrafts = <String>[];
+  Map<String, Draft> get _drafts => storedDrafts.putIfAbsent(userId, () => {});
 
   @override
   late final FakeDirectory directory = FakeDirectory(this);
@@ -88,7 +96,7 @@ final class FakeAccount with FakeCalls implements ChatAccount {
   AccountState get state => _state;
   set state(AccountState value) {
     if (value == AccountState.signedOut) {
-      _drafts.clear();
+      storedDrafts.clear();
       directory.entries = Entries();
       ignoredPeople = const {};
     }
@@ -186,9 +194,9 @@ final class FakeAccount with FakeCalls implements ChatAccount {
         ),
   ];
 
-  /// The chat is gone, as after leaving it or being removed.
+  /// The chat is gone, as after leaving it or being removed. Only leaving
+  /// deletes the draft.
   Future<void> removeChat(String id) async {
-    _drafts.remove(id);
     chats = [..._chats.where((c) => c.id != id)];
     await timelines.remove(id)?.end();
     await settings.remove(id)?.end();
@@ -336,6 +344,7 @@ final class FakeAccount with FakeCalls implements ChatAccount {
   Future<void> leave(String chatId) async {
     await call('leave $chatId');
     _chat(chatId);
+    if (_drafts.remove(chatId) != null) _draftChanges.add(chatId);
     await removeChat(chatId);
   }
 
@@ -424,10 +433,28 @@ final class FakeAccount with FakeCalls implements ChatAccount {
   @override
   Draft? draftOf(String chatId) => _isSignedIn ? _drafts[chatId] : null;
 
+  @override
+  Map<String, Draft> get drafts =>
+      _state == AccountState.signedOut ? const {} : {..._drafts};
+
+  @override
+  Stream<String> get draftChanges => _draftChanges.stream;
+
+  @override
+  Future<void> moveDrafts(Map<String, Draft> drafts) async {
+    await call('moveDrafts');
+    _drafts.addAll(drafts);
+  }
+
   /// Not among [calls], because it can come with every letter.
   @override
-  Future<void> saveDraft(String chatId, Draft? draft) async {
+  Future<void> saveDraft(
+    String chatId,
+    Draft? draft, {
+    bool isUrgent = false,
+  }) async {
     if (!_isSignedIn) throw const AccountException(AccountFailure.wrongState);
+    if (isUrgent) urgentDrafts.add(chatId);
     draft == null || draft.isEmpty
         ? _drafts.remove(chatId)
         : _drafts[chatId] = draft;
@@ -450,6 +477,7 @@ final class FakeAccount with FakeCalls implements ChatAccount {
     await _states.close();
     await _updates.close();
     await _ignoredUpdates.close();
+    await _draftChanges.close();
     await directory.close();
   }
 }
