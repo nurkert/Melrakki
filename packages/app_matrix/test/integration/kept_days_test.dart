@@ -12,8 +12,11 @@ import 'package:app_matrix/app_matrix.dart';
 import 'package:app_matrix/src/matrix_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/encryption.dart';
+// ignore: implementation_imports, how the SDK locks its keys
+import 'package:matrix/encryption/utils/pickle_key.dart';
 import 'package:matrix/matrix.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:vodozemac/vodozemac.dart' as vod;
 
 import '../support/homeserver.dart';
 import '../support/kept_days.dart';
@@ -30,6 +33,8 @@ void main() {
 
   setUpAll(loadLibrary);
 
+  late String userId;
+
   late Storage storage;
   late MatrixAccount alice;
   late Meddler line;
@@ -44,6 +49,7 @@ void main() {
     });
     await alice.signInAs(await register('alice'));
     await alice.createIdentity();
+    userId = alice.sdkClient!.userID!;
   });
 
   MatrixClient client() => alice.sdkClient! as MatrixClient;
@@ -89,13 +95,11 @@ void main() {
   Future<void> withoutBackup() =>
       storage.inspect('matrix', (db) => db.delete('box_ssss_cache'));
 
-  Future<Swept> sweep(DateTime before, {bool shortensKeys = true}) async {
-    final userId =
-        (await storage.inspect(
-              'matrix',
-              (db) => db.query('box_client', where: "k = 'user_id'"),
-            )).single['v']!
-            as String;
+  Future<Swept> sweep(
+    DateTime before, {
+    Set<String> expired = const {},
+    bool shortensKeys = true,
+  }) async {
     await alice.close();
     await withoutBackup();
     return storage.inspect(
@@ -104,6 +108,7 @@ void main() {
         db,
         before: before,
         userId: userId,
+        expired: expired,
         shortensKeys: shortensKeys,
       ),
     );
@@ -118,6 +123,50 @@ void main() {
                 jsonDecode(row['v']! as String) as Map<String, Object?>,
         },
       );
+
+  /// Which of [ids], as the server has them in [rows], the keys in [sessions]
+  /// open, whichever form of a key somebody takes.
+  Set<String> openedBy(
+    Map<String, Map<String, Object?>> sessions,
+    Map<String, Map<String, Object?>> rows,
+    Iterable<String> ids,
+  ) {
+    final forms = {
+      for (final MapEntry(key: id, value: session) in sessions.entries)
+        id: [
+          vod.InboundGroupSession.fromPickleEncrypted(
+            pickle: session['pickle']! as String,
+            pickleKey: userId.toPickleKey(),
+          ),
+          if ((jsonDecode(session['content']! as String) as Map)['session_key']
+              case final String key)
+            key.startsWith('Ag')
+                ? vod.InboundGroupSession(key)
+                : vod.InboundGroupSession.import(key),
+        ],
+    };
+    bool opens(vod.InboundGroupSession key, String text) {
+      try {
+        key.decrypt(text);
+        return true;
+      } on Exception {
+        return false;
+      }
+    }
+
+    return {
+      for (final id in ids)
+        for (final content in [
+          rows[id]!['content'],
+          (rows[id]!['original_source'] as Map?)?['content'],
+        ])
+          if (content case {
+            'session_id': final String key,
+            'ciphertext': final String text,
+          })
+            if ((forms[key] ?? const []).any((form) => opens(form, text))) id,
+    };
+  }
 
   /// All values of all tables of one database.
   Future<String> dump(String name) => storage.inspect(name, (db) async {
@@ -261,7 +310,7 @@ void main() {
     final rowsBefore = await table('box_events');
     final watch = Stopwatch()..start();
     final swept = await sweep(before);
-    printOnFailure('swept in ${watch.elapsedMilliseconds} ms');
+    final took = watch.elapsedMilliseconds;
 
     // Nothing old is left, and everything else is as it was.
     int time(Map<String, Object?> row) => row['origin_server_ts']! as int;
@@ -279,7 +328,37 @@ void main() {
     expect(quoting, isNotEmpty);
     expect(quoting.every((row) => row.contains('badger answer')), isTrue);
     expect(text, contains('badger there 499'));
-    // Neither is any key that opens it.
+    // No key that is left opens it, and what stays can still be opened.
+    final gone = rowsBefore.keys.where((id) => !rowsAfter.containsKey(id));
+    expect(openedBy(sessions, rowsBefore, gone).length, greaterThan(800));
+    final left = await table('box_inbound_group_session');
+    expect(openedBy(left, rowsBefore, gone), isEmpty);
+    expect(
+      openedBy(left, rowsBefore, rowsAfter.keys),
+      openedBy(sessions, rowsBefore, rowsAfter.keys),
+    );
+    // One of them was used on both sides of the limit.
+    Set<Object?> usedBy(Iterable<String> ids) => {
+      for (final id in ids)
+        if (rowsBefore[id]!['original_source'] case {
+          'content': final Map<String, Object?> c,
+        })
+          c['session_id'],
+    };
+    final both = usedBy(gone).intersection(usedBy(rowsAfter.keys));
+    expect(both, isNotEmpty);
+    final fates = [
+      for (final fate in KeyFate.values)
+        '${swept.keys.values.where((f) => f == fate).length} ${fate.name}',
+    ];
+    // What docs/prototypes/12 says.
+    // ignore: avoid_print
+    print(
+      '${swept.messages} of ${rowsBefore.length} rows in $took ms, keys: '
+      '${fates.join(', ')}, used on both sides: ${both.length}',
+    );
+    expect(both.every((id) => swept.keys[id] == KeyFate.shortened), isTrue);
+    // Neither is the old form of a key.
     String keyIn(Map<String, Object?> row) =>
         (jsonDecode(row['content']! as String) as Map)['session_key'] as String;
     var forms = 0;
@@ -379,6 +458,78 @@ void main() {
     expect(back.first.content, isNot(isA<TextContent>()));
   });
 
+  test('a key goes with what it can open', () async {
+    final carol = await someone('carol');
+    final chat = await chatWith(carol, 'Quiet');
+    final room = RoomId(chat);
+    final there = carol.getRoomById(room)!;
+    final keys = carol.encryption!.keyManager;
+    String current() =>
+        keys.getOutboundGroupSession(room)!.outboundGroupSession!.sessionId;
+    Future<void> hasKey(String id) => eventually(
+      'the key',
+      () async =>
+          await client().database.getInboundGroupSession(room, id) == null
+          ? null
+          : true,
+    );
+
+    // One key with a message on each side of the limit.
+    final old = await there.sendTextEvent('marmot');
+    await isStored(chat, [old]);
+    final before = await moment(there, old);
+    final fresh = await there.sendTextEvent('badger');
+    await isStored(chat, [fresh]);
+    final shared = current();
+    // Another one that came without a message.
+    await keys.clearOrUseOutboundGroupSession(room, wipe: true);
+    await keys.prepareOutboundGroupSession(room);
+    final unused = current();
+    expect(unused, isNot(shared));
+    await hasKey(unused);
+
+    await alice.close();
+    final rows = await table('box_events');
+    final all = await table('box_inbound_group_session');
+    final ids = ['$chat|$old', '$chat|$fresh'];
+    expect(openedBy(all, rows, ids), ids.toSet());
+    // As if the first one had come before its key and was never opened.
+    await storage.inspect('matrix', (db) async {
+      await db.update(
+        'box_events',
+        {'v': jsonEncode(rows[ids.first]!['original_source'])},
+        where: 'k = ?',
+        whereArgs: [ids.first],
+      );
+      await db.update(
+        'box_inbound_group_session',
+        {
+          'v': jsonEncode({...all[shared]!, 'indexes': '{}'}),
+        },
+        where: 'k = ?',
+        whereArgs: [shared],
+      );
+    });
+
+    var swept = await sweep(before);
+    expect(swept.keys[shared], KeyFate.shortened);
+    expect(swept.keys[unused], KeyFate.kept);
+    expect(openedBy(await table('box_inbound_group_session'), rows, ids), {
+      ids.last,
+    });
+
+    // Once nobody writes with them any more.
+    swept = await sweep(before, expired: {shared, unused});
+    expect(swept.keys[shared], KeyFate.kept);
+    expect(swept.keys[unused], KeyFate.deleted);
+    swept = await sweep(DateTime.now(), expired: {shared});
+    expect(swept.keys[shared], KeyFate.deleted);
+    expect(
+      openedBy(await table('box_inbound_group_session'), rows, ids),
+      isEmpty,
+    );
+  });
+
   test('a key deleted with its last message is missed', () async {
     final carol = await someone('carol');
     final chat = await chatWith(carol, 'Quiet');
@@ -467,7 +618,6 @@ void main() {
     }
     await isStored(chat, [last]);
     final before = await moment(there, last);
-    final userId = client().userID!;
     await alice.close();
     // The same tables without encryption, or nothing could be searched.
     for (final isSecure in [false, true]) {
