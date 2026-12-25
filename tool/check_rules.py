@@ -28,6 +28,17 @@ DISGUISED = ("Hauptstraße 5", "Hauptstra&szlig;e 5", "Hauptstraße&#32;5", "Hau
              "<span>99999</span> <span>Neustadt</span>", "99999&nbsp;Neustadt", "99999 St. Neustadt", "99999 NEUSTADT",
              '<p title="Hauptstraße 5">')
 NOTICE = re.compile(r"Angaben\s+gemäß\s+§|Verantwortlich\s+(?:für\s+den\s+Inhalt|i\.\s?S\.\s?d\.)|§\s*\d+\s+(?:Abs\.\s*\d+\s+)?(?:TMG|DDG|MStV|RStV)", re.I)
+# A parameter for the answered message, or for the thread of something that is sent. Fields end with a semicolon.
+OWN_TARGET = re.compile(
+    r"\bString\??\s+replyTo\s*(?=[,)}\]=])(?!=[^,;)}]*;)"
+    r"|\b\w*[sS]end\w*\((?:[^();]|\([^()]*\))*?\bString\??\s+threadId\b")
+# What the rule must catch and must leave alone; checked on every run.
+OWN_TARGETS = ("Future<void> send(String text, {String? replyTo});", "void add(String? replyTo, int at) {",
+               "Function(String? replyTo) prepare;", "send(List<A> a, {\n  String? replyTo,\n})",
+               "sendNew(A a, {int Function(int)? b, String? threadId})", "f({String replyTo = ''}) {")
+NO_OWN_TARGETS = ("final String? replyTo;", "SendTarget(replyTo: id)", "const Draft(this.text, {this.replyTo});",
+                  "send(String a, {SendTarget target = SendTarget.main});\nfinal String? threadId;",
+                  "Message message({MessageReference? replyTo, String? threadId})", "final String? replyTo = m.id;")
 INVENTED_IMPRINT = "site/tests/"
 INVENTED = re.compile(r"Musterstraße \d+|12345 Musterstadt|Platz 42")  # the last one is a seat on a train
 errors = []
@@ -85,6 +96,9 @@ def check_dart(path, text):
         for m in re.finditer(
                 r"package:matrix/|\b(?:createRoom|createGroupChat|createSpace|startDirectChat|upgradeRoom)\(", text):
             fail(path, line_of(text, m.start()), f"{m[0].rstrip('(')} outside app_matrix; use ChatAccount")
+    if path.startswith(("app/", "packages/")):
+        for m in OWN_TARGET.finditer(text):
+            fail(path, line_of(text, m.end()), "answer or thread as a parameter of its own; use SendTarget")
     if re.match(r"(app|packages/\w+)/lib/", path):
         # Flutter 3.50.2 for desktops gives up on the tree for screen readers, or crashes, when a control
         # leaves it before its overlay (flutter/flutter#197102), and when the tree was kept before a
@@ -236,6 +250,9 @@ def main():
     for sample in DISGUISED:
         if not imprint_lines(sample)[0]:
             fail("tool/check_rules.py", 0, f"does not catch the invented address {sample!r}")
+    for sample in OWN_TARGETS + NO_OWN_TARGETS:
+        if bool(OWN_TARGET.search(sample)) != (sample in OWN_TARGETS):
+            fail("tool/check_rules.py", 0, f"judges {sample!r} wrong")
     for path in tracked():
         if path.startswith("third_party/matrix/"):
             continue  # published code, compared with its source by tool/vendor.py
