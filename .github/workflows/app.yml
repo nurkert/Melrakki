@@ -23,6 +23,8 @@ jobs:
       - &flutter
         uses: ./.github/actions/flutter
       - run: sh tool/with_homeserver.sh sh tool/with_sign_in_server.sh sh tool/check_app.sh
+      - name: Send against a server with the limits of real ones
+        run: LIMITS=real sh tool/with_homeserver.sh sh tool/check_limits.sh
 
   real-app:
     # The whole app on a virtual screen: set-up, sign-in, messages, lock, restart.
