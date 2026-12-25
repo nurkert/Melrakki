@@ -105,6 +105,21 @@ void main() {
     ];
   }
 
+  /// Loads what is missing of [chat] while [read] does not give all [rounds].
+  /// They are due at the same moment, and one answer to a sync holds at most
+  /// ten of them, depending on how busy the computer is.
+  Future<T> all<T extends Object>(
+    MatrixAccount account,
+    String chat,
+    Future<T?> Function() read,
+  ) => eventually('all of them', () async {
+    final found = await read();
+    if (found != null) return found;
+    final client = clientOf(account);
+    await client.loadHistory(client.getRoomById(RoomId(chat))!);
+    return null;
+  });
+
   /// Alice and Bob in an encrypted chat.
   Future<(MatrixAccount, MatrixAccount, String)> pair() async {
     final alice = await signedIn(await register('alice'));
@@ -172,9 +187,11 @@ void main() {
     expect(DateTime.now().isBefore(due), isTrue, reason: 'closed too late');
     expect(await messagesOf(bob, chat), isEmpty);
 
-    final state = await atBob.shows(
-      (s) => s.messages.where((m) => m.content is TextContent).length == rounds,
-    );
+    final state = await all(bob, chat, () async {
+      final state = atBob.state;
+      final texts = state.messages.where((m) => m.content is TextContent);
+      return texts.length == rounds ? state : null;
+    });
     final arrived = [
       for (final message in state.messages)
         if (message.content case TextContent(:final text)) (text, message),
@@ -278,15 +295,17 @@ void main() {
         await schedule(alice, api, chat, 'later $i', due),
     };
     expect(ids, hasLength(rounds));
-    Future<List<Event>> all(MatrixAccount account) =>
-        eventually('all of them', () async {
+    Future<Set<String?>> stored(MatrixAccount account) =>
+        all(account, chat, () async {
           final stored = await storedOf(account, chat);
-          return stored.length == rounds ? stored : null;
+          return stored.length == rounds
+              ? {for (final event in stored) delayIdOf(event)}
+              : null;
         });
 
-    // From the sync.
-    expect({for (final event in await all(alice)) delayIdOf(event)}, ids);
-    expect({for (final event in await all(bob)) delayIdOf(event)}, {null});
+    // On the device, from the sync and what it left out.
+    expect(await stored(alice), ids);
+    expect(await stored(bob), {null});
     // From the history.
     Future<Set<String?>> page(MatrixAccount account) async {
       final page = await clientOf(account)
