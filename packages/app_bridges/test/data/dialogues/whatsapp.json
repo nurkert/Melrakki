@@ -1,0 +1,314 @@
+[
+ {
+  "line": "invite",
+  "replies": [
+   {
+    "is": "note",
+    "content": {
+     "msgtype": "m.text",
+     "body": "Hello, I'm a WhatsApp bridge bot.\n\nUse `help` for help or `login` to log in.\n\nThis room has been marked as your management room."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> hey",
+  "replies": [
+   {
+    "is": "failed unknownCommand",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Unknown command, use the `help` command for help."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> help",
+  "replies": [
+   {
+    "is": "note",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "This is your management room: prefixing commands with `!wa` is not required.\nParameters in [square brackets] are optional, while parameters in <angle brackets> are required.\n\n#### General\n\n**cancel** - Cancel an ongoing action.\n**help** - Show this help message.\n**set-management-room** - Mark this room as your management room\n**version** - Get the bridge version.\n\n#### Authentication\n\n**list-logins** - List your logins\n**login** [_flow ID_] - Log into the bridge\n**login-matrix** <_access token_> - Enable double puppeting.\n**logout** <_login ID_> - Log out of the bridge\n**logout-matrix** - Disable double puppeting.\n**ping-matrix** - Ping the Matrix server with the double puppet.\n**relogin** <_login ID_> [_flow ID_] - Re-authenticate an existing login\n**set-preferred-login** <_login ID_> - Set the preferred login ID for sending messages to this portal (only relevant when logged into multiple accounts via the bridge)\n**set-profile** <_login ID_> <name|avatar> [_value_] - Update a remote account's name or avatar (omit the value to request removal)\n**set-relay** [_login ID_] - Use your account to relay messages sent by users who haven't logged in\n**unset-relay** - Stop relaying messages sent by users who haven't logged in\n\n#### Starting and managing chats\n\n**block-user** [--report-spam] - Block the recipient of the current DM chat on the remote network\n**bridge** [login ID] <chat ID> - Bridge an existing chat on the remote network to this Matrix room\n**create-group** [_group type_] - Create a new group chat for the current Matrix room\n**create-portal** [login ID] <chat ID> - Create a new Matrix room for an existing chat on the remote network\n**delete-chat** [--for-everyone] - Delete the current chat on the remote network\n**id** - View the internal network ID of the current portal room\n**mute** [duration] - Mute or unmute a chat on the remote network\n**resolve-identifier** [_login ID_] <_identifier_> - Check if a given identifier is on the remote network\n**search** <_query_> - Search for users on the remote network\n**start-chat** [_login ID_] <_identifier_> - Start a direct chat with the given user\n**sync-portal** - Sync the current portal room\n**unbridge** - Unbridge the current portal room\n\n#### Group invites\n\n**accept** - Accept a group invite. This can only be used in reply to a group invite message.\n**invite-link** [--reset] - Get an invite link to the current group chat, optionally regenerating the link and revoking the old link.\n**join** <_invite link_> - Join a group chat with an invite link.\n**resolve-link** <_group, contact, or message link_> - Resolve a WhatsApp group invite or business message link.\n\n#### Miscellaneous\n\n**import-image-pack** <url> - Import a sticker or emoji pack from the remote network\n\n#### Administration\n\n**doin** <_room ID_> <_command_> [_args..._] - Run a command in a different room.\n**reset-appstate** <names...> - Ask your phone to reset broken app state. This logs out all linked devices.\n**sync** <group/groups/contacts> - Sync data from WhatsApp."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> version",
+  "replies": [
+   {
+    "is": "done mautrix-whatsapp 26.11",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "[mautrix-whatsapp](https://github.com/mautrix/whatsapp) [v26.11](https://github.com/mautrix/whatsapp/releases/v0.2611.0) (built at Mon, 16 Nov 2026 12:00:00 UTC with go1.27.4)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> list-logins",
+  "replies": [
+   {
+    "is": "items",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "You're not logged in"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login",
+  "replies": [
+   {
+    "is": "failed wrongInput",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please specify a login flow, e.g. `login qr`.\n\n* `qr` - Scan a QR code to pair the bridge to your WhatsApp account\n* `phone` - Input your phone number to get a pairing code, to pair the bridge to your WhatsApp account"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "done",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "No ongoing command."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login nonsense",
+  "replies": [
+   {
+    "is": "items [qr | Scan a QR code to pair the bridge to your WhatsApp account] [phone | Input your phone number to get a pairing code, to pair the bridge to your WhatsApp account]",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Invalid login flow `nonsense`. Available options:\n\n* `qr` - Scan a QR code to pair the bridge to your WhatsApp account\n* `phone` - Input your phone number to get a pairing code, to pair the bridge to your WhatsApp account"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "done",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "No ongoing command."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> nonsense",
+  "replies": [
+   {
+    "is": "failed unknownCommand",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Unknown command, use the `help` command for help."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !wa nonsense",
+  "replies": [
+   {
+    "is": "failed unknownCommand",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Unknown command, use the `help` command for help."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !wa version",
+  "replies": [
+   {
+    "is": "done mautrix-whatsapp 26.11",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "[mautrix-whatsapp](https://github.com/mautrix/whatsapp) [v26.11](https://github.com/mautrix/whatsapp/releases/v0.2611.0) (built at Mon, 16 Nov 2026 12:00:00 UTC with go1.27.4)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> relogin",
+  "replies": [
+   {
+    "is": "failed wrongInput",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Usage: `!wa relogin <login ID> [_flow ID_]`\n\nYour logins:"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> logout",
+  "replies": [
+   {
+    "is": "failed wrongInput",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Usage: `!wa logout <login ID>`\n\nYour logins:"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> search anna",
+  "replies": [
+   {
+    "is": "failed notSignedIn",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "That command requires you to be logged in."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> start-chat +15550111",
+  "replies": [
+   {
+    "is": "failed notSignedIn",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "That command requires you to be logged in."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> resolve-identifier +15550111",
+  "replies": [
+   {
+    "is": "failed notSignedIn",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "That command requires you to be logged in."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> join https://example.com/invite",
+  "replies": [
+   {
+    "is": "failed notSignedIn",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "That command requires you to be logged in."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> logout 15550100",
+  "replies": [
+   {
+    "is": "failed notSignedIn",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Login `15550100` not found"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login phone",
+  "replies": [
+   {
+    "is": "ask phone \"Phone number\"",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please enter your Phone number\nYour WhatsApp phone number in international format"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> hello",
+  "replies": [
+   {
+    "is": "retry wrongInput",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Invalid value: phone number must start with +"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> 03023125100",
+  "replies": [
+   {
+    "is": "retry wrongInput",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Invalid value: phone number must start with +"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login qr",
+  "replies": [
+   {
+    "is": "failed busy",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "You already have an ongoing login. You can use `!wa cancel` to cancel it."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> list-logins",
+  "replies": [
+   {
+    "is": "items",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "You're not logged in"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "done",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Login cancelled."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "done",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "No ongoing command."
+    }
+   }
+  ]
+ }
+]

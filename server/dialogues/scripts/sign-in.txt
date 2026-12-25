@@ -1,0 +1,74 @@
+invite
+# all words the framework takes as a command
+> all-commands
+# a code that is renewed twice, then a wrong and the right password
+> login qr
+~ m.replace
+~ m.replace
+~ two-factor
+> wrong
+> right horse
+~ Successfully
+> list-logins
+# a second account, by a code to type into the other device
+> login code
+> +15550101
+~ Successfully
+> list-logins
+# the same account again
+> login code
+> +15550101
+~ Successfully
+> list-logins
+# a code that runs out
+> login qr-timeout
+~ timed out
+# cancelled while a code is shown
+> login qr
+> cancel
+~ canceled
+# number, code and password, each wrong first; one starts with a command word
+> login phone
+> 03023125100
+> +49 (30) 23125-102
+> 00000
+> 12345
+> help me please
+> right horse
+~ Successfully
+> list-logins
+# cookies: no JSON, too few, refused, right
+> login cookies
+> hello
+> {}
+> {"sessionid":"invented"}
+> {"sessionid":"invented","csrftoken":"invented"}
+> login cookies
+> {"sessionid":"invented-right","csrftoken":"invented"}
+~ Successfully
+> login cookies
+> curl 'https://example.com/' -H 'cookie: sessionid=invented%3A1; csrftoken=invented'
+# a choice, an optional field, a code or an emoji
+> login select
+> letter
+> sms
+> skip
+> cancel
+> login select
+> app
+> anna
+~ Successfully
+> login approve
+~ Successfully
+# a passkey, which our app cannot answer
+> login passkey
+> hello
+> cancel
+# refused at once, and with everything in one line
+> login fail
+> login phone +15550103
+> cancel
+# nothing can be cancelled before the first answer
+>> login late
+>> cancel
+~ timed out
