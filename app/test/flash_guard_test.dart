@@ -184,6 +184,14 @@ void main() {
     }
   });
 
+  test('the fields are as fine as the size on the screen needs', () {
+    double field(double size) => size / FlashGuard.sideFor(ui.Size(size, 90));
+    for (final size in [64.0, 160.0, 200.0, 341.0]) {
+      expect(field(size), lessThan(3.2), reason: '$size');
+    }
+    expect(field(1200), lessThan(10));
+  });
+
   test('five parts that flash in turns count together', () {
     // Each is a fifth and has a time of its own, five times a second.
     final looks = [

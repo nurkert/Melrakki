@@ -6,9 +6,10 @@ import 'dart:typed_data';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:app_matrix/src/file_crypto.dart';
+import 'package:app_matrix/src/media_previews.dart';
 import 'package:app_matrix/src/sticker_event.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:matrix/matrix.dart' show encryptFile;
+import 'package:matrix/matrix.dart' show RoomId, encryptFile;
 
 import 'support/fake_server.dart';
 import 'support/matchers.dart';
@@ -239,6 +240,39 @@ void main() {
       expect(await loadsWith(<Object?>['on'], null), isFalse);
       expect(await loadsWith('ON', null), isFalse);
       expect(await loadsWith('', null), isFalse);
+    });
+
+    test('a chat counts as public until the opposite is known', () async {
+      await chat([sticker(png(20))]);
+      server.pushAccountData(setting, {'media_previews': 'private'});
+      Future<bool> allowsWith(String rule) async {
+        final timeline = await account!.openTimeline(roomId);
+        final mark = 'mark ${server.calls.length}';
+        server.pushRoom(
+          timeline: [
+            event(
+              'm.room.join_rules',
+              {'join_rule': rule},
+              stateKey: '',
+              sender: bob,
+            ),
+            text(mark, sender: bob),
+          ],
+        );
+        await timeline.message(mark);
+        return allowsPreviews(
+          account!.sdkClient!.getRoomById(const RoomId(roomId))!,
+        );
+      }
+
+      expect(await allowsWith('public'), isFalse);
+      expect(await allowsWith('restricted'), isTrue);
+      expect(await allowsWith('a rule of tomorrow'), isFalse);
+      expect(await allowsWith('invite'), isTrue);
+      // Its rules were not read from the disk yet.
+      final room = account!.sdkClient!.getRoomById(const RoomId(roomId))!
+        ..partial = true;
+      expect(allowsPreviews(room), isFalse);
     });
 
     test('a change is told at once, and what still waits stays away', () async {

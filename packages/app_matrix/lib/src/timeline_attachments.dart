@@ -213,8 +213,8 @@ final class TimelineAttachments implements ChatAttachments {
       // Of the message itself, whatever an edit says.
       remotePart(event.content, part),
       isAsked: isAsked,
-      // It can have to wait for others first.
-      isAllowed: () => isAsked || loadsByItself,
+      // One that nobody asked for can have to wait for others first.
+      isAllowed: () => loadsByItself,
     );
     return file == null ? null : _open(file, content, part);
   }
