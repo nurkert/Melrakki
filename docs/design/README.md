@@ -25,7 +25,7 @@ Open it with a hash; reload after changing it:
 
 ## Around the field
 
-`bars.js` and `bars.css`: of what stands above the field one bar is shown, and "Noch 2" opens the others. `fluss.html#hinweise` starts with a new identity, an answer and somebody who cannot read along; a recording that was left joins them. The bars that become one line on a small phone are only in the app.
+`bars.js` and `bars.css`: of what stands above the field one bar is shown, and "+2" opens the others. `fluss.html#hinweise` starts with a new identity, an answer and somebody who cannot read along; a recording that was left joins them. The bars that become one line on a small phone are only in the app.
 
 ## Window frame
 

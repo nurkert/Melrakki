@@ -16,7 +16,7 @@ function bars(){
  const now=[...bx.children].filter(e=>want.includes(e));if(now.length!==want.length||now.some((e,i)=>e!==want[i]))want.forEach(e=>bx.append(e));
  L.forEach((x,i)=>{x.e.classList.toggle('bwait',i>0&&!bopen);x.e.classList.toggle('bfirst',i===0)});
  const n=L.length-1,say=`Noch ${n} über dem Feld: ${L.slice(1).map(x=>x.n()).join('; ')}`;
- if(n>0){const h=`<span>Noch ${n}</span><span>Weniger</span>`;if(bmore.innerHTML!==h)bmore.innerHTML=h;bmore.setAttribute('aria-expanded',bopen);bmore.setAttribute('aria-label',bopen?'Weniger':say);bmore.title=bopen?'Weniger':say}
+ if(n>0){const h=`<span>${L.slice(1).some(x=>['svn0','nid','recu'].includes(x.id))?ic('warning',16):''}+${n}</span><span>${ic('down',18)}</span>`;if(bmore.dataset.h!==h){bmore.innerHTML=h;bmore.dataset.h=h}bmore.setAttribute('aria-expanded',bopen);bmore.setAttribute('aria-label',bopen?'Weniger':say);bmore.title=bopen?'Weniger':say}
  // A warning stops sending, and the answer keeps its place behind it.
  $('#send').disabled=ids.includes('nid')||ids.includes('svn0');
  const sc=$('#scroll'),end=sc.scrollHeight-sc.scrollTop-sc.clientHeight<40;footSize();if(end)sc.scrollTop=1e6;
