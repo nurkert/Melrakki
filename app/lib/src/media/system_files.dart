@@ -93,6 +93,23 @@ class SystemFiles {
     }
   }
 
+  /// Whether there is a way to where the microphone was refused.
+  bool get canOpenMicrophone => Platform.isIOS || Platform.isMacOS;
+
+  Future<void> openMicrophone() async {
+    if (Platform.isIOS) return openSettings();
+    try {
+      await launchUrl(
+        Uri.parse(
+          'x-apple.systempreferences:com.apple.preference.security'
+          '?Privacy_Microphone',
+        ),
+      );
+    } on PlatformException {
+      return;
+    }
+  }
+
   /// Fails with a [SourceException].
   Future<PickedFiles> pick(FileSource source) async {
     final List<XFile> picked;

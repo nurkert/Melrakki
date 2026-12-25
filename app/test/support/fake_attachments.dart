@@ -159,13 +159,19 @@ final class FakeAttachments with FakeCalls implements ChatAttachments {
           width: file.width,
           height: file.height,
           blurhash: file.blurhash,
+          duration: file.duration,
+          waveform: file.waveform,
           hasPreview: file.preview != null,
         ),
       );
       add(
         own,
         AttachmentPart.full,
-        FakeFile(bytes.takeBytes(), kind: file.kind),
+        FakeFile(
+          bytes.takeBytes(),
+          kind: file.kind,
+          type: file.kind == AttachmentKind.voice ? 'audio/ogg' : null,
+        ),
         isHere: true,
       );
       if (file.preview case final preview?) {

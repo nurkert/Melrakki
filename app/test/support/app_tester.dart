@@ -10,6 +10,7 @@ import 'package:app/src/start/environment.dart';
 import 'package:app/src/start/system_links.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/pictures.dart' show isOpeningPicture;
+import 'package:app_player/app_player.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:app_vault/testing_vault.dart';
@@ -23,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fake_account.dart';
 import 'fake_browser.dart';
 import 'fake_notices.dart';
+import 'fake_sound.dart';
 import 'fake_system_files.dart';
 
 const testPassphrase = 'four invented test words';
@@ -89,6 +91,10 @@ final class AppTester {
   /// Files from the system and to it.
   final files = FakeSystemFiles();
   final drops = FileDrops.silent();
+
+  /// Plays and records without a sound. Null is the real one, which has no
+  /// system here.
+  FakeSound? sound;
 
   /// Null is the real one.
   Duration Function()? uptime;
@@ -186,6 +192,7 @@ final class AppTester {
                 notices: notices,
                 files: files,
                 drops: drops,
+                openPlayer: sound?.open ?? AppPlayer.new,
                 uptime: () => (uptime ?? timeSinceBoot)(),
                 policy: policy,
                 computerLocks: computerLocks.stream,

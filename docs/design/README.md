@@ -19,6 +19,10 @@ Open it with a hash; reload after changing it:
 
 `pictures.js` opens a picture of the album in the chat "Harz im Januar". `fluss.html#gruppe` starts there. Zoom and the preview before sending are only in the app.
 
+## Voice messages
+
+`voice.js` and `voice.css`: `fluss.html` starts in a chat with one. It plays silently, goes on with a bar below the list when another chat is opened, and the microphone in the field shows a simulated recording. One that was left waits above the field. Holding, sliding, the limit in time and films are only in the app.
+
 ## Window frame
 
 The app has no title bar; `DESIGN.md` describes the frame. Its sizes are `winband`, `winmid`, `winctl`, `winicon`, `wincapw` and `wincaph` in `tokens.json`, its symbols `minimize`, `maximize`, `restore` and `leaveFullScreen` in `icons.json`. The draft does not show it yet.

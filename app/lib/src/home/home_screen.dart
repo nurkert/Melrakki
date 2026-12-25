@@ -18,6 +18,8 @@ import '../commands/shortcuts_dialog.dart';
 import '../identity/comparison_dialog.dart';
 import '../identity/identity_providers.dart';
 import '../identity/identity_screen.dart';
+import '../media/playing.dart';
+import '../media/sound_views.dart';
 import '../notices/notice_center.dart';
 import '../notices/system_notices.dart';
 import '../people/chat_dialog.dart';
@@ -42,6 +44,10 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(noticeCenterProvider)?.texts = AppLocalizations.of(context);
+    // That page has no bar to pause what plays.
+    ref.listen(identityPageProvider, (_, isOpen) {
+      if (isOpen) ref.read(playingProvider.notifier).pause();
+    });
     return switch (ref.watch(accountStateProvider)) {
       AccountState.signedOut => const SignInScreen(),
       AccountState.ended => const SessionEndedScreen(),
@@ -206,8 +212,22 @@ class _ChatsState extends ConsumerState<_Chats> {
     final actions = ref.read(chatToastProvider.notifier);
     VoidCallback? about(void Function(Chat chat) action) =>
         target == null ? null : unlessDialog(() => action(target));
+    final playing = ref.read(playingProvider.notifier);
+    final (isPlaying, isVoiceNow) = ref.watch(
+      playingProvider.select(
+        (v) => (v.now != null, v.now != null && isVoice(v.now!.message)),
+      ),
+    );
     return AppActions(
       handlers: {
+        AppAction.playVoiceMessage: isPlaying
+            ? () => unawaited(playing.toggleNow())
+            : null,
+        AppAction.playbackSpeed: isVoiceNow ? playing.nextSpeed : null,
+        AppAction.showPlaying: isPlaying && !_isCovered
+            ? () => showPlaying(ref)
+            : null,
+        AppAction.stopPlaying: isPlaying ? playing.stop : null,
         AppAction.newConversation: unlessDialog(newChat),
         AppAction.openAccount: unlessDialog(
           () => unawaited(_open(const AccountDialog())),

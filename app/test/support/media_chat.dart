@@ -34,7 +34,7 @@ final class MediaChat {
           name: 'Harz in January',
           people: ['Ben', 'Mira'],
           isDirect: false,
-          last: all.first.message,
+          last: all.firstOrNull?.message,
         ),
       ],
     )..timelines['g'] = timeline;

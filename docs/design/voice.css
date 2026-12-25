@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+.b.vo{grid-template-columns:44px minmax(0,1fr) 50px;gap:4px 11px;width:min(100%,320px);padding:10px 12px}
+.vo .wm{min-width:0}.vo .wv{height:28px;cursor:pointer;touch-action:none}
+.vo .wv .d,#recp .d{background:currentColor}
+.vo .wm>div:last-child{display:flex;align-items:center;gap:7px;color:var(--mut)}.vo .du{font-size:var(--t-caption)}
+.ln.me .vo{color:var(--ink)}
+/* The place of the speed stays empty until it plays. */
+.vo:not(.now) .sp{visibility:hidden}
+.un{width:7px;height:7px;border-radius:50%;background:var(--dot)}
+#plb{display:flex;align-items:center;gap:4px;margin:8px 12px;padding:4px;border-radius:var(--r-full);background:var(--dlg)!important}
+#plb [data-a=pbo]{flex:1;min-width:0;display:grid;text-align:start;font-size:var(--t-small)}#plb span{color:var(--mut);font-size:var(--t-caption);font-variant-numeric:tabular-nums}#plb strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cw .o[data-a=rec]{display:grid}#cw:has(#draft:not(:placeholder-shown)) [data-a=rec]{display:none}
+#cw.rec>:not(#recp){display:none!important}
+#recp{flex:1;min-width:0;display:flex;align-items:center;gap:6px}#recp .wv{flex:1;min-width:0;height:28px;overflow:hidden}#recp .wv u{flex:0 1 4px}
+#cw.wait [data-a=rec]{display:none}
+#recu{display:grid;gap:4px;margin-bottom:6px;padding:9px 5px 5px;border-radius:var(--r-xl);background:var(--dlg)!important}#recu strong{padding:0 12px;font-size:var(--t-small)}#recu #recp{padding-inline-end:0}
+#recp>i{width:10px;height:10px;border-radius:50%;border:2px solid var(--mut)}#recp>i.on{border:0;background:var(--dot)}
+#recp .du{padding:0 4px}#recp .go{width:44px!important;border-radius:var(--r-full);background:var(--n1)!important;color:var(--on)!important}
+@media(prefers-reduced-motion:no-preference){#recp>i.on{animation:breath var(--spin) ease-in-out infinite alternate}@keyframes breath{to{opacity:.35}}}

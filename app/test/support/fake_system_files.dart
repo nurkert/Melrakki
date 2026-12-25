@@ -69,6 +69,12 @@ final class FakeSystemFiles extends SystemFiles {
   Future<void> openSettings() async => calls.add('settings');
 
   @override
+  bool get canOpenMicrophone => true;
+
+  @override
+  Future<void> openMicrophone() async => calls.add('microphone settings');
+
+  @override
   Future<Handout> openElsewhere(Export export) async => _note('open', export);
 
   @override

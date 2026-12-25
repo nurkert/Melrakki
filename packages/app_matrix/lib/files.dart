@@ -25,6 +25,11 @@ AttachmentKind kindOfFile(Uint8List start) {
       : AttachmentKind.sound;
 }
 
+/// What a file really is, by its first bytes, if it can be shown or played.
+String? typeOfFile(Uint8List start) =>
+    typeOf(start, AttachmentKind.picture).type ??
+    typeOf(start, AttachmentKind.video).type;
+
 /// The name under which a file leaves the app. A picture, video or sound gets
 /// the ending of what its first bytes say, because a program goes by the
 /// ending: a web page can begin like a picture. [type] is
