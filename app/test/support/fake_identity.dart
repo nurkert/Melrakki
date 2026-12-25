@@ -28,6 +28,9 @@ final class FakeIdentity implements OwnIdentity {
 
   /// Asked for before a change is made, as by a server that wants it.
   ApprovalRequest? approval;
+
+  /// What a device is left as when its sign-out fails.
+  OwnDevice? left;
   String? approved;
   PersonIdentity? person;
   FakeComparison comparison = FakeComparison();
@@ -132,7 +135,14 @@ final class FakeIdentity implements OwnIdentity {
   @override
   Future<void> signOutDevice(String id, {required Approve approve}) async {
     _call('signOutDevice $id');
-    await _approve(approve);
+    try {
+      await _approve(approve);
+    } catch (_) {
+      if (left case final left?) {
+        known = [for (final device in known) device.id == id ? left : device];
+      }
+      rethrow;
+    }
     known = [
       for (final device in known)
         if (device.id != id) device,
@@ -235,6 +245,9 @@ final class FakeComparison implements IdentityComparison {
 
   @override
   String? get deviceId => 'OTHER';
+
+  @override
+  String get deviceName => 'Work computer';
 
   @override
   ComparisonState get state => _state;

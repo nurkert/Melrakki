@@ -778,8 +778,8 @@ final class MatrixIdentity implements OwnIdentity {
       return _trust.refuseDevice(id, key);
     }
     // A new identity ends what was compared before.
-    if (!device!.directVerified ||
-        device.blocked ||
+    if (!_trust.isComparedDevice(id, key) ||
+        device!.blocked ||
         !_isConfirmed(client) ||
         !status.hasSecrets) {
       throw const AccountException(AccountFailure.wrongState);
@@ -885,6 +885,7 @@ final class MatrixIdentity implements OwnIdentity {
       if (master == null || !master.directVerified) return false;
       await _prove(client, master.publicKey!, compared: device);
     }
+    await _trust.noteCompared(device.deviceId!, device.ed25519Key!);
     _lookAgain();
     unawaited(_askForSecrets(client, device).onError((_, _) {}));
     return true;
@@ -1022,7 +1023,7 @@ final class MatrixIdentity implements OwnIdentity {
               _trust.isFullDevice(id, keys[id]!.ed25519Key),
           asksOwner:
               _isConfirmedOther(client, keys[id]) &&
-              keys[id]!.directVerified &&
+              _trust.isComparedDevice(id, keys[id]!.ed25519Key) &&
               !_trust.isFullDevice(id, keys[id]!.ed25519Key),
         ),
     ];
@@ -1041,6 +1042,11 @@ final class MatrixIdentity implements OwnIdentity {
       if (id == client.deviceID) {
         throw const AccountException(AccountFailure.wrongState);
       }
+      final key =
+          client.userDeviceKeys[client.userID]?.deviceKeys[id]?.ed25519Key;
+      final wasFull = _trust.isFullDevice(id, key);
+      final identity = _trust.own(OwnNote.proven);
+      // At once: the user may have lost it.
       await _trust.removeFullDevice(id);
       _unanswered.removeWhere((asked, _) => asked.$1 == id);
       final page = await client.findAccountPage('org.matrix.device_delete', id);
@@ -1063,14 +1069,27 @@ final class MatrixIdentity implements OwnIdentity {
       } else if (client.isFromBrowser) {
         throw const AccountException.refused(RefusalReason.notSupported);
       } else {
-        await withApproval(
-          client,
-          approve,
-          accepts: _accepts,
-          () => client.uiaRequestBackground(
-            (auth) => client.deleteDevices([id], auth: auth),
-          ),
-        );
+        try {
+          await withApproval(
+            client,
+            approve,
+            accepts: _accepts,
+            () => client.uiaRequestBackground(
+              (auth) => client.deleteDevices([id], auth: auth),
+            ),
+          );
+        } on AccountException catch (e) {
+          // Without the approval the server has done nothing, so what the user
+          // said before still holds. After any other end it may be gone.
+          if (e.failure == AccountFailure.cancelled &&
+              wasFull &&
+              _client == client &&
+              _trust.own(OwnNote.proven) == identity &&
+              !_trust.isRefusedDevice(id, key)) {
+            await _trust.addFullDevice(id, key!);
+          }
+          rethrow;
+        }
       }
       await _trust.forgetDevice(id);
       await client.updateUserDeviceKeys(additionalUsers: {client.userID!});

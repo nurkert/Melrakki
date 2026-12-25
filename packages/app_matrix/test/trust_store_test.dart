@@ -62,6 +62,7 @@ void main() {
       await db.execute('DROP TABLE own_identity');
       await db.execute('DROP TABLE browser_sign_in');
       await db.execute('DROP TABLE refused_devices');
+      await db.execute('DROP TABLE compared_devices');
       await db.execute('PRAGMA user_version = 1');
     });
     await storage.inspect('matrix_trust', (db) async {
@@ -92,6 +93,7 @@ void main() {
       await trust.noteOwn(OwnNote.proven, 'key');
       await db.execute('DROP TABLE browser_sign_in');
       await db.execute('DROP TABLE refused_devices');
+      await db.execute('DROP TABLE compared_devices');
       await db.execute('PRAGMA user_version = 2');
     });
     await storage.inspect('matrix_trust', (db) async {
@@ -110,6 +112,7 @@ void main() {
       await trust.addFullDevice('LAPTOP', 'key');
       // As a comparison alone left it.
       await db.execute('DROP TABLE refused_devices');
+      await db.execute('DROP TABLE compared_devices');
       await db.execute('PRAGMA user_version = 3');
     });
     await storage.inspect('matrix_trust', (db) async {
@@ -158,5 +161,67 @@ void main() {
       await trust.forgetDevice('LAPTOP');
     });
     await use((trust) async => shows(trust, isFull: false, isNo: false));
+  });
+
+  test('a no counts over a yes that is still being stored', () async {
+    for (final (takesOff, isNo) in <(Future<void> Function(TrustStore), bool)>[
+      ((trust) => trust.refuseDevice('LAPTOP', 'key'), true),
+      ((trust) => trust.removeFullDevice('LAPTOP'), false),
+      ((trust) => trust.forgetDevice('LAPTOP'), false),
+      ((trust) => trust.clearFullDevices(), false),
+    ]) {
+      final storage = await Storage.temporary();
+      addTearDown(storage.delete);
+      await storage.inspect('matrix_trust', (db) async {
+        final trust = await TrustStore.open(db);
+        await Future.wait([
+          trust.addFullDevice('LAPTOP', 'key'),
+          takesOff(trust),
+        ]);
+        expect(trust.isFullDevice('LAPTOP', 'key'), isFalse);
+        expect(trust.isRefusedDevice('LAPTOP', 'key'), isNo);
+        expect(await db.query('full_devices'), isEmpty);
+        // The last word counts, also if it is a yes again.
+        await Future.wait([
+          trust.addFullDevice('LAPTOP', 'key'),
+          takesOff(trust),
+          trust.addFullDevice('LAPTOP', 'key'),
+        ]);
+        expect(trust.isFullDevice('LAPTOP', 'key'), isTrue);
+        expect(trust.isRefusedDevice('LAPTOP', 'key'), isFalse);
+        expect(await db.query('full_devices'), hasLength(1));
+      });
+    }
+  });
+
+  test('a comparison is kept until a new identity or a sign-out', () async {
+    final storage = await Storage.temporary();
+    addTearDown(storage.delete);
+    Future<void> use(Future<void> Function(TrustStore trust) work) => storage
+        .inspect('matrix_trust', (db) async => work(await TrustStore.open(db)));
+    await use((trust) async {
+      await trust.noteCompared('LAPTOP', 'key');
+      await trust.noteCompared('LAPTOP', 'key');
+      await trust.noteCompared('PHONE', 'key');
+      await trust.forgetDevice('PHONE');
+      expect(trust.isComparedDevice('PHONE', 'key'), isFalse);
+      // It says nothing about whose it is.
+      expect(trust.isFullDevice('LAPTOP', 'key'), isFalse);
+    });
+    await use((trust) async {
+      expect(trust.isComparedDevice('LAPTOP', 'key'), isTrue);
+      expect(trust.isComparedDevice('LAPTOP', 'other key'), isFalse);
+      expect(trust.isComparedDevice('PHONE', 'key'), isFalse);
+      await trust.clearFullDevices();
+      expect(trust.isComparedDevice('LAPTOP', 'key'), isFalse);
+    });
+    await use((trust) async {
+      expect(trust.isComparedDevice('LAPTOP', 'key'), isFalse);
+      await trust.noteCompared('LAPTOP', 'key');
+      await trust.clear();
+    });
+    await use(
+      (trust) async => expect(trust.isComparedDevice('LAPTOP', 'key'), isFalse),
+    );
   });
 }

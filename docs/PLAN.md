@@ -832,12 +832,15 @@ Bridges inevitably decrypt on the user's server. Melrakki states this openly in 
 A comparison shows that nobody is between two devices. It does not show whose the other one is. So the device that has the secrets asks afterwards, and only "Mine" puts the other one on its list of full devices, by ID and key.
 
 - **Every other end is a no:** "Somebody else manages it", closing, Esc, going back, a lock, or the end of the app. The device stays signed, so new messages reach it. Nothing asks again by itself; the list of devices offers the question for every device that was compared here, without a new comparison.
+- **A comparison is about one device.** The other side may name only itself and the identity at its end. If it names anything else, the comparison ends without a result and nothing is signed. This device notes itself which one was compared, by ID and key, and takes a yes for no other. What the SDK calls verified is not enough.
+- **The question names the other device,** with its name and ID, because the person holds one of the two in their hand.
 - **A yes is answered at once.** What the other device asked for in the 15 minutes before is handed to the Matrix SDK once more, which checks it again. Later, the other device asks by itself when it is opened, and otherwise at most every 15 minutes.
 - **A device without the secrets does not ask.** Whoever sends it the right signing key of the identity goes on its list, because that device has shown that it holds the secrets, unless the user has said before that somebody else manages it. The key of the backup alone does not count.
 - **A yes can be taken back** in the list of devices. That stops only what this device would give from then on, and the app says so. What the other one has stays there; signing it out is the way to shut it out of the account.
 - **Each device keeps its own list.** It is not shared, so another device of the user asks for itself after its own comparison.
-- A new identity empties the list. A no survives it.
-- Entries from before this question existed are dropped once, when the database is brought forward: nobody was asked for them, and no release had them. The user can answer in the list of devices.
+- A new identity empties the list, and every device has to be compared again. A no survives it.
+- **Signing a device out stops it from getting anything at once.** If the person does not approve the sign-out, the server has done nothing and the yes holds again. After any other failure, also on the account page of the server, it stays off the list, and the list says so.
+- Entries from before this question existed are dropped once, when the database is brought forward: nobody was asked for them, and no release had them. Such a device is compared once more, and then the question comes.
 
 ### State across devices
 

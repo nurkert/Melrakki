@@ -5,6 +5,7 @@ import 'package:app_core/app_core.dart';
 import 'package:matrix/encryption.dart';
 import 'package:matrix/matrix.dart';
 
+import 'careful_encryption.dart';
 import 'quiet.dart';
 
 /// What a comparison has proven, and the device whose owner is to be asked for.
@@ -65,6 +66,16 @@ final class MatrixComparison implements IdentityComparison {
 
   @override
   String? get deviceId => _request.deviceId == '*' ? null : _request.deviceId;
+
+  @override
+  String get deviceName => cleanName(
+    _request
+            .client
+            .userDeviceKeys[_request.userId]
+            ?.deviceKeys[_request.deviceId]
+            ?.deviceDisplayName ??
+        '',
+  );
 
   @override
   bool get asksOwner => _asksAbout != null;
@@ -163,7 +174,12 @@ final class MatrixComparison implements IdentityComparison {
   @override
   Future<void> answer({required bool isSame}) => quietly(() {
     _require(ComparisonState.comparing);
-    return isSame ? _request.acceptSas() : _request.rejectSas();
+    if (!isSame) return _request.rejectSas();
+    // It may have come after the other side named its keys.
+    final keys = _request.client.userDeviceKeys[_request.userId];
+    return keys == null || hasDeviceNamedAsIdentity(keys)
+        ? _request.cancel('m.key_mismatch')
+        : _request.acceptSas();
   });
 
   @override

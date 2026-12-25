@@ -216,6 +216,9 @@ abstract interface class IdentityComparison {
   /// Of the other side, null while no device has answered.
   String? get deviceId;
 
+  /// Chosen by whoever signed it in. Empty if it has none or is not known yet.
+  String get deviceName;
+
   ComparisonState get state;
 
   /// Ends with the comparison.

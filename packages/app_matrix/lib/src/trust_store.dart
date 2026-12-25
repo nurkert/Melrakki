@@ -41,6 +41,7 @@ final class TrustStore {
     this._identities,
     this._fullDevices,
     this._refusedDevices,
+    this._comparedDevices,
     this._encryptedRooms,
     this._confirmedSenders,
     this._ownIdentity,
@@ -54,6 +55,11 @@ final class TrustStore {
   final Map<String, String> _identities;
   final Set<(String, String)> _fullDevices;
   final Set<(String, String)> _refusedDevices;
+  final Set<(String, String)> _comparedDevices;
+
+  /// Devices that are being put on the list. Whatever takes one off meanwhile
+  /// takes it from here too, so that the yes does not count when it is stored.
+  final _listing = <(String, String), Object>{};
   final Set<String> _encryptedRooms;
   final Map<(String, String), String> _confirmedSenders;
   final Map<OwnNote, String> _ownIdentity;
@@ -97,6 +103,10 @@ final class TrustStore {
       },
       {
         for (final row in await db.query('refused_devices'))
+          (row['device_id']! as String, row['ed25519_key']! as String),
+      },
+      {
+        for (final row in await db.query('compared_devices'))
           (row['device_id']! as String, row['ed25519_key']! as String),
       },
       {
@@ -152,10 +162,12 @@ final class TrustStore {
   /// nothing on it is known to be the user's.
   static Future<void> _askForOwners(Transaction t) async {
     await t.delete('full_devices');
-    await t.execute(
-      'CREATE TABLE refused_devices (device_id TEXT, ed25519_key TEXT, '
-      'PRIMARY KEY (device_id, ed25519_key))',
-    );
+    for (final table in const ['refused_devices', 'compared_devices']) {
+      await t.execute(
+        'CREATE TABLE $table (device_id TEXT, ed25519_key TEXT, '
+        'PRIMARY KEY (device_id, ed25519_key))',
+      );
+    }
   }
 
   EndedSession? get ended => _ended;
@@ -185,14 +197,34 @@ final class TrustStore {
   bool isRefusedDevice(String? deviceId, String? ed25519Key) =>
       _refusedDevices.contains((deviceId, ed25519Key));
 
+  /// Whether the user compared it with this one. What the SDK calls verified is
+  /// no proof of that.
+  bool isComparedDevice(String? deviceId, String? ed25519Key) =>
+      _comparedDevices.contains((deviceId, ed25519Key));
+
+  Future<void> noteCompared(String deviceId, String ed25519Key) async {
+    _comparedDevices.add((deviceId, ed25519Key));
+    await _db.insert('compared_devices', {
+      'device_id': deviceId,
+      'ed25519_key': ed25519Key,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
+
+  /// Counts once it is stored, and only if nothing took the device off the list
+  /// meanwhile.
   Future<void> addFullDevice(String deviceId, String ed25519Key) async {
+    final device = (deviceId, ed25519Key);
+    final attempt = _listing[device] = Object();
     await _moveDevice(deviceId, ed25519Key, to: 'full_devices');
-    _refusedDevices.remove((deviceId, ed25519Key));
-    _fullDevices.add((deviceId, ed25519Key));
+    if (!identical(_listing[device], attempt)) return;
+    _listing.remove(device);
+    _refusedDevices.remove(device);
+    _fullDevices.add(device);
   }
 
   Future<void> refuseDevice(String deviceId, String ed25519Key) async {
     // First here: it counts even if it cannot be written down.
+    _listing.remove((deviceId, ed25519Key));
     _fullDevices.remove((deviceId, ed25519Key));
     _refusedDevices.add((deviceId, ed25519Key));
     await _moveDevice(deviceId, ed25519Key, to: 'refused_devices');
@@ -214,6 +246,7 @@ final class TrustStore {
   });
 
   Future<void> removeFullDevice(String deviceId) async {
+    _listing.removeWhere((device, _) => device.$1 == deviceId);
     _fullDevices.removeWhere((device) => device.$1 == deviceId);
     await _db.delete(
       'full_devices',
@@ -226,17 +259,20 @@ final class TrustStore {
   Future<void> forgetDevice(String deviceId) async {
     await removeFullDevice(deviceId);
     _refusedDevices.removeWhere((device) => device.$1 == deviceId);
-    await _db.delete(
-      'refused_devices',
-      where: 'device_id = ?',
-      whereArgs: [deviceId],
-    );
+    _comparedDevices.removeWhere((device) => device.$1 == deviceId);
+    for (final table in const ['refused_devices', 'compared_devices']) {
+      await _db.delete(table, where: 'device_id = ?', whereArgs: [deviceId]);
+    }
   }
 
-  /// What was refused stays refused.
+  /// The user has a new identity: devices have to be compared again. What was
+  /// refused stays refused.
   Future<void> clearFullDevices() async {
+    _listing.clear();
     _fullDevices.clear();
+    _comparedDevices.clear();
     await _db.delete('full_devices');
+    await _db.delete('compared_devices');
   }
 
   /// The SDK forgets this when the server says that the user left and joined.
@@ -318,6 +354,7 @@ final class TrustStore {
       await t.delete('identities');
       await t.delete('full_devices');
       await t.delete('refused_devices');
+      await t.delete('compared_devices');
       await t.delete('encrypted_rooms');
       await t.delete('confirmed_senders');
       await t.delete('own_identity');
@@ -327,6 +364,7 @@ final class TrustStore {
     _identities.clear();
     _fullDevices.clear();
     _refusedDevices.clear();
+    _comparedDevices.clear();
     _encryptedRooms.clear();
     _confirmedSenders.clear();
     _ownIdentity.clear();

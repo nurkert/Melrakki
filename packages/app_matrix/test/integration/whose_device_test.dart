@@ -19,6 +19,26 @@ const _secrets = [
   EventTypes.MegolmBackup,
 ];
 
+/// Makes a program name [device] at the end of a comparison, beside itself: the
+/// SDK reads the name of this key first and then what it is.
+final class _Naming extends CrossSigningKey {
+  _Naming(this.device, Client client)
+    : super.fromJson({
+        'user_id': device.userId,
+        'usage': ['master'],
+        'keys': {'ed25519:${device.deviceId}': device.ed25519Key},
+      }, client);
+
+  final DeviceKeys device;
+  var _reads = 0;
+
+  @override
+  String? get publicKey => _reads++ == 0 ? device.deviceId : device.ed25519Key;
+
+  @override
+  bool get verified => true;
+}
+
 /// Whose a compared device is, against a real server:
 /// sh tool/with_homeserver.sh sh tool/check_app.sh
 void main() {
@@ -71,6 +91,23 @@ void main() {
     return (client, received);
   }
 
+  /// Leads a comparison until both sides see pictures.
+  Future<(IdentityComparison, KeyVerification)> begin(
+    Client other,
+    Future<IdentityComparison> Function() start,
+  ) async {
+    final asked = other.onKeyVerificationRequest.stream.first;
+    final started = await start();
+    final request = await asked;
+    await request.acceptVerification();
+    await started.reaches(ComparisonState.comparing);
+    await eventually(
+      'the pictures',
+      () async => request.state == KeyVerificationState.askSas ? true : null,
+    );
+    return (started, request);
+  }
+
   /// Compares [mine] with [other], and both users say that it is the same.
   Future<IdentityComparison> compare(MatrixAccount mine, Client other) async {
     await eventually('the device in the list', () async {
@@ -79,14 +116,9 @@ void main() {
           ? true
           : null;
     });
-    final asked = other.onKeyVerificationRequest.stream.first;
-    final started = await mine.ownIdentity.compareDevice(other.deviceID);
-    final request = await asked;
-    await request.acceptVerification();
-    await started.reaches(ComparisonState.comparing);
-    await eventually(
-      'the pictures',
-      () async => request.state == KeyVerificationState.askSas ? true : null,
+    final (started, request) = await begin(
+      other,
+      () => mine.ownIdentity.compareDevice(other.deviceID),
     );
     await request.acceptSas();
     await started.answer(isSame: true);
@@ -97,6 +129,21 @@ void main() {
     );
     return started;
   }
+
+  /// [mine] sees every device of [others] in its list.
+  Future<void> knows(MatrixAccount mine, List<Client> others) =>
+      eventually('the devices', () async {
+        final known = {
+          for (final device in await mine.ownIdentity.devices())
+            if (device.canCompare) device.id,
+        };
+        return known.containsAll([for (final o in others) o.deviceID!])
+            ? true
+            : null;
+      });
+
+  Future<OwnDevice> listed(MatrixAccount mine, String id) async =>
+      (await mine.ownIdentity.devices()).singleWhere((d) => d.id == id);
 
   Future<List<String>> readable(Client client, RoomId chat) async {
     final timeline = await client.getRoomById(chat)!.getTimeline();
@@ -355,5 +402,187 @@ void main() {
       final device = (await alice.ownIdentity.devices()).last;
       expect(device.isFull, !isRefused);
     }
+  });
+
+  /// The program of [other] names [third] at the end of the comparison.
+  Future<void> name(Client other, Client third) async {
+    await other.updateUserDeviceKeys(additionalUsers: {other.userID!});
+    final keys = other.userDeviceKeys[other.userID]!;
+    keys.crossSigningKeys = {
+      'other': _Naming(keys.deviceKeys[third.deviceID]!, other),
+    };
+  }
+
+  test('a comparison is about one device and vouches for no other', () async {
+    for (final way in ['named', 'like the identity', 'and late']) {
+      final user = await register('alice');
+      final storage = await Storage.temporary();
+      storages.add(storage);
+      final alice = await signIn(user, storage);
+      await alice.createIdentity();
+      final (work, _) = await manipulated(user);
+      final (third, _) = await manipulated(user);
+      await knows(alice, [work, third]);
+      final (started, request) = await begin(
+        work,
+        () => alice.ownIdentity.compareDevice(work.deviceID),
+      );
+      final sdk = alice.sdkClient!;
+      final keys = sdk.userDeviceKeys[sdk.userID]!;
+      // A server could list a device under the public key of the identity.
+      void pose() => keys.deviceKeys[keys.masterKey!.publicKey!] =
+          keys.deviceKeys[third.deviceID]!;
+      if (way == 'named') await name(work, third);
+      if (way == 'like the identity') pose();
+      final named = sdk.onToDeviceEvent.stream.firstWhere(
+        (event) => event.type == 'm.key.verification.mac',
+      );
+      await request.acceptSas();
+      await named;
+      if (way == 'and late') {
+        expect(started.state, ComparisonState.comparing);
+        pose();
+      }
+      await started.answer(isSame: true).onError((_, _) {});
+      await started.reaches(ComparisonState.mismatch);
+      expect(started.asksOwner, isFalse);
+
+      for (final id in [work.deviceID!, third.deviceID!]) {
+        final device = await listed(alice, id);
+        expect(device.isConfirmed, isFalse, reason: way);
+        expect(device.asksOwner, isFalse, reason: way);
+        await expectLater(
+          alice.ownIdentity.setOwner(id, isMine: true),
+          failsWith(AccountFailure.wrongState),
+        );
+      }
+      expect(await readFull(storage), isEmpty);
+    }
+  });
+
+  test('a person cannot name further devices either', () async {
+    final alice = await signIn(await register('alice'));
+    await alice.createIdentity();
+    final user = await register('bob');
+    final (bob, _) = await manipulated(user);
+    await bob.initCryptoIdentity();
+    final (third, _) = await manipulated(user);
+    final chat = RoomId(await alice.createChat([bob.userID!]));
+    await eventually(
+      'the invitation',
+      () async => bob.getRoomById(chat) == null ? null : true,
+    );
+    await bob.joinRoom(chat);
+    await eventually(
+      'the other person',
+      () async => alice.ownIdentity.personIn(chat)?.key == null ? null : true,
+    );
+    final (started, request) = await begin(
+      bob,
+      () => alice.ownIdentity.comparePerson(chat),
+    );
+    await name(bob, third);
+    await request.acceptSas();
+    await started.answer(isSame: true).onError((_, _) {});
+    await started.reaches(ComparisonState.mismatch);
+    final sdk = alice.sdkClient!;
+    await sdk.updateUserDeviceKeys(additionalUsers: {bob.userID!});
+    for (final device in sdk.userDeviceKeys[bob.userID]!.deviceKeys.values) {
+      expect(device.directVerified, isFalse);
+    }
+    expect(alice.ownIdentity.personIn(chat)!.isCompared, isFalse);
+  });
+
+  test('only a device that was compared here can get a yes', () async {
+    final name = await register('alice');
+    final storage = await Storage.temporary();
+    storages.add(storage);
+    final alice = await signIn(name, storage);
+    final key = await alice.createIdentity();
+    Future<void> isRefused(MatrixAccount mine, String id) => expectLater(
+      mine.ownIdentity.setOwner(id, isMine: true),
+      failsWith(AccountFailure.wrongState),
+    );
+
+    // Confirmed with the recovery key, so nobody compared it.
+    final tablet = await signIn(name);
+    await tablet.ownIdentity.reaches(IdentityState.unconfirmed);
+    await isRefused(tablet, alice.sdkClient!.deviceID!);
+    await tablet.ownIdentity.confirmWithKey(key);
+    final id = tablet.sdkClient!.deviceID!;
+    await eventually('its signature', () async {
+      final device = await listed(alice, id);
+      return device.isConfirmed ? true : null;
+    });
+    // Not even if the SDK calls it verified.
+    final client = alice.sdkClient!;
+    await client.userDeviceKeys[client.userID]!.deviceKeys[id]!.setVerified(
+      true,
+      false,
+    );
+    expect((await listed(alice, id)).asksOwner, isFalse);
+    await isRefused(alice, id);
+
+    // Compared, but there are no secrets here to give.
+    final (work, _) = await manipulated(name);
+    await compare(alice, work);
+    expect((await listed(alice, work.deviceID!)).asksOwner, isTrue);
+    await client.encryption!.ssss.clearCache();
+    await alice.ownIdentity.refresh();
+    await alice.ownIdentity.shows((s) => !s.hasSecrets);
+    await isRefused(alice, work.deviceID!);
+    await alice.ownIdentity.confirmWithKey(key);
+    await alice.ownIdentity.shows((s) => s.isComplete);
+
+    // Compared before the identity that counts now.
+    final setup = await alice.ownIdentity.begin(replace: true);
+    await setup.finish(setup.recoveryKey, approve: byPassword);
+    await alice.ownIdentity.shows((s) => s.isComplete);
+    expect((await listed(alice, work.deviceID!)).asksOwner, isFalse);
+    await isRefused(alice, work.deviceID!);
+    expect(await readFull(storage), isEmpty);
+  });
+
+  test('a sign-out that was called off changes nothing', () async {
+    final name = await register('alice');
+    final storage = await Storage.temporary();
+    storages.add(storage);
+    final alice = await signIn(name, storage);
+    await alice.createIdentity();
+    final (other, _) = await manipulated(name);
+    final id = other.deviceID!;
+    final comparison = await compare(alice, other);
+    await comparison.setOwner(isMine: true);
+
+    Future<void> callOff() => expectLater(
+      alice.ownIdentity.signOutDevice(
+        id,
+        approve: (_) async {
+          // Meanwhile it gets nothing.
+          expect((await listed(alice, id)).isFull, isFalse);
+          return null;
+        },
+      ),
+      failsWith(AccountFailure.cancelled),
+    );
+    await callOff();
+    expect((await listed(alice, id)).isFull, isTrue);
+    expect(await readFull(storage), hasLength(1));
+
+    // What was a no before is none the less one after it.
+    await alice.ownIdentity.setOwner(id, isMine: false);
+    await callOff();
+    expect((await listed(alice, id)).isFull, isFalse);
+
+    // Also after a password that the server did not take.
+    await alice.ownIdentity.setOwner(id, isMine: true);
+    await expectLater(
+      alice.ownIdentity.signOutDevice(
+        id,
+        approve: (request) async => request.isRepeated ? null : 'wrong',
+      ),
+      failsWith(AccountFailure.cancelled),
+    );
+    expect((await listed(alice, id)).isFull, isTrue);
   });
 }
