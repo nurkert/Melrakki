@@ -457,7 +457,7 @@ void main() {
     });
 
     testWidgets('hears of no key after a reset', (tester) async {
-      await open(
+      final (app, _) = await open(
         tester,
         const IdentityStatus(
           state: IdentityState.changed,
@@ -465,7 +465,11 @@ void main() {
           hasOtherDevices: true,
         ),
       );
-      expect(find.text('Your own identity has changed'), findsOneWidget);
+      await app.press('See what to do');
+      expect(
+        find.textContaining('by comparing it with that app'),
+        findsOneWidget,
+      );
       expect(find.textContaining('recovery key'), findsNothing);
     });
 
