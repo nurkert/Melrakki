@@ -83,7 +83,7 @@ void main() {
       await app.start();
       await app.press(_manager);
       // Says what it cannot do.
-      for (final part in ['nothing can be deleted', 'act as you', 'backups']) {
+      for (final part in ['not while it is locked', 'act as you', 'backups']) {
         expect(find.textContaining(part), findsOneWidget);
       }
       AppChoices<KeptDays> choices() =>
