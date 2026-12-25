@@ -1,0 +1,23 @@
+name: Element
+# Not on pull requests: a change of Element must not stop our work. By hand on a
+# branch that changes how something of the chat is sent or read.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: element-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  element:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/flutter
+      # Chrome, Docker and Node are those of the runner.
+      - run: sh tool/with_homeserver.sh sh tool/with_element.sh sh tool/check_element.sh
