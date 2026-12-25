@@ -321,6 +321,22 @@ void main() {
       expect(find.textContaining('First answer'), findsNothing);
     }, variant: _mac);
 
+    testWidgets('give up a name whose message is deleted, also without the '
+        'first one', (tester) async {
+      history.addAll([
+        for (final text in ['First answer', 'Second'])
+          say(text, thread: 'far away'),
+      ]);
+      final app = await open(tester);
+      expect(tabs(tester).last, _tab('First answer'));
+      timeline.messages = [
+        for (final m in history.reversed) FakeTimeline.deletedForTest(m),
+      ];
+      timeline.unreadOf = {'far away': 1};
+      await app.settle();
+      expect(find.textContaining('First answer'), findsNothing);
+    }, variant: _mac);
+
     testWidgets('that share one place are behind one button', (tester) async {
       final roots = [for (var i = 0; i < 5; i++) thread('Thread $i', 2)];
       final app = await open(tester, size: phone);

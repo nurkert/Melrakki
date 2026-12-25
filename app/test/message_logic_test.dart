@@ -379,6 +379,16 @@ void main() {
       expect(drafts.threadOf('b'), 'root');
     });
 
+    test('leave the thread also behind an edit', () {
+      drafts
+        ..setThread('a', 'root')
+        ..edit('a', 'm1', 'old words')
+        ..setThread('a', null);
+      expect(drafts.threadOf('a'), isNull);
+      drafts.clearTarget('a');
+      expect(drafts.sendTargetOf('a'), SendTarget.main);
+    });
+
     test('tell what the account has changed', () async {
       drafts.keep('a', 'half a thought');
       final told = <String>[];
