@@ -286,7 +286,7 @@ void main() {
       await app.tap(find.text('Send smaller'));
       await decode(app);
       await app.press('Send');
-      await decode(app);
+      await decode(app, until: () => chat.files.sent.isNotEmpty);
       expect(chat.files.calls, contains('send 1 > $asked'));
     });
 
@@ -668,7 +668,7 @@ void main() {
       int large() => alive.where((i) => i.width >= 900).length;
       final app = await open(tester, album);
       await app.tap(tiles.at(0));
-      await decode(app);
+      await decode(app, until: () => large() > 0);
       expect(large(), greaterThan(0));
       final before = large();
       for (var i = 0; i < 3; i++) {
