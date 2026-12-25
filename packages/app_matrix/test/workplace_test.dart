@@ -898,6 +898,10 @@ void main() {
             'user_signing_keys': listed(names[2], 'user_signing'),
           },
         ))
+        // As a real server. An empty answer would count as the content, and
+        // the SDK drops a secret whose content is empty.
+        ..['/user/${Uri.encodeComponent(userId)}/account_data/'] = ((_) =>
+            (404, {'errcode': 'M_NOT_FOUND'}))
         ..['/keys/claim'] = ((_) => (200, phone.claim()));
       final account = await open(profile: profile, at: server, on: storage);
       await account.signInTo(server);
