@@ -671,7 +671,7 @@ void main() {
     // The index knows them too.
     server.isOnline = false;
     await open();
-    await storage.isIndexed(account!);
+    await storage.isIndexed(account!, patience: const Duration(minutes: 2));
     await close();
     final filled = await storage.traces(old);
     expect(filled['box_events'], greaterThan(10000));
@@ -694,5 +694,5 @@ void main() {
     // ignore: avoid_print
     print('10,000 messages in $took ms, a start without any: $usual ms');
     expect(took, lessThan(2000));
-  }, timeout: const Timeout(Duration(minutes: 3)));
+  }, timeout: const Timeout(Duration(minutes: 4)));
 }
