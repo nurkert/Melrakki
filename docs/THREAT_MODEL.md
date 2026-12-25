@@ -76,6 +76,7 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 - **Old slots.** Changing the passphrase or recovery key does not change the vault key. An old copy of a slot still opens the vault with the old secret.
 - **A hole in the system's player or in `opusfile`.** They run in the process of the app, so a hostile file that uses one reads what the app can read. Fixes for the Opus libraries reach users only with a new version of ours.
 - **What Apple's player does with the pieces it gets.** By default it writes them to temporary files. A setting that Apple does not document turns this off. The test on macOS shows that it works there; on iOS, where another process of the system may do the work, it is not checked yet.
+- **A draft that was sent or deleted, also in a chat that was left,** leaves one row in the vault: the ID of the chat, when it was deleted and on which device, without any text. Otherwise another device could bring the draft back once drafts are shared. It goes when the account signs out.
 - **An unfinished recording** is in memory only. When somebody leaves the chat, or at the lock, it is finished and kept in the vault until it is sent or discarded; a crash loses it. The programs that watch the microphone, and the sign of the system that it is on, are the system's.
 - **The microphone on Linux** is read by `parecord`, a program of the system. The sound passes through a pipe to it, not through a file.
 - **Swap and hibernation files.** They depend on the disk encryption of the system.
