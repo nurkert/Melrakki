@@ -57,6 +57,7 @@ String describe(BotReply reply) => switch (reply) {
       '[${[item.id, item.name.value, ?item.state, ?item.user, ?item.room].join(' | ')}]',
   ].join(' '),
   NoteReply() => 'note',
+  AsideReply() => 'aside',
   UnsupportedReply() => 'unsupported',
   AccountReply(:final login) => 'account ${login.id.value} ${login.state.name}',
   NotUnderstoodReply(:final why) => 'not understood ${why.name}',

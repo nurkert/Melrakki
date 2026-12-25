@@ -17,6 +17,7 @@ enum ReplyKind {
   web,
   items,
   note,
+  aside,
   unsupported,
 }
 

@@ -88,12 +88,19 @@ final _space = RegExp(r'[\s\u0085]+');
 extension EntryOf on BotProfile {
   /// Whether a bot would run [entry] as a command although it waits for an
   /// answer. Such an entry must not be sent: it would stay in the chat, and the
-  /// question would stay open. [prefix] is the actual one of the bot.
-  bool runsAsCommand(String entry, {required String prefix}) {
+  /// question would stay open. [prefix] is the actual one of the bot, [also] are
+  /// further commands that it names itself.
+  bool runsAsCommand(
+    String entry, {
+    required String prefix,
+    Set<String> also = const {},
+  }) {
     final words = entry.split(_space).where((word) => word.isNotEmpty);
     if (words.isEmpty) return false;
     // The one letter that Dart and Go put into lower case differently.
     final first = words.first.replaceAll('\u0130', 'i').toLowerCase();
-    return reserved.contains(first) || words.first.startsWith(prefix);
+    return reserved.contains(first) ||
+        also.contains(first) ||
+        words.first.startsWith(prefix);
   }
 }
