@@ -32,6 +32,9 @@ final class Storage {
   Future<Database> open(String name) =>
       EncryptedDatabase.open('${directory.path}/$name.db', key);
 
+  /// The databases of the account that was opened last, by their names.
+  final opened = <String, Database>{};
+
   Database? _index;
 
   /// The search index in the file [name].
@@ -62,7 +65,7 @@ final class Storage {
   }) => MatrixAccount.open(
     profile: profile,
     chosenChats: chosenChats,
-    openDatabase: open,
+    openDatabase: (name) async => opened[name] = await open(name),
     openSearchIndex: openSearchIndex ?? openIndex,
     httpClient: httpClient,
     preparePicture: preparePicture,

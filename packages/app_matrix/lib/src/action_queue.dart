@@ -54,8 +54,9 @@ final class ActionQueue {
   final Duration Function(int failures) _pauseAfter;
   final _changes = StreamController<String>.broadcast();
 
-  /// Up to where chats were read here, until the server says so itself.
-  final _readHere = <String, String>{};
+  /// Up to where chats were read here, until the server says so itself. By
+  /// chat, and then by [StoredAction.lane].
+  final _readHere = <String, Map<String?, String>>{};
 
   /// By the IDs of the actions.
   final _pauses = <String, _Pause>{};
@@ -78,10 +79,14 @@ final class ActionQueue {
   Iterable<StoredAction> of(String chatId) =>
       _actions.where((a) => a.chatId == chatId);
 
-  String? readHere(String chatId) => _readHere[chatId];
+  /// By [StoredAction.lane].
+  Map<String?, String> readHere(String chatId) => _readHere[chatId] ?? const {};
 
   bool isMarkedUnread(Room room) {
-    final last = of(room.id).where(_isMark).lastOrNull;
+    // What failed is kept for something else, see [_work].
+    final last = of(room.id)
+        .where((a) => _isMark(a) && !a.hasFailed)
+        .lastOrNull;
     return last == null ? room.markedUnread : last.kind != ActionKind.read;
   }
 
@@ -89,12 +94,13 @@ final class ActionQueue {
       action.kind == ActionKind.read || action.kind == ActionKind.markUnread;
 
   void start() {
-    for (final action in _actions) {
-      if (action.kind == ActionKind.read) {
-        _readHere[action.chatId] = action.target;
-      }
-    }
+    _actions.forEach(_noteRead);
     _run();
+  }
+
+  void _noteRead(StoredAction action) {
+    if (action.kind != ActionKind.read || action.target.isEmpty) return;
+    (_readHere[action.chatId] ??= {})[action.lane] = action.target;
   }
 
   /// What is not done stays stored.
@@ -108,48 +114,73 @@ final class ActionQueue {
     unawaited(_changes.close());
   }
 
-  /// Completes when it is stored.
+  /// Completes when it is stored. Reading everything makes needless what was
+  /// to be told of single lanes and is not further, which [covers] says of an
+  /// event.
   Future<void> add(
     String chatId,
     ActionKind kind, {
     String target = '',
     String? value,
+    String? lane,
+    bool Function(String target)? covers,
   }) async {
+    // Or it would be stored for whoever signs in next.
+    if (_isStopped) throw const AccountException(AccountFailure.wrongState);
     final action = StoredAction(
       id: _client.generateUniqueTransactionId(),
       chatId: chatId,
       kind: kind,
       target: target,
       value: value,
+      lane: lane,
     );
     final old = [
       for (final other in of(chatId))
-        if (other != _current && _replaces(action, other)) other,
+        if (other != _current && _replaces(action, other, covers)) other,
     ];
     await _store.replace(old.map((a) => a.id), action);
     _actions
       ..removeWhere(old.contains)
       ..add(action);
-    if (kind == ActionKind.read) _readHere[chatId] = target;
+    _noteRead(action);
     _changed(chatId);
     _run();
   }
 
-  static bool _replaces(StoredAction next, StoredAction old) =>
-      switch (next.kind) {
-        // How far others are told of may be less than how far was read.
-        ActionKind.read =>
-          _isMark(old) &&
-              (old.value != StoredAction.public ||
-                  next.value == StoredAction.public),
-        // How far was read stays true.
-        ActionKind.markUnread => old.kind == ActionKind.markUnread,
-        ActionKind.pin || ActionKind.unpin =>
-          old.target == next.target &&
-              (old.kind == ActionKind.pin || old.kind == ActionKind.unpin),
-        ActionKind.delete || ActionKind.takeBackReaction =>
-          old.target == next.target && old.kind == next.kind,
-      };
+  static bool _replaces(
+    StoredAction next,
+    StoredAction old,
+    bool Function(String target)? covers,
+  ) => switch (next.kind) {
+    ActionKind.read =>
+      old.kind == ActionKind.markUnread ||
+          old.kind == ActionKind.read && _readsMore(next, old, covers),
+    // How far was read stays true.
+    ActionKind.markUnread => old.kind == ActionKind.markUnread,
+    ActionKind.pin || ActionKind.unpin =>
+      old.target == next.target &&
+          (old.kind == ActionKind.pin || old.kind == ActionKind.unpin),
+    ActionKind.delete || ActionKind.takeBackReaction =>
+      old.target == next.target && old.kind == next.kind,
+  };
+
+  static bool _readsMore(
+    StoredAction next,
+    StoredAction old,
+    bool Function(String target)? covers,
+  ) {
+    if (old.target.isEmpty || next.target.isEmpty) return old.target.isEmpty;
+    // How far others are told of may be less than how far was read. What the
+    // server has refused they are never told.
+    if (!old.hasFailed &&
+        old.value == StoredAction.public &&
+        next.value != StoredAction.public) {
+      return false;
+    }
+    return next.lane == old.lane ||
+        next.lane == null && (covers?.call(old.target) ?? false);
+  }
 
   /// Actions of the same line must not overtake each other.
   static Object _lineOf(StoredAction action) => (
@@ -306,6 +337,11 @@ final class ActionQueue {
         } else if (failureOf(e) == AccountFailure.unreachable &&
             _pauseAfterFailure(next)) {
           continue;
+        } else if (next.kind == ActionKind.read && next.lane != null) {
+          // The server knows this lane otherwise, or no lanes at all. Without
+          // the lane it would take the others for read too, so it is not told
+          // again. Here the lane stays read, also after a restart.
+          await _setFailed(next, hasFailed: true);
         } else if (_isMark(next)) {
           // Nobody could do anything about it.
           await _remove(next);
@@ -363,17 +399,79 @@ final class ActionQueue {
       case ActionKind.unpin:
         await _pin(room, target, isPinned: action.kind == ActionKind.pin);
       case ActionKind.read:
-        await room
-            .setReadMarker(
-              target,
-              mRead: target,
-              public: action.value == StoredAction.public,
-            )
-            .timeout(_requestTimeout);
-        if (room.markedUnread) await _markUnread(room, false);
+        await _read(room, action);
       case ActionKind.markUnread:
         await _markUnread(room, true);
     }
+  }
+
+  Future<void> _read(Room room, StoredAction action) async {
+    AsyncError? refusal;
+    try {
+      if (action.target.isNotEmpty) await _tellRead(room, action);
+    } catch (e, stack) {
+      if (action.lane == null ||
+          limitOf(e) != null ||
+          failureOf(e) == AccountFailure.unreachable) {
+        rethrow;
+      }
+      refusal = AsyncError(e, stack);
+    }
+    // The user has seen the chat, whatever the server thinks of the lane.
+    if (room.markedUnread) await _markUnread(room, false);
+    if (refusal != null) {
+      Error.throwWithStackTrace(refusal.error, refusal.stackTrace);
+    }
+  }
+
+  Future<void> _tellRead(Room room, StoredAction action) async {
+    final target = EventId(action.target);
+    final isPublic = action.value == StoredAction.public;
+    final lane = action.lane;
+    if (lane == null) {
+      // The mark for everything read never moves back: another app may have
+      // moved it further, and it does so for the main lane alone.
+      final ids = await _client.store.eventIds(room);
+      final before = ids.indexOf(room.fullyRead);
+      final now = ids.indexOf(target);
+      final isFurther = before < 0 || now >= 0 && now <= before;
+      await room
+          .setReadMarker(
+            isFurther ? target : null,
+            mRead: target,
+            public: isPublic,
+          )
+          .timeout(_requestTimeout);
+      return;
+    }
+    if (!await _knowsLanes()) {
+      throw const AccountException(AccountFailure.refused);
+    }
+    for (final type in [
+      ReceiptType.mReadPrivate,
+      if (isPublic) ReceiptType.mRead,
+    ]) {
+      await _client
+          .postReceipt(room.id, type, target, threadId: lane)
+          .timeout(_requestTimeout);
+    }
+  }
+
+  static final _version = RegExp(r'^v(\d{1,4})\.(\d{1,4})$');
+
+  /// Whether the server says that it knows receipts for a thread, as it must
+  /// since version 1.4. An older one may ignore the thread and take everything
+  /// for read.
+  Future<bool> _knowsLanes() async {
+    final answer = await _client.getVersions().timeout(_requestTimeout);
+    return answer.versions.any((version) {
+      final parts = _version.firstMatch(version);
+      if (parts == null) return false;
+      final [major, minor] = [
+        for (final i in [1, 2]) int.parse(parts[i]!),
+      ];
+      return major > 1 || major == 1 && minor >= 4;
+    });
   }
 
   /// First the earlier versions: the server no longer names them once the

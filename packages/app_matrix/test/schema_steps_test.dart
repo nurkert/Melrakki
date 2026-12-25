@@ -67,6 +67,8 @@ void _checkWork(Object store, int version) {
   expect(store.actions.map((a) => a.id), ['first', 'second']);
   expect(store.actions.first.value, 'by mistake');
   expect(store.actions.map((a) => a.hasFailed), [true, false]);
+  // What was to be told before there were lanes is for all of them.
+  expect(store.actions.map((a) => a.lane), [null, version < 3 ? null : 'root']);
   expect(store.asked, {'!d:example.test': 'Choir'});
   expect(store.endings['!e:example.test']!.reason, 'closed');
 }

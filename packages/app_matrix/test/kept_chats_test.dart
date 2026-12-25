@@ -875,20 +875,27 @@ void main() {
   test('a lock waits for the removal that has begun', () async {
     await fill();
     final before = await storage.traces('badger');
-    // The databases are busy from the moment on at which the choice is made.
+    final chats = kept();
+    // The removal gets stuck at the files. The lock has nothing to do there.
     final release = Completer<void>();
-    final held = Completer<void>();
-    final watch = kept().changes.listen((_) {
-      unawaited(client().store.transaction(() => release.future));
-      held.complete();
+    final watch = chats.changes.listen((_) {
+      unawaited(
+        storage.opened['matrix_files']!.transaction((_) => release.future),
+      );
     });
-    final removal = kept().remove(added, loseUnsent: true)..ignore();
-    await held.future;
+    var isDone = false;
+    final removal =
+        chats.remove(added, loseUnsent: true).whenComplete(() => isDone = true)
+          ..ignore();
+    await chats.changes.first;
     await watch.cancel();
     final closing = close();
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final (wasDone, chosen) = (isDone, chats.chosen);
     release.complete();
     await closing;
+    expect(wasDone, isFalse);
+    expect(chosen, {roomId}, reason: 'still needed by the removal');
     // Not cut off in the middle.
     await removal;
     server.isOnline = false;

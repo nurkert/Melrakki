@@ -255,7 +255,9 @@ abstract interface class ChatAccount {
   ///
   /// [lanes] takes the place of [messageId] when only some lanes were on
   /// screen: the newest message that was seen of each, by [Message.threadId].
-  /// The others stay unread.
+  /// The others stay unread, for the server too. One that knows no lanes is told
+  /// nothing until all of them are read together. Fails if a message stands in
+  /// another lane than it is named for, and then nothing is read.
   Future<void> markRead(
     String chatId, {
     String? messageId,

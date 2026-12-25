@@ -57,6 +57,12 @@ const List<Kept> keptOnWorkplaceDevice = [
     goes: 'with the message or the chat',
   ),
   (
+    feature: 'Reading of single lanes',
+    offered: 'yes',
+    stored: 'actions: the lane and the last read event, until the server knows',
+    goes: 'once told; if refused, when that lane or all is read further',
+  ),
+  (
     feature: 'Polls',
     offered: 'yes',
     stored: 'as messages',

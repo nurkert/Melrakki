@@ -20,6 +20,7 @@ final class StoredAction {
     required this.kind,
     this.target = '',
     this.value,
+    this.lane,
     this.hasFailed = false,
   });
 
@@ -28,14 +29,22 @@ final class StoredAction {
   final String chatId;
   final ActionKind kind;
 
-  /// The event it is about.
+  /// The event it is about. With [ActionKind.read] none if only the mark for an
+  /// unread chat is to go.
   final String target;
 
   /// The reason with [ActionKind.delete], [public] with [ActionKind.read].
   final String? value;
+
+  /// What was read with [ActionKind.read]: [mainLane], the first message of a
+  /// thread, or null for everything.
+  final String? lane;
   final bool hasFailed;
 
   static const public = 'public';
+
+  /// As the server calls it. No event has such an ID.
+  static const mainLane = 'main';
 
   StoredAction withFailure({required bool hasFailed}) => StoredAction(
     id: id,
@@ -43,6 +52,7 @@ final class StoredAction {
     kind: kind,
     target: target,
     value: value,
+    lane: lane,
     hasFailed: hasFailed,
   );
 }
@@ -63,7 +73,7 @@ final class WorkStore {
 
   /// New ones go to the end. Their numbers are given at the merge.
   @visibleForTesting
-  static const steps = <SchemaStep>[_createFirst, _shareDrafts];
+  static const steps = <SchemaStep>[_createFirst, _shareDrafts, _addLanes];
 
   final Database _db;
   final DateTime Function() _now;
@@ -102,6 +112,7 @@ final class WorkStore {
             kind: ActionKind.values.byName(row['kind']! as String),
             target: row['target']! as String,
             value: row['value'] as String?,
+            lane: row['lane'] as String?,
             hasFailed: row['has_failed'] == 1,
           ),
       ],
@@ -176,6 +187,10 @@ final class WorkStore {
     // What was taken over from another database file.
     await t.execute('CREATE TABLE moved (name TEXT PRIMARY KEY)');
   }
+
+  /// Lanes can be read one by one.
+  static Future<void> _addLanes(Transaction t) =>
+      t.execute('ALTER TABLE actions ADD COLUMN lane TEXT');
 
   static SharedPlace _placeOf(String accountId, String chatId) =>
       (accountId: accountId, kind: SharedKind.drafts, key: chatId);
@@ -281,6 +296,7 @@ final class WorkStore {
           'kind': added.kind.name,
           'target': added.target,
           'value': added.value,
+          'lane': added.lane,
           'has_failed': added.hasFailed ? 1 : 0,
         });
       });

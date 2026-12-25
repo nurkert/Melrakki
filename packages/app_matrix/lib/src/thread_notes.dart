@@ -214,6 +214,22 @@ final class ThreadNotes {
     return root == eventId || !isEventId(root) ? null : root;
   }
 
+  /// The threads of all stored messages of a chat that are in one, by their
+  /// IDs.
+  Future<Map<String, String>> allIn(String chatId) async {
+    final rows = await _open().query(
+      'thread_events',
+      where: 'k >= ? AND k < ?',
+      // As in [messagesIn].
+      whereArgs: ['$chatId|\$', '$chatId|%'],
+    );
+    return {
+      for (final row in rows)
+        if (partsOfKey(row['k']! as String) case final parts?)
+          parts.eventId: row['root']! as String,
+    };
+  }
+
   /// The IDs of all stored messages in the thread [root], in no order.
   Future<Set<String>> messagesIn(String chatId, String root) async {
     final rows = await _open().query(

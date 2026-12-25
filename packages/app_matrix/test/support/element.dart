@@ -122,9 +122,16 @@ final class ElementWeb {
   Future<void> vote(String question, String choice) =>
       _do('vote', {'question': question, 'choice': choice});
 
-  /// The unread messages of each chat, by its name.
+  /// The unread messages of each chat outside of threads, by its name.
   Future<Map<String, int>> unread() async =>
       ((await _do('unread'))! as Map<String, Object?>).cast();
+
+  /// What its overview of threads names: the chats with unread ones.
+  Future<List<String>> unreadThreads() async =>
+      ((await _do('unreadThreads'))! as List<Object?>).cast();
+
+  /// Reads the chat [name] from the list, without opening it.
+  Future<void> markAsRead(String name) => _do('markAsRead', {'name': name});
 
   /// Titles, dialogs, hints and chats that it shows, and whether [part] can be
   /// read anywhere.

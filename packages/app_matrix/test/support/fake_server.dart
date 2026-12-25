@@ -109,6 +109,15 @@ final class FakeServer extends BaseClient {
   void pushAccountData(String type, Map<String, Object?> content) =>
       _pushOther('account_data', type, content);
 
+  /// For the account and not for a chat.
+  void pushAccountDataOfAll(String type, Map<String, Object?> content) => push({
+    'account_data': {
+      'events': [
+        {'type': type, 'content': content},
+      ],
+    },
+  });
+
   void _pushOther(String part, String type, Map<String, Object?> content) =>
       push({
         'rooms': {

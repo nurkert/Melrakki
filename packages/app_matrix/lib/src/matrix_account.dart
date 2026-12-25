@@ -32,10 +32,10 @@ import 'notices.dart';
 import 'oauth.dart';
 import 'own_identity.dart';
 import 'quiet.dart';
+import 'read_marks.dart';
 import 'schema_steps.dart' show deleteForGood;
 import 'secure_http.dart';
 import 'trust_store.dart';
-import 'untrusted.dart';
 import 'work_store.dart';
 import 'workplace.dart';
 
@@ -451,12 +451,18 @@ final class MatrixAccount implements ChatAccount {
     _looking = _looking.then((_) async {
       if (_overviews != overviews) return;
       try {
-        await overviews.refresh(rooms);
+        await overviews.refresh(
+          rooms,
+          open: {..._timelines.map((t) => t.chatId)},
+        );
       } catch (_) {
         // Closed meanwhile, or the database failed. The list stays usable.
       }
       if (_overviews != overviews) return;
       _publishChats();
+      for (final timeline in _timelines) {
+        timeline.showUnread(overviews.unreadIn(timeline.chatId));
+      }
       final byId = {for (final chat in chats) chat.id: chat};
       _news.add(
         AccountNews(
@@ -1082,6 +1088,14 @@ final class MatrixAccount implements ChatAccount {
       onClosed: _timelines.remove,
     );
     _timelines.add(timeline);
+    if (timeline.canHaveOlderUnread) {
+      try {
+        await _overviews?.refresh([room], open: {chatId});
+      } catch (_) {
+        // Closed meanwhile, or the database failed. It shows what it has.
+      }
+      timeline.showUnread(_overviews?.unreadIn(chatId) ?? const []);
+    }
     if (_client != client) {
       await timeline.close();
       throw const AccountException(AccountFailure.wrongState);
@@ -1165,36 +1179,16 @@ final class MatrixAccount implements ChatAccount {
     required bool tellOthers,
   }) => quietly(() async {
     final room = _joined(chatId);
-    // Not possible yet. Reading everything instead would hide what is unread.
-    if (lanes != null) throw const AccountException(AccountFailure.refused);
-    final queue = _queue!;
-    final index = MessageIndex(_client!, room, queue)
-      ..update(await _client!.store.getEventList(room, limit: 100));
-    final target = messageId == null
-        ? index.newestSent
-        : index.readTarget(messageId);
-    if (target == null || !isEventId(target)) return;
-    // Of all events: the user can have opened a very old message.
-    final stored = await _client!.store.eventIds(room);
-    if (_queue != queue) {
-      throw const AccountException(AccountFailure.wrongState);
-    }
-    final own = index.ownPositions;
-    final read = stored.indexWhere(own.contains);
-    final position = stored.indexOf(target);
-    // One that is not here is older than all that are.
-    final isRead = read >= 0 && (position < 0 || read <= position);
-    if (isRead && !queue.isMarkedUnread(room)) return;
-    await queue.add(
-      chatId,
-      ActionKind.read,
-      // Then only the mark goes.
-      target: isRead ? stored[read] : target,
-      // The others are not told of more than was asked for.
-      value: tellOthers && (!isRead || read == position)
-          ? StoredAction.public
-          : null,
-    );
+    final (client, queue) = (_signedIn, _queue!);
+    await (lanes == null
+        ? readAll(
+            client,
+            room,
+            queue,
+            messageId: messageId,
+            tellOthers: tellOthers,
+          )
+        : readLanes(client, room, queue, lanes, tellOthers: tellOthers));
   });
 
   @override
