@@ -140,7 +140,7 @@ enum NotUnderstood {
   /// No sentence of the profile fits.
   unknown,
 
-  /// Not a text or a picture, or too long.
+  /// Not a text or a picture, too long, or its profile takes too much time.
   unreadable,
 
   /// It leads to a page that the profile does not list.

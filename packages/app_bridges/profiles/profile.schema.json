@@ -1,0 +1,627 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Profile of a bridge bot, version 1",
+  "description": "For authors. A file that extends another one may leave out what that one says. The app checks more than this can say: patterns, addresses, and that no failure passes for a success.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "#/$defs/id"
+    },
+    "extends": {
+      "$ref": "#/$defs/id"
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        }
+      }
+    },
+    "identify": {
+      "description": "Hints by which a bot can be recognised, never a proof.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bots": {
+          "type": "array",
+          "maxItems": 400,
+          "items": {
+            "$ref": "#/$defs/word"
+          }
+        },
+        "protocols": {
+          "type": "array",
+          "maxItems": 400,
+          "items": {
+            "$ref": "#/$defs/word"
+          }
+        },
+        "programs": {
+          "type": "array",
+          "maxItems": 400,
+          "items": {
+            "$ref": "#/$defs/word"
+          }
+        },
+        "called": {
+          "type": "array",
+          "maxItems": 400,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "welcome": {
+          "$ref": "#/$defs/pattern"
+        },
+        "ghosts": {
+          "$ref": "#/$defs/pattern"
+        }
+      }
+    },
+    "prefix": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "type": "string",
+          "pattern": "^[!-~]{1,24}$"
+        },
+        "learn": {
+          "$ref": "#/$defs/pattern"
+        }
+      }
+    },
+    "reserved": {
+      "description": "First words that the bot runs as a command even while it waits for an answer.",
+      "type": "array",
+      "maxItems": 400,
+      "items": {
+        "$ref": "#/$defs/word"
+      }
+    },
+    "logins": {
+      "type": "array",
+      "maxItems": 400,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flow",
+          "kind"
+        ],
+        "properties": {
+          "flow": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,40}$"
+          },
+          "kind": {
+            "enum": [
+              "qr",
+              "phone",
+              "password",
+              "web",
+              "token",
+              "other"
+            ]
+          },
+          "recommended": {
+            "type": "boolean"
+          },
+          "expert": {
+            "type": "boolean"
+          },
+          "action": {
+            "$ref": "#/$defs/action"
+          }
+        }
+      }
+    },
+    "actions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "help": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "flows": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "login": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "relogin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "accounts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "logout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cancel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "search": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolveIdentifier": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createDm": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createGroup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "joinByLink": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previewLink": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "communities": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "addCommunity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "removeCommunity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "openChannel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "replies": {
+      "description": "Tried in this order after those of the action. The first that fits counts.",
+      "type": "array",
+      "maxItems": 400,
+      "items": {
+        "$ref": "#/$defs/rule"
+      }
+    },
+    "fields": {
+      "description": "What the bot calls a value, and how to ask for it.",
+      "type": "object",
+      "maxProperties": 100,
+      "additionalProperties": {
+        "enum": [
+          "phone",
+          "email",
+          "username",
+          "password",
+          "code",
+          "token",
+          "choice",
+          "text",
+          "unknown"
+        ]
+      }
+    },
+    "states": {
+      "type": "object",
+      "maxProperties": 100,
+      "additionalProperties": {
+        "enum": [
+          "connecting",
+          "importing",
+          "connected",
+          "interrupted",
+          "signInAgain",
+          "signedOut",
+          "unknown"
+        ]
+      }
+    },
+    "web": {
+      "type": "object",
+      "maxProperties": 100,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "url",
+          "domains",
+          "values"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "pattern": "^https://"
+          },
+          "domains": {
+            "type": "array",
+            "maxItems": 400,
+            "items": {
+              "type": "string"
+            }
+          },
+          "done": {
+            "$ref": "#/$defs/pattern"
+          },
+          "desktop": {
+            "type": "boolean"
+          },
+          "values": {
+            "minItems": 1,
+            "type": "array",
+            "maxItems": 400,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "from"
+              ],
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/word"
+                },
+                "from": {
+                  "enum": [
+                    "cookie",
+                    "cookieHeader",
+                    "header",
+                    "storage",
+                    "userAgent"
+                  ]
+                },
+                "key": {
+                  "$ref": "#/$defs/word"
+                },
+                "domain": {
+                  "type": "string"
+                },
+                "url": {
+                  "$ref": "#/$defs/pattern"
+                },
+                "pattern": {
+                  "$ref": "#/$defs/pattern"
+                },
+                "optional": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "risk": {
+      "enum": [
+        "low",
+        "normal",
+        "raised",
+        "high"
+      ]
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+    },
+    "word": {
+      "type": "string",
+      "pattern": "^[!-~]{1,60}$"
+    },
+    "pattern": {
+      "description": "RE2. Has to describe the whole text.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 600
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "send": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "One line. {name} stands for a parameter."
+        },
+        "where": {
+          "enum": [
+            "bot",
+            "newRoom"
+          ]
+        },
+        "params": {
+          "type": "object",
+          "maxProperties": 100,
+          "additionalProperties": {
+            "$ref": "#/$defs/param"
+          }
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 900
+        },
+        "replies": {
+          "type": "array",
+          "maxItems": 400,
+          "items": {
+            "$ref": "#/$defs/rule"
+          }
+        },
+        "group": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "minPeople": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "name": {
+              "enum": [
+                "none",
+                "optional",
+                "required"
+              ]
+            },
+            "maxName": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          }
+        }
+      },
+      "description": "Needs send, unless the profile below has it."
+    },
+    "param": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "account",
+            "flow",
+            "id",
+            "phone",
+            "username",
+            "person",
+            "link",
+            "text",
+            "secret"
+          ]
+        },
+        "pattern": {
+          "$ref": "#/$defs/pattern"
+        },
+        "accepts": {
+          "type": "array",
+          "maxItems": 400,
+          "items": {
+            "enum": [
+              "phone",
+              "username",
+              "link",
+              "id"
+            ]
+          }
+        },
+        "web": {
+          "description": "The page that yields the value.",
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "when",
+        "then"
+      ],
+      "properties": {
+        "when": {
+          "$ref": "#/$defs/pattern"
+        },
+        "then": {
+          "enum": [
+            "done",
+            "fail",
+            "retry",
+            "ask",
+            "qr",
+            "code",
+            "emoji",
+            "web",
+            "items",
+            "note",
+            "unsupported"
+          ]
+        },
+        "image": {
+          "type": "boolean"
+        },
+        "each": {
+          "$ref": "#/$defs/pattern"
+        },
+        "reason": {
+          "enum": [
+            "wrongInput",
+            "captcha",
+            "expired",
+            "declined",
+            "cancelled",
+            "busy",
+            "tooManyAccounts",
+            "alreadySignedIn",
+            "notSignedIn",
+            "notAllowed",
+            "notFound",
+            "limitedByService",
+            "needsOtherMethod",
+            "notSupported",
+            "unknownCommand",
+            "deviceNotTrusted",
+            "notReadable",
+            "bridgeError"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/word"
+        }
+      }
+    }
+  }
+}

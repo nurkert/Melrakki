@@ -19,6 +19,10 @@ final class ReplyReader {
   static const _maxItems = 500;
   static const _maxOptions = 50;
 
+  /// Far more than an honest profile needs. A hostile one can hold patterns
+  /// that take long together, though each of them has an end.
+  static const _maxTime = Duration(milliseconds: 500);
+
   /// What [message] means as an answer to [action], or by itself.
   BotReply read(BotMessage message, {BotAction? action}) {
     final account = message.account;
@@ -35,8 +39,12 @@ final class ReplyReader {
     }
     final body = message.body;
     if (body == null) return const NotUnderstoodReply(NotUnderstood.unreadable);
+    final time = Stopwatch()..start();
     for (final rule in [...?action?.replies, ...profile.replies]) {
       if (rule.isImage != message.isImage) continue;
+      if (time.elapsed > _maxTime) {
+        return NotUnderstoodReply(NotUnderstood.unreadable, BridgeText(body));
+      }
       final parts = rule.when.read(body);
       if (parts != null) return _reply(rule, parts, BridgeText(body));
     }
