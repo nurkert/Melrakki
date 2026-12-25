@@ -1224,9 +1224,16 @@ final class MatrixAccount implements ChatAccount {
     String chatId,
     Draft? draft, {
     bool isUrgent = false,
-  }) => quietly(
-    () async => _work.saveDraft(_writer, chatId, draft, isUrgent: isUrgent),
-  );
+  }) => quietly(() async {
+    // The field of a chat may close only after the chat was taken out.
+    if (!_mayKeep(chatId) && !(draft?.isEmpty ?? true)) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
+    await _work.saveDraft(_writer, chatId, draft, isUrgent: isUrgent);
+  });
+
+  /// Not on a workplace device where the chat is not chosen.
+  bool _mayKeep(String chatId) => _limits?.allows(chatId) ?? true;
 
   @override
   Stream<String> get draftChanges => _work.shared.changes
@@ -1243,7 +1250,10 @@ final class MatrixAccount implements ChatAccount {
     if (identity == null) {
       throw const AccountException(AccountFailure.wrongState);
     }
-    await _work.moveDrafts(identity.userId, drafts);
+    await _work.moveDrafts(identity.userId, {
+      for (final MapEntry(:key, :value) in drafts.entries)
+        if (_mayKeep(key)) key: value,
+    });
   });
 
   @override
