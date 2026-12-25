@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Kills a real process while a workplace device deletes, and starts again.
+// Kills a real process while a workplace device deletes, and starts again. Once
+// as the app does it, and at fewer points with databases that are not encrypted,
+// so that every byte of their pages and journals can be looked at.
 @Timeout(Duration(minutes: 5))
 library;
 
@@ -14,6 +16,7 @@ import 'package:app_matrix/src/file_store.dart';
 import 'package:app_matrix/src/matrix_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/disk_search.dart';
 import 'support/fake_device.dart';
 import 'support/fake_server.dart';
 import 'support/kept_vault.dart';
@@ -60,9 +63,9 @@ void main() {
 
   /// Two chats. In both somebody has written five days ago and today, with
   /// files and a draft.
-  setUp(() async {
+  Future<void> fill({required bool isPlain}) async {
     server = FakeServer();
-    storage = await Storage.temporary();
+    storage = await Storage.temporary(isPlain: isPlain);
     now = DateTime.now();
     await open(storage, chosen: {roomId, _other});
     await account!.signInTo(server);
@@ -87,7 +90,7 @@ void main() {
         for (var i = 0; i < 20; i++)
           sent(session.message('$word new $i', sender: people.last), 0),
       ];
-      files[(chat, '${events.first['event_id']}')] = '$_gone picture';
+      files[(chat, '${events.first['event_id']}')] = '$_gone old picture';
       files[(chat, '${events.last['event_id']}')] = '$word picture';
       server.pushOther('join', chat, {
         'state': {
@@ -121,7 +124,8 @@ void main() {
     await store.close();
     await storage.isIndexed(account!);
     await close();
-  });
+  }
+
   tearDown(() async {
     await close();
     storage.delete();
@@ -135,7 +139,16 @@ void main() {
         task,
         '${now.millisecondsSinceEpoch}',
         '$point',
+        if (at.isPlain) 'plain' else 'encrypted',
       ]);
+
+  /// Once nobody has it open, the bytes of the files have none of [words]:
+  /// neither rows nor what is left of them in pages and journals.
+  void expectNone(Storage left, List<String> words, String when) {
+    if (!left.isPlain) return;
+    final marks = [for (final word in words) Mark(word, word)];
+    expect(findOnDisk(left.directory, marks), isEmpty, reason: when);
+  }
 
   /// Kills [task] at many points, and at some moments that are no point, and
   /// has [check] look at what is left each time.
@@ -156,10 +169,11 @@ void main() {
     expect(points, greaterThan(15));
 
     final random = Random(1);
-    final step = max(1, points ~/ 40);
+    final (at, between) = storage.isPlain ? (12, 5) : (40, 15);
+    final step = max(1, points ~/ at);
     for (final (point, moment) in [
       for (var i = 0; i < points; i += step) (i, null),
-      for (var i = 0; i < 15; i++)
+      for (var i = 0; i < between; i++)
         (1 << 30, time ~/ 4 + random.nextInt(time * 3 ~/ 4)),
     ]) {
       final copy = storage.snapshot();
@@ -178,69 +192,90 @@ void main() {
     }
   }
 
-  test('in the middle of what is too old', () async {
-    now = now.add(const Duration(days: 3));
-    server.isOnline = false;
-    Map<String, int>? expected;
-    await kill('sweep', (left, when) async {
-      await open(left);
-      expect(await left.traces('$_gone old'), isEmpty, reason: when);
-      expect(await left.traces(_left), expected ??= await left.traces(_left));
-      expect({for (final chat in account!.chats) chat.id}, {roomId, _other});
-      expect(account!.draftOf(roomId)!.text, '$_left draft', reason: when);
-      await account!.close();
-    });
-    expect(expected!.keys, containsAll(['box_events', 'pieces', 'shared']));
-  });
+  for (final isPlain in [false, true]) {
+    group(isPlain ? 'in the bytes, killed' : 'killed', () {
+      test('in the middle of what is too old', () async {
+        await fill(isPlain: isPlain);
+        now = now.add(const Duration(days: 3));
+        server.isOnline = false;
+        Map<String, int>? expected;
+        await kill('sweep', (left, when) async {
+          await open(left);
+          expect(await left.traces('$_gone old'), isEmpty, reason: when);
+          expect(
+            await left.traces(_left),
+            expected ??= await left.traces(_left),
+          );
+          expect(
+            {for (final chat in account!.chats) chat.id},
+            {roomId, _other},
+          );
+          expect(account!.draftOf(roomId)!.text, '$_left draft', reason: when);
+          await account!.close();
+          expectNone(left, ['$_gone old'], when);
+        });
+        expect(expected!.keys, containsAll(['box_events', 'pieces', 'shared']));
+      });
 
-  test('in the middle of taking a chat out', () async {
-    // Without notes about states, which every start clears away.
-    Future<Map<String, int>> all(Storage left) async =>
-        (await left.traces(_gone))..remove('kept_events');
-    final before = await all(storage);
-    final stays = await storage.traces(_left);
-    server.isOnline = false;
-    var gone = 0;
-    await kill(_other, (left, when) async {
-      await open(left);
-      if (account!.keptChats!.chosen.contains(_other)) {
-        // Nothing of it goes before it is written down that it has to.
-        expect(await all(left), before, reason: when);
-      } else {
-        gone++;
-        expect(account!.keptChats!.chosen, {roomId});
-        expect(await left.traces(_other), isEmpty, reason: when);
-        expect(await left.traces(_dan), isEmpty, reason: when);
-        expect(await left.traces('$_gone new'), isEmpty, reason: when);
-        expect(await left.traces('$_gone draft'), isEmpty, reason: when);
-      }
-      expect(await left.traces(_left), stays, reason: when);
-      expect(account!.draftOf(roomId)!.text, '$_left draft', reason: when);
-      await account!.close();
-    });
-    expect(gone, greaterThan(20));
-  });
+      test('in the middle of taking a chat out', () async {
+        await fill(isPlain: isPlain);
+        // Without notes about states, which every start clears away.
+        Future<Map<String, int>> all(Storage left) async =>
+            (await left.traces(_gone))..remove('kept_events');
+        final before = await all(storage);
+        final stays = await storage.traces(_left);
+        server.isOnline = false;
+        var gone = 0;
+        await kill(_other, (left, when) async {
+          await open(left);
+          if (account!.keptChats!.chosen.contains(_other)) {
+            // Nothing of it goes before it is written down that it has to.
+            expect(await all(left), before, reason: when);
+          } else {
+            gone++;
+            expect(account!.keptChats!.chosen, {roomId});
+            expect(await left.traces(_other), isEmpty, reason: when);
+            expect(await left.traces(_dan), isEmpty, reason: when);
+            expect(await left.traces('$_gone new'), isEmpty, reason: when);
+            expect(await left.traces('$_gone draft'), isEmpty, reason: when);
+          }
+          expect(await left.traces(_left), stays, reason: when);
+          expect(account!.draftOf(roomId)!.text, '$_left draft', reason: when);
+          final isGone = !account!.keptChats!.chosen.contains(_other);
+          await account!.close();
+          if (isGone) {
+            expectNone(left, [
+              _other, _dan, '$_gone new', '$_gone draft', //
+            ], when);
+          }
+        });
+        expect(gone, greaterThan(isPlain ? 6 : 20));
+      });
 
-  test('in the middle of the end of a session', () async {
-    var ended = 0;
-    await kill('end', (left, when) async {
-      server.isOnline = false;
-      await open(left);
-      if (account!.state == AccountState.signedOut) {
-        ended++;
-        for (final word in [_gone, _left, roomId, userId]) {
-          expect(await left.traces(word), isEmpty, reason: '$when: $word');
-        }
-      } else {
-        // The server had not said it yet. It says it again.
-        expect(await left.traces(_left), isNotEmpty, reason: when);
-        server.isOnline = true;
-        server.validToken = null;
-        await account!.reaches(AccountState.ended);
-        expect(await left.traces(_left), isEmpty, reason: when);
-      }
-      await account!.close();
+      test('in the middle of the end of a session', () async {
+        await fill(isPlain: isPlain);
+        var ended = 0;
+        await kill('end', (left, when) async {
+          server.isOnline = false;
+          await open(left);
+          if (account!.state == AccountState.signedOut) {
+            ended++;
+            for (final word in [_gone, _left, roomId, userId]) {
+              expect(await left.traces(word), isEmpty, reason: '$when: $word');
+            }
+          } else {
+            // The server had not said it yet. It says it again.
+            expect(await left.traces(_left), isNotEmpty, reason: when);
+            server.isOnline = true;
+            server.validToken = null;
+            await account!.reaches(AccountState.ended);
+            expect(await left.traces(_left), isEmpty, reason: when);
+          }
+          await account!.close();
+          expectNone(left, [_gone, _left, roomId, userId, _bob], when);
+        });
+        expect(ended, greaterThan(isPlain ? 3 : 10));
+      });
     });
-    expect(ended, greaterThan(10));
-  });
+  }
 }

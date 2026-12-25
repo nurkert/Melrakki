@@ -2,7 +2,7 @@
 //
 // Deletes on a workplace device and kills itself at a given point before one of
 // the calls to its databases. Started by kept_killed_test.dart as:
-// killed_sweep <package> <folder> <key> <task> <time> <point>
+// killed_sweep <package> <folder> <key> <task> <time> <point> <plain or encrypted>
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -17,9 +17,13 @@ import 'stepped_database.dart';
 import 'storage.dart';
 
 Future<void> main(List<String> arguments) async {
-  final [root, folder, key, task, time, last] = arguments;
+  final [root, folder, key, task, time, last, kind] = arguments;
   await loadLibrary(root: root);
-  final storage = Storage(Directory(folder), await testKey(base64Decode(key)));
+  final storage = Storage(
+    Directory(folder),
+    await testKey(base64Decode(key)),
+    isPlain: kind == 'plain',
+  );
   final server = FakeServer()..isOnline = task == 'end';
   var passed = 0;
   var isCounting = task == 'sweep';
