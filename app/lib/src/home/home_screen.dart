@@ -32,6 +32,9 @@ import '../shared/picture.dart';
 import '../sign_in/sign_in_screen.dart';
 import '../start/system_links.dart';
 import '../start/waiting_picture.dart';
+import '../workplace/kept_chats.dart';
+import '../workplace/kept_chats_dialog.dart';
+import '../workplace/leave_device.dart';
 import 'account_dialog.dart';
 import 'chat_list.dart';
 import 'composer_bars.dart';
@@ -208,6 +211,8 @@ class _ChatsState extends ConsumerState<_Chats> {
     VoidCallback? unlessDialog(VoidCallback action) =>
         _isCovered ? null : action;
     void newChat() => unawaited(_open(const NewChatDialog()));
+    final isWorkplace = ref.watch(keptChatsProvider) != null;
+    void chooseChats() => unawaited(_open(const KeptChatsDialog()));
     final isFinding = ref.watch(chatFinderProvider.select((f) => f != null));
     final openBars = ref.watch(openBarsProvider);
     final target = _target();
@@ -238,6 +243,12 @@ class _ChatsState extends ConsumerState<_Chats> {
         AppAction.openShortcuts: unlessDialog(
           () => unawaited(_open(const ShortcutsDialog())),
         ),
+        AppAction.openWorkplaceChats: isWorkplace
+            ? unlessDialog(chooseChats)
+            : null,
+        AppAction.eraseDevice: isWorkplace
+            ? unlessDialog(() => unawaited(_open(const LeaveDeviceDialog())))
+            : null,
         AppAction.openIgnored: unlessDialog(
           () => unawaited(_open(const IgnoredDialog())),
         ),
@@ -265,30 +276,45 @@ class _ChatsState extends ConsumerState<_Chats> {
                 key: ValueKey(openId),
                 child: ConversationView(chatId: openId),
               ),
-        empty: AppPage(
-          picture: pictureFor(AppScene.empty),
-          title: hasChats ? texts.noChatTitle : texts.firstChatTitle,
-          text: hasChats ? texts.noChatText : texts.firstChatText,
-          children: [
-            Center(
-              child: AppButton(
-                label: texts.newChatTitle,
-                icon: AppIcon(AppIcons.edit),
-                kind: hasChats
-                    ? AppButtonKind.secondary
-                    : AppButtonKind.primary,
-                onPressed: newChat,
+        empty: isWorkplace && !hasChats
+            ? AppPage(
+                picture: pictureFor(AppScene.empty),
+                title: texts.keptNoneTitle,
+                text: texts.keptNoneText,
+                children: [
+                  Center(
+                    child: AppButton(
+                      label: texts.actionOpenWorkplaceChats,
+                      kind: AppButtonKind.primary,
+                      onPressed: chooseChats,
+                    ),
+                  ),
+                ],
+              )
+            : AppPage(
+                picture: pictureFor(AppScene.empty),
+                title: hasChats ? texts.noChatTitle : texts.firstChatTitle,
+                text: hasChats ? texts.noChatText : texts.firstChatText,
+                children: [
+                  Center(
+                    child: AppButton(
+                      label: texts.newChatTitle,
+                      icon: AppIcon(AppIcons.edit),
+                      kind: hasChats
+                          ? AppButtonKind.secondary
+                          : AppButtonKind.primary,
+                      onPressed: newChat,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  if (!isTouchPlatform)
+                    Center(
+                      child: AppKeyCaps(
+                        shortcutOf(context, AppAction.newConversation),
+                      ),
+                    ),
+                ],
               ),
-            ),
-            const SizedBox(height: 14),
-            if (!isTouchPlatform)
-              Center(
-                child: AppKeyCaps(
-                  shortcutOf(context, AppAction.newConversation),
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }

@@ -31,6 +31,10 @@ Open it with a hash; reload after changing it:
 
 The app has no title bar; `DESIGN.md` describes the frame. Its sizes are `winband`, `winmid`, `winctl`, `winicon`, `wincapw` and `wincaph` in `tokens.json`, its symbols `minimize`, `maximize`, `restore` and `leaveFullScreen` in `icons.json`. The draft does not show it yet.
 
+## Workplace device
+
+Choosing chats and taking them out is only in the app, like the first start and the account page around it. `DESIGN.md` describes it.
+
 ## Website
 
 `site/index.html` is the draft of the website, liked by the maintainer on 2026-12-23. Open it directly; it needs no build. All drawings are its own, not the title banner. The site built from it is in `site/` and is the version to change from now on; the draft stays as the reference for its look.

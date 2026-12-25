@@ -6,7 +6,9 @@ import 'dart:async';
 
 import 'package:app/src/chats/drafts.dart';
 import 'package:app/src/chats/session_providers.dart';
+import 'package:app/src/home/composer_area.dart';
 import 'package:app/src/media/chosen_files.dart';
+import 'package:app/src/media/send_dialog.dart';
 import 'package:app/src/place/place_dialog.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/local_store.dart';
@@ -385,6 +387,18 @@ void main() {
   });
 
   group('names', () {
+    testWidgets('come with the unread messages of their thread', (
+      tester,
+    ) async {
+      final root = thread('Who drives?', 2);
+      final app = await open(tester);
+      timeline.unreadOf = {root.id: 120};
+      await app.settle();
+      final row = tester.widget<AppLaneTabs>(find.byType(AppLaneTabs));
+      expect(row.tabs.last.count, 120);
+      expect(row.tabs.last.label, contains('120 unread'));
+    }, variant: _mac);
+
     testWidgets('that are the same are told apart by who and when', (
       tester,
     ) async {
@@ -645,6 +659,29 @@ void main() {
       expect(timeline.attachments.calls.last, 'send 1 in ${root.id}');
     }, variant: _mac);
 
+    testWidgets('files go where the preview said when Send was pressed', (
+      tester,
+    ) async {
+      final root = thread('Who drives?', 2);
+      final app = await open(tester);
+      await app.tap(tab(_tab('Who drives?')));
+      content(app)
+          .read(waitingFilesProvider)
+          .put(content(app).read(userIdProvider)!, 'a', PickedFiles([file()]));
+      await app.settle();
+      // Without a pause, in which the file would be read.
+      final send = find.descendant(
+        of: find.byType(SendDialog),
+        matching: find.byWidgetPredicate(
+          (w) => w is AppButton && w.label == 'Send',
+        ),
+      );
+      tester.widget<AppButton>(send).onPressed!();
+      drafts(app).setThread('a', null);
+      await app.until(() => timeline.attachments.sent.isNotEmpty);
+      expect(timeline.attachments.calls.last, 'send 1 in ${root.id}');
+    }, variant: _mac);
+
     testWidgets('a place goes to the thread that its dialog names', (
       tester,
     ) async {
@@ -746,6 +783,18 @@ void main() {
       unawaited(account.ignore(ben));
       await app.settle();
       expect(find.textContaining('Who drives?\u2069'), findsNothing);
+      expect(tabs(tester).last, _tab('Who drives?, answer 1'));
+    }, variant: _mac);
+
+    testWidgets('nor before the messages of that person are gone', (
+      tester,
+    ) async {
+      thread('Who drives?', 2);
+      final app = await open(tester);
+      // The chat hears of it later.
+      account.timelines.remove('a');
+      unawaited(account.ignore(ben));
+      await app.settle();
       expect(tabs(tester).last, _tab('Who drives?, answer 1'));
     }, variant: _mac);
 
@@ -856,7 +905,7 @@ void main() {
       await app.settle();
       expect(store().names('thread:'), isEmpty);
 
-      store()['thread:gone'] = 'root';
+      store()['thread:gone'] = 'root 1';
       await app.settle();
       await app.lock();
       await app.unlock();
@@ -1005,6 +1054,13 @@ void main() {
         isNull,
       );
       expect(find.text('Nothing can be sent to the thread'), findsOneWidget);
+      // Nor by a way beside the button, such as "Send without reference".
+      final calls = timeline.calls.length;
+      tester.widget<ComposerArea>(find.byType(ComposerArea)).actions.send();
+      await app.settle();
+      expect(timeline.calls, hasLength(calls));
+      expect(drafts(app).failureOf('a'), isNull, reason: 'it was not tried');
+      expect(find.text('I'), findsOneWidget);
       await app.press('Answer in the conversation');
       expect(selected(tester), 'Conversation');
       await send(app);

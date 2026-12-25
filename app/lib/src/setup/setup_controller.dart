@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../start/app_controller.dart';
-import '../start/environment.dart';
 
 enum SetupStep {
   welcome,
@@ -97,8 +96,6 @@ final class SetupController extends Notifier<SetupState> {
     ref.onDispose(() => _passphrase = '');
     return const SetupState();
   }
-
-  bool get offersWorkplace => ref.read(environmentProvider).offersWorkplace;
 
   void begin() => _begin(SetupStep.passphrase, isWorkplace: false);
 

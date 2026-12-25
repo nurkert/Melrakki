@@ -144,4 +144,25 @@ void main() {
       expect(await db.query('lane_columns'), isEmpty);
     });
   });
+
+  test('go from a workplace device with a chat and with the days', () async {
+    await withStore((store, db) async {
+      LaneNote note(String root) =>
+          LaneNote(lane(root), column: 1, finishedAfter: 'x');
+      await store.saveLaneNote(anna, chat, note('old'));
+      now = now.add(const Duration(days: 8));
+      await store.saveLaneNote(anna, chat, note('new'));
+      await store.saveLaneNote(anna, other, note('new'));
+      await store.dropOld(now.subtract(const Duration(days: 7)));
+      expect(await store.laneNotes(anna, chat), [note('new')]);
+      await store.keepOnly({other});
+      for (final table in ['lanes', 'lane_columns']) {
+        expect(
+          [for (final row in await db.query(table)) row['chat_id']],
+          [other],
+          reason: table,
+        );
+      }
+    });
+  });
 }

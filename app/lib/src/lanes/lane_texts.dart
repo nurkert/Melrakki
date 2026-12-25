@@ -32,14 +32,8 @@ extension LaneTexts on AppLocalizations {
     if (name == null) return null;
     final first = String.fromCharCode(name.runes.first);
     return RegExp(r'[\p{L}\p{N}]', unicode: true).hasMatch(first)
-        ? _capital(first)
+        ? first.toUpperCase()
         : null;
-  }
-
-  /// Some letters become two, for which there is no room.
-  static String _capital(String letter) {
-    final large = letter.toUpperCase();
-    return large.runes.length == 1 ? large : letter;
   }
 
   /// The thread inside a sentence, or alone where it has to say that it is one.

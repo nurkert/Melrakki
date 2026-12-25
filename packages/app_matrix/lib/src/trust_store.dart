@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:convert';
+
 import 'package:app_core/app_core.dart';
 import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
 import 'browser_attempt.dart';
 import 'schema_steps.dart';
+import 'search_notes.dart' show rowKey;
 
 /// A session that the server ended, until its messages are deleted.
 typedef EndedSession = ({AccountIdentity identity, DateTime since});
+
+/// A message key on a workplace device: since when it is here, and the number
+/// of the first message that it may open.
+typedef KeptKey = ({String roomId, DateTime since, int first});
 
 /// What this device knows of the user's own identity.
 enum OwnNote {
@@ -49,6 +56,8 @@ final class TrustStore {
     this._ownIdentity,
     this._ended,
     this._attempt,
+    this._keptChats,
+    this._lastTime,
   );
 
   /// New ones go to the end. Their numbers are given at the merge.
@@ -58,6 +67,7 @@ final class TrustStore {
     _addOwnIdentity,
     _addBrowserSignIn,
     _askForOwners,
+    _addKept,
   ];
 
   final Database _db;
@@ -74,6 +84,10 @@ final class TrustStore {
   final Map<OwnNote, String> _ownIdentity;
   EndedSession? _ended;
   BrowserAttempt? _attempt;
+
+  /// The chosen chats, and whether all of each was fetched.
+  final Map<String, bool> _keptChats;
+  ({DateTime time, Duration uptime})? _lastTime;
 
   static Future<TrustStore> open(Database db) async {
     await takeSteps(db, steps);
@@ -124,6 +138,17 @@ final class TrustStore {
       attempt == null
           ? null
           : BrowserAttempt.fromJson(attempt['content']! as String),
+      {
+        for (final row in await db.query('kept_chats'))
+          row['chat_id']! as String: row['is_fetched'] == 1,
+      },
+      switch ((await db.query('kept_clock')).firstOrNull) {
+        {'newest': final int time, 'uptime': final int uptime} => (
+          time: DateTime.fromMillisecondsSinceEpoch(time),
+          uptime: Duration(milliseconds: uptime),
+        ),
+        _ => null,
+      },
     );
   }
 
@@ -163,6 +188,30 @@ final class TrustStore {
         'PRIMARY KEY (device_id, ed25519_key))',
       );
     }
+  }
+
+  /// For a workplace device. On others the tables stay empty.
+  static Future<void> _addKept(Transaction t) async {
+    await t.execute(
+      'CREATE TABLE kept_chats (chat_id TEXT PRIMARY KEY, '
+      'is_fetched INTEGER NOT NULL)',
+    );
+    // The first number a message key may open, and since when it is here. A row
+    // stays when its key goes: the same key can come again as a whole.
+    await t.execute(
+      'CREATE TABLE kept_keys (room_id TEXT, session_id TEXT, '
+      'since INTEGER NOT NULL, first INTEGER NOT NULL, '
+      'PRIMARY KEY (room_id, session_id))',
+    );
+    // When something came that claims to be from the future.
+    await t.execute(
+      'CREATE TABLE kept_events (room_id TEXT, event_id TEXT, '
+      'arrived INTEGER NOT NULL, PRIMARY KEY (room_id, event_id))',
+    );
+    await t.execute(
+      'CREATE TABLE kept_clock (newest INTEGER NOT NULL, '
+      'uptime INTEGER NOT NULL)',
+    );
   }
 
   EndedSession? get ended => _ended;
@@ -344,8 +393,159 @@ final class TrustStore {
     });
   }
 
+  /// The chats that were chosen on a workplace device.
+  Set<String> get keptChats => {..._keptChats.keys};
+
+  /// Whether everything that the server knows of a chosen chat was asked for.
+  bool isFetched(String chatId) => _keptChats[chatId] ?? false;
+
+  Future<void> keepChat(String chatId, {required bool isFetched}) async {
+    await _db.insert('kept_chats', {
+      'chat_id': chatId,
+      'is_fetched': isFetched ? 1 : 0,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    _keptChats[chatId] = isFetched;
+  }
+
+  Future<void> dropChat(String chatId) async {
+    await _db.delete('kept_chats', where: 'chat_id = ?', whereArgs: [chatId]);
+    _keptChats.remove(chatId);
+  }
+
+  /// The latest time that this device or a server has named, and how long the
+  /// computer ran then.
+  ({DateTime time, Duration uptime})? get lastTime => _lastTime;
+
+  Future<void> noteTime(DateTime time, Duration uptime) async {
+    _lastTime = (time: time, uptime: uptime);
+    await _db.transaction((t) async {
+      await t.delete('kept_clock');
+      await t.insert('kept_clock', {
+        'newest': time.millisecondsSinceEpoch,
+        'uptime': uptime.inMilliseconds,
+      });
+    });
+  }
+
+  /// Notes when a message key came. The first time counts.
+  Future<void> noteKey(String roomId, String sessionId, DateTime since) =>
+      _db.insert('kept_keys', {
+        'room_id': roomId,
+        'session_id': sessionId,
+        'since': since.millisecondsSinceEpoch,
+        'first': 0,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+
+  /// By their IDs.
+  Future<Map<String, KeptKey>> keptKeys() async => {
+    for (final row in await _db.query('kept_keys'))
+      row['session_id']! as String: (
+        roomId: row['room_id']! as String,
+        since: DateTime.fromMillisecondsSinceEpoch(row['since']! as int),
+        first: row['first']! as int,
+      ),
+  };
+
+  /// Writes down from which number on each key may open something, before that
+  /// is done to it. [gone] are those that go.
+  Future<void> limitKeys(
+    Map<String, KeptKey> keys, {
+    required Iterable<String> gone,
+  }) async {
+    await _db.transaction((t) async {
+      final batch = t.batch();
+      for (final MapEntry(key: id, value: key) in keys.entries) {
+        batch.insert('kept_keys', {
+          'room_id': key.roomId,
+          'session_id': id,
+          'since': key.since.millisecondsSinceEpoch,
+          'first': key.first,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      for (final id in gone) {
+        batch.delete(
+          'confirmed_senders',
+          where: 'session_id = ?',
+          whereArgs: [id],
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+    final ids = {...gone};
+    _confirmedSenders.removeWhere((key, _) => ids.contains(key.$2));
+  }
+
+  /// Notes when something came that claims to be from the future.
+  Future<void> noteArrival(String roomId, String eventId, DateTime time) =>
+      _db.insert('kept_events', {
+        'room_id': roomId,
+        'event_id': eventId,
+        'arrived': time.millisecondsSinceEpoch,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+
+  /// In milliseconds, by [rowKey].
+  Future<Map<String, int>> arrivals() async => {
+    for (final row in await _db.query('kept_events'))
+      rowKey(row['room_id']! as String, row['event_id']! as String):
+          row['arrived']! as int,
+  };
+
+  Future<void> forgetArrivals(Iterable<String> keys) async {
+    final batch = _db.batch();
+    for (final key in keys) {
+      batch.delete(
+        'kept_events',
+        where: "room_id || '|' || event_id = ?",
+        whereArgs: [key],
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// Forgets every chat that is not [chosen] and every person who is not
+  /// [known].
+  Future<void> keepOnly({
+    required Set<String> chosen,
+    required bool Function(String userId) known,
+  }) async {
+    final strangers = [
+      for (final id in _identities.keys)
+        if (!known(id)) id,
+    ];
+    await _db.transaction((t) async {
+      for (final table in const [
+        'encrypted_rooms',
+        'confirmed_senders',
+        'kept_keys',
+        'kept_events',
+      ]) {
+        await t.delete(
+          table,
+          where: 'room_id NOT IN (SELECT value FROM json_each(?))',
+          whereArgs: [
+            jsonEncode([...chosen]),
+          ],
+        );
+      }
+      for (final id in strangers) {
+        await t.delete('identities', where: 'user_id = ?', whereArgs: [id]);
+      }
+    });
+    strangers.forEach(_identities.remove);
+    _encryptedRooms.removeWhere((id) => !chosen.contains(id));
+    _confirmedSenders.removeWhere((key, _) => !chosen.contains(key.$1));
+    // It is small, and the sweep has deleted here before as well. See
+    // [deleteForGood].
+    await _db.execute('VACUUM');
+    await emptyJournal(_db);
+  }
+
   Future<void> clear() async {
     await _db.transaction((t) async {
+      await t.delete('kept_chats');
+      await t.delete('kept_keys');
+      await t.delete('kept_events');
+      await t.delete('kept_clock');
       await t.delete('identities');
       await t.delete('full_devices');
       await t.delete('refused_devices');
@@ -365,5 +565,7 @@ final class TrustStore {
     _ownIdentity.clear();
     _ended = null;
     _attempt = null;
+    _keptChats.clear();
+    _lastTime = null;
   }
 }

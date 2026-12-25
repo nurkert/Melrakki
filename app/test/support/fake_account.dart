@@ -5,11 +5,13 @@ import 'package:app_core/app_core.dart';
 
 import 'fake_directory.dart';
 import 'fake_identity.dart';
+import 'fake_kept_chats.dart';
 import 'fake_search.dart';
 import 'fake_settings.dart';
 import 'fake_timeline.dart';
 
 export 'fake_directory.dart';
+export 'fake_kept_chats.dart';
 export 'fake_search.dart';
 export 'fake_settings.dart';
 export 'fake_timeline.dart';
@@ -73,6 +75,10 @@ final class FakeAccount with FakeCalls implements ChatAccount {
 
   @override
   late final FakeDirectory directory = FakeDirectory(this);
+
+  /// Null as on a device of the user's own.
+  @override
+  FakeKeptChats? keptChats;
 
   @override
   final FakeSearch search = FakeSearch();

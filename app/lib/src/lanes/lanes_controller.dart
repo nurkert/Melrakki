@@ -426,6 +426,8 @@ final class LanesController extends Notifier<LanesView> {
     _namesOf = (messages, chosen);
     // Of whom nothing is shown, no thread is called after either.
     final ignored = ref.read(ignoredProvider);
+    bool canName(Message message) =>
+        !ignored.contains(message.senderId) && _canName(message);
     final oldest = <String, Message>{};
     final silent = <String>{};
 
@@ -433,9 +435,9 @@ final class LanesController extends Notifier<LanesView> {
     final former = <String>{};
     for (final message in messages) {
       if (message.key != message.id) former.add(message.key);
-      if (!_canName(message)) silent.add(message.id);
+      if (!canName(message)) silent.add(message.id);
       final threadId = message.threadId;
-      if (threadId != null && _canName(message)) {
+      if (threadId != null && canName(message)) {
         oldest[threadId] = message;
       }
     }
@@ -456,7 +458,7 @@ final class LanesController extends Notifier<LanesView> {
     for (final message in messages) {
       final id = message.id;
       if (!names.containsKey(id) && id != chosen) continue;
-      if (_canName(message)) {
+      if (canName(message)) {
         names[id] = message;
       } else if (oldest[id] case final other?) {
         names[id] = other;

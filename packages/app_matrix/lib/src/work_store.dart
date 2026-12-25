@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:app_core/app_core.dart';
 import 'package:meta/meta.dart';
@@ -460,10 +461,61 @@ final class WorkStore {
     );
   }
 
+  /// For a workplace device: nothing stays of chats that are not [chosen]. One
+  /// that others have ended keeps its ending and the draft, see [dropOld].
+  Future<void> keepOnly(Set<String> chosen) => deleteForGood(_db, () async {
+    bool goes(String chatId) => !chosen.contains(chatId);
+    await shared.erase(
+      (place, _) =>
+          place.kind != SharedKind.shortcuts &&
+          goes(place.key) &&
+          !endings.containsKey(place.key),
+    );
+    actions.removeWhere((action) => goes(action.chatId));
+    asked.removeWhere((chatId, _) => goes(chatId));
+    await _db.transaction((t) async {
+      for (final table in const [
+        'actions',
+        'asked_chats',
+        'lanes',
+        'lane_columns',
+      ]) {
+        await t.delete(
+          table,
+          where: 'chat_id NOT IN (SELECT value FROM json_each(?))',
+          whereArgs: [
+            jsonEncode([...chosen]),
+          ],
+        );
+      }
+    });
+  });
+
+  /// For a workplace device: deletes the drafts that nobody has touched since
+  /// [oldest], the endings from before, and what was noted of lanes until then.
+  Future<void> dropOld(DateTime oldest) => deleteForGood(_db, () async {
+    final time = oldest.millisecondsSinceEpoch;
+    await shared.erase(
+      (place, stamp) =>
+          place.kind == SharedKind.drafts && (stamp?.time ?? 0) < time,
+    );
+    // It names messages. A lane that goes on finds a free column.
+    await _db.transaction((t) async {
+      await t.delete('lanes', where: 'changed_at < ?', whereArgs: [time]);
+      await t.delete('lane_columns', where: 'used_at < ?', whereArgs: [time]);
+    });
+    for (final ending in [...endings.values]) {
+      if (ending.time.isBefore(oldest)) await removeEnding(ending.chatId);
+    }
+  });
+
   Future<void> clearActions() async {
     actions.clear();
     await _db.delete('actions');
   }
+
+  /// For a workplace device, see [deleteForGood].
+  Future<void> clearForGood() => deleteForGood(_db, clear);
 
   Future<void> clear() async {
     await shared.clear();

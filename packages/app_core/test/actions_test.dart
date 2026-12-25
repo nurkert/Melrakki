@@ -45,7 +45,7 @@ void main() {
       for (final isApple in [false, true]) {
         final combos = [
           for (final action in AppAction.values)
-            action.defaultCombo(isApple: isApple),
+            ?action.defaultCombo(isApple: isApple),
         ];
         expect(combos.every((c) => c.isAssignable), isTrue);
         expect(combos.toSet(), hasLength(combos.length));
@@ -54,7 +54,8 @@ void main() {
 
     test('on a Mac none takes a character or a jump over a word', () {
       for (final action in AppAction.values) {
-        final combo = Keymap.appleDefaults.comboFor(action)!;
+        final combo = Keymap.appleDefaults.comboFor(action);
+        if (combo == null) continue;
         final isTyped =
             combo.key.length == 1 ||
             combo.key == 'ArrowLeft' ||
@@ -269,10 +270,22 @@ void main() {
       }
     });
 
+    test('of an action without a default can be given and taken back', () {
+      const action = AppAction.openWorkplaceChats;
+      expect(Keymap.defaults.comboFor(action), isNull);
+      final given = Keymap.defaults.assign(action, combo('alt+Y')).keymap;
+      expect(given.actionFor(combo('alt+Y')), action);
+      expect(given.isChanged(action), isTrue);
+      final back = given.restore(action).keymap;
+      expect(back.comboFor(action), isNull);
+      expect(back.toJson(), isEmpty);
+    });
+
     test('is no default, but for the window of a Mac', () {
       for (final system in KeySystem.values) {
         for (final action in AppAction.values) {
           final own = action.defaultCombo(isApple: system.isApple);
+          if (own == null) continue;
           expect(problemOf(action, own, system), isNull);
           // Seen from any other action, the rule itself speaks.
           final other = action == AppAction.lock

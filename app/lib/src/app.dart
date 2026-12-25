@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/generated/app_localizations.dart';
 import 'brand.g.dart';
+import 'chats/session_providers.dart';
 import 'commands/shortcuts.dart';
 import 'home/home_screen.dart';
 import 'lock/lock_screen.dart';
@@ -214,9 +215,23 @@ class _PhasesState extends ConsumerState<_Phases> {
         Unlocked(:final content) => UncontrolledProviderScope(
           key: ObjectKey(content),
           container: content,
-          child: const AppStage(child: HomeScreen()),
+          child: const _Session(),
         ),
       },
     );
   }
+}
+
+/// Behind the lock. A session that the server ends takes every dialog and menu
+/// with it, whoever opened them: they name people and chats.
+class _Session extends ConsumerWidget {
+  const _Session();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => AppStage(
+    key: ValueKey(
+      ref.watch(accountStateProvider.select((s) => s == AccountState.ended)),
+    ),
+    child: const HomeScreen(),
+  );
 }

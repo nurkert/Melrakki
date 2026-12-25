@@ -23,9 +23,10 @@ final class Drafts {
     final chats = {for (final chat in _account.chats) chat.id};
     for (final name in _store?.names(_thread) ?? const <String>[]) {
       final chatId = name.substring(_thread.length);
+      final [threadId, ...] = _store![name]!.split(' ');
       chats.contains(chatId)
-          ? _threads[chatId] = _store![name]!
-          : _store![name] = null;
+          ? _threads[chatId] = threadId
+          : _store[name] = null;
     }
     _restored = {..._threads.keys};
   }
@@ -46,7 +47,18 @@ final class Drafts {
 
   void _keepThread(String chatId, String? threadId) {
     threadId == null ? _threads.remove(chatId) : _threads[chatId] = threadId;
-    _store?['$_thread$chatId'] = threadId;
+    _store?['$_thread$chatId'] = threadId == null
+        ? null
+        : '$threadId ${DateTime.now().millisecondsSinceEpoch}';
+  }
+
+  /// For a workplace device: takes the threads out of [store] that were chosen
+  /// before [oldest]. Their messages go as well.
+  static void forgetBefore(LocalStore store, DateTime oldest) {
+    for (final name in store.names(_thread)) {
+      final time = int.tryParse(store[name]!.split(' ').last) ?? 0;
+      if (time < oldest.millisecondsSinceEpoch) store[name] = null;
+    }
   }
 
   /// The user is not in the chat any more. Its draft is a matter of the account.

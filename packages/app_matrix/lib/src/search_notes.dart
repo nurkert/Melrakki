@@ -24,8 +24,8 @@ typedef BacklogStep = ({int position, Map<String, String> rows});
 /// and whoever makes it. So nothing is lost between a message and the index,
 /// also if the program is killed. The tables hold IDs, but no text.
 ///
-/// The place in the backlog is the number of a row: nobody may run `VACUUM` on
-/// this database, which gives the rows other numbers.
+/// The place in the backlog is the number of a row. The rows keep it also after
+/// `VACUUM`: SQLite does not promise that, but a test does.
 final class SearchNotes {
   SearchNotes(this._db);
 
@@ -104,6 +104,39 @@ final class SearchNotes {
 
   /// The index these notes belong to.
   Future<String?> indexId() async => await _state('index') as String?;
+
+  /// Whether they are there and belong to the index [id].
+  Future<bool> isFor(String id) async =>
+      (await _db.query(
+        'sqlite_master',
+        where: "name = 'search_state'",
+      )).isNotEmpty &&
+      await indexId() == id;
+
+  static const _isGone = 'NOT IN (SELECT k FROM box_events)';
+
+  /// The rows that the index may still know and that are gone, and the messages
+  /// whose newer version is.
+  Future<List<String>> gone() async => [
+    for (final row in await _db.rawQuery(
+      'SELECT k FROM search_changes WHERE k $_isGone '
+      'UNION SELECT target FROM search_edits WHERE edit $_isGone',
+    ))
+      row['k']! as String,
+  ];
+
+  /// Takes back what [gone] has told, once the index has done it.
+  Future<void> forgetGone() async {
+    final batch = _db.batch()
+      ..delete('search_locked', where: 'k $_isGone')
+      ..delete('search_edits', where: 'target $_isGone')
+      // An edit of a message that is still here is looked at again.
+      ..delete(
+        'search_changes',
+        where: 'k $_isGone AND k NOT IN (SELECT edit FROM search_edits)',
+      );
+    await batch.commit(noResult: true);
+  }
 
   /// Forgets everything and begins with all messages for the index [id].
   Future<void> startOver(String id) => _db.transaction((t) async {
