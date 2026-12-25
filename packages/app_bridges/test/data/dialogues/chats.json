@@ -1,0 +1,371 @@
+[
+ {
+  "line": "invite",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.text",
+     "body": "Hello, I'm a Example bridge bot.\n\nUse `help` for help or `login` to log in.\n\nThis room has been marked as your management room."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login code",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please enter your Phone number\nInclude the country code with +"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> +15550105",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Input the pairing code in the Example app"
+    }
+   },
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "`ABCD-EFGH`"
+    }
+   }
+  ]
+ },
+ {
+  "line": "~ Successfully",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Successfully logged in as +15550105"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> search anna",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Search results:\n\n* `15550111` / [Person [15550111](x) _y_](https://matrix.to/#/@example_15550111:matrix.test)\n* `15550112` / [Person [15550112](x) _y_](https://matrix.to/#/@example_15550112:matrix.test)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> search nothing",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Search results:"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> resolve-identifier +15550111",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Found `15550111` / [Person [+15550111](x) _y_](https://matrix.to/#/@example_15550111:matrix.test)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> resolve-identifier nobody",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Identifier `nobody` not found"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> start-chat +15550111",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Created chat with `15550111` / [Person [+15550111](x) _y_](https://matrix.to/#/@example_15550111:matrix.test): [Person [+15550111](x) _y_](https://matrix.to/#/%21room)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> start-chat +15550111",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "You already have a direct chat with `15550111` / [Person [+15550111](x) _y_](https://matrix.to/#/@example_15550111:matrix.test) at [Person [+15550111](x) _y_](https://matrix.to/#/%21room)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> start-chat nobody",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Identifier `nobody` not found"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> start-chat broken",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Failed to resolve identifier: rate limited by Example"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> create-group",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Failed to create group: Must have at least 2 members (in addition to yourself)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "group Climbers 15550111 15550112",
+  "replies": []
+ },
+ {
+  "line": "> !ex create-group",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Successfully created group `group-climbers`"
+    }
+   }
+  ]
+ },
+ {
+  "line": "group Unwilling 15550111 15550199",
+  "replies": []
+ },
+ {
+  "line": "> !ex create-group group",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Successfully created group `group-unwilling`\n\nFailed to add some participants:\n\n* `15550199`: does not want to be added"
+    }
+   }
+  ]
+ },
+ {
+  "line": "group Alone 15550111",
+  "replies": []
+ },
+ {
+  "line": "> !ex create-group",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Failed to create group: Must have at least 2 members (in addition to yourself)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "invite",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.text",
+     "body": "Hello, I'm a Example bridge bot.\n\nUse `!ex help` for help."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !ex start-chat expire",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Identifier `expire` not found"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !ex list-logins",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "* `15550105` (+15550105) - `BAD_CREDENTIALS`"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !ex start-chat +15550111",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Failed to resolve identifier: not logged in"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !ex relogin 15550105",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please specify a login flow, e.g. `relogin 15550105 qr`.\n\n* `qr` - Example flow qr\n* `qr-timeout` - Example flow qr-timeout\n* `code` - Example flow code\n* `phone` - Example flow phone\n* `cookies` - Example flow cookies\n* `select` - Example flow select\n* `approve` - Example flow approve\n* `passkey` - Example flow passkey\n* `late` - Example flow late\n* `fail` - Example flow fail"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !ex relogin 15550105 code",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "⚠️ This is not your management room. Entering login info must be prefixed with `!ex` like other commands."
+    }
+   },
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please enter your Phone number\nInclude the country code with +"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !ex +15550105",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Input the pairing code in the Example app"
+    }
+   },
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "`ABCD-EFGH`"
+    }
+   }
+  ]
+ },
+ {
+  "line": "~ Successfully",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Successfully logged in as +15550105"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !ex list-logins",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "* `15550105` (+15550105) - `CONNECTED`"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !ex logout 15550105",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Logged out"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !ex logout 15550105",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Login `15550105` not found"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !ex list-logins",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "You're not logged in"
+    }
+   }
+  ]
+ }
+]

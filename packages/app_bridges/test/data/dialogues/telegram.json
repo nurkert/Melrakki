@@ -1,0 +1,360 @@
+[
+ {
+  "line": "invite",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.text",
+     "body": "Hello, I'm a Telegram bridge bot.\n\nUse `help` for help or `login` to log in.\n\nThis room has been marked as your management room."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> hey",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Unknown command, use the `help` command for help."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> help",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "This is your management room: prefixing commands with `!tg` is not required.\nParameters in [square brackets] are optional, while parameters in <angle brackets> are required.\n\n#### General\n\n**cancel** - Cancel an ongoing action.\n**help** - Show this help message.\n**set-management-room** - Mark this room as your management room\n**version** - Get the bridge version.\n\n#### Authentication\n\n**list-logins** - List your logins\n**login** [_flow ID_] - Log into the bridge\n**login-matrix** <_access token_> - Enable double puppeting.\n**logout** <_login ID_> - Log out of the bridge\n**logout-matrix** - Disable double puppeting.\n**ping-matrix** - Ping the Matrix server with the double puppet.\n**relogin** <_login ID_> [_flow ID_] - Re-authenticate an existing login\n**set-preferred-login** <_login ID_> - Set the preferred login ID for sending messages to this portal (only relevant when logged into multiple accounts via the bridge)\n**set-profile** <_login ID_> <name|avatar> [_value_] - Update a remote account's name or avatar (omit the value to request removal)\n**set-relay** [_login ID_] - Use your account to relay messages sent by users who haven't logged in\n**unset-relay** - Stop relaying messages sent by users who haven't logged in\n\n#### Starting and managing chats\n\n**block-user** [--report-spam] - Block the recipient of the current DM chat on the remote network\n**bridge** [login ID] <chat ID> - Bridge an existing chat on the remote network to this Matrix room\n**create-group** [_group type_] - Create a new group chat for the current Matrix room\n**create-portal** [login ID] <chat ID> - Create a new Matrix room for an existing chat on the remote network\n**delete-chat** [--for-everyone] - Delete the current chat on the remote network\n**id** - View the internal network ID of the current portal room\n**join** [login ID] <invite link> - Join a Telegram group using an invite link.\n**mute** [duration] - Mute or unmute a chat on the remote network\n**resolve-identifier** [_login ID_] <_identifier_> - Check if a given identifier is on the remote network\n**search** <_query_> - Search for users on the remote network\n**start-chat** [_login ID_] <_identifier_> - Start a direct chat with the given user\n**sync-chats** [_login ID_] - Synchronize your chats\n**sync-portal** - Sync the current portal room\n**unbridge** - Unbridge the current portal room\n**upgrade** - Upgrade a minigroup to a supergroup on Telegram\n\n#### Miscellaneous\n\n**emoji-pack** <upload/download/list/help> [args...] - Bridge emoji packs between Matrix and Telegram.\n**import-image-pack** <url> - Import a sticker or emoji pack from the remote network\n\n#### Administration\n\n**doin** <_room ID_> <_command_> [_args..._] - Run a command in a different room."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> version",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "[mautrix-telegram](https://github.com/mautrix/telegram) [v26.11](https://github.com/mautrix/telegram/releases/v0.2611.0) (built at Mon, 16 Nov 2026 20:11:26 UTC with go1.27.4)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> list-logins",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "You're not logged in"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please specify a login flow, e.g. `login phone`.\n\n* `phone` - Login using your Telegram phone number\n* `qr` - Login by scanning a QR code from your phone\n* `bot` - Log in as a bot using the bot token provided by BotFather\n* `manual` - Log in using existing session credentials (advanced, do not use)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "No ongoing command."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login nonsense",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Invalid login flow `nonsense`. Available options:\n\n* `phone` - Login using your Telegram phone number\n* `qr` - Login by scanning a QR code from your phone\n* `bot` - Log in as a bot using the bot token provided by BotFather\n* `manual` - Log in using existing session credentials (advanced, do not use)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "No ongoing command."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> nonsense",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Unknown command, use the `help` command for help."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !tg nonsense",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Unknown command, use the `help` command for help."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !tg version",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "[mautrix-telegram](https://github.com/mautrix/telegram) [v26.11](https://github.com/mautrix/telegram/releases/v0.2611.0) (built at Mon, 16 Nov 2026 20:11:26 UTC with go1.27.4)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> relogin",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Usage: `!tg relogin <login ID> [_flow ID_]`\n\nYour logins:"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> logout",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Usage: `!tg logout <login ID>`\n\nYour logins:"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> search anna",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "That command requires you to be logged in."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> start-chat +15550111",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "That command requires you to be logged in."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> resolve-identifier +15550111",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "That command requires you to be logged in."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> join https://example.com/invite",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "That command requires you to be logged in."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> logout 15550100",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Login `15550100` not found"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login phone",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please enter your Phone number\nInclude the country code with +"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> hello",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Invalid value: phone number must start with +"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login qr",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "You already have an ongoing login. You can use `!tg cancel` to cancel it."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Login cancelled."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login bot",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please enter the bot token you want to log in as"
+    }
+   },
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please enter your Bot token"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> not-a-token",
+  "replies": [
+   {
+    "deletes": "$own"
+   },
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Invalid value: doesn't match regex `^\\d+:[A-Za-z0-9_-]{35}$`"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Login cancelled."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login manual",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please enter your Session data JSON"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Login cancelled."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login phone 1 2",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Invalid number of extra parameters (expected 0 or 1, got 2)"
+    }
+   }
+  ]
+ }
+]

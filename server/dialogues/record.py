@@ -30,13 +30,14 @@ REAL = {
     "signal": ("signal", "signalbot", "!signal"),
     "linkedin": ("linkedin", "linkedinbot", "!linkedin"),
     "instagram": ("instagram", "instagrambot", "!ig"),
-    "meta": ("meta", "metabot", "!meta"),
+    "meta": ("meta", "facebookbot", "!fb"),
     "discord": ("discord", "discordbot", "!discord"),
 }
 INVENTED = ("sign-in", "chats", "rooms", "untrusted", "unencrypted", "restart")
 SCRIPTS = {**REAL, **{name: ("simulated", "examplebot", "!ex") for name in INVENTED}}
 # What the app reads of a message.
 KEPT = ("msgtype", "body", "m.relates_to", "m.new_content", "fi.mau.bridge_state")
+ACCOUNTS = re.compile(r"(\* `[^`\n]+` \([^\n]*\) - `[A-Z_]+`\n?)+")
 
 # The scripts write faster than Synapse lets people write by default.
 FREE = "{per_second: 1000, burst_count: 1000}"
@@ -88,18 +89,19 @@ class Server:
         return subprocess.run(["docker", "compose", *arguments], cwd=self.folder,
                               env=self.environment, text=True, **options)
 
-    def talk(self, name):
+    def talk(self, name, again=False):
+        user = f"{name}-again" if again else name
         _, bot, prefix = SCRIPTS[name]
         lines = (HERE / f"scripts/{name}.txt").read_text()
         if name in REAL and name != "discord":
             lines = (HERE / "scripts/common.txt").read_text().replace("PREFIX", prefix) + lines
-        self.compose("exec", "-T", "synapse", "register_new_matrix_user", "-u", name, "-p", "invented",
+        self.compose("exec", "-T", "synapse", "register_new_matrix_user", "-u", user, "-p", "invented",
                      "--no-admin", "-c", "/data/homeserver.yaml", "http://127.0.0.1:8008",
                      check=True, capture_output=True)
         trusted = [] if name == "untrusted" else ["-trusted"]
         done = self.compose(
             "run", "--rm", "-T", "--no-deps", "--entrypoint", "/usr/bin/talk", "simulated",
-            "-user", name, "-password", "invented", "-bot", f"@{bot}:matrix.test", "-encrypted", *trusted,
+            "-user", user, "-password", "invented", "-bot", f"@{bot}:matrix.test", "-encrypted", *trusted,
             input=lines, capture_output=True)
         if done.returncode:
             print(f"\n{name} stopped: {done.stderr[-600:]}\n{done.stdout[-1500:]}")
@@ -117,7 +119,8 @@ def dialogue(events):
         if not event["isBot"]:
             names[event["id"]] = "$own"
             continue
-        names[event["id"]] = f"${len([n for n in names.values() if n != '$own']) + 1}"
+        if event["type"] != "m.room.redaction":
+            names[event["id"]] = f"${len([n for n in names.values() if n != '$own']) + 1}"
         if event["type"] == "m.room.redaction":
             reply = {"deletes": event["redacts"] or event["content"].get("redacts")}
         elif event["type"] == "m.room.message":
@@ -125,6 +128,8 @@ def dialogue(events):
             if "m.new_content" in content:
                 content["m.new_content"] = {
                     key: content["m.new_content"].get(key) for key in ("msgtype", "body")}
+            if ACCOUNTS.fullmatch(content.get("body", "")):  # in any order
+                content["body"] = "\n".join(sorted(content["body"].split("\n")))
             reply = {"content": content}
         else:
             reply = {"type": event["type"]}
@@ -133,15 +138,28 @@ def dialogue(events):
     for event, name in names.items():
         text = text.replace(event, name)
     # What differs from run to run.
+    text = re.sub(r"%21[A-Za-z0-9_-]{20,}", "%21room", text)
     text = re.sub(r"![A-Za-z0-9_-]{20,}(:matrix\.test)?", "!room", text)
     text = re.sub(r"\b\d+\.\d+\.\d+\.\d+:\d+", "192.0.2.1:53", text)
     return json.loads(text)
 
 
 def replies(turns):
-    # A reply can come just before or after the next line of the script.
-    return [{key: value for key, value in reply.items() if key != "is"}
+    # A reply can come just before or after the next line of the script, and a
+    # deletion before or after a message.
+    said = [{key: value for key, value in reply.items() if key != "is"}
             for turn in turns for reply in turn["replies"]]
+    return sorted(said, key=lambda reply: "deletes" in reply)
+
+
+def recorded(name):
+    file = RECORDED / f"{name}.json"
+    return json.loads(file.read_text()) if file.exists() else []
+
+
+def is_as_recorded(name, turns):
+    old = recorded(name)
+    return replies(old) == replies(turns) and [t["line"] for t in old] == [t["line"] for t in turns]
 
 
 def pretty(value):
@@ -176,16 +194,20 @@ def main():
         said = dict(zip(together, pool.map(server.talk, together)))
         if "restart" in names:
             said["restart"] = server.talk("restart")
+        if not write:
+            # Two answers can overtake each other. A changed sentence stays changed.
+            for name, turns in said.items():
+                if turns is not None and not is_as_recorded(name, turns):
+                    said[name] = server.talk(name, again=True)
     for name, turns in said.items():
         if turns is None:
             failed = True
             continue
-        file = RECORDED / f"{name}.json"
-        old = json.loads(file.read_text()) if file.exists() else []
+        old = recorded(name)
         if write:
             RECORDED.mkdir(parents=True, exist_ok=True)
-            file.write_text(pretty(with_meanings(turns, old)))
-        elif replies(old) != replies(turns) or [t["line"] for t in old] != [t["line"] for t in turns]:
+            (RECORDED / f"{name}.json").write_text(pretty(with_meanings(turns, old)))
+        elif not is_as_recorded(name, turns):
             changed = True
             print(f"\n{name}: the bot talks differently")
             print("".join(difflib.unified_diff(

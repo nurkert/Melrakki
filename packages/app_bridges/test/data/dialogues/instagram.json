@@ -1,0 +1,350 @@
+[
+ {
+  "line": "invite",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.text",
+     "body": "Hello, I'm a Instagram bridge bot.\n\nUse `help` for help or `login` to log in.\n\nThis room has been marked as your management room."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> hey",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Unknown command, use the `help` command for help."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> help",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "This is your management room: prefixing commands with `!ig` is not required.\nParameters in [square brackets] are optional, while parameters in <angle brackets> are required.\n\n#### General\n\n**cancel** - Cancel an ongoing action.\n**help** - Show this help message.\n**set-management-room** - Mark this room as your management room\n**version** - Get the bridge version.\n\n#### Authentication\n\n**list-logins** - List your logins\n**login** [_flow ID_] - Log into the bridge\n**login-matrix** <_access token_> - Enable double puppeting.\n**logout** <_login ID_> - Log out of the bridge\n**logout-matrix** - Disable double puppeting.\n**ping-matrix** - Ping the Matrix server with the double puppet.\n**relogin** <_login ID_> [_flow ID_] - Re-authenticate an existing login\n**set-preferred-login** <_login ID_> - Set the preferred login ID for sending messages to this portal (only relevant when logged into multiple accounts via the bridge)\n**set-profile** <_login ID_> <name|avatar> [_value_] - Update a remote account's name or avatar (omit the value to request removal)\n**set-relay** [_login ID_] - Use your account to relay messages sent by users who haven't logged in\n**unset-relay** - Stop relaying messages sent by users who haven't logged in\n\n#### Starting and managing chats\n\n**block-user** [--report-spam] - Block the recipient of the current DM chat on the remote network\n**bridge** [login ID] <chat ID> - Bridge an existing chat on the remote network to this Matrix room\n**create-group** [_group type_] - Create a new group chat for the current Matrix room\n**create-portal** [login ID] <chat ID> - Create a new Matrix room for an existing chat on the remote network\n**delete-chat** [--for-everyone] - Delete the current chat on the remote network\n**id** - View the internal network ID of the current portal room\n**mute** [duration] - Mute or unmute a chat on the remote network\n**resolve-identifier** [_login ID_] <_identifier_> - Check if a given identifier is on the remote network\n**search** <_query_> - Search for users on the remote network\n**start-chat** [_login ID_] <_identifier_> - Start a direct chat with the given user\n**sync-portal** - Sync the current portal room\n**unbridge** - Unbridge the current portal room\n\n#### Miscellaneous\n\n**import-image-pack** <url> - Import a sticker or emoji pack from the remote network\n\n#### Administration\n\n**doin** <_room ID_> <_command_> [_args..._] - Run a command in a different room."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> version",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "[mautrix-instagram](https://github.com/mautrix/meta) [v26.11](https://github.com/mautrix/meta/releases/v0.2611.0) (built at Mon, 16 Nov 2026 20:08:26 UTC with go1.27.4)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> list-logins",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "You're not logged in"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please specify a login flow, e.g. `login android`.\n\n* `android` - Log in with your username and password using the Instagram Android API\n* `instagram` - Login using cookies from instagram.com\n* `instagram-password` - Log in with your username and password using the Instagram web API"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "No ongoing command."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login nonsense",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Invalid login flow `nonsense`. Available options:\n\n* `android` - Log in with your username and password using the Instagram Android API\n* `instagram` - Login using cookies from instagram.com\n* `instagram-password` - Log in with your username and password using the Instagram web API"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "No ongoing command."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> nonsense",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Unknown command, use the `help` command for help."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !ig nonsense",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Unknown command, use the `help` command for help."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> !ig version",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "[mautrix-instagram](https://github.com/mautrix/meta) [v26.11](https://github.com/mautrix/meta/releases/v0.2611.0) (built at Mon, 16 Nov 2026 20:08:26 UTC with go1.27.4)"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> relogin",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Usage: `!ig relogin <login ID> [_flow ID_]`\n\nYour logins:"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> logout",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Usage: `!ig logout <login ID>`\n\nYour logins:"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> search anna",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "That command requires you to be logged in."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> start-chat +15550111",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "That command requires you to be logged in."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> resolve-identifier +15550111",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "That command requires you to be logged in."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> join https://example.com/invite",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Unknown command, use the `help` command for help."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> logout 15550100",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Login `15550100` not found"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login instagram",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Enter a JSON object with your cookies, or a cURL command copied from browser devtools."
+    }
+   },
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Login URL: <https://www.instagram.com/accounts/login/>"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> {}",
+  "replies": [
+   {
+    "deletes": "$own"
+   },
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Missing some keys: [sessionid csrftoken ds_user_id]"
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Login cancelled."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login instagram-password",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Enter your Instagram email or username and password."
+    }
+   },
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please enter your Email or username\nThe email address or username for your Instagram account."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> anna",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please enter your Password\nYour Instagram password."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Login cancelled."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login android",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Enter your Instagram email or username and password."
+    }
+   },
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Please enter your Email or username\nThe email address or username for your Instagram account."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Login cancelled."
+    }
+   }
+  ]
+ }
+]

@@ -1,0 +1,60 @@
+[
+ {
+  "line": "invite-plain",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.text",
+     "body": "Hello, I'm a Example bridge bot.\n\nUse `help` for help or `login` to log in.\n\nThis room has been marked as your management room."
+    }
+   }
+  ]
+ },
+ {
+  "line": "> list-logins",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "⚠️ Your message was not bridged: the message is not encrypted",
+     "m.relates_to": {
+      "m.in_reply_to": {
+       "event_id": "$own"
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "line": "invite",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.text",
+     "body": "Hello, I'm a Example bridge bot.\n\nUse `!ex help` for help."
+    }
+   }
+  ]
+ },
+ {
+  "line": "!plain list-logins",
+  "replies": [
+   {
+    "is": "?",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "⚠️ Your message was not bridged: the message is not encrypted",
+     "m.relates_to": {
+      "m.in_reply_to": {
+       "event_id": "$own"
+      }
+     }
+    }
+   }
+  ]
+ }
+]
