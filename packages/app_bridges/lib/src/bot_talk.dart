@@ -402,12 +402,11 @@ final class BotTalk {
     }
   }
 
-  /// The person that [values] name by an ID.
+  /// The person that [values] name, by an ID or in another way.
   static String? _personId(BotAction action, Map<String, String> values) {
     for (final MapEntry(key: name, value: param) in action.params.entries) {
       if (param.kind != ParamKind.person) continue;
-      final value = values[name]!.trim();
-      return value.startsWith('+') ? null : value;
+      return values[name]!.trim();
     }
     return null;
   }
@@ -707,7 +706,7 @@ final class _Exchange<T extends Object> {
   final BotAction action;
   final T? Function(BotReply reply, String body) _pick;
 
-  /// The ID of the person it is about.
+  /// The person it is about, as it was asked for.
   final String? _person;
   final _answer = Completer<T>();
   Timer? _timer;

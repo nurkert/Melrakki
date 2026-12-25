@@ -404,6 +404,12 @@ void main() {
       expect(s.bot.guards, ['guard', 'release']);
     });
 
+    keeper('marks it before the server has named it', (s) {
+      s.bot.confirmTime = const Duration(seconds: 5);
+      run(s, 'abcdef');
+      expect(s.bot.messages.values.first.mustVanish, isTrue);
+    });
+
     keeper('deletes it without an answer too', (s) {
       run(s, 'abcdef');
       s.pass(const Duration(seconds: 40));
@@ -420,6 +426,7 @@ void main() {
       s.bot.secretTrail = SecretTrail.readableChat;
       expect(run(s, 'abcdef'), FailReason.chatNotSafe);
       expect(s.bot.messages, isEmpty);
+      expect(s.bot.guards, isEmpty);
     });
 
     keeper('shows no failure that repeats it', (s) {
@@ -435,6 +442,63 @@ void main() {
       s.bot.forge('Failed to save: abcdef');
       s.pass();
       expect(failure!.text!.value, 'Failed to save: •••');
+    });
+  });
+
+  group('a token that goes into the command', () {
+    void legacy(String name, void Function(Scene s) body) => test(name, () {
+      fakeAsync((async) {
+        // It speaks another language, so it only says what stands below.
+        final bot = InventedBot()..isSilent = true;
+        final talk = BotTalk(
+          profile: testBook()['mautrix-discord-legacy']!,
+          room: bot,
+          bot: InventedBot.bot,
+          looksLikeOwnKey: (_) => false,
+          prefix: InventedBot.prefix,
+        );
+        final s = Scene(async, bot, talk)..start('bot');
+        bot.forge("You're not logged in");
+        s.pass();
+        body(s);
+        unawaited(talk.close());
+        async.flushMicrotasks();
+      });
+    });
+
+    legacy('is marked before the server has named it', (s) {
+      s.bot.confirmTime = const Duration(seconds: 5);
+      s.answer('aa.bb.cc');
+      final message = s.bot.messages.values.lastWhere((m) => m.isMine);
+      expect(message.body, contains('aa.bb.cc'));
+      expect(message.mustVanish, isTrue);
+    });
+
+    legacy('is deleted once the bot has answered', (s) {
+      s.answer('aa.bb.cc');
+      expect(s.isGone('aa.bb.cc'), isFalse);
+      s.bot.forge('Connecting to Discord as user ID 123');
+      s.pass();
+      expect(s.step, isA<WaitStep>());
+      expect(s.isGone('aa.bb.cc'), isTrue);
+    });
+
+    legacy('needs a yes in a chat that others can read', (s) {
+      s.bot.secretTrail = SecretTrail.readableChat;
+      expect(s.answer('aa.bb.cc'), EntryProblem.needsConsent);
+      s.answer('aa.bb.cc', mayBeReadable: true);
+      expect(s.visible('aa.bb.cc'), hasLength(1));
+    });
+
+    legacy('stays here if the chat becomes readable just then', (s) {
+      s.bot.sendTime = const Duration(milliseconds: 500);
+      Timer(
+        const Duration(milliseconds: 200),
+        () => s.bot.secretTrail = SecretTrail.readableChat,
+      );
+      s.answer('aa.bb.cc');
+      expect(s.failure, FailReason.chatNotSafe);
+      expect(s.visible('aa.bb.cc'), isEmpty);
     });
   });
 

@@ -114,6 +114,22 @@ void main() {
       });
     }
 
+    scene('an entry of before the limit does not follow the new one', (s) {
+      s.start('phone');
+      s.bot
+        ..isSilent = true
+        ..sendTime = const Duration(seconds: 40);
+      expect(s.answer('+15550100'), isNull);
+      s.pass(const Duration(seconds: 30));
+      expect(s.question, 'Phone number');
+      s.bot.sendTime = const Duration(milliseconds: 80);
+      s
+        ..answer('+15550101')
+        ..pass(const Duration(seconds: 15));
+      expect(s.count('+15550101'), 1);
+      expect(s.count('+15550100'), 0);
+    });
+
     scene('nothing leaves after the limit', (s) {
       s.bot.sendTime = const Duration(seconds: 40);
       expect(
@@ -134,6 +150,22 @@ void main() {
       s.pass(const Duration(seconds: 6));
       expect(s.count('list-logins'), 1);
     });
+  });
+
+  group('an answer that is still awaited', () {
+    void after(String name, String text) => scene(name, (s) {
+      s.bot.isSilent = true;
+      Future<Object?> dm(String person) =>
+          s.talk.run('createDm', {'account': '1', 'person': person});
+      s.result(dm('1111'), const Duration(minutes: 1));
+      dm('2222').ignore();
+      s.bot.forge(text);
+      s.pass();
+      expect(s.bot.sent, hasLength(1));
+    });
+
+    after('is not a general success', 'Successfully logged in as Erika');
+    after('is not one for somebody else', _created('3333', 'anna'));
   });
 
   group('the answer to an action', () {
@@ -308,6 +340,25 @@ void main() {
       expect(s.talk.prefix, '!ex');
     });
 
+    scene('with a new text asks nothing', (s) {
+      s.start('silent');
+      final step = s.step.id;
+      s.bot.say('Please enter your Password', replaces: r'$old');
+      s.pass();
+      expect(s.step.id, step);
+    });
+
+    scene('of a question is no new question', (s) {
+      s.start('phone');
+      s.bot.isSilent = true;
+      s.answer('+15550100');
+      s.bot.forge(
+        'Please enter your Phone number\nInclude the country code with +',
+      );
+      s.pass();
+      expect(s.step, isA<WaitStep>());
+    });
+
     scene('comes again much later, and is still known', (s) {
       s.start('silent');
       s.bot.forge('Please hold the line');
@@ -400,6 +451,25 @@ void main() {
       s.bot.sent.clear();
       s.start('phone');
       expect(s.bot.sent, isNot(contains('cancel')));
+    });
+
+    scene('counts the time in which the device slept', (s) {
+      s.start('silent');
+      s.result(s.signIn.cancel(), const Duration(seconds: 10));
+      s.bot
+        ..time = s.bot.time.add(const Duration(days: 1))
+        ..sent.clear();
+      s.start('phone');
+      expect(s.bot.sent, isNot(contains('cancel')));
+    });
+
+    scene('is not confirmed by a success', (s) {
+      s.start('silent');
+      s.bot.isSilent = true;
+      final result = s.signIn.cancel();
+      s.pass();
+      s.bot.forge('Successfully logged in as Erika');
+      expect(s.result(result), CancelResult.mayRunOutLater);
     });
 
     scene('a minute later ends what is left of it', (s) {
