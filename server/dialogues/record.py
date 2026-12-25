@@ -95,11 +95,10 @@ class Server:
         if name in REAL and name != "discord":
             lines = (HERE / "scripts/common.txt").read_text().replace("PREFIX", prefix) + lines
         user = f"{name}-again" if again else name
-        self.compose("exec", "-T", "synapse", "register_new_matrix_user", "-u", user, "-p", "invented",
-                     "--no-admin", "-c", "/data/homeserver.yaml", "http://127.0.0.1:8008",
-                     check=True, capture_output=True)
-        if again and name in INVENTED:  # an account belongs to one person only
-            self.say(name, bot, "invite\n> !ex forget-me\n")
+        if again and name in INVENTED:
+            freed = self.say(f"{name}-helper", bot, f"invite\n> forget @{name}:matrix.test\n~ Forgotten\n")
+            if freed.returncode:
+                print(f"\n{name}: the accounts were not freed: {freed.stderr[-300:]}")
         done = self.say(user, bot, lines, trusted=name != "untrusted")
         if done.returncode:
             print(f"\n{name} stopped: {done.stderr[-600:]}\n{done.stdout[-1500:]}")
@@ -107,6 +106,9 @@ class Server:
         return dialogue([json.loads(line) for line in done.stdout.splitlines()])
 
     def say(self, user, bot, lines, trusted=True):
+        self.compose("exec", "-T", "synapse", "register_new_matrix_user", "-u", user, "-p", "invented",
+                     "--no-admin", "-c", "/data/homeserver.yaml", "http://127.0.0.1:8008",
+                     check=True, capture_output=True)
         return self.compose(
             "run", "--rm", "-T", "--no-deps", "--entrypoint", "/usr/bin/talk", "simulated",
             "-user", user, "-password", "invented", "-bot", f"@{bot}:matrix.test", "-encrypted",

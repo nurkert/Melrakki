@@ -25,6 +25,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/status"
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
 )
 
 // How long the service takes until something happens on "the other device".
@@ -44,9 +45,13 @@ func (c *connector) Init(br *bridgev2.Bridge) {
 	br.Commands.(*commands.Processor).AddHandlers(
 		&commands.FullHandler{Name: "all-commands", Func: c.listCommands},
 		&commands.FullHandler{Name: "restart", Func: func(*commands.Event) { os.Exit(0) }},
-		&commands.FullHandler{Name: "forget-me", Func: func(ce *commands.Event) {
-			for _, login := range ce.User.GetUserLogins() {
-				login.Logout(ce.Ctx)
+		&commands.FullHandler{Name: "forget", Func: func(ce *commands.Event) {
+			// An account belongs to one person only, until this frees it.
+			user, err := br.GetExistingUserByMXID(ce.Ctx, id.UserID(ce.RawArgs))
+			if err == nil && user != nil {
+				for _, login := range user.GetUserLogins() {
+					login.Logout(ce.Ctx)
+				}
 			}
 			ce.Reply("Forgotten")
 		}},
@@ -91,7 +96,7 @@ func (c *connector) listCommands(ce *commands.Event) {
 		}
 	}
 	names = slices.DeleteFunc(names, func(name string) bool {
-		return name == "all-commands" || name == "restart" || name == "forget-me"
+		return name == "all-commands" || name == "restart" || name == "forget"
 	})
 	slices.Sort(names)
 	ce.Reply("All commands: %s", strings.Join(names, " "))
@@ -358,8 +363,8 @@ func (a *account) SearchUsers(ctx context.Context, query string) (out []*bridgev
 }
 
 func (a *account) CreateGroup(ctx context.Context, params *bridgev2.GroupCreateParams) (*bridgev2.CreateChatResponse, error) {
-	id := networkid.PortalID("group-" + strings.ToLower(strings.ReplaceAll(params.Name.Name, " ", "-")))
-	key := networkid.PortalKey{ID: id, Receiver: a.ul.ID}
+	group := networkid.PortalID("group-" + strings.ToLower(strings.ReplaceAll(params.Name.Name, " ", "-")))
+	key := networkid.PortalKey{ID: group, Receiver: a.ul.ID}
 	portal, err := a.ul.Bridge.GetPortalByKey(ctx, key)
 	if err != nil {
 		return nil, err
