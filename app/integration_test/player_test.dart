@@ -182,6 +182,46 @@ void main() {
     }
   });
 
+  // Apple's player sometimes does not say that a paused film has arrived. On a
+  // slow Mac that was one jump of sixty, so once is not enough to see it.
+  test('a paused film jumps many times', () async {
+    for (var i = 0; i < 30; i++) {
+      final player = await ready(source('video/mp4'));
+      for (final to in [2000, 500, 1500]) {
+        await player.seek(Duration(milliseconds: to));
+        expect(player.problem, isNull, reason: 'film $i at $to');
+        await player.play();
+        await until(
+          () => player.position.value.inMilliseconds != to,
+          reason: 'film $i at $to',
+          player: player,
+        );
+        await player.pause();
+      }
+      await player.close();
+    }
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  // On a slow Mac the pause arrived after the second play, as if the system had
+  // paused it.
+  test('goes on when it is paused and played at once', () async {
+    final player = await ready(source('video/mp4'));
+    for (var i = 0; i < 20; i++) {
+      final to = Duration(milliseconds: [2000, 500, 1500][i % 3]);
+      unawaited(player.play());
+      unawaited(player.pause());
+      unawaited(player.seek(to));
+      await player.play();
+      await until(
+        () => player.position.value != to,
+        reason: 'round $i',
+        player: player,
+      );
+      expect(player.isPlaying, isTrue, reason: 'round $i');
+      await player.pause();
+    }
+  }, timeout: const Timeout(Duration(minutes: 1)));
+
   // A busy computer tells places late, and its sound can stand still for a
   // moment. So this does not measure once, but says for every two places how
   // fast it was at least and at most in between, whatever was late.
