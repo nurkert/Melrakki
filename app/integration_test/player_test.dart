@@ -12,6 +12,7 @@ import 'dart:typed_data';
 import 'package:app_player/app_player.dart';
 import 'package:app_player/src/opus/ogg_opus.dart';
 import 'package:app_player/src/voice/voice_file.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -218,6 +219,38 @@ void main() {
     await ready(source('video/mp4'));
   });
 
+  test('refuses sound at a rate that makes no sense', () async {
+    // Apple's player has limits of its own.
+    if (isApple) return;
+    Uint8List sound(int rate) {
+      final data = ByteData(44 + 12000)
+        ..setUint32(4, 36 + 12000, Endian.little)
+        ..setUint32(16, 16, Endian.little)
+        ..setUint16(20, 1, Endian.little)
+        ..setUint16(22, 1, Endian.little)
+        ..setUint32(24, rate, Endian.little)
+        ..setUint32(28, rate * 2, Endian.little)
+        ..setUint16(32, 2, Endian.little)
+        ..setUint16(34, 16, Endian.little)
+        ..setUint32(40, 12000, Endian.little);
+      return data.buffer.asUint8List()
+        ..setAll(0, 'RIFF'.codeUnits)
+        ..setAll(8, 'WAVEfmt '.codeUnits)
+        ..setAll(36, 'data'.codeUnits);
+    }
+
+    final usual = await ready(source('audio/wav', sound(8000)));
+    expect(usual.duration, const Duration(milliseconds: 750));
+    for (final rate in [1, 20, 1000000]) {
+      final player = app.open(source('audio/wav', sound(rate)), isMuted: true);
+      await player.setSpeed(1.5);
+      await player.opened;
+      await until(() => player.problem != null, reason: '$rate');
+      expect(player.problem, PlayerProblem.unsupported, reason: '$rate');
+      await player.close();
+    }
+  });
+
   test('a file cannot lead to another place', () async {
     final asked = <String>[];
     // Not any free one: tool/check_writes.py has to know it.
@@ -375,6 +408,11 @@ void main() {
     for (var i = 0; i < 80; i++) {
       final type = types[i % types.length];
       var bytes = Uint8List.fromList(files[type]!);
+      // For tool/test_player.sh, which tells the last one if the app is gone.
+      debugPrintSynchronously(
+        'CASE damaged file $i: $type, '
+        '${['cut', 'random', 'bytes changed at the start', 'bytes changed anywhere'][i % 4]}',
+      );
       switch (i % 4) {
         case 0:
           bytes = bytes.sublist(0, 1 + random.nextInt(bytes.length - 1));
@@ -406,6 +444,42 @@ void main() {
     // Still in order afterwards.
     await ready(source('video/mp4'));
   });
+
+  test('many videos that break off, several at a time', () async {
+    // Closing while the system's player still works on a damaged file is the
+    // hardest moment for it, and a fault there takes the whole app with it.
+    final random = Random(7);
+    final answers = <String, int>{};
+    var next = 0;
+    Future<void> playSome() async {
+      while (next < 300) {
+        final i = next++;
+        final type = i.isEven ? 'video/webm' : 'video/mp4';
+        final whole = files[type]!;
+        final length = 1 + random.nextInt(whole.length - 1);
+        debugPrintSynchronously(
+          'CASE cut video $i: $type, $length of ${whole.length} bytes',
+        );
+        final player = app.open(
+          source(type, whole.sublist(0, length)),
+          isMuted: true,
+        );
+        await player.opened;
+        if (player.phase == PlayerPhase.ready) {
+          await player.play();
+          await player.seek(const Duration(seconds: 1));
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+        }
+        final answer = player.problem?.name ?? 'plays';
+        answers.update(answer, (n) => n + 1, ifAbsent: () => 1);
+        await player.close();
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 8; i++) playSome()]);
+    debugPrint('cut: $answers');
+    await ready(source('video/mp4'));
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('leaves nothing on the disk', () async {
     // Only what is left afterwards. Files that are gone again, and ports, are

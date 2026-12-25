@@ -39,20 +39,18 @@ struct _PlayerTexture {
 
 G_DEFINE_TYPE(PlayerTexture, player_texture, fl_pixel_buffer_texture_get_type())
 
-// Under the lock.
-static void take_fresh(PlayerTexture* self) {
-  if (!self->fresh) return;
-  std::swap(self->next, self->shown);
-  self->shown_width = self->width;
-  self->shown_height = self->height;
-  self->fresh = false;
-}
-
+// On the raster thread. Flutter goes on reading `shown` after the return, up to
+// the next call, so nothing else may swap or change it.
 static gboolean copy_pixels(FlPixelBufferTexture* base, const uint8_t** out, uint32_t* width,
                             uint32_t* height, GError**) {
   auto* self = PLAYER_TEXTURE(base);
   std::lock_guard<std::mutex> guard(*self->lock);
-  take_fresh(self);
+  if (self->fresh) {
+    std::swap(self->next, self->shown);
+    self->shown_width = self->width;
+    self->shown_height = self->height;
+    self->fresh = false;
+  }
   static const uint8_t nothing[4] = {0, 0, 0, 0};
   bool empty = self->shown->empty();
   *out = empty ? nothing : self->shown->data();
@@ -141,7 +139,7 @@ struct Player : std::enable_shared_from_this<Player> {
   guint64 length = 0;
   // How large a picture may be, and the longest side of a small one or 0.
   int64_t largest_side = 0, most_pixels = 0, longest = 0;
-  std::atomic<bool> too_large{false};
+  std::atomic<bool> too_large{false}, odd_sound{false};
   GstElement* playbin = nullptr;
   PlayerTexture* texture = nullptr;
   guint watch = 0;
@@ -333,7 +331,9 @@ struct Player : std::enable_shared_from_this<Player> {
     texture = PLAYER_TEXTURE(g_object_new(player_texture_get_type(), nullptr));
     fl_texture_registrar_register_texture(textures, FL_TEXTURE(texture));
     worker = g_thread_pool_new(run_job, nullptr, 1, FALSE, nullptr);
-    playbin = gst_element_factory_make("playbin3", nullptr);
+    // Not playbin3: with damaged files this one is far more reliable in the
+    // versions we support. player_test.dart tries many of them.
+    playbin = gst_element_factory_make("playbin", nullptr);
     GstElement* video = gst_element_factory_make("appsink", nullptr);
     // Keeps the pitch when the speed changes.
     GstElement* pitch = gst_element_factory_make("scaletempo", nullptr);
@@ -343,6 +343,9 @@ struct Player : std::enable_shared_from_this<Player> {
       if (pitch) gst_object_unref(gst_object_ref_sink(pitch));
       return false;
     }
+
+    g_autoptr(GstPad) sound = gst_element_get_static_pad(pitch, "sink");
+    gst_pad_add_probe(sound, GST_PAD_PROBE_TYPE_DATA_DOWNSTREAM, check_sound, this, nullptr);
 
     g_autoptr(GstCaps) caps =
         gst_caps_from_string("video/x-raw,format=RGBA,pixel-aspect-ratio=1/1");
@@ -453,6 +456,38 @@ struct Player : std::enable_shared_from_this<Player> {
     return GST_PAD_PROBE_DROP;
   }
 
+  // On GStreamer's threads. A file can name any rate and any number of channels.
+  // What keeps the pitch gets only usual ones, and no sound before the format
+  // and the segment, which says the speed. After a refusal it gets nothing.
+  static GstPadProbeReturn check_sound(GstPad* pad, GstPadProbeInfo* info, gpointer data) {
+    auto* self = static_cast<Player*>(data);
+    const char* reason = nullptr;
+    if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) {
+      GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
+      if (GST_EVENT_TYPE(event) != GST_EVENT_CAPS) return GST_PAD_PROBE_OK;
+      GstCaps* caps = nullptr;
+      gst_event_parse_caps(event, &caps);
+      const GstStructure* format = gst_caps_get_structure(caps, 0);
+      int rate = 0, channels = 0;
+      gst_structure_get_int(format, "rate", &rate);
+      gst_structure_get_int(format, "channels", &channels);
+      if (rate < 4000 || rate > 384000 || channels < 1 || channels > 8) reason = "unsupported";
+    } else {
+      if (self->odd_sound) return GST_PAD_PROBE_DROP;
+      g_autoptr(GstEvent) caps = gst_pad_get_sticky_event(pad, GST_EVENT_CAPS, 0);
+      g_autoptr(GstEvent) segment = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0);
+      if (!caps || !segment) reason = "damaged";
+    }
+    if (!reason) return GST_PAD_PROBE_OK;
+    if (!self->odd_sound.exchange(true)) {
+      std::weak_ptr<Player> weak = self->weak_from_this();
+      on_main([weak, reason] {
+        if (auto player = weak.lock()) player->fail(reason);
+      });
+    }
+    return GST_PAD_PROBE_DROP;
+  }
+
   void set_state(GstState state) {
     work([this, state] {
       if (gst_element_set_state(playbin, state) == GST_STATE_CHANGE_FAILURE)
@@ -552,18 +587,21 @@ struct Player : std::enable_shared_from_this<Player> {
                      GST_SEEK_TYPE_SET, milliseconds * GST_MSECOND, GST_SEEK_TYPE_NONE, 0);
   }
 
-  // The picture that is shown, not turned.
+  // The newest picture, not turned.
   FlValue* pixels() {
     std::lock_guard<std::mutex> guard(*texture->lock);
-    take_fresh(texture);
-    if (texture->shown->empty()) return fl_value_new_null();
+    // Only the raster thread may swap: it reads `shown` without the lock.
+    bool fresh = texture->fresh;
+    const std::vector<uint8_t>& newest = fresh ? *texture->next : *texture->shown;
+    if (newest.empty()) return fl_value_new_null();
+    uint32_t width = fresh ? texture->width : texture->shown_width;
+    uint32_t height = fresh ? texture->height : texture->shown_height;
     FlValue* map = fl_value_new_map();
-    fl_value_set_string_take(map, "width", fl_value_new_int(texture->shown_width));
-    fl_value_set_string_take(map, "height", fl_value_new_int(texture->shown_height));
-    fl_value_set_string_take(map, "row", fl_value_new_int(4 * texture->shown_width));
+    fl_value_set_string_take(map, "width", fl_value_new_int(width));
+    fl_value_set_string_take(map, "height", fl_value_new_int(height));
+    fl_value_set_string_take(map, "row", fl_value_new_int(4 * width));
     fl_value_set_string_take(map, "isBgra", fl_value_new_bool(FALSE));
-    fl_value_set_string_take(
-        map, "pixels", fl_value_new_uint8_list(texture->shown->data(), texture->shown->size()));
+    fl_value_set_string_take(map, "pixels", fl_value_new_uint8_list(newest.data(), newest.size()));
     return map;
   }
 
@@ -703,7 +741,12 @@ void on_call(FlMethodChannel*, FlMethodCall* call, gpointer) {
           g_log_set_handler(
               part,
               static_cast<GLogLevelFlags>(G_LOG_LEVEL_MASK | G_LOG_FLAG_FATAL | G_LOG_FLAG_RECURSION),
-              [](const gchar*, GLogLevelFlags, const gchar*, gpointer) {}, nullptr);
+              [](const gchar* domain, GLogLevelFlags level, const gchar*, gpointer) {
+                // GLib ends the process after this one, which must not look
+                // like a crash without a reason.
+                if (level & G_LOG_FLAG_FATAL) g_printerr("%s gave up\n", domain);
+              },
+              nullptr);
         }
         on_main([] {
           start = Start::kDone;
