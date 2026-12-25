@@ -636,6 +636,34 @@ void main() {
     storage = filled;
   });
 
+  test('a removal that failed goes on with the next answer', () async {
+    await fill();
+    await close();
+    final free = await storage.jam('matrix_files', 'files');
+    await open();
+    await account!.reaches(AccountState.online);
+    await expectLater(
+      kept().remove(added, loseUnsent: true),
+      throwsA(isA<AccountException>()),
+    );
+    expect(await storage.traces(mark), isNotEmpty);
+    // It is decided all the same, and the chat does not come back.
+    expect(kept().chosen, {roomId});
+    expect(shown(), [roomId]);
+    await free();
+    server.pushOther('join', roomId, {
+      'timeline': {
+        'events': [text('badger next', sender: bob)],
+        'limited': false,
+      },
+    });
+    for (var i = 0; (await storage.traces(mark)).isNotEmpty; i++) {
+      expect(i, lessThan(100), reason: 'nothing tries it again');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    expect(kept().chosen, {roomId});
+  });
+
   test('news on their way do not bring a chat back', () async {
     await fill();
     // Everything that writes waits for this.
@@ -842,6 +870,33 @@ void main() {
     }
     expect(gone, greaterThan(0));
     storage = filled;
+  });
+
+  test('a lock waits for the removal that has begun', () async {
+    await fill();
+    final before = await storage.traces('badger');
+    // The databases are busy from the moment on at which the choice is made.
+    final release = Completer<void>();
+    final held = Completer<void>();
+    final watch = kept().changes.listen((_) {
+      unawaited(client().store.transaction(() => release.future));
+      held.complete();
+    });
+    final removal = kept().remove(added, loseUnsent: true)..ignore();
+    await held.future;
+    await watch.cancel();
+    final closing = close();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    release.complete();
+    await closing;
+    // Not cut off in the middle.
+    await removal;
+    server.isOnline = false;
+    await open();
+    expect(kept().chosen, {roomId});
+    expect(await storage.traces(mark), isEmpty);
+    // Once the choice is out of the memory, everything would seem not chosen.
+    expect(await storage.traces('badger'), before);
   });
 
   test('locked or signed out while a chat is added or taken out', () async {

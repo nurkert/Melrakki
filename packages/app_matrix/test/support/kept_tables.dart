@@ -39,7 +39,7 @@ const List<Kept> keptOnWorkplaceDevice = [
   (
     feature: 'Latest known time',
     offered: 'not shown',
-    stored: 'one time, against a clock that is set back',
+    stored: 'one time and how long the computer ran then, for the days',
     goes: 'at sign-out',
   ),
   (

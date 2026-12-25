@@ -249,19 +249,21 @@ final class MatrixKeptChats implements KeptChats {
     if (!_limits.allows(chatId)) return;
     final client = _signedIn();
     await _trust.dropChat(chatId);
+    // From here on it is decided. Whatever fails now, the chat may not be
+    // fetched again with the next answer.
+    _isUntidy = true;
     _end(chatId, const AccountException(AccountFailure.cancelled));
-    await _close(chatId);
     // The SDK tells of it as if the user had left, see [onLeft].
     _leaving.add(chatId);
     try {
+      await _close(chatId);
       await client.forgetChosen(chatId);
     } finally {
       _leaving.remove(chatId);
+      _choose(client, {..._limits.chosen}..remove(chatId));
+      client.dropOthers();
+      _publish();
     }
-    _isUntidy = true;
-    _choose(client, {..._limits.chosen}..remove(chatId));
-    client.dropOthers();
-    _publish();
     await _tidy();
   }
 

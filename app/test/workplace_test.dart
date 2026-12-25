@@ -3,7 +3,9 @@
 // A workplace device from the user's side: choosing chats, taking them out, and
 // what the app itself forgets with them.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/home/account_dialog.dart';
@@ -14,6 +16,7 @@ import 'package:app/src/start/local_store.dart';
 import 'package:app/src/start/profile_store.dart';
 import 'package:app/src/workplace/kept_chats.dart';
 import 'package:app/src/workplace/kept_chats_dialog.dart';
+import 'package:app/src/workplace/kept_notes.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
@@ -22,7 +25,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common/sqlite_api.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/app_tester.dart';
 import 'support/fake_account.dart';
@@ -340,6 +343,32 @@ void main() {
       expect(left, isNot(contains(_ben)));
       expect(left, isNot(contains('about ben')));
       expect(left, contains('about the hut'));
+    });
+
+    test('leaves no copies in the bytes of the file', () async {
+      final folder = Directory.systemTemp.createTempSync('bytes-');
+      final file = File('${folder.path}/plain.db');
+      final db = await databaseFactoryFfi.openDatabase(file.path);
+      await db.execute('PRAGMA secure_delete = ON');
+      final store = await LocalStore.open(db);
+      final random = Random(1);
+      final chosen = <String>{};
+      for (var i = 0; i < 3000; i++) {
+        final isLeft = random.nextInt(3) == 0;
+        final chat =
+            '!${random.nextInt(1 << 32)}${isLeft ? 'badger' : 'marmot'}:x';
+        if (isLeft) chosen.add(chat);
+        store['invented:$chat'] = 'x' * (1 + random.nextInt(400));
+      }
+      await store.settle();
+      bool has(String word) =>
+          latin1.decode(file.readAsBytesSync()).contains(word);
+      expect(has('marmot'), isTrue);
+      await forgetOthers(store, chosen, old);
+      expect(has('marmot'), isFalse);
+      expect(has('badger'), isTrue);
+      await db.close();
+      folder.deleteSync(recursive: true);
     });
 
     testWidgets('opens nothing if it cannot be deleted', (tester) async {
