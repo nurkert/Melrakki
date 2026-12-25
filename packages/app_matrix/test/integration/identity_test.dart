@@ -608,6 +608,10 @@ void main() {
     await alice.ownIdentity.confirmWithKey(key);
     await alice.ownIdentity.shows((s) => s.isComplete);
 
+    // This device also asks for missing secrets by itself, but only once in 15
+    // minutes. Now nothing is missing, so then only a comparison brings them.
+    await alice.sdkClient!.encryption!.ssss.periodicallyRequestMissingCache();
+
     // The other app chooses a new recovery key for the same identity.
     final ssss = other.encryption!.ssss;
     final old = ssss.open();
@@ -624,9 +628,11 @@ void main() {
     await ssss.setDefaultKeyId(fresh.keyId);
     // The secrets change one after the other. A sync in between finds none that
     // one key opens.
-    final status = await alice.ownIdentity.shows(
-      (s) => !s.hasSecrets && s.takesKey,
-    );
+    await alice.ownIdentity.shows((s) => !s.hasSecrets && s.takesKey);
+    // Nothing brings them meanwhile.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final status = alice.ownIdentity.status;
+    expect(status.hasSecrets, isFalse);
     expect(status.state, IdentityState.confirmed);
     expect(status.lacksRecovery, isFalse);
 
@@ -639,6 +645,7 @@ void main() {
       'the pictures',
       () async => request.state == KeyVerificationState.askSas ? true : null,
     );
+    expect(alice.ownIdentity.status.hasSecrets, isFalse);
     await request.acceptSas();
     await started.answer(isSame: true);
     await started.reaches(ComparisonState.confirmed);
