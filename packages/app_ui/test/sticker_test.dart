@@ -108,11 +108,14 @@ void main() {
   testWidgets('a bare bubble has no ground, only its quote has one', (
     tester,
   ) async {
-    Iterable<Color?> grounds() => tester
+    Iterable<Color> groundsAround(Type part) => tester
         .widgetList<DecoratedBox>(
-          find.descendant(
-            of: find.byType(AppBubble),
-            matching: find.byType(DecoratedBox),
+          find.ancestor(
+            of: find.byType(part),
+            matching: find.descendant(
+              of: find.byType(AppBubble),
+              matching: find.byType(DecoratedBox),
+            ),
           ),
         )
         .map((box) => box.decoration)
@@ -139,7 +142,8 @@ void main() {
         );
         final colors = AppTheme.of(tester.element(find.byType(AppBubble)))
             .colors;
-        expect(grounds(), hasQuote ? [colors.bubbleTheirs] : isEmpty);
+        expect(groundsAround(AppSticker), isEmpty);
+        if (hasQuote) expect(groundsAround(AppQuote), [colors.bubbleTheirs]);
       }
     }
   });
