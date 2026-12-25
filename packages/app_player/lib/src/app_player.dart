@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -25,6 +26,9 @@ final class AppPlayer {
   final bool _isSilent;
   final _players = <MediaPlayer>{};
   final _voices = <VoiceFile>{};
+  static const _mostLooks = 2;
+  var _looks = 0;
+  final _waiting = Queue<Completer<void>>();
   VoiceRecorder? _recorder;
   Future<void>? _closing;
   final _closed = Completer<void>();
@@ -124,7 +128,27 @@ final class AppPlayer {
   /// What can be said about a file without playing it: how long it is, how
   /// large its picture is shown, and that picture as in [firstPicture]. Null
   /// if it does not play here.
+  ///
+  /// Only [_mostLooks] files are looked at in one moment, the others wait:
+  /// each of them can take hundreds of megabytes until it is done.
   Future<MediaLook?> look(MediaSource source, {int longest = 800}) async {
+    _checkOpen();
+    if (_looks == _mostLooks) {
+      final turn = Completer<void>();
+      _waiting.add(turn);
+      // Whoever ends hands its place over.
+      await turn.future;
+    } else {
+      _looks++;
+    }
+    try {
+      return _closing == null ? await _look(source, longest) : null;
+    } finally {
+      _waiting.isEmpty ? _looks-- : _waiting.removeFirst().complete();
+    }
+  }
+
+  Future<MediaLook?> _look(MediaSource source, int longest) async {
     // The system makes it small, so that a large one is not copied here.
     final player = _open(source, isMuted: true, longest: longest);
     try {
