@@ -13,6 +13,7 @@ import difflib
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -54,8 +55,10 @@ rc_room_creation: {FREE}
 class Server:
     def __init__(self, services):
         self.folder = Path(tempfile.mkdtemp(prefix="recording-", dir=SERVER))
+        # Not the name of the folder: Docker refuses some of the signs in it.
+        self.project = f"recording-{secrets.token_hex(4)}"
         self.environment = {
-            **os.environ, "COMPOSE_PROJECT_NAME": self.folder.name.lower(),
+            **os.environ, "COMPOSE_PROJECT_NAME": self.project,
             "COMPOSE_FILE": f"compose.yaml{os.pathsep}offline.yaml",
         }
         self.services = services
