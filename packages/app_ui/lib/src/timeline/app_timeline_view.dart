@@ -131,7 +131,29 @@ class _AppTimelineViewState extends State<AppTimelineView> {
   /// Closer to the bottom than this, the newest item counts as seen.
   static const _seenDistance = 48.0;
 
-  late final _scroll = _Controller(comesBack: _comeBack);
+  late final _scroll = _Controller(
+    comesBack: _comeBack,
+    toOldest: _roomToOldest,
+  );
+
+  /// How far up the oldest item reaches the upper edge, during a layout. Flutter
+  /// always lets somebody scroll as far as the fixed point, which can lie below
+  /// that: then nothing but empty space would follow above the oldest one.
+  double? _roomToOldest() {
+    if (_newer == 0) return null;
+    final center = _center.currentContext?.findRenderObject();
+    final viewport = center?.parent;
+    if (center is! RenderSliver || viewport is! RenderViewport) return null;
+    var above = 0.0;
+    for (
+      RenderSliver? sliver = center;
+      sliver != null;
+      sliver = viewport.childAfter(sliver)
+    ) {
+      above += sliver.geometry?.scrollExtent ?? 0;
+    }
+    return above - viewport.size.height * (1 - viewport.anchor);
+  }
 
   /// The list that begins at the fixed point.
   var _center = GlobalKey();
@@ -244,8 +266,10 @@ class _AppTimelineViewState extends State<AppTimelineView> {
     final free =
         position.viewportDimension - widget.topPadding - widget.bottomPadding;
     final height = _placeOf(widget.ids[_newer])?.height ?? 0;
-    final to = -math.max(0, (free - height) * (1 - share));
-    position.jumpTo(math.max(position.minScrollExtent, to.toDouble()));
+    final to = -math.max(0.0, (free - height) * (1 - share));
+    position.jumpTo(
+      to.clamp(position.minScrollExtent, position.maxScrollExtent),
+    );
   }
 
   void _show(String id, {required bool takesFocus}) {
@@ -1129,9 +1153,10 @@ class _Glide extends ScrollActivity {
 }
 
 class _Controller extends ScrollController {
-  _Controller({required this.comesBack});
+  _Controller({required this.comesBack, required this.toOldest});
 
   final ValueGetter<bool> comesBack;
+  final ValueGetter<double?> toOldest;
 
   @override
   ScrollPosition createScrollPosition(
@@ -1143,6 +1168,7 @@ class _Controller extends ScrollController {
     context: context,
     oldPosition: oldPosition,
     comesBack: comesBack,
+    toOldest: toOldest,
   );
 }
 
@@ -1152,9 +1178,18 @@ class _Position extends ScrollPositionWithSingleContext {
     required super.context,
     required super.oldPosition,
     required this.comesBack,
+    required this.toOldest,
   });
 
   final ValueGetter<bool> comesBack;
+  final ValueGetter<double?> toOldest;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) =>
+      super.applyContentDimensions(minScrollExtent, switch (toOldest()) {
+        final end? when end < maxScrollExtent => math.max(minScrollExtent, end),
+        _ => maxScrollExtent,
+      });
 
   /// The wheel.
   @override

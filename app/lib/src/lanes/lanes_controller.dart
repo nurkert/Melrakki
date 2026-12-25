@@ -117,7 +117,9 @@ final class LanesController extends Notifier<LanesView> {
   /// The first message of the chosen thread while the server does not have it.
   String? _unsentRoot;
   bool _isUpdating = false;
-  List<Message>? _namesOf;
+
+  /// What the names were last read from, and for which chosen thread.
+  (List<Message>, String?)? _namesOf;
 
   @override
   LanesView build() {
@@ -307,16 +309,21 @@ final class LanesController extends Notifier<LanesView> {
   }
 
   Map<String, Message> _namesIn(List<Message> messages) {
-    if (identical(messages, _namesOf)) return state._names;
-    _namesOf = messages;
+    final chosen = _drafts.threadOf(chatId);
+    if (_namesOf case (final last, final thread)
+        when identical(messages, last) && chosen == thread) {
+      return state._names;
+    }
+    _namesOf = (messages, chosen);
     final oldest = <String, Message>{};
+    final silent = <String>{};
     for (final message in messages) {
+      if (!saysSomething(message.content)) silent.add(message.id);
       final threadId = message.threadId;
       if (threadId != null && saysSomething(message.content)) {
         oldest[threadId] = message;
       }
     }
-    final chosen = _drafts.threadOf(chatId);
     if (oldest.isEmpty && chosen == null && state._names.isEmpty) {
       return state._names;
     }
@@ -325,7 +332,9 @@ final class LanesController extends Notifier<LanesView> {
       // A first message that is not loaded any more keeps its name. One that
       // was deleted gives it up.
       for (final MapEntry(:key, :value) in state._names.entries)
-        if (value.id == key || !oldest.containsKey(key)) key: value,
+        if (!silent.contains(value.id) &&
+            (value.id == key || !oldest.containsKey(key)))
+          key: value,
     };
     for (final message in messages) {
       final id = message.id;

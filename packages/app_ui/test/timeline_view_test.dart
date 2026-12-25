@@ -86,6 +86,37 @@ void main() {
     expect(bottomOf(tester, '900'), 600 - 60);
   });
 
+  testWidgets('ends at the oldest item, also where that was looked for', (
+    tester,
+  ) async {
+    for (final id in ['1', '2', '4']) {
+      await pump(tester, newestFirst(1, 200));
+      controller.show(id, takesFocus: false);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('1')).dy, 50, reason: id);
+      for (var i = 0; i < 3; i++) {
+        await tester.drag(find.byType(AppTimelineView), const Offset(0, 300));
+        await tester.pumpAndSettle();
+      }
+      expect(tester.getTopLeft(find.text('1')).dy, 50, reason: id);
+      await tester.sendEventToBinding(
+        const PointerScrollEvent(
+          position: Offset(400, 300),
+          scrollDelta: Offset(0, -900),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('1')).dy, 50, reason: id);
+    }
+    // And more of them can load above, without a jump.
+    update(() => ids = [...ids, '0']);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('1')).dy, 50);
+    await tester.drag(find.byType(AppTimelineView), const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('0')).dy, 50);
+  });
+
   testWidgets('a notice lies below the newest message, not on it', (
     tester,
   ) async {

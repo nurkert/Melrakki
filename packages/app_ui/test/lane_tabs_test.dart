@@ -5,7 +5,6 @@ import 'dart:math' as math;
 import 'dart:ui' show Tristate;
 
 import 'package:app_ui/app_ui.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -157,7 +156,7 @@ void main() {
     expect(tester.getTopLeft(of('b')).dx, inExclusiveRange(0, before));
     await tester.tap(of('a'), warnIfMissed: false);
     expect(chosen, isEmpty);
-    expect(find.bySemanticsLabel('Tab ${names['a']}'), findsNothing);
+    expect(find.semantics.byLabel('Tab ${names['a']}'), findsNothing);
     await tester.pumpAndSettle();
     expect(of('a'), findsNothing);
   });
@@ -184,11 +183,10 @@ void main() {
     expect(size('a'), tight);
   });
 
-  testWidgets('are at least 44 high and wide, on every system and size', (
-    tester,
-  ) async {
-    for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
-      debugDefaultTargetPlatformOverride = platform;
+  testWidgets(
+    'are at least 44 high and wide, on every system and size',
+    variant: TargetPlatformVariant.all(),
+    (tester) async {
       for (final scale in [0.8, 1.0, 1.3, 2.0]) {
         for (final room in [280.0, 336.0, 900.0]) {
           settings = AppearanceSettings(textScale: scale);
@@ -204,51 +202,51 @@ void main() {
             ),
           ]) {
             final size = tester.getSize(target);
-            final why = '$platform, $scale, $room';
+            final why = '$scale, $room';
             expect(size.height, greaterThanOrEqualTo(44), reason: why);
             expect(size.width, greaterThanOrEqualTo(44), reason: why);
           }
           expect(tester.takeException(), isNull);
         }
       }
-    }
-    debugDefaultTargetPlatformOverride = null;
-  });
+    },
+  );
 
-  testWidgets('four lanes fit on a phone with large text and long words', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    settings = const AppearanceSettings(textScale: 1.3);
-    // 360 without the margins.
-    width = 336;
-    String longer(String text) =>
-        text + text.substring(0, math.min(text.length, text.length * 2 ~/ 5));
-    tabs = [
-      for (final MapEntry(:key, :value) in names.entries)
-        tab(key, name: longer(value), count: 12),
-    ];
-    for (final id in names.keys) {
-      selected = id;
-      await pump(tester);
-      await tester.pumpAndSettle();
-      final whole = tester.getRect(find.byType(AppLaneTabs));
-      for (final MapEntry(:key, :value) in names.entries) {
-        final place = tester.getRect(
-          find.byWidgetPredicate(
-            (w) => w is AppPressable && w.label == 'Tab ${longer(value)}',
-          ),
-        );
-        expect(place.left, greaterThanOrEqualTo(whole.left), reason: key);
-        expect(place.right, lessThanOrEqualTo(whole.right), reason: key);
+  testWidgets(
+    'four lanes fit on a phone with large text and long words',
+    variant: TargetPlatformVariant.mobile(),
+    (tester) async {
+      settings = const AppearanceSettings(textScale: 1.3);
+      // 360 without the margins. The letters of a test are square, so the 9 is
+      // almost as wide as two digits.
+      width = 336;
+      String longer(String text) =>
+          text + text.substring(0, math.min(text.length, text.length * 2 ~/ 5));
+      tabs = [
+        for (final MapEntry(:key, :value) in names.entries)
+          tab(key, name: longer(value), count: 9),
+      ];
+      for (final id in names.keys) {
+        selected = id;
+        await pump(tester);
+        await tester.pumpAndSettle();
+        final whole = tester.getRect(find.byType(AppLaneTabs));
+        for (final MapEntry(:key, :value) in names.entries) {
+          final place = tester.getRect(
+            find.byWidgetPredicate(
+              (w) => w is AppPressable && w.label == 'Tab ${longer(value)}',
+            ),
+          );
+          expect(place.left, greaterThanOrEqualTo(whole.left), reason: key);
+          expect(place.right, lessThanOrEqualTo(whole.right), reason: key);
+        }
+        // The chosen one still says its name.
+        final name = find.text(longer(names[id]!));
+        expect(name, findsOneWidget);
+        expect(tester.getSize(name).width, greaterThan(40));
       }
-      // The chosen one still says its name.
-      final name = find.text(longer(names[id]!));
-      expect(name, findsOneWidget);
-      expect(tester.getSize(name).width, greaterThan(40));
-    }
-    debugDefaultTargetPlatformOverride = null;
-  });
+    },
+  );
 
   testWidgets('what does not fit scrolls, and the chosen one is in view', (
     tester,

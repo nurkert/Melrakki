@@ -141,6 +141,9 @@ final class _Sizes {
 
   static const edge = 7.0;
   static const end = 14.0;
+
+  /// So far a count covers the symbol where there is no name between them.
+  static const cover = 8.0;
 }
 
 final class _Shown {
@@ -167,6 +170,9 @@ class AppLaneTabsState extends State<AppLaneTabs> {
   (double, double)? _room;
 
   static const _rest = Object();
+
+  /// Whether the row comes up beside a field that was there without it.
+  bool _opens = false;
 
   FocusNode _nodeOf(Object id) => _nodes[id] ??= FocusNode()
     ..addListener(() {
@@ -195,6 +201,7 @@ class AppLaneTabsState extends State<AppLaneTabs> {
     final tabs = widget.tabs;
     if (tabs.isEmpty) return;
     final wasEmpty = oldWidget.tabs.isEmpty;
+    if (wasEmpty && _shown.isEmpty) _opens = true;
     final ids = {for (final tab in tabs) tab.id};
     final before = {
       if (!wasEmpty)
@@ -312,7 +319,8 @@ class AppLaneTabsState extends State<AppLaneTabs> {
     }
     final height = isEmpty ? 0.0 : AppLaneTabs.heightOf(context);
     return TweenAnimationBuilder(
-      tween: Tween(end: height),
+      // The first value counts only when the row appears.
+      tween: Tween(begin: _opens ? 0 : height, end: height),
       duration: widget.isStill
           ? Duration.zero
           : theme.duration(AppDurations.base),
@@ -389,7 +397,7 @@ class AppLaneTabsState extends State<AppLaneTabs> {
               AppControlSizes.touch,
               2 * _Sizes.edge +
                   sizes.symbol +
-                  (tab.count == 0 ? 0 : badge(tab.count) + 5),
+                  (tab.count == 0 ? 0 : badge(tab.count) - _Sizes.cover),
             ),
             // A long name does not take the place of the others.
             full:
@@ -411,7 +419,7 @@ class AppLaneTabsState extends State<AppLaneTabs> {
     final width = {for (final (i, tab) in tabs.indexed) tab.id: widths[i]};
     final sum =
         widths.fold(0.0, (a, b) => a + b) +
-        AppLaneTabs.gap * tabs.length +
+        AppLaneTabs.gap * (tabs.length - (rest == null ? 1 : 0)) +
         restWidth;
     final room = (box.maxWidth, sizes.scale);
     final isSame = _room == null || _room == room;
@@ -430,9 +438,7 @@ class AppLaneTabsState extends State<AppLaneTabs> {
         controller: _scroll,
         scrollDirection: Axis.horizontal,
         primary: false,
-        clipBehavior: sum - AppLaneTabs.gap > box.maxWidth
-            ? Clip.hardEdge
-            : Clip.none,
+        clipBehavior: sum > box.maxWidth + 0.01 ? Clip.hardEdge : Clip.none,
         child: Row(
           children: [
             Semantics(
@@ -450,6 +456,7 @@ class AppLaneTabsState extends State<AppLaneTabs> {
                       badge: badge(shown.tab.count),
                       style: style,
                       width: shown.isLeaving ? 0 : width[shown.tab.id]!,
+                      isFirst: identical(shown, _shown.first),
                       isLeaving: shown.isLeaving,
                       grows: shown.grows,
                       jumps: !isSame,
@@ -472,7 +479,8 @@ class AppLaneTabsState extends State<AppLaneTabs> {
                 ],
               ),
             ),
-            if (rest != null)
+            if (rest != null) ...[
+              const SizedBox(width: AppLaneTabs.gap),
               _RestButton(
                 rest: rest,
                 sizes: sizes,
@@ -481,6 +489,7 @@ class AppLaneTabsState extends State<AppLaneTabs> {
                 badge: badge(rest.count),
                 node: _nodeOf(_rest)..skipTraversal = stop != _rest,
               ),
+            ],
           ],
         ),
       ),
@@ -579,6 +588,7 @@ class _Tab extends StatelessWidget {
     required this.badge,
     required this.style,
     required this.width,
+    required this.isFirst,
     required this.isLeaving,
     required this.grows,
     required this.jumps,
@@ -595,7 +605,7 @@ class _Tab extends StatelessWidget {
   final double badge;
   final TextStyle style;
   final double width;
-  final bool isLeaving, grows, jumps, isChosen;
+  final bool isFirst, isLeaving, grows, jumps, isChosen;
   final FocusNode? node;
   final String menuLabel;
   final VoidCallback onPressed;
@@ -625,7 +635,7 @@ class _Tab extends StatelessWidget {
     final least = 2 * _Sizes.edge + sizes.symbol;
     final width = math.max(0.0, look.width);
     // The gap comes and goes with the tab.
-    final gap = AppLaneTabs.gap * math.min(1, width / least);
+    final gap = isFirst ? 0.0 : AppLaneTabs.gap * math.min(1, width / least);
     Rect place() => AppLaneTabsState._placeOf(context);
     final pressable = AppPressable(
       label: tab.label,
@@ -636,10 +646,17 @@ class _Tab extends StatelessWidget {
       spokenActions: {
         if (onMenu case final onMenu?) menuLabel: () => onMenu(place()),
       },
-      builder: (context, state) => _pill(theme, look, width, least, state),
+      builder: (context, state) => _pill(
+        theme,
+        look,
+        width,
+        least,
+        state,
+        isRtl: Directionality.of(context) == TextDirection.rtl,
+      ),
     );
     return Padding(
-      padding: EdgeInsetsDirectional.only(end: gap),
+      padding: EdgeInsetsDirectional.only(start: gap),
       child: SizedBox(
         width: width,
         height: sizes.height,
@@ -673,8 +690,9 @@ class _Tab extends StatelessWidget {
     _Look look,
     double width,
     double least,
-    PressableState state,
-  ) {
+    PressableState state, {
+    required bool isRtl,
+  }) {
     final colors = theme.colors;
     final lane = tab.color;
     final quiet = theme.laneGround(lane);
@@ -701,7 +719,8 @@ class _Tab extends StatelessWidget {
       child: OverflowBox(
         alignment: AlignmentDirectional.centerStart,
         minWidth: math.max(width, least),
-        maxWidth: math.max(width, least + (hasCount ? badge + 5 : 0)),
+        // The count keeps its room in the row although it is moved.
+        maxWidth: math.max(width, least + (hasCount ? badge : 0)),
         child: Row(
           children: [
             const SizedBox(width: _Sizes.edge),
@@ -745,14 +764,26 @@ class _Tab extends StatelessWidget {
               ),
             ],
             if (hasCount) ...[
-              SizedBox(width: forName >= 12 ? 2 : 5),
-              _Count(
-                count: tab.count,
-                width: badge,
-                height: sizes.badge,
-                style: style,
-                ground: symbol,
-                ink: onSymbol,
+              if (forName >= 12) const SizedBox(width: 2),
+              Transform.translate(
+                offset: Offset(
+                  forName >= 12
+                      ? 0
+                      : isRtl
+                      ? _Sizes.cover
+                      : -_Sizes.cover,
+                  0,
+                ),
+                child: _Count(
+                  count: tab.count,
+                  width: badge,
+                  height: sizes.badge,
+                  style: style,
+                  ground: symbol,
+                  ink: onSymbol,
+                  // Keeps the two apart where one covers the other.
+                  rim: forName >= 12 ? null : ground,
+                ),
               ),
             ],
           ],
@@ -770,12 +801,14 @@ class _Count extends StatelessWidget {
     required this.style,
     required this.ground,
     required this.ink,
+    this.rim,
   });
 
   final int count;
   final double width, height;
   final TextStyle style;
   final Color ground, ink;
+  final Color? rim;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -785,6 +818,9 @@ class _Count extends StatelessWidget {
     decoration: BoxDecoration(
       color: ground,
       borderRadius: AppTheme.of(context).radius(AppRadii.full),
+      boxShadow: [
+        if (rim case final rim?) BoxShadow(color: rim, spreadRadius: 1.5),
+      ],
     ),
     child: Text(
       '$count',

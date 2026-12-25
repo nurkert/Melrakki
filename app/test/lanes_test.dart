@@ -136,14 +136,15 @@ void main() {
   }
 
   Future<void> menu(AppTester app, String text, String entry) async {
-    await app.tester.longPress(find.text(text));
+    await app.tester.longPress(find.text(text).first);
     await app.settle();
     await app.tap(find.text(entry).last);
   }
 
   /// The menu of a message, on a computer with the other button.
   Future<void> choose(AppTester app, String text, String entry) async {
-    await app.tester.tap(find.text(text), buttons: kSecondaryButton);
+    // A tab can have the same words, and stands below.
+    await app.tester.tap(find.text(text).first, buttons: kSecondaryButton);
     await app.settle();
     await app.tap(find.text(entry).last);
   }
@@ -170,6 +171,7 @@ void main() {
       expect(tester.getSize(find.byType(AppLaneTabs)).height, 0);
       expect(label(tester), 'Message');
       expect(find.byType(AppPressable).evaluate(), isNotEmpty);
+      await type(app, 'three');
       expect(tab('Send'), findsOneWidget);
       await send(app, 'three');
       expect(timeline.calls.last, 'send three');
@@ -200,7 +202,7 @@ void main() {
       expect(
         find.bySemanticsLabel(
           RegExp(
-            '^${_tab('Who brings the raclette?')}\\. .*answer 1',
+            '${RegExp.escape(_tab('Who brings the raclette?'))}.*answer 1',
             dotAll: true,
           ),
         ),
@@ -313,8 +315,7 @@ void main() {
       final app = await open(tester);
       expect(tabs(tester).last, _tab('First answer'));
       timeline.messages = history = [
-        for (final m in history.reversed)
-          message('', content: const RedactedContent(), threadId: m.threadId),
+        for (final m in history.reversed) FakeTimeline.deletedForTest(m),
       ];
       await app.settle();
       expect(find.textContaining('First answer'), findsNothing);
@@ -322,7 +323,6 @@ void main() {
 
     testWidgets('that share one place are behind one button', (tester) async {
       final roots = [for (var i = 0; i < 5; i++) thread('Thread $i', 2)];
-      timeline = FakeTimeline(const []);
       final app = await open(tester, size: phone);
       timeline.unreadOf = {roots.last.id: 1};
       await app.settle();
@@ -467,7 +467,7 @@ void main() {
       await type(app, 'half a thought');
       await choose(app, 'My car is small', 'Edit');
       expect(label(tester), 'Edit message');
-      expect(tab('Save'), findsOneWidget);
+      expect(tab('Save change'), findsOneWidget);
       await send(app, 'My car is large');
       expect(timeline.calls.last, 'edit ${own.id} My car is large');
       expect(
@@ -915,8 +915,9 @@ void main() {
         )..rights = _all;
         account.timelines[id] = line;
         final watch = box.listen(lanesProvider(id), (_, _) {});
-        await tester.pump();
-        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 1));
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(box.read(timelineProvider(id)).isOpen, isTrue);
         final controller = box.read(timelineProvider(id).notifier);
         final lanes = box.read(lanesProvider(id).notifier);
         final texts = box.read(draftsProvider);
@@ -993,7 +994,7 @@ void main() {
                 ];
               }
           }
-          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 1));
           final now = box.read(lanesProvider(id));
           final chosen = texts.threadOf(id);
           if (keyOf(chosen) != wanted) changes++;
@@ -1009,7 +1010,7 @@ void main() {
         expect(
           line.calls.last,
           to == null ? startsWith('send at last') : endsWith(' in $to'),
-          reason: 'seed $seed',
+          reason: 'seed $seed: ${texts.failureOf(id)}',
         );
         sent++;
         watch.close();

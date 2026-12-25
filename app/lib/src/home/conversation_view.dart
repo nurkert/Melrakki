@@ -382,7 +382,10 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     final lanes = ref.watch(lanesProvider(widget.chatId));
     ref.listen(lanesProvider(widget.chatId), (last, next) {
       if (next.lost > (last?.lost ?? 0)) say(texts.threadLost);
-      if (last != null && !last.isFirst) _sayLane(last, next);
+      // At the opening nothing has changed yet.
+      if (last != null && !identical(last, LanesView.none)) {
+        _sayLane(last, next);
+      }
     });
     final watched = ref.watch(chatFinderProvider);
     final finder = watched?.chatId == widget.chatId ? watched : null;
