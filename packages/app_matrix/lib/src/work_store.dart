@@ -2,7 +2,10 @@
 import 'dart:async';
 
 import 'package:app_core/app_core.dart';
+import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
+
+import 'schema_steps.dart';
 
 /// What the queue of [StoredAction]s does. The names are in the database.
 enum ActionKind { delete, takeBackReaction, pin, unpin, read, markUnread }
@@ -48,7 +51,9 @@ final class StoredAction {
 final class WorkStore {
   WorkStore._(this._db, this._drafts, this.actions, this.asked, this.endings);
 
-  static const _version = 1;
+  /// New ones go to the end. Their numbers are given at the merge.
+  @visibleForTesting
+  static const steps = <SchemaStep>[_createFirst];
 
   final Database _db;
   final Map<(String, String), Draft> _drafts;
@@ -67,40 +72,7 @@ final class WorkStore {
   Future<void>? _writing;
 
   static Future<WorkStore> open(Database db) async {
-    final version =
-        (await db.rawQuery('PRAGMA user_version')).single.values.single! as int;
-    if (version > _version) {
-      throw const AccountException(AccountFailure.startFailed);
-    }
-    if (version == 0) {
-      await db.transaction((t) async {
-        // Ready for the encrypted sync: see "Stored data" in the plan.
-        await t.execute(
-          'CREATE TABLE drafts ('
-          'id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), '
-          'account_id TEXT NOT NULL, chat_id TEXT NOT NULL, '
-          'version INTEGER NOT NULL, changed_at INTEGER NOT NULL, '
-          'device_id TEXT NOT NULL, is_deleted INTEGER NOT NULL, '
-          'text TEXT NOT NULL, reply_to TEXT, edit_of TEXT, '
-          'UNIQUE (account_id, chat_id))',
-        );
-        await t.execute(
-          'CREATE TABLE actions (position INTEGER PRIMARY KEY AUTOINCREMENT, '
-          'id TEXT NOT NULL UNIQUE, chat_id TEXT NOT NULL, '
-          'kind TEXT NOT NULL, target TEXT NOT NULL, value TEXT, '
-          'has_failed INTEGER NOT NULL)',
-        );
-        await t.execute(
-          'CREATE TABLE asked_chats (chat_id TEXT PRIMARY KEY, name TEXT)',
-        );
-        await t.execute(
-          'CREATE TABLE ended_chats (chat_id TEXT PRIMARY KEY, '
-          'kind TEXT NOT NULL, name TEXT, by_id TEXT NOT NULL, '
-          'by_name TEXT NOT NULL, reason TEXT, time INTEGER NOT NULL)',
-        );
-        await t.execute('PRAGMA user_version = $_version');
-      });
-    }
+    await takeSteps(db, steps);
     return WorkStore._(
       db,
       {
@@ -137,6 +109,33 @@ final class WorkStore {
             time: DateTime.fromMillisecondsSinceEpoch(row['time']! as int),
           ),
       },
+    );
+  }
+
+  static Future<void> _createFirst(Transaction t) async {
+    // Ready for the encrypted sync: see "Stored data" in the plan.
+    await t.execute(
+      'CREATE TABLE drafts ('
+      'id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), '
+      'account_id TEXT NOT NULL, chat_id TEXT NOT NULL, '
+      'version INTEGER NOT NULL, changed_at INTEGER NOT NULL, '
+      'device_id TEXT NOT NULL, is_deleted INTEGER NOT NULL, '
+      'text TEXT NOT NULL, reply_to TEXT, edit_of TEXT, '
+      'UNIQUE (account_id, chat_id))',
+    );
+    await t.execute(
+      'CREATE TABLE actions (position INTEGER PRIMARY KEY AUTOINCREMENT, '
+      'id TEXT NOT NULL UNIQUE, chat_id TEXT NOT NULL, '
+      'kind TEXT NOT NULL, target TEXT NOT NULL, value TEXT, '
+      'has_failed INTEGER NOT NULL)',
+    );
+    await t.execute(
+      'CREATE TABLE asked_chats (chat_id TEXT PRIMARY KEY, name TEXT)',
+    );
+    await t.execute(
+      'CREATE TABLE ended_chats (chat_id TEXT PRIMARY KEY, '
+      'kind TEXT NOT NULL, name TEXT, by_id TEXT NOT NULL, '
+      'by_name TEXT NOT NULL, reason TEXT, time INTEGER NOT NULL)',
     );
   }
 
