@@ -63,5 +63,7 @@
 {"profile": "mautrix-linkedin", "action": "login", "content": {"msgtype": "m.notice", "body": "Please enter your Sign-in method\nOptions: `a`, b"}, "is": "not understood badContent"},
 {"profile": "mautrix-linkedin", "action": "login", "content": {"msgtype": "m.notice", "body": "Please enter your Sign-in method\nOptions: `a`, `a`"}, "is": "not understood badContent"},
 {"profile": "mautrix-linkedin", "action": "login", "content": {"msgtype": "m.notice", "body": "Please enter your ‮​"}, "is": "not understood badContent"},
-{"profile": "mautrix-whatsapp", "action": "search", "content": {"msgtype": "m.notice", "body": "Search results:\n\n* `1` / [Erika](https://matrix.to/#/@erika:example.org)\n* `2` / [Max](https://matrix.to/#/@admin:matrix.test)"}, "is": "items [1 | Erika] [2 | Max]"}
+{"profile": "mautrix-whatsapp", "action": "search", "content": {"msgtype": "m.notice", "body": "Search results:\n\n* `1` / [Erika](https://matrix.to/#/@erika:example.org)\n* `2` / [Max](https://matrix.to/#/@admin:matrix.test)"}, "is": "items [1 | Erika] [2 | Max]"},
+{"profile": "example", "action": "login", "content": {"msgtype": "m.notice", "body": "Failed to submit input: @erika:matrix.test is already logged in with that account"}, "is": "failed alreadySignedIn"},
+{"profile": "example", "action": "login", "content": {"msgtype": "m.notice", "body": "Login failed: @erika:matrix.test is already logged in with that account"}, "is": "failed alreadySignedIn"}
 ]
