@@ -55,8 +55,7 @@ void main() {
       for (final other in people.skip(1)) idOf(other),
     ], name: people.length > 2 ? 'Invented' : null);
     for (final other in people.skip(1)) {
-      await other.sdkClient!.joinRoom(RoomId(id));
-      await other.sdkClient!.waitForRoomInSync(RoomId(id), join: true);
+      await enter(other.sdkClient!, RoomId(id));
     }
     // Everybody has to know everybody, or a message lacks a key.
     for (final account in people) {

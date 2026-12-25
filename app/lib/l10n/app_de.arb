@@ -886,7 +886,7 @@
   "voiceSlide": "Zum Verwerfen wischen",
   "voiceDiscarded": "Sprachnachricht verworfen",
   "voiceLeft": "Noch {time} für diese Aufnahme. Danach kannst du eine neue beginnen.",
-  "voiceFull": "Länger kann eine Sprachnachricht nicht sein. Du kannst sie senden und eine neue beginnen.",
+  "voiceFull": "Länger kann eine Sprachnachricht nicht sein. Was du gesagt hast, ist noch da.",
   "voiceCut": "Das Mikrofon wurde getrennt. Was du gesagt hast, ist noch da.",
   "voiceNotAllowed": "Das Mikrofon ist nicht erlaubt. Das kannst du in den Einstellungen des Systems ändern.",
   "voiceNoMicrophone": "Gerade ist kein Mikrofon verfügbar.",
@@ -922,5 +922,17 @@
   "workplaceDays": "Wie lange sollen Nachrichten hierbleiben?",
   "workplaceKept": "{days, plural, =1{1 Tag} other{{days} Tage}}",
   "workplaceLimit": "Wer dieses Gerät kontrolliert, während {appName} offen ist, kann mitlesen und in deinem Namen handeln.",
-  "workplaceFixed": "Das lässt sich später nicht ändern. Um neu anzufangen, wähle auf dem Sperrbildschirm „{forgotten}“ und dann „{erase}“."
+  "workplaceFixed": "Das lässt sich später nicht ändern. Um neu anzufangen, wähle auf dem Sperrbildschirm „{forgotten}“ und dann „{erase}“.",
+  "actionShowBars": "Alles über dem Feld zeigen",
+  "barsMore": "+{count}",
+  "barsMoreLabel": "{count, plural, =1{Noch eins über dem Feld: {names}} other{Noch {count} über dem Feld: {names}}}",
+  "barsLess": "Weniger",
+  "barLimit": "Die Aufnahme endet bald",
+  "barNotSent": "Nicht gesendet",
+  "barIgnored": "Du ignorierst diese Person",
+  "barIdentity": "Senden gesperrt",
+  "barAnswerNotSent": "Antwort nicht gesendet",
+  "barChangeNotSaved": "Änderung nicht gespeichert",
+  "barNotSaved": "Nicht gespeichert",
+  "barEnded": "Die Aufnahme ist zu Ende"
 }

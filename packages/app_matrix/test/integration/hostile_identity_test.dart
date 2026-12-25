@@ -737,8 +737,7 @@ void main() {
     final bob = await signIn(await register('bob'));
     await bob.createIdentity();
     final chat = RoomId(await bob.createChat([alice.identity!.userId]));
-    await alice.sdkClient!.joinRoom(chat);
-    await alice.sdkClient!.waitForRoomInSync(chat, join: true);
+    await enter(alice.sdkClient!, chat);
     final atBob = await bob.openTimeline(chat);
     await atBob.send('a real one');
     final atAlice = await alice.openTimeline(chat);

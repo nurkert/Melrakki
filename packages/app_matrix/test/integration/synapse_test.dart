@@ -76,8 +76,7 @@ void main() {
     MatrixAccount to,
   ) async {
     final id = await from.createChat([idOf(to)]);
-    await to.sdkClient!.joinRoom(RoomId(id));
-    await to.sdkClient!.waitForRoomInSync(RoomId(id), join: true);
+    await enter(to.sdkClient!, RoomId(id));
     return (await from.openTimeline(id), await to.openTimeline(id));
   }
 
@@ -394,10 +393,7 @@ void main() {
     expect('${output.join('\n')}\n${await errors}', isNot(contains(name)));
     expect(output, hasLength(1));
 
-    await Future.wait([
-      bob.sdkClient!.waitForRoomInSync(RoomId(chat), join: true),
-      bob.sdkClient!.joinRoom(RoomId(chat)),
-    ]);
+    await enter(bob.sdkClient!, RoomId(chat));
     Iterable<File> files() => [storage.directory, temporary]
         .expand((d) => d.listSync(recursive: true))
         .whereType<File>()

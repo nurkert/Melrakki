@@ -34,6 +34,7 @@ import '../start/system_links.dart';
 import '../start/waiting_picture.dart';
 import 'account_dialog.dart';
 import 'chat_list.dart';
+import 'composer_bars.dart';
 import 'conversation_view.dart';
 import 'new_chat_dialog.dart';
 
@@ -208,6 +209,7 @@ class _ChatsState extends ConsumerState<_Chats> {
         _isCovered ? null : action;
     void newChat() => unawaited(_open(const NewChatDialog()));
     final isFinding = ref.watch(chatFinderProvider.select((f) => f != null));
+    final openBars = ref.watch(openBarsProvider);
     final target = _target();
     final actions = ref.read(chatToastProvider.notifier);
     VoidCallback? about(void Function(Chat chat) action) =>
@@ -250,7 +252,10 @@ class _ChatsState extends ConsumerState<_Chats> {
       },
       child: AppSplit(
         onBack: () => open.open(null),
-        onBackInside: isFinding
+        // In the order in which Esc lets go of them.
+        onBackInside: openBars != null
+            ? () => ref.read(openBarsProvider.notifier).close(openBars)
+            : isFinding
             ? ref.read(chatFinderProvider.notifier).close
             : null,
         list: ChatList(searchFocus: _searchFocus),

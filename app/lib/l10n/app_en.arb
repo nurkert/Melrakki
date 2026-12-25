@@ -1532,7 +1532,7 @@
       }
     }
   },
-  "voiceFull": "That is the longest a voice message can be. You can send it and begin a new one.",
+  "voiceFull": "That is the longest a voice message can be. What you said is still here.",
   "voiceCut": "The microphone was disconnected. What you said is still here.",
   "voiceNotAllowed": "The microphone is not allowed. You can change that in the settings of the system.",
   "voiceNoMicrophone": "No microphone is available right now.",
@@ -1588,5 +1588,34 @@
       "forgotten": {},
       "erase": {}
     }
-  }
+  },
+  "actionShowBars": "Show everything above the field",
+  "barsMore": "+{count}",
+  "@barsMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "barsMoreLabel": "{count, plural, =1{One more above the field: {names}} other{{count} more above the field: {names}}}",
+  "@barsMoreLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "barsLess": "Less",
+  "barLimit": "The recording ends soon",
+  "barNotSent": "Not sent",
+  "barIgnored": "You ignore this person",
+  "barIdentity": "Sending is blocked",
+  "barAnswerNotSent": "Answer not sent",
+  "barChangeNotSaved": "Change not saved",
+  "barNotSaved": "Not saved",
+  "barEnded": "The recording has ended"
 }
