@@ -114,7 +114,7 @@ class _ComparisonDialogState extends ConsumerState<ComparisonDialog> {
     return AppDialog(
       // The question begins at its top, also if the pictures were scrolled.
       key: ValueKey(asksOwner),
-      title: asksOwner ? texts.ownerTitle : texts.compareTitle,
+      title: asksOwner ? texts.ownerQuestion : texts.compareTitle,
       closeLabel: texts.close,
       actions: switch (state) {
         ComparisonState.asked => [
@@ -181,6 +181,11 @@ class _ComparisonDialogState extends ConsumerState<ComparisonDialog> {
               ),
             ),
           if (asksOwner) ...[
+            const SizedBox(height: 14),
+            AppFact(
+              label: texts.ownerDevice,
+              value: texts.device(_comparison.deviceName, _comparison.deviceId),
+            ),
             const SizedBox(height: 14),
             OwnerQuestion(
               isMine: _isMine,

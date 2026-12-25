@@ -27,7 +27,7 @@ class OwnerQuestion extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AppChoices<bool>(
-          label: texts.ownerTitle,
+          label: texts.ownerQuestion,
           value: isMine,
           onChanged: onChanged,
           choices: [

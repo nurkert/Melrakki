@@ -76,12 +76,29 @@ class _DevicesDialogState extends ConsumerState<DevicesDialog> {
   }
 
   Future<void> _signOut(OwnDevice device) async {
-    final isDone = await _run(
-      () => _identity.signOutDevice(device.id, approve: approveIn(context)),
-    );
-    if (!mounted || !isDone) return;
-    _show(null);
-    await _load();
+    final approve = approveIn(context);
+    List<OwnDevice>? left;
+    final isDone = await _run(() async {
+      try {
+        await _identity.signOutDevice(device.id, approve: approve);
+      } catch (_) {
+        // It is still there, but may get less from now on.
+        await failureIn(() async => left = await _identity.devices());
+        rethrow;
+      }
+    });
+    if (!mounted) return;
+    if (isDone) {
+      _show(null);
+      return _load();
+    }
+    final devices = left;
+    if (devices == null) return;
+    final now = devices.where((d) => d.id == device.id).firstOrNull;
+    setState(() {
+      _devices = devices;
+      _page = now == null ? null : (_Page.signOut, now);
+    });
   }
 
   Future<void> _setOwner(OwnDevice device, {required bool isMine}) async {
@@ -107,7 +124,7 @@ class _DevicesDialogState extends ConsumerState<DevicesDialog> {
     final (title, text) = switch (page) {
       null => (texts.devicesTitle, texts.devicesText),
       (_Page.signOut, _) => (texts.deviceSignOutTitle, texts.deviceSignOutText),
-      (_Page.owner, _) => (texts.ownerTitle, texts.ownerListed),
+      (_Page.owner, _) => (texts.ownerQuestion, texts.ownerListed),
       (_Page.takeBack, _) => (
         texts.ownerTakeBackTitle,
         texts.ownerTakeBackText,
@@ -207,7 +224,6 @@ class _DevicesDialogState extends ConsumerState<DevicesDialog> {
     );
   }
 
-  /// Two devices can have the same name, and anyone can choose one.
   Widget _fact(AppLocalizations texts, OwnDevice device) => AppFact(
     label: [
       if (device.isThis) texts.deviceThis,
@@ -221,7 +237,7 @@ class _DevicesDialogState extends ConsumerState<DevicesDialog> {
       if (device.lastUse case final lastUse? when !device.isThis)
         texts.deviceLastUse(texts.listTime(context, lastUse, DateTime.now())),
     ].join(' · '),
-    value: '${texts.device(device)}\n${foreignId(device.id)}',
+    value: texts.device(device.name, device.id),
   );
 
   Widget _device(AppLocalizations texts, OwnDevice device) {

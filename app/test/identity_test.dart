@@ -644,7 +644,10 @@ void main() {
       ..asksOwner = true
       ..state = ComparisonState.confirmed;
     await app.settle();
-    expect(find.text('Whose device is this?'), findsOneWidget);
+    // Not the one in the hand: it is named, as the list names it.
+    expect(find.text('Whose is the other device?'), findsOneWidget);
+    expect(find.textContaining('Work computer'), findsOneWidget);
+    expect(find.textContaining('OTHER\u2069'), findsOneWidget);
     return (app, comparison);
   }
 
@@ -789,6 +792,39 @@ void main() {
     expect(asks, findsNothing);
     expect(find.widgetWithText(AppButton, 'Not mine any more'), findsNothing);
     expect(find.widgetWithText(AppButton, 'Compare'), findsNothing);
+  });
+
+  testWidgets('a sign-out that fails shows what the device gets now', (
+    tester,
+  ) async {
+    final (app, identity) = await open(tester, allDone);
+    OwnDevice device({required bool isFull}) => OwnDevice(
+      id: 'TABLET',
+      name: 'Tablet',
+      lastUse: null,
+      isThis: false,
+      isConfirmed: true,
+      canCompare: true,
+      isFull: isFull,
+      asksOwner: !isFull,
+    );
+    identity
+      ..known = [device(isFull: true)]
+      ..left = device(isFull: false)
+      ..approval = const ApprovalRequest();
+    await app.tap(find.bySemanticsLabel('Account'));
+    await app.press('Devices');
+    await app.tap(find.widgetWithText(AppButton, 'Sign out').last);
+    expect(find.text('Confirmed · yours'), findsOneWidget);
+    await app.tap(find.widgetWithText(AppButton, 'Sign out').last);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await app.settle();
+    const less = 'Confirmed · only new messages from here';
+    expect(find.text(less), findsOneWidget);
+    expect(find.byType(AppNotice), findsWidgets);
+    await app.press('Cancel');
+    expect(find.text(less), findsOneWidget);
+    expect(find.text('Confirmed · yours'), findsNothing);
   });
 
   testWidgets('the title of a chat leads to the other person', (tester) async {

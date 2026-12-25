@@ -108,7 +108,7 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - The identity of the other person is a line in the details of the chat: compared or not. A changed one is a warning there too, and is accepted before it can be compared.
 - A check mark stands only on what is confirmed: an identity that was compared, a device or a backup that is in order. Everything else gets the shield without one, and what has changed the warning sign.
 - A comparison shows every picture with its name. Requests from others are never accepted by Enter.
-- After a comparison with an own device, the side that has the secrets asks whose device it is. No answer is chosen, Enter takes none, and the button that goes on works only once one is chosen. Closing it means that somebody else manages it. Each answer says what the device gets, a yes also that it can confirm others.
+- After a comparison with an own device, the side that has the secrets asks whose the other device is, and shows its name and ID above the answers. No answer is chosen, Enter takes none, and the button that goes on works only once one is chosen. Closing it means that somebody else manages it. Each answer says what the device gets, a yes also that it can confirm others.
 - The list of devices says after "Confirmed" whether a device is yours, gets only new messages from here, or was not compared here. "From here", because other devices and apps decide for themselves. The question can be asked again there, and a yes taken back, with what that cannot undo.
 
 ## Connecting a service
