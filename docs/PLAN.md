@@ -585,7 +585,13 @@ Rules from prototype 9 and check C:
 - Column 0 belongs to the main service.
 - A late message older than its lane's start is placed right after that start. A late finish never cuts off later messages of the lane.
 - Threads are accepted in every room. "Reply in thread" is offered in bridged chats only where the room reports the `thread` capability or the profile names it: WhatsApp announcement groups, Facebook community chats and, to be checked in stage 2, Discord. Each Telegram topic is a room of its own.
-- The SDK drops unread counts per thread, so Melrakki counts them from the receipts.
+- The SDK drops unread counts per thread, so Melrakki counts them from the receipts. The server's own count can lag behind a first receipt.
+
+Rules from [prototype 14](prototypes/14-threads-and-holding.md):
+
+- The database notes the thread of every message, because a deletion takes the relation away. For an encrypted message only the relation outside the encryption counts.
+- A receipt for a thread names the newest message of the lane that is not deleted; the server refuses a deleted one. Whether receipts are sent for each lane or only for all is still open.
+- The message that stays in the middle is held exactly, also while the list scrolls.
 
 ### Drawing lanes
 
