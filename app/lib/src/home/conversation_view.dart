@@ -1282,7 +1282,11 @@ class _ConversationViewState extends ConsumerState<ConversationView>
 
   /// Whoever does not see the tabs hears where the field writes to now.
   void _sayLane(LanesView last, LanesView next) {
-    if (last.selected?.lane == next.selected?.lane) return;
+    // Tabs that come or go do not change it, nor does a final ID.
+    if (last.selected?.threadId == next.selected?.threadId ||
+        last.selected?.lane == next.selected?.lane) {
+      return;
+    }
     final texts = AppLocalizations.of(context);
     unawaited(
       SemanticsService.sendAnnouncement(

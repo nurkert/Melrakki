@@ -869,8 +869,12 @@ void main() {
             null,
           ),
     );
-    thread('Who drives?', 2);
+    final root = thread('Who drives?', 1);
     final app = await open(tester);
+    // Tabs that come change nothing for the field.
+    timeline.receive(say('Me', thread: root.id));
+    await app.settle();
+    expect(tabs(tester), hasLength(2));
     expect(said, isEmpty);
     await app.tap(tab(_tab('Who drives?')));
     expect(said, [_in('Who drives?')]);
