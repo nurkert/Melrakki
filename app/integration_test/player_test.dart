@@ -164,20 +164,46 @@ void main() {
     }
   });
 
+  // A busy computer tells places late, and its sound can stand still for a
+  // moment. So this does not measure once, but says for every two places how
+  // fast it was at least and at most in between, whatever was late.
   test('plays faster', () async {
-    for (final speed in [1.5, 2.0]) {
-      final player = await ready(source('audio/ogg'));
+    const long = Duration(seconds: 40);
+    final tone = OggOpusWriter()..add(Int16List(long.inSeconds * 48000));
+    final bytes = tone.finish();
+    for (final (speed, above, below) in [
+      (1.5, 1.25, 1.75),
+      (2.0, 1.75, 2.25),
+    ]) {
+      final player = await ready(source('audio/ogg', bytes));
       await player.setSpeed(speed);
-      await player.play();
-      await until(() => player.position.value > Duration.zero);
-      final start = player.position.value;
       final watch = Stopwatch()..start();
-      await Future<void>.delayed(const Duration(milliseconds: 1000));
-      final moved = player.position.value - start;
-      expect(
-        moved.inMilliseconds / watch.elapsedMilliseconds,
-        closeTo(speed, 0.4),
-      );
+      // A place is asked for after the one before has come.
+      final places = <({int asked, int told, int place})>[];
+      var last = 0;
+      player.position.addListener(() {
+        final now = watch.elapsedMilliseconds;
+        final place = player.position.value.inMilliseconds;
+        places.add((asked: last, told: now, place: place));
+        last = now;
+      });
+      var least = 0.0;
+      var most = double.infinity;
+      await player.play();
+      await until(() {
+        if (places.length < 2) return false;
+        final end = places.last;
+        for (final start in places) {
+          final moved = end.place - start.place;
+          if (moved <= 0) continue;
+          least = max(least, moved / (end.told - start.asked));
+          final shortest = end.asked - start.told;
+          if (shortest > 0) most = min(most, moved / shortest);
+        }
+        return least > above && most < below || player.hasEnded;
+      }, limit: long);
+      expect(least, greaterThan(above), reason: 'at least, of $speed');
+      expect(most, lessThan(below), reason: 'at most, of $speed');
       await player.close();
     }
   });
