@@ -1567,101 +1567,6 @@
   "ownerTakeBack": "Not mine any more",
   "ownerTakeBackTitle": "Not yours any more?",
   "ownerTakeBackText": "From now on it gets no older messages and no keys from here. What it already has cannot be taken back: with that it can go on reading older messages and confirm devices in your name. Your other devices may still count it as yours. If you no longer trust it, sign it out.",
-  "contentPoll": "Poll: {question}",
-  "@contentPoll": {
-    "placeholders": {
-      "question": {
-        "type": "String"
-      }
-    }
-  },
-  "contentPollEnded": "Poll ended",
-  "contentPollEndedOf": "Poll ended: {question}",
-  "@contentPollEndedOf": {
-    "placeholders": {
-      "question": {
-        "type": "String"
-      }
-    }
-  },
-  "contentPollEndClaimed": "This message says that a poll has ended. That is not confirmed.",
-  "contentSticker": "Sticker",
-  "contentStickerNamed": "Sticker: {name}",
-  "@contentStickerNamed": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "contentPlace": "Location",
-  "contentPlaceAt": "Location: {place}",
-  "@contentPlaceAt": {
-    "placeholders": {
-      "place": {
-        "type": "String"
-      }
-    }
-  },
-  "contentPlaceLive": "Live location. {appName} cannot show this.",
-  "@contentPlaceLive": {
-    "placeholders": {
-      "appName": {
-        "type": "String"
-      }
-    }
-  },
-  "workplaceBegin": "Somebody else manages this device",
-  "workplaceTitle": "A device somebody else manages",
-  "workplaceText": "For a device from work or one you borrow. {appName} locks here once you have not used it for a minute, even if you go on working in other programs.",
-  "workplaceUnfinishedTitle": "Not finished yet",
-  "workplaceUnfinishedText": "So far {appName} stores everything here, as on a device of your own, and deletes nothing by itself. Your choice below does nothing yet. Once this is finished, {appName} will no longer open what you set up now; you then have to erase it and start again. Do not sign in with an account that matters to you.",
-  "workplaceDays": "How long should messages stay here?",
-  "workplaceKept": "{days, plural, =1{1 day} other{{days} days}}",
-  "@workplaceKept": {
-    "placeholders": {
-      "days": {
-        "type": "int"
-      }
-    }
-  },
-  "workplaceLimit": "Somebody who controls this device while {appName} is open can read along and act as you.",
-  "workplaceFixed": "You cannot change this later. To start again, choose “{forgotten}” on the lock screen and then “{erase}”.",
-  "@workplaceFixed": {
-    "placeholders": {
-      "forgotten": {},
-      "erase": {}
-    }
-  },
-  "actionShowBars": "Show everything above the field",
-  "barsMore": "+{count}",
-  "@barsMore": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "barsMoreLabel": "{count, plural, =1{One more above the field: {names}} other{{count} more above the field: {names}}}",
-  "@barsMoreLabel": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "names": {
-        "type": "String"
-      }
-    }
-  },
-  "barsLess": "Less",
-  "barLimit": "The recording ends soon",
-  "barNotSent": "Not sent",
-  "barIgnored": "You ignore this person",
-  "barIdentity": "Sending is blocked",
-  "barAnswerNotSent": "Answer not sent",
-  "barChangeNotSaved": "Change not saved",
-  "barNotSaved": "Not saved",
-  "barEnded": "The recording has ended",
   "momentDay": "Day",
   "momentTime": "Time",
   "momentEarlierMonth": "Previous month",
@@ -1721,6 +1626,107 @@
   "@momentTwice": {
     "placeholders": {
       "time": {
+        "type": "String"
+      }
+    }
+  },
+  "workplaceBegin": "Somebody else manages this device",
+  "workplaceTitle": "A device somebody else manages",
+  "workplaceText": "For a device from work or one you borrow. {appName} locks here once you have not used it for a minute, even if you go on working in other programs.",
+  "workplaceUnfinishedTitle": "Not finished yet",
+  "workplaceUnfinishedText": "So far no conversation can be chosen here, so {appName} shows none, and it deletes nothing by itself. Your choice below does nothing yet. Once this is finished, {appName} will no longer open what you set up now; you then have to erase it and start again. Do not sign in with an account that matters to you.",
+  "workplaceDays": "How long should messages stay here?",
+  "workplaceKept": "{days, plural, =1{1 day} other{{days} days}}",
+  "@workplaceKept": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "workplaceLimit": "Somebody who controls this device while {appName} is open can read along and act as you.",
+  "workplaceFixed": "You cannot change this later. To start again, choose “{forgotten}” on the lock screen and then “{erase}”.",
+  "@workplaceFixed": {
+    "placeholders": {
+      "forgotten": {},
+      "erase": {}
+    }
+  },
+  "actionShowBars": "Show everything above the field",
+  "barsMore": "+{count}",
+  "@barsMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "barsMoreLabel": "{count, plural, =1{One more above the field: {names}} other{{count} more above the field: {names}}}",
+  "@barsMoreLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "barsLess": "Less",
+  "barLimit": "The recording ends soon",
+  "barNotSent": "Not sent",
+  "barIgnored": "You ignore this person",
+  "barIdentity": "Sending is blocked",
+  "barAnswerNotSent": "Answer not sent",
+  "barChangeNotSaved": "Change not saved",
+  "barNotSaved": "Not saved",
+  "barEnded": "The recording has ended",
+  "identityNoneTitle": "Your account has no identity yet",
+  "identityElsewhere": "Set it up on a device of your own. Then compare that device with this one.",
+  "identityLimitedText": "Others can see that it is yours. It reads new messages only and confirms no other devices.",
+  "identityLimitedLater": "Until then others may not be able to write to this device, your other devices cannot read what you write here, and what you write is marked as unconfirmed.",
+  "identityLimitedChanged": "If you have just reset your account in another app, confirm this device by comparing it with that app. If not, somebody else may be using your account. Then change the account password first.",
+  "personElsewhere": "This device cannot confirm others. Compare on a device of your own.",
+  "contentPoll": "Poll: {question}",
+  "@contentPoll": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPollEnded": "Poll ended",
+  "contentPollEndedOf": "Poll ended: {question}",
+  "@contentPollEndedOf": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPollEndClaimed": "This message says that a poll has ended. That is not confirmed.",
+  "contentSticker": "Sticker",
+  "contentStickerNamed": "Sticker: {name}",
+  "@contentStickerNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPlace": "Location",
+  "contentPlaceAt": "Location: {place}",
+  "@contentPlaceAt": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPlaceLive": "Live location. {appName} cannot show this.",
+  "@contentPlaceLive": {
+    "placeholders": {
+      "appName": {
         "type": "String"
       }
     }

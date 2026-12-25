@@ -3,9 +3,9 @@
 /// What a workplace device may keep, for each feature. Whoever adds a table, a
 /// kind of account data or a request adds a row here.
 ///
-/// So far this is only the list. Nothing in the app keeps to it yet: first the
-/// barriers have to be built, then the choice of chats and the days, and then
-/// a test that compares every table and column of a vault with it.
+/// The barriers in `lib/src/workplace.dart` keep other chats, invitations and
+/// secrets out. Still missing are the choice of chats and the days, and then a
+/// test that compares every table and column of a vault with this list.
 library;
 
 typedef Kept = ({String feature, String offered, String stored, String goes});

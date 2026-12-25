@@ -85,7 +85,9 @@ class _ComparisonDialogState extends ConsumerState<ComparisonDialog> {
     final asksOwner =
         state == ComparisonState.confirmed && _comparison.asksOwner;
     final lacksSecrets = !ref.watch(
-      identityStatusProvider.select((status) => status.isComplete),
+      identityStatusProvider.select(
+        (status) => status.isComplete || !status.keepsSecrets,
+      ),
     );
     final user = foreignId(_comparison.userId);
     final isOwn = _comparison.isOwnDevice;

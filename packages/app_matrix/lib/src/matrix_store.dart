@@ -2,6 +2,9 @@
 import 'dart:convert';
 
 import 'package:app_core/app_core.dart';
+// Needed for an override, but not exported.
+// ignore: implementation_imports
+import 'package:matrix/encryption/utils/ssss_cache.dart';
 import 'package:matrix/matrix.dart';
 import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
@@ -12,11 +15,16 @@ import 'search_notes.dart';
 import 'thread_notes.dart';
 import 'trust_store.dart';
 import 'untrusted.dart';
+import 'workplace.dart';
 
 /// The SDK's tables in our encrypted database. Without `fileStorageLocation`
 /// and `secureStorage` the SDK keeps nothing anywhere else.
+///
+/// On a workplace device it is the last barrier: it refuses in silence what the
+/// device may not keep, whatever way it came. A new function of the SDK that
+/// writes something fails in `workplace_test.dart` until it is looked at.
 final class MatrixStore extends MatrixSdkDatabase {
-  MatrixStore._(this._db, this._trust, this._files, this._access)
+  MatrixStore._(this._db, this._trust, this._files, this._access, this._limits)
     : super.buildWithoutOpen('account', database: _access);
 
   /// What is left of an ended session: messages and the chats they are in.
@@ -33,6 +41,7 @@ final class MatrixStore extends MatrixSdkDatabase {
   final TrustStore _trust;
   final FileTransfers _files;
   final _Access _access;
+  final WorkplaceLimits? _limits;
 
   /// Which thread each message is in, also a deleted one.
   late final threads = ThreadNotes(_access.require);
@@ -40,8 +49,9 @@ final class MatrixStore extends MatrixSdkDatabase {
   static Future<MatrixStore> init(
     Database db,
     TrustStore trust,
-    FileTransfers files,
-  ) async {
+    FileTransfers files, {
+    WorkplaceLimits? limits,
+  }) async {
     // The SDK would clear its cache for a newer version as for an older one.
     if ((await _tables(db)).contains('box_client')) {
       final rows = await db.query(
@@ -54,11 +64,71 @@ final class MatrixStore extends MatrixSdkDatabase {
         throw const AccountException(AccountFailure.startFailed);
       }
     }
-    final store = MatrixStore._(db, trust, files, _Access(db));
+    final store = MatrixStore._(db, trust, files, _Access(db), limits);
     await store.open();
     await store.threads.install();
+    await store._recallMembers();
     return store;
   }
+
+  /// The answers of the server say only who is new or has left.
+  Future<void> _recallMembers() async {
+    final limits = _limits;
+    if (limits == null || limits.chosen.isEmpty) return;
+    for (final row in await _access.query('box_room_members')) {
+      final key = row['k']! as String;
+      // The IDs of people can have the sign that divides the two.
+      final chat = limits.chosen
+          .where((chat) => key.startsWith('$chat|'))
+          .firstOrNull;
+      if (chat == null) continue;
+      final user = key.substring(chat.length + 1);
+      final event = jsonDecode(row['v']! as String) as Map<String, Object?>;
+      if (event['content'] case final Map<String, Object?> content) {
+        limits.noteMember(chat, user, content);
+      }
+    }
+  }
+
+  /// A chat can be here that is not chosen any more: the program can end before
+  /// it is deleted.
+  @override
+  Future<List<Room>> getRoomList(Client client) async =>
+      (await super.getRoomList(client))
+        ..removeWhere((room) => _refusesChat(room.id));
+
+  @override
+  Future<Room?> getSingleRoom(
+    Client client,
+    RoomId roomId, {
+    bool loadImportantStates = true,
+  }) async => _refusesChat(roomId)
+      ? null
+      : await super.getSingleRoom(
+          client,
+          roomId,
+          loadImportantStates: loadImportantStates,
+        );
+
+  @override
+  Future<Map<String, BasicEvent>> getAccountData() async {
+    final all = await super.getAccountData();
+    final limits = _limits;
+    return limits == null
+        ? all
+        : {
+            for (final data in all.values)
+              data.type: ?limits.cutAccountData(data),
+          };
+  }
+
+  @override
+  Future<SSSSCache?> getSSSSCache(String type) async =>
+      _limits == null ? await super.getSSSSCache(type) : null;
+
+  bool _refusesChat(RoomId roomId) => !(_limits?.allows(roomId) ?? true);
+
+  bool _refusesPerson(UserId userId) => !(_limits?.knows(userId) ?? true);
 
   /// Called when messages or keys of this session were written.
   set onWritten(void Function()? tell) => _access.onWritten = tell;
@@ -129,6 +199,15 @@ final class MatrixStore extends MatrixSdkDatabase {
     Client client,
   ) async {
     _access.require();
+    if (_limits case final limits?) {
+      if (!limits.allows(roomId) || type == EventUpdateType.inviteState) return;
+      final user = event.stateKey;
+      if (user != null &&
+          event.type == EventTypes.RoomMember &&
+          type != EventUpdateType.history) {
+        limits.noteMember(roomId, user, event.content);
+      }
+    }
     // An invitation only claims it: whoever sends one could make a chat of
     // others unusable here.
     // And without a state key it is a message, which every member can write.
@@ -226,6 +305,7 @@ final class MatrixStore extends MatrixSdkDatabase {
   Future<void> forgetRoom(RoomId roomId) async {
     _access.require();
     await super.forgetRoom(roomId);
+    _limits?.forget(roomId);
     await _files.forgetChat(roomId);
   }
 
@@ -263,12 +343,192 @@ final class MatrixStore extends MatrixSdkDatabase {
   @override
   Future<void> storeDeviceKeysList(DeviceKeysList deviceKeysList) async {
     _access.require();
+    if (_refusesPerson(deviceKeysList.userId)) return;
     final masterKey = deviceKeysList.masterKey?.publicKey;
     if (masterKey != null) {
       await _trust.remember(deviceKeysList.userId, masterKey);
     }
     await super.storeDeviceKeysList(deviceKeysList);
   }
+
+  @override
+  Future<void> storeRoomUpdate(
+    RoomId roomId,
+    SyncRoomUpdate roomUpdate,
+    Event? lastEvent,
+    Client client,
+  ) async {
+    // One that was left is deleted, whether it was chosen or not.
+    if (roomUpdate is! LeftRoomUpdate &&
+        (_refusesChat(roomId) ||
+            _limits != null && roomUpdate is! JoinedRoomUpdate)) {
+      return;
+    }
+    await super.storeRoomUpdate(roomId, roomUpdate, lastEvent, client);
+  }
+
+  @override
+  Future<void> storeRoomAccountData(RoomId roomId, BasicEvent event) async {
+    if (_refusesChat(roomId)) return;
+    await super.storeRoomAccountData(roomId, event);
+  }
+
+  @override
+  Future<void> storeLatestReceiptState(
+    RoomId roomId,
+    LatestReceiptState receiptState,
+  ) async {
+    if (_refusesChat(roomId)) return;
+    await super.storeLatestReceiptState(roomId, receiptState);
+  }
+
+  /// The SDK does not ask whether it knows the chat of a key.
+  @override
+  Future<void> storeInboundGroupSession(
+    RoomId roomId,
+    String sessionId,
+    String pickle,
+    String content,
+    String indexes,
+    String allowedAtIndex,
+    String senderKey,
+    String senderClaimedKey,
+  ) async {
+    if (_refusesChat(roomId)) return;
+    await super.storeInboundGroupSession(
+      roomId,
+      sessionId,
+      pickle,
+      content,
+      indexes,
+      allowedAtIndex,
+      senderKey,
+      senderClaimedKey,
+    );
+    // It never gets into a backup from here, so nothing waits for that.
+    if (_limits != null) {
+      await super.markInboundGroupSessionAsUploaded(roomId, sessionId);
+    }
+  }
+
+  @override
+  Future<void> markInboundGroupSessionsAsNeedingUpload() async {
+    if (_limits == null) await super.markInboundGroupSessionsAsNeedingUpload();
+  }
+
+  @override
+  Future<void> storeOutboundGroupSession(
+    RoomId roomId,
+    String pickle,
+    String deviceIds,
+    int creationTime,
+  ) async {
+    if (_refusesChat(roomId)) return;
+    await super.storeOutboundGroupSession(
+      roomId,
+      pickle,
+      deviceIds,
+      creationTime,
+    );
+  }
+
+  @override
+  Future<void> storeAccountData(
+    String type,
+    Map<String, Object?> content,
+  ) async {
+    if (_limits case final limits?) {
+      final part = limits.cutAccountData(
+        BasicEvent(type: type, content: content),
+      );
+      if (part == null) return;
+      content = part.content;
+    }
+    await super.storeAccountData(type, content);
+  }
+
+  @override
+  Future<void> storePresence(UserId userId, CachedPresence presence) async {
+    if (_limits == null) await super.storePresence(userId, presence);
+  }
+
+  /// The secret parts of the identity and the key of the backup.
+  @override
+  Future<void> storeSSSSCache(
+    String type,
+    String keyId,
+    String ciphertext,
+    String content,
+  ) async {
+    if (_limits != null) return;
+    await super.storeSSSSCache(type, keyId, ciphertext, content);
+  }
+
+  @override
+  Future<void> storeUserProfile(
+    UserId userId,
+    CachedProfileInformation profile,
+  ) async {
+    if (_refusesPerson(userId)) return;
+    await super.storeUserProfile(userId, profile);
+  }
+
+  @override
+  Future<void> setLastSentMessageUserDeviceKey(
+    String lastSentMessage,
+    UserId userId,
+    DeviceId deviceId,
+  ) async {
+    if (_refusesPerson(userId)) return;
+    await super.setLastSentMessageUserDeviceKey(
+      lastSentMessage,
+      userId,
+      deviceId,
+    );
+  }
+
+  /// The keys of the device that was noted last. The next function does not say
+  /// whose key it gets.
+  String? _seenKeys;
+
+  @override
+  Future<void> addSeenDeviceId(
+    UserId userId,
+    DeviceId deviceId,
+    String publicKeys,
+  ) async {
+    if (_refusesPerson(userId)) return;
+    _seenKeys = publicKeys;
+    await super.addSeenDeviceId(userId, deviceId, publicKeys);
+  }
+
+  @override
+  Future<void> addSeenPublicKey(String publicKey, DeviceId deviceId) async {
+    if (_limits != null && !(_seenKeys?.contains(publicKey) ?? false)) return;
+    await super.addSeenPublicKey(publicKey, deviceId);
+  }
+
+  /// By person, and what they get. The SDK also answers people whom it does not
+  /// know, such as when it could not open what they sent.
+  @override
+  Future<int> insertIntoToDeviceQueue(
+    String type,
+    String txnId,
+    String content,
+  ) async {
+    if (_limits case final limits?) {
+      final people = jsonDecode(content) as Map<String, Object?>
+        ..removeWhere((user, _) => !limits.knows(user));
+      if (people.isEmpty) return 0;
+      content = jsonEncode(people);
+    }
+    return await super.insertIntoToDeviceQueue(type, txnId, content);
+  }
+
+  /// Would write into every table at once.
+  @override
+  Future<bool> importDump(String export) async =>
+      _limits == null && await super.importDump(export);
 
   /// IDs of the messages that are not sent, by room and oldest first. Read
   /// past the SDK, which would load every chat for this.

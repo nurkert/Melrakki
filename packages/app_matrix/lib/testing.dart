@@ -26,6 +26,7 @@ final class TestPerson {
     required Future<void> Function() loadLibrary,
   }) async {
     final account = await MatrixAccount.open(
+      profile: const PersonalProfile(),
       openDatabase: openDatabase,
       loadLibrary: loadLibrary,
       allowLoopbackHttp: true,
