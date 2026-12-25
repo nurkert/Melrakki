@@ -222,7 +222,9 @@ final class Reading {
   /// How many unread events of others are no messages, such as votes, and cannot
   /// be told from messages by a server. Edits are not among them: their
   /// relation is not encrypted, and the usual rules leave them out. Nor is what
-  /// was deleted, which a server takes off its number.
+  /// was deleted: a server takes it off its number, but Synapse only until it
+  /// sums up, after half a minute at most. So the number can stay too high until
+  /// the lane is read, and is never too low.
   int others = 0;
 
   /// Whether the events go down to where everything is read.

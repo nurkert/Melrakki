@@ -33,9 +33,21 @@ void main() {
               .onError((_, _) => timeline.state))
           .unreadOf;
 
-  for (final isEncrypted in [true, false]) {
+  for (final (isEncrypted, isSummedUp) in [
+    (true, false),
+    (false, false),
+    (true, true),
+    (false, true),
+  ]) {
     final kind = isEncrypted ? 'an encrypted' : 'an open';
-    test('6, 7: lanes read one by one in $kind chat', () async {
+    final when = isSummedUp ? ', summed up' : '';
+    test('6, 7: lanes read one by one in $kind chat$when', () async {
+      /// Every 30 seconds Synapse sums up what it has counted. Then it keeps in
+      /// its number what is deleted later, and works out receipts otherwise.
+      Future<void> pause() async {
+        if (isSummedUp) await Future<void>.delayed(const Duration(seconds: 65));
+      }
+
       final bob = await RawUser.signUp('bob');
       final first = await signedIn(bob.name);
       final second = await signedIn(bob.name);
@@ -124,9 +136,13 @@ void main() {
       final t2 = await write('t2', root);
       await arrives(t2);
       await expectUnread(1, 2);
+      await pause();
+      await expectUnread(1, 2);
 
       // The thread is hidden. The server and the other device still count it.
       await first.markRead(chat, lanes: {null: m1}, tellOthers: false);
+      await expectUnread(0, 2);
+      await pause();
       await expectUnread(0, 2);
       // Then the other device reads it, and the first one follows.
       await second.markRead(chat, lanes: {root: t2}, tellOthers: false);
@@ -138,12 +154,24 @@ void main() {
       final t4 = await write('t4', root);
       await arrives(t4);
       await expectUnread(1, 2);
+      await pause();
       await writer.delete(t4);
       for (final timeline in [atFirst, atSecond]) {
         await timeline.shows(
           (s) =>
               s.messages.any((m) => m.id == t4 && m.content is RedactedContent),
         );
+      }
+      if (isSummedUp) {
+        // The deleted one stays in the number of the server, but not in ours.
+        expect((await bob.unreadIn(chat)).threads, {root: 2});
+        for (final account in [first, second]) {
+          await until(
+            account.chatUpdates,
+            () => account.chats,
+            (chats) => chats.single.unread == 2 + woken,
+          );
+        }
       }
       await second.markRead(chat, lanes: {root: t4}, tellOthers: false);
       await expectUnread(1, 0);
