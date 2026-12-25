@@ -215,6 +215,9 @@ const read = (isThread) =>
           text: body.innerText.trim(),
           quote: tile.querySelector('blockquote')?.innerText.trim() ?? null,
           summary: tile.querySelector('button[aria-label="Open thread"]')?.innerText.trim() ?? null,
+          reactions: [...tile.querySelectorAll('[role=toolbar] [role=button], [role=toolbar] button')]
+            .map((button) => button.innerText.trim())
+            .filter((text) => /\p{Extended_Pictographic}/u.test(text)),
           // Only pictures that were loaded and can be seen.
           pictures: [...body.querySelectorAll('img:not([aria-hidden])')]
             .filter((picture) => picture.complete && picture.naturalWidth > 0 && picture.checkVisibility({checkOpacity: true}))
@@ -239,6 +242,17 @@ async function send(field, text, isThread) {
     shown === text && sender === user && id.startsWith('$') && !before.has(id);
   return (await until(`the sent ${text}`, async () => (await read(isThread)).find(mine))).id;
 }
+
+/** Points at a message of the open thread until its [button] is there. */
+const pointInThread = (id, button) =>
+  until('the message', async () => {
+    const spot = await evaluate((id) => {
+      const {left, top, height} = document.querySelector(`aside [data-event-id="${id}"]`).getBoundingClientRect();
+      return {x: left + 100, y: top + height / 2};
+    }, id);
+    await call('Input.dispatchMouseEvent', {type: 'mouseMoved', ...spot});
+    return (await look('button', button, await thread())).length;
+  });
 
 /** What is made of every value in the answers of the server, before Element sees them. */
 const changes = [];
@@ -348,16 +362,32 @@ const steps = {
 
   /** Answers one message of the open thread. */
   async answerInThread({id, text}) {
-    await until('the message', async () => {
-      const spot = await evaluate((id) => {
-        const {left, top, height} = document.querySelector(`aside [data-event-id="${id}"]`).getBoundingClientRect();
-        return {x: left + 100, y: top + height / 2};
-      }, id);
-      await call('Input.dispatchMouseEvent', {type: 'mouseMoved', ...spot});
-      return (await look('button', 'Reply', await thread())).length;
-    });
+    await pointInThread(id, 'Reply');
     await click('button', 'Reply', thread);
     return send(threadComposer, text, true);
+  },
+
+  /** Changes an own message of the open thread. */
+  async editInThread({id, text}) {
+    await pointInThread(id, 'Edit');
+    await click('button', 'Edit', thread);
+    await until('the field', async () => (await look('textbox', 'Edit message', await thread())).length);
+    await evaluate(() => document.execCommand('selectAll'));
+    await call('Input.insertText', {text});
+    await click('button', 'Save', thread);
+  },
+
+  async reactInThread({id, symbol}) {
+    await pointInThread(id, 'React');
+    await click('button', 'React', thread);
+    await click('gridcell', new RegExp(`^${symbol}`, 'u'));
+  },
+
+  async deleteInThread({id}) {
+    await pointInThread(id, 'Options');
+    await click('button', 'Options', thread);
+    await click('menuitem', 'Remove');
+    await click('button', /^(Remove|Continue)$/);
   },
 
   readThread: () => read(true),
