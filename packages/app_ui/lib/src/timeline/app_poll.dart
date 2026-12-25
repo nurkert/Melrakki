@@ -231,23 +231,25 @@ class _Option extends StatelessWidget {
     final share = option.share;
     final weight = share?.isWinner ?? false ? FontWeight.w700 : FontWeight.w400;
     final style = theme.text(AppTextSizes.body, weight: weight, color: color);
-    final numbers = share == null
-        ? null
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (share.isWinner) ...[
-                AppIcon(AppIcons.check, size: AppTextSizes.title, color: color),
-                const SizedBox(width: 4),
-              ],
-              Text(
-                share.text,
-                style: style.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          );
+    Widget? numbers;
+    if (share != null) {
+      final text = Text(
+        share.text,
+        style: style.copyWith(
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+      numbers = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (share.isWinner) ...[
+            AppIcon(AppIcons.check, size: AppTextSizes.title, color: color),
+            const SizedBox(width: 4),
+          ],
+          if (isNarrow) Flexible(child: text) else text,
+        ],
+      );
+    }
     return Semantics(
       container: true,
       label: option.label,

@@ -5,7 +5,6 @@
 import 'package:app/l10n/generated/app_localizations.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -142,8 +141,9 @@ void main() {
         await tester.drag(find.byType(AppTimelineView), const Offset(0, 420));
         await app.settle();
         await app.picture('polls-2-chat-${look.name}', isCut: true);
-        if (look.size != desktop)
+        if (look.size != desktop) {
           await app.tap(find.bySemanticsLabel(texts.back));
+        }
         await app.tap(find.text('Mira').first);
         await app.settle();
         await app.picture('polls-3-odd-${look.name}');
