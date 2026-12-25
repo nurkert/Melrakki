@@ -326,7 +326,7 @@ final class AppController extends Notifier<AppPhase> {
       if (!isOvertaken()) await _shortcuts.open(database);
       opened = await ref
           .read(environmentProvider)
-          .openAccount(session.openDatabase, session.openSearchIndex);
+          .openAccount(profile, session.openDatabase, session.openSearchIndex);
       if (!isOvertaken()) {
         // First, so that no text of another account is moved.
         store.belongTo(opened.identity?.userId);

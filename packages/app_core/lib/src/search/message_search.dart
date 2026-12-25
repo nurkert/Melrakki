@@ -2,13 +2,31 @@
 import '../chat/message.dart';
 import 'search_query.dart';
 
+/// What a name has that can say where a place is: a digit of any script, or a
+/// web or geo address. Too much is left out rather than too little: every colon
+/// or dot between two words that has no space beside it counts as an address.
+final _position = RegExp(r'\p{N}|\S:\S|\S\.\p{L}{2}', unicode: true);
+
 /// What can be found of a message, as the conversation shows it. A new kind of
 /// content does not compile without an answer here.
 String? searchTextOf(MessageContent content) => switch (content) {
   TextContent(:final text) => text,
   AttachmentContent(:final name, :final caption) =>
     caption.isEmpty ? name : '$name\n$caption',
-  RedactedContent() || UndecryptableContent() || UnsupportedContent() => null,
+  PollContent(:final question, :final options) => [
+    question,
+    for (final option in options) option.text,
+  ].join('\n'),
+  StickerContent(:final name) => name.isEmpty ? null : name,
+  // Never the coordinates, also if they are in the name.
+  PlaceContent(:final description?) when !description.contains(_position) =>
+    description,
+  PlaceContent() ||
+  PollEndedContent() ||
+  LivePlaceContent() ||
+  RedactedContent() ||
+  UndecryptableContent() ||
+  UnsupportedContent() => null,
 };
 
 /// A message that was found. Two are equal if they look the same.
@@ -25,6 +43,7 @@ final class SearchHit {
     this.isNameShared = false,
     required this.time,
     required this.text,
+    this.content,
   });
 
   final String chatId;
@@ -40,6 +59,9 @@ final class SearchHit {
   /// All of it. See [SearchQuery.marksIn] for what to mark.
   final String text;
 
+  /// What the text is from, so that a poll can be told from a sentence.
+  final MessageContent? content;
+
   @override
   bool operator ==(Object other) =>
       other is SearchHit &&
@@ -50,7 +72,8 @@ final class SearchHit {
       other.isMine == isMine &&
       other.isNameShared == isNameShared &&
       other.time == time &&
-      other.text == text;
+      other.text == text &&
+      other.content == content;
 
   @override
   int get hashCode => Object.hash(chatId, messageId, text);

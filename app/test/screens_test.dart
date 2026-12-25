@@ -621,6 +621,52 @@ void main() {
         await app.picture('id-changed-${look.name}');
       });
 
+      testWidgets('identity at work', variant: platform, (tester) async {
+        IdentityStatus status(IdentityState state) => IdentityStatus(
+          state: state,
+          keepsSecrets: false,
+          hasOtherDevices: true,
+        );
+        final app = await open(
+          tester,
+          prepare: (app) => app.account = sampleAccount()
+            ..ownIdentity.status = status(IdentityState.missing)
+            ..ownIdentity.person = const PersonIdentity(
+              userId: ben,
+              key: 'k3Jd8sPq2mVx7LwRt5Yb9NcHf4ZgKu6TaEo1DiWsXrQ',
+              isCompared: false,
+            ),
+        );
+        final identity = app.account.ownIdentity;
+        await app.unlock();
+        for (final state in [
+          IdentityState.missing,
+          IdentityState.incomplete,
+          IdentityState.changed,
+          IdentityState.unconfirmed,
+        ]) {
+          identity.status = status(state);
+          await app.settle();
+          await app.picture('work-id-${state.name}-${look.name}');
+        }
+        await app.press(
+          t('Compare with another device', 'Mit anderem Gerät vergleichen'),
+        );
+        identity
+          ..status = status(IdentityState.confirmed)
+          ..comparison.state = ComparisonState.confirmed;
+        await app.settle();
+        await app.picture('work-id-compared-${look.name}');
+        // The page behind it has the same button by now.
+        await app.tap(find.widgetWithText(AppButton, t('Done', 'Fertig')).last);
+        await app.picture('work-id-confirmed-${look.name}');
+        await app.press(t('Done', 'Fertig'));
+        await app.tap(find.text('Ben Brandt'));
+        await app.tap(find.byType(AppTitlePill));
+        await app.tap(find.widgetWithText(AppRow, t('Identity', 'Identität')));
+        await app.picture('work-id-person-${look.name}');
+      });
+
       testWidgets('devices and people', variant: platform, (tester) async {
         final app = await open(
           tester,

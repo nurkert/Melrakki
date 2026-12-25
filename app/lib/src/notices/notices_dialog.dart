@@ -172,8 +172,7 @@ class NoticesNote extends ConsumerWidget {
         ref.watch(chatsProvider.select((chats) => chats.isEmpty)) ||
         // One thing after the other.
         status.state != IdentityState.confirmed ||
-        !status.hasSecrets ||
-        status.backup == BackupState.locked ||
+        status.lacksSecrets ||
         lacksBackup(status)) {
       return const SizedBox();
     }

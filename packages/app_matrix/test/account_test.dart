@@ -682,6 +682,7 @@ void main() {
     test('and an unencrypted database is refused', () async {
       await expectLater(
         MatrixAccount.open(
+          profile: const PersonalProfile(),
           openDatabase: (name) => databaseFactoryFfi.openDatabase(
             '${storage.directory.path}/plain-$name.db',
             options: OpenDatabaseOptions(singleInstance: false),

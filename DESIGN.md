@@ -57,6 +57,9 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - Who has read is shown by tiny pictures at the message up to which they read. In a chat with one person only below own messages.
 - Who is writing stands in place of the names below the title. The warning that a chat is not encrypted stays before it.
 - Somebody who left a chat or was put out of it can read on, with the reason, until they close it. Whoever may not write is told so in place of the field.
+- A poll, a sticker and a place say first what they are, then the words of the sender: "Poll: Lunch?". Until such a kind can be used here its line promises nothing.
+- The coordinates of a place stand only in the conversation, before the name its sender gave it. The list, quotes, pins, notices and the search say "Location".
+- The end of a poll is a quiet line and no news. If it is not from somebody who may end the poll, it says that it is not confirmed and does not repeat the question.
 - Two people with the same name are shown with their Matrix IDs.
 - A link is underlined. A click shows the server and the whole address first; only a second one opens it. A Matrix link stays in the app, see below.
 - What can be done with a message is in its menu: right click, long press, or Enter on the focused message.

@@ -109,6 +109,9 @@ void main() {
       await app.lock();
       await app.unlock();
       expect(profileOf(app), keepsFor(KeptDays.thirty));
+      // The account was told each time, or it would store everything.
+      expect(app.accountProfiles, hasLength(2));
+      expect(app.accountProfiles, everyElement(keepsFor(KeptDays.thirty)));
     });
 
     testWidgets('a change of mind makes it personal again', (tester) async {
@@ -121,6 +124,7 @@ void main() {
       expect(find.byType(EditableText), findsNWidgets(2));
       await finishSetup(app);
       expect(profileOf(app), isA<PersonalProfile>());
+      expect(app.accountProfiles, [isA<PersonalProfile>()]);
     });
 
     // Going back leads the keyboard to its place only on a computer.

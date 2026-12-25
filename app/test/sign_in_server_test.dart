@@ -22,6 +22,7 @@ void main() {
       final folder = Directory.systemTemp.createTempSync('sign-in-');
       final key = await testKey();
       final account = await MatrixAccount.open(
+        profile: const PersonalProfile(),
         openDatabase: (name) =>
             EncryptedDatabase.open('${folder.path}/$name.db', key),
         loadLibrary: () async {},

@@ -111,6 +111,16 @@ final class FakeDevice {
   }
 
   void share(SharedSession session, FakeServer server, {String chat = roomId}) {
+    send(server, 'm.room_key', {
+      'algorithm': 'm.megolm.v1.aes-sha2',
+      'room_id': chat,
+      'session_id': session._group.sessionId,
+      'session_key': session._key,
+    });
+  }
+
+  /// Tells the account at [server] something that nobody else can read.
+  void send(FakeServer server, String type, Map<String, Object?> content) {
     final uploads = [
       for (final call in server.called('/keys/upload')) call.body,
     ];
@@ -122,28 +132,25 @@ final class FakeDevice {
         .map((u) => u['one_time_keys'] as Map<String, Object?>?)
         .firstWhere((keys) => keys?.isNotEmpty ?? false)!;
     final receiverKey = receiver['curve25519:FAKEDEVICE']! as String;
+    final used = _used[server] ?? 0;
+    _used[server] = used + 1;
     final message = _account
         .createOutboundSession(
           identityKey: Curve25519PublicKey.fromBase64(receiverKey),
           oneTimeKey: Curve25519PublicKey.fromBase64(
-            (oneTimeKeys.values.elementAt(_used++)!
+            (oneTimeKeys.values.elementAt(used)!
                     as Map<String, Object?>)['key']!
                 as String,
           ),
         )
         .encrypt(
           jsonEncode({
-            'type': 'm.room_key',
+            'type': type,
             'sender': user,
             'recipient': userId,
             'recipient_keys': {'ed25519': receiver['ed25519:FAKEDEVICE']},
             'keys': {'ed25519': _fingerprint},
-            'content': {
-              'algorithm': 'm.megolm.v1.aes-sha2',
-              'room_id': chat,
-              'session_id': session._group.sessionId,
-              'session_key': session._key,
-            },
+            'content': content,
           }),
         );
     server.push({
@@ -168,7 +175,8 @@ final class FakeDevice {
     });
   }
 
-  static var _used = 0;
+  /// How many one-time keys of the account at a server are gone.
+  static final _used = Expando<int>();
 }
 
 final class SharedSession {

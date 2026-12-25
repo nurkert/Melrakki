@@ -49,6 +49,7 @@ final class AppEnvironment {
   final Future<Vault> Function(BiometricPromptText prompt) openVault;
   final Future<void> Function() loadLibraries;
   final Future<ChatAccount> Function(
+    DeviceProfile profile,
     OpenDatabase openDatabase,
     OpenSearchIndex openSearchIndex,
   )
@@ -80,7 +81,8 @@ final class AppEnvironment {
   final LockPolicy? policy;
 
   /// Whether the first page offers the workplace profile. Not in released
-  /// builds: so far it only locks sooner, and everything is still stored.
+  /// builds: so far it keeps other chats out, but none can be chosen and
+  /// nothing old is deleted.
   final bool offersWorkplace;
 
   /// Null uses what the system reports.
@@ -123,9 +125,11 @@ final class AppEnvironment {
       File('${(await vaultDirectory()).parent.path}/brightness');
 
   static Future<ChatAccount> _openAccount(
+    DeviceProfile profile,
     OpenDatabase openDatabase,
     OpenSearchIndex openSearchIndex,
   ) => MatrixAccount.open(
+    profile: profile,
     openDatabase: openDatabase,
     openSearchIndex: openSearchIndex,
     preparePicture: redrawnPicture,

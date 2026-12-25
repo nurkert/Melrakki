@@ -201,9 +201,7 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
     };
     final lacksRecovery = status.lacksRecovery;
     // Its secrets come the same ways as a confirmation.
-    final lacksSecrets =
-        state == IdentityState.confirmed &&
-        (!status.hasSecrets || status.backup == BackupState.locked);
+    final lacksSecrets = status.lacksSecrets;
     final canConfirm =
         lacksSecrets && !lacksRecovery ||
         state == IdentityState.unconfirmed ||
@@ -215,7 +213,9 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
         texts.identityUnknownText,
       ),
       IdentityState.missing => (
-        texts.identityMissingTitle,
+        status.keepsSecrets
+            ? texts.identityMissingTitle
+            : texts.identityNoneTitle,
         texts.identityMissingText,
       ),
       IdentityState.incomplete => (
@@ -228,7 +228,9 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
       ),
       IdentityState.changed => (
         texts.identityOwnTitle,
-        texts.identityChangedText,
+        status.keepsSecrets
+            ? texts.identityChangedText
+            : texts.identityLimitedChanged,
       ),
       IdentityState.confirmed when lacksRecovery => (
         texts.identityRecoveryTitle,
@@ -240,7 +242,9 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
       ),
       IdentityState.confirmed => (
         texts.identityReadyTitle,
-        texts.identityReadyText,
+        status.keepsSecrets
+            ? texts.identityReadyText
+            : texts.identityLimitedText,
       ),
     };
     void useKey() => _go(_Step.key);
@@ -258,44 +262,51 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
           _hint(texts.failure(failure), warns: true),
         if (shownKey != null)
           _hint(shownKey, warns: status.shownKey == ShownKey.worthless),
-        if (state == IdentityState.missing)
-          _hint(texts.identityMissingElsewhere),
-        if (state == IdentityState.incomplete)
+        if (!status.keepsSecrets &&
+            (state == IdentityState.missing ||
+                state == IdentityState.incomplete))
+          _hint(texts.identityElsewhere)
+        else if (state == IdentityState.missing)
+          _hint(texts.identityMissingElsewhere)
+        else if (state == IdentityState.incomplete)
           _hint(texts.identityIncompleteElsewhere, warns: true),
         if (canConfirm && !status.takesKey && !canCompare)
           _hint(texts.identityNoWay),
         if (isReady) ...[
-          AppNotice(
-            icon: AppIcon(
-              hasNoBackup
-                  ? AppIcons.warning
-                  : status.backup == BackupState.unknown
-                  ? AppIcons.shieldOpen
-                  : AppIcons.shield,
+          // Without the secrets it says nothing about the backup either.
+          if (status.keepsSecrets)
+            AppNotice(
+              icon: AppIcon(
+                hasNoBackup
+                    ? AppIcons.warning
+                    : status.backup == BackupState.unknown
+                    ? AppIcons.shieldOpen
+                    : AppIcons.shield,
+              ),
+              title: texts.backupTitle,
+              text: texts.backup(status),
+              tone: hasNoBackup ? AppNoticeTone.warning : AppNoticeTone.info,
+              actions: [
+                if (isWithheld)
+                  AppButton(
+                    label: texts.identityCheckAgain,
+                    onPressed: _isBusy ? null : checkAgain,
+                  ),
+                if (hasNoBackup && status.takesKey)
+                  AppButton(
+                    label: texts.backupRenew,
+                    onPressed: () => _go(_Step.backupKey),
+                  ),
+              ],
             ),
-            title: texts.backupTitle,
-            text: texts.backup(status),
-            tone: hasNoBackup ? AppNoticeTone.warning : AppNoticeTone.info,
-            actions: [
-              if (isWithheld)
-                AppButton(
-                  label: texts.identityCheckAgain,
-                  onPressed: _isBusy ? null : checkAgain,
-                ),
-              if (hasNoBackup && status.takesKey)
-                AppButton(
-                  label: texts.backupRenew,
-                  onPressed: () => _go(_Step.backupKey),
-                ),
-            ],
-          ),
           const SizedBox(height: 26),
           _primary(texts.identityDone, _page.close),
         ] else ...[
-          if (state == IdentityState.missing)
+          if (state == IdentityState.missing && status.keepsSecrets)
             _primary(texts.identitySetUp, () => unawaited(_begin())),
           if (state == IdentityState.unknown ||
               state == IdentityState.incomplete ||
+              state == IdentityState.missing && !status.keepsSecrets ||
               lacksRecovery)
             _primary(texts.identityCheckAgain, checkAgain),
           if (canConfirm && status.takesKey)
@@ -304,13 +315,19 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
             status.takesKey
                 ? _button(texts.identityUseDevice, compare)
                 : _primary(texts.identityUseDevice, compare),
-          if (state == IdentityState.incomplete)
+          if (state == IdentityState.incomplete && status.keepsSecrets)
             _button(texts.identityStartAgain, () => _go(_Step.reset)),
           _button(texts.identityLater, _page.close, kind: AppButtonKind.quiet),
           const SizedBox(height: 14),
-          if (!lacksSecrets) _small(texts.identityLaterText),
+          if (!lacksSecrets)
+            _small(
+              status.keepsSecrets
+                  ? texts.identityLaterText
+                  : texts.identityLimitedLater,
+            ),
           // As long as another device has it, nothing is lost.
-          if (canConfirm || lacksRecovery && !status.hasOtherDevices) ...[
+          if (status.keepsSecrets &&
+              (canConfirm || lacksRecovery && !status.hasOtherDevices)) ...[
             const SizedBox(height: 14),
             Center(
               child: AppTextLink(

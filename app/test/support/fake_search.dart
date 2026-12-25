@@ -15,6 +15,7 @@ SearchHit hit(
   String sender = ben,
   bool isNameShared = false,
   DateTime? time,
+  MessageContent? content,
 }) => SearchHit(
   chatId: chatId,
   messageId: messageId ?? newId('h'),
@@ -24,6 +25,7 @@ SearchHit hit(
   isNameShared: isNameShared,
   time: time ?? DateTime(2026, 3, 3, 12).subtract(Duration(minutes: _hits++)),
   text: text,
+  content: content,
 );
 
 /// Finds in [hits] what matches, by the rule of the real search. Calls can be
