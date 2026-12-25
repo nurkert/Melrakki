@@ -20,8 +20,9 @@ void main() {
   );
 
   test('the invented chat sends to a thread only where it may', () async {
-    final timeline = FakeTimeline([other]);
-    final target = SendTarget(replyTo: other.id, threadId: 'root');
+    final answer = message('hello', threadId: 'root');
+    final timeline = FakeTimeline([answer]);
+    final target = SendTarget(replyTo: answer.id, threadId: 'root');
     await expectLater(
       timeline.send('x', target: target),
       throwsA(isA<AccountException>()),
@@ -33,13 +34,21 @@ void main() {
     expect(timeline.state.messages, hasLength(1));
 
     timeline.rights = const ChatRights(canSend: true, sendsThreads: true);
+    // An answer stands where its message does.
+    await expectLater(
+      timeline.send(
+        'x',
+        target: SendTarget(replyTo: answer.id, threadId: 'another'),
+      ),
+      throwsA(isA<AccountException>()),
+    );
     await timeline.send('x', target: target);
     await timeline.attachments.send([file(), file()], target: target);
-    expect(timeline.calls, ['send x > ${other.id} in root']);
-    expect(timeline.attachments.calls, ['send 2 > ${other.id} in root']);
+    expect(timeline.calls, ['send x > ${answer.id} in root']);
+    expect(timeline.attachments.calls, ['send 2 > ${answer.id} in root']);
     final own = timeline.state.messages.take(3);
     expect([for (final m in own) m.threadId], everyElement('root'));
-    expect([for (final m in own) m.replyTo?.id], [null, other.id, other.id]);
+    expect([for (final m in own) m.replyTo?.id], [null, answer.id, answer.id]);
   });
 
   test('the invented chat tells what it knows of its threads', () async {
