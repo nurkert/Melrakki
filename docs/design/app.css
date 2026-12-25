@@ -261,6 +261,12 @@ em{font-size:var(--t-caption);line-height:20px;min-width:20px;border-radius:var(
 .alb>:first-child{grid-row:1/3}
 .alb div{position:relative}
 .alb b{position:absolute;inset:0;display:grid;place-items:center;background:var(--over);color:var(--on);font-size:var(--t-display);font-weight:700;letter-spacing:-.03em}
+.place{width:300px;max-width:100%;display:grid;grid-template-columns:44px 1fr;gap:10px 11px;padding:10px;align-items:center}
+.place i{display:grid;place-items:center;height:44px;border-radius:12px;background:var(--tint)}
+.place strong{display:block;font-weight:600;font-variant-numeric:tabular-nums}
+.place small{color:var(--mut)}
+.place p{grid-column:1/-1;margin:0;padding:0 4px}
+.place button{grid-column:1/-1;display:flex;gap:8px;align-items:center;justify-content:center;min-height:44px;border-radius:12px;background:var(--tint);font-weight:600}
 .poll{width:min(100%,400px);max-width:none;display:grid;gap:8px;padding:20px 22px 22px}
 .poll strong{margin-bottom:4px}
 .poll button{position:relative;display:flex;justify-content:space-between;align-items:center;padding:0 18px;background:var(--tint);overflow:hidden}
