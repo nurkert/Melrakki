@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:convert';
+
+import 'package:app_core/app_core.dart' show Protection;
 import 'package:matrix/encryption.dart';
 import 'package:matrix/matrix.dart';
 
+import 'delayed_events.dart' show WaitingMessage;
 import 'matrix_client.dart';
 
 /// The SDK's encryption, which does not believe every kind of event.
@@ -41,6 +45,56 @@ final class CarefulEncryption extends Encryption {
     }
     // It stays what it was: an event that cannot be read.
     return _isForServers(opened) ? event : opened;
+  }
+
+  /// What the encrypted [content] says that waits on the server. Null if it
+  /// cannot be read here, or not be believed: only a message of the user from a
+  /// confirmed device or with a key from the backup counts, and only with a
+  /// number that no message had. Else the server could show an old one as
+  /// waiting.
+  ///
+  /// The function above would note the number for this event, and take the one
+  /// that is sent later for a forgery.
+  Future<WaitingMessage?> readWaiting(
+    Room room,
+    Map<String, Object?> content,
+  ) async {
+    final id = content['session_id'];
+    final ciphertext = content['ciphertext'];
+    if (content['algorithm'] != AlgorithmTypes.megolmV1AesSha2 ||
+        id is! String ||
+        ciphertext is! String) {
+      return null;
+    }
+    final session = await keyManager.loadInboundGroupSession(room.id, id);
+    final protection = _client.protectionBy(room.id, id, _client.userID!);
+    if (protection != Protection.confirmed &&
+        protection != Protection.restored) {
+      return null;
+    }
+    final Object? opened;
+    try {
+      final result = session!.inboundGroupSession!.decrypt(ciphertext);
+      if (session.indexes.containsKey('key-${result.messageIndex}')) {
+        return null;
+      }
+      opened = jsonDecode(result.plaintext);
+    } catch (_) {
+      return null; // for another key, or damaged
+    }
+    if (opened
+        case {
+          'type': EventTypes.Message,
+          'room_id': final String inside,
+          'content': final Map<String, Object?> text,
+        }
+        when inside == room.id) {
+      return (
+        content: {...text, 'm.relates_to': ?content['m.relates_to']},
+        protection: protection,
+      );
+    }
+    return null;
   }
 
   /// Whether servers have to check it, so that it is never encrypted.
