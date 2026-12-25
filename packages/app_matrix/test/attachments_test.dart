@@ -781,7 +781,7 @@ void main() {
       final timeline = await chat([asked]);
       await timeline.attachments.send([
         for (var i = 0; i < 3; i++) file(jpeg(10 + i), name: '$i.jpg'),
-      ], replyTo: idOf(asked));
+      ], target: SendTarget(replyTo: idOf(asked)));
       await attachment(timeline, '2.jpg', Delivery.sent);
       final bodies = [for (final call in sent()) call.body];
       expect([for (final b in bodies) b['body']], ['0.jpg', '1.jpg', '2.jpg']);

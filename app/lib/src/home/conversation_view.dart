@@ -997,7 +997,10 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         insteadOf: (
           messageIds: [for (final m in messages) m.id],
           caption: _words(messages.first.content) ?? '',
-          replyTo: messages.first.replyTo?.id,
+          target: SendTarget(
+            replyTo: messages.first.replyTo?.id,
+            threadId: messages.first.threadId,
+          ),
         ),
       ),
     );

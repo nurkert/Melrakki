@@ -17,6 +17,12 @@ sealed class MessageContent {
   const MessageContent();
 }
 
+/// Something new to send that is neither text nor file. Each kind stands beside
+/// the [MessageContent] that it becomes, in a part of this library.
+sealed class NewContent {
+  const NewContent();
+}
+
 final class TextContent extends MessageContent {
   const TextContent(this.text);
 
@@ -249,6 +255,7 @@ final class Message {
     this.delivery,
     String? key,
     this.replyTo,
+    this.threadId,
     this.edit,
     this.mentionsMe = false,
     this.reactions = const [],
@@ -279,6 +286,10 @@ final class Message {
 
   final MessageReference? replyTo;
 
+  /// The first message of the thread this one is in. Null in the main lane.
+  /// A quoted or pinned message says it too.
+  final String? threadId;
+
   /// Null if it was never edited.
   final MessageEdit? edit;
   final bool mentionsMe;
@@ -307,6 +318,7 @@ final class Message {
           other.protection == protection &&
           other.delivery == delivery &&
           other.replyTo == replyTo &&
+          other.threadId == threadId &&
           other.edit == edit &&
           other.mentionsMe == mentionsMe &&
           sameItems(other.reactions, reactions) &&
