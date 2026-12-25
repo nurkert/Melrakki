@@ -167,7 +167,6 @@ class AppPoll extends StatelessWidget {
               child: AppPressable(
                 onPressed: onShow,
                 radius: AppRadii.m,
-                minSize: AppControlSizes.touch,
                 builder: (context, state) => Container(
                   constraints: const BoxConstraints(
                     minHeight: AppControlSizes.touch,
