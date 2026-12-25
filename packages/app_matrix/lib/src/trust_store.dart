@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:app_core/app_core.dart';
+import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
 import 'browser_attempt.dart';
+import 'schema_steps.dart';
 
 /// A session that the server ended, until its messages are deleted.
 typedef EndedSession = ({AccountIdentity identity, DateTime since});
@@ -49,7 +51,14 @@ final class TrustStore {
     this._attempt,
   );
 
-  static const _version = 4;
+  /// New ones go to the end. Their numbers are given at the merge.
+  @visibleForTesting
+  static const steps = <SchemaStep>[
+    _createFirst,
+    _addOwnIdentity,
+    _addBrowserSignIn,
+    _askForOwners,
+  ];
 
   final Database _db;
   final Map<String, String> _identities;
@@ -67,28 +76,7 @@ final class TrustStore {
   BrowserAttempt? _attempt;
 
   static Future<TrustStore> open(Database db) async {
-    final version =
-        (await db.rawQuery('PRAGMA user_version')).single.values.single! as int;
-    if (version > _version) {
-      throw const AccountException(AccountFailure.startFailed);
-    }
-    if (version < _version) {
-      await db.transaction((t) async {
-        if (version < 1) await _createFirst(t);
-        if (version < 2) {
-          await t.execute(
-            'CREATE TABLE own_identity (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
-          );
-        }
-        if (version < 3) {
-          await t.execute(
-            'CREATE TABLE browser_sign_in (content TEXT NOT NULL)',
-          );
-        }
-        if (version < 4) await _askForOwners(t);
-        await t.execute('PRAGMA user_version = $_version');
-      });
-    }
+    await takeSteps(db, steps);
     final ended = (await db.query('ended_session')).firstOrNull;
     final attempt = (await db.query('browser_sign_in')).firstOrNull;
     return TrustStore._(
@@ -158,10 +146,17 @@ final class TrustStore {
     );
   }
 
+  static Future<void> _addOwnIdentity(Transaction t) => t.execute(
+    'CREATE TABLE own_identity (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
+  );
+
+  static Future<void> _addBrowserSignIn(Transaction t) =>
+      t.execute('CREATE TABLE browser_sign_in (content TEXT NOT NULL)');
+
   /// Before, a comparison put a device on the list. Nobody was asked, so
   /// nothing on it is known to be the user's.
   static Future<void> _askForOwners(Transaction t) async {
-    await t.delete('full_devices');
+    await t.execute('DELETE FROM full_devices');
     for (final table in const ['refused_devices', 'compared_devices']) {
       await t.execute(
         'CREATE TABLE $table (device_id TEXT, ed25519_key TEXT, '
