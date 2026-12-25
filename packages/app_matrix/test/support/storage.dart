@@ -7,7 +7,6 @@ import 'dart:typed_data';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:app_vault/testing.dart';
-import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:http/http.dart' as http;
 import 'package:sqflite_common/sqlite_api.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
@@ -90,22 +89,24 @@ final class Storage {
   /// The databases write on threads of their own. If one of them did so during
   /// the copy, its parts do not fit together, and it is made again.
   Storage snapshot() {
-    Map<String, (int, DateTime)> state() => {
-      for (final file in directory.listSync().whereType<File>())
+    List<File> files() =>
+        directory.listSync().whereType<File>().toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+    String state() => [
+      for (final file in files())
         if (file.statSync() case final stat
             when stat.type != FileSystemEntityType.notFound)
-          file.path: (stat.size, stat.modified),
-    };
+          '${file.path} ${stat.size} ${stat.modified.microsecondsSinceEpoch}',
+    ].join('\n');
 
     for (var i = 0; i < 100; i++) {
       final before = state();
       final copy = Directory.systemTemp.createTempSync('matrix-');
       try {
-        for (final path in before.keys) {
-          File(path)
-              .copySync('${copy.path}/${File(path).uri.pathSegments.last}');
+        for (final file in files()) {
+          file.copySync('${copy.path}/${file.uri.pathSegments.last}');
         }
-        if (mapEquals(before, state())) return Storage(copy, key);
+        if (before == state()) return Storage(copy, key);
       } on PathNotFoundException {
         // A journal that is gone again.
       }

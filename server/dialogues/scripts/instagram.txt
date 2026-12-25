@@ -1,0 +1,8 @@
+> login instagram
+> {}
+> cancel
+> login instagram-password
+> anna
+> cancel
+> login android
+> cancel

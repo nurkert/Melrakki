@@ -1,0 +1,78 @@
+[
+ {
+  "line": "invite",
+  "replies": [
+   {
+    "type": "unreadable"
+   }
+  ]
+ },
+ {
+  "line": "> hey",
+  "replies": [
+   {
+    "is": "failed deviceNotTrusted",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "⚠️ Your message was not bridged: your device is not trusted (unverified)",
+     "m.relates_to": {
+      "m.in_reply_to": {
+       "event_id": "$own"
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "line": "> login qr",
+  "replies": [
+   {
+    "is": "failed deviceNotTrusted",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "⚠️ Your message was not bridged: your device is not trusted (unverified)",
+     "m.relates_to": {
+      "m.in_reply_to": {
+       "event_id": "$own"
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "line": "> cancel",
+  "replies": [
+   {
+    "is": "failed deviceNotTrusted",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "⚠️ Your message was not bridged: your device is not trusted (unverified)",
+     "m.relates_to": {
+      "m.in_reply_to": {
+       "event_id": "$own"
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "line": "!plain list-logins",
+  "replies": [
+   {
+    "is": "failed notReadable",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "⚠️ Your message was not bridged: the message is not encrypted",
+     "m.relates_to": {
+      "m.in_reply_to": {
+       "event_id": "$own"
+      }
+     }
+    }
+   }
+  ]
+ }
+]

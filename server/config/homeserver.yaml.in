@@ -51,8 +51,4 @@ rc_login:
 
 app_service_config_files:
   - /data/registrations/doublepuppet.yaml
-  - /data/registrations/whatsapp.yaml
-  - /data/registrations/signal.yaml
-  - /data/registrations/telegram.yaml
-  - /data/registrations/meta.yaml
-  - /data/registrations/instagram.yaml
+@REGISTRATIONS@
