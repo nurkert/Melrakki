@@ -3,7 +3,7 @@
   "line": "invite-plain",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.text",
      "body": "Hello, I'm a Example bridge bot.\n\nUse `help` for help or `login` to log in.\n\nThis room has been marked as your management room."
@@ -15,7 +15,7 @@
   "line": "> list-logins",
   "replies": [
    {
-    "is": "?",
+    "is": "failed notReadable",
     "content": {
      "msgtype": "m.notice",
      "body": "⚠️ Your message was not bridged: the message is not encrypted",
@@ -32,7 +32,7 @@
   "line": "invite",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.text",
      "body": "Hello, I'm a Example bridge bot.\n\nUse `!ex help` for help."
@@ -44,7 +44,7 @@
   "line": "!plain list-logins",
   "replies": [
    {
-    "is": "?",
+    "is": "failed notReadable",
     "content": {
      "msgtype": "m.notice",
      "body": "⚠️ Your message was not bridged: the message is not encrypted",

@@ -3,7 +3,7 @@
   "line": "invite",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.text",
      "body": "Hello, I'm a Example bridge bot.\n\nUse `help` for help or `login` to log in.\n\nThis room has been marked as your management room."
@@ -15,7 +15,7 @@
   "line": "> login phone",
   "replies": [
    {
-    "is": "?",
+    "is": "ask phone \"Phone number\"",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Phone number\nInclude the country code with +"
@@ -35,7 +35,7 @@
   "line": "> +15550107",
   "replies": [
    {
-    "is": "?",
+    "is": "failed unknownCommand",
     "content": {
      "msgtype": "m.notice",
      "body": "Unknown command, use the `help` command for help."
@@ -47,7 +47,7 @@
   "line": "> cancel",
   "replies": [
    {
-    "is": "?",
+    "is": "done",
     "content": {
      "msgtype": "m.notice",
      "body": "No ongoing command."
@@ -59,7 +59,7 @@
   "line": "> login phone",
   "replies": [
    {
-    "is": "?",
+    "is": "ask phone \"Phone number\"",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Phone number\nInclude the country code with +"
@@ -71,7 +71,7 @@
   "line": "> cancel",
   "replies": [
    {
-    "is": "?",
+    "is": "done",
     "content": {
      "msgtype": "m.notice",
      "body": "Login cancelled."

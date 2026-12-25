@@ -25,12 +25,12 @@ void main() {
       ReplyReader(book[profile! as String]!, server: 'matrix.test');
 
   for (final (file, what) in [
-    ('recorded', 'recorded from real programs'),
+    ('recorded', 'recorded from other versions than the pinned ones'),
     ('written', 'written after the source'),
   ]) {
     final entries = jsonList('test/data/$file.json');
     test('every reply $what means what it should', () {
-      expect(entries.length, greaterThan(50));
+      expect(entries.length, greaterThan(25));
       for (final entry in entries) {
         final own = reader(entry['profile']);
         final reply = own.read(

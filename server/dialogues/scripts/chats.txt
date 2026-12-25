@@ -11,6 +11,23 @@ invite
 > start-chat nobody
 > start-chat broken
 > create-group
+# the session runs out, which the bot says by itself
+> start-chat expire
+~ BAD_CREDENTIALS
+> list-logins
+> start-chat +15550111
+> relogin 15550105
+> relogin 15550105 code
+> +15550105
+~ Successfully
+> list-logins
+> logout 15550105
+> logout 15550105
+> list-logins
+# and signs in again for the groups
+> login code
+> +15550105
+~ Successfully
 # the group is made from the room it is asked in
 group Climbers 15550111 15550112
 > !ex create-group
@@ -18,16 +35,3 @@ group Unwilling 15550111 15550199
 > !ex create-group group
 group Alone 15550111
 > !ex create-group
-invite
-# the session runs out
-> !ex start-chat expire
-> !ex list-logins
-> !ex start-chat +15550111
-> !ex relogin 15550105
-> !ex relogin 15550105 code
-> !ex +15550105
-~ Successfully
-> !ex list-logins
-> !ex logout 15550105
-> !ex logout 15550105
-> !ex list-logins

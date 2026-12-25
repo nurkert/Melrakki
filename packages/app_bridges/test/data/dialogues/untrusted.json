@@ -11,7 +11,7 @@
   "line": "> hey",
   "replies": [
    {
-    "is": "?",
+    "is": "failed deviceNotTrusted",
     "content": {
      "msgtype": "m.notice",
      "body": "⚠️ Your message was not bridged: your device is not trusted (unverified)",
@@ -28,7 +28,7 @@
   "line": "> login qr",
   "replies": [
    {
-    "is": "?",
+    "is": "failed deviceNotTrusted",
     "content": {
      "msgtype": "m.notice",
      "body": "⚠️ Your message was not bridged: your device is not trusted (unverified)",
@@ -45,7 +45,7 @@
   "line": "> cancel",
   "replies": [
    {
-    "is": "?",
+    "is": "failed deviceNotTrusted",
     "content": {
      "msgtype": "m.notice",
      "body": "⚠️ Your message was not bridged: your device is not trusted (unverified)",
@@ -62,7 +62,7 @@
   "line": "!plain list-logins",
   "replies": [
    {
-    "is": "?",
+    "is": "failed notReadable",
     "content": {
      "msgtype": "m.notice",
      "body": "⚠️ Your message was not bridged: the message is not encrypted",

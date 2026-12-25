@@ -3,7 +3,7 @@
   "line": "invite",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.text",
      "body": "Hello, I'm a Example bridge bot.\n\nUse `help` for help or `login` to log in.\n\nThis room has been marked as your management room."
@@ -15,7 +15,7 @@
   "line": "> all-commands",
   "replies": [
    {
-    "is": "?",
+    "is": "not understood unknown",
     "content": {
      "msgtype": "m.notice",
      "body": "All commands: block-user bridge cancel create create-group create-portal debug-account-data debug-register-push debug-reset-network delete-all-portals delete-chat delete-portal discard-megolm-session discard-session do-as do-in doas doin filter help id import-image-pack list-logins login login-matrix logout logout-matrix mute ping-matrix pm prefer relogin resolve-identifier run-as run-in runas runin search set-management-room set-pl set-power-level set-preferred-login set-profile set-relay start-chat sudo sync-portal unblock-user unbridge unmute unset-relay version"
@@ -27,14 +27,14 @@
   "line": "> login qr",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Scan the QR code with the Example app"
     }
    },
    {
-    "is": "?",
+    "is": "show qr https://example.com/link#invented-1",
     "content": {
      "msgtype": "m.image",
      "body": "https://example.com/link#invented-1"
@@ -46,14 +46,14 @@
   "line": "~ m.replace",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Scan the QR code with the Example app"
     }
    },
    {
-    "is": "?",
+    "is": "show qr https://example.com/link#invented-2",
     "content": {
      "msgtype": "m.image",
      "body": "https://example.com/link#invented-2",
@@ -73,14 +73,14 @@
   "line": "~ m.replace",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Scan the QR code with the Example app"
     }
    },
    {
-    "is": "?",
+    "is": "show qr https://example.com/link#invented-3",
     "content": {
      "msgtype": "m.image",
      "body": "https://example.com/link#invented-3",
@@ -103,14 +103,14 @@
     "deletes": "$4"
    },
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "You have two-factor authentication enabled."
     }
    },
    {
-    "is": "?",
+    "is": "ask password \"Password\"",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Password"
@@ -125,14 +125,14 @@
     "deletes": "$own"
    },
    {
-    "is": "?",
+    "is": "retry wrongInput",
     "content": {
      "msgtype": "m.notice",
      "body": "Incorrect password, please try again."
     }
    },
    {
-    "is": "?",
+    "is": "ask password \"Password\"",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Password"
@@ -147,7 +147,7 @@
     "deletes": "$own"
    },
    {
-    "is": "?",
+    "is": "done name=+15550100",
     "content": {
      "msgtype": "m.notice",
      "body": "Successfully logged in as +15550100"
@@ -163,7 +163,7 @@
   "line": "> list-logins",
   "replies": [
    {
-    "is": "?",
+    "is": "items [15550100 | +15550100 | CONNECTED]",
     "content": {
      "msgtype": "m.notice",
      "body": "* `15550100` (+15550100) - `CONNECTED`"
@@ -175,7 +175,7 @@
   "line": "> login code",
   "replies": [
    {
-    "is": "?",
+    "is": "ask phone \"Phone number\"",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Phone number\nInclude the country code with +"
@@ -187,14 +187,14 @@
   "line": "> +15550101",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Input the pairing code in the Example app"
     }
    },
    {
-    "is": "?",
+    "is": "show code ABCD-EFGH",
     "content": {
      "msgtype": "m.notice",
      "body": "`ABCD-EFGH`"
@@ -206,7 +206,7 @@
   "line": "~ Successfully",
   "replies": [
    {
-    "is": "?",
+    "is": "done name=+15550101",
     "content": {
      "msgtype": "m.notice",
      "body": "Successfully logged in as +15550101"
@@ -218,7 +218,7 @@
   "line": "> list-logins",
   "replies": [
    {
-    "is": "?",
+    "is": "items [15550100 | +15550100 | CONNECTED] [15550101 | +15550101 | CONNECTED]",
     "content": {
      "msgtype": "m.notice",
      "body": "* `15550100` (+15550100) - `CONNECTED`\n* `15550101` (+15550101) - `CONNECTED`"
@@ -230,7 +230,7 @@
   "line": "> login code",
   "replies": [
    {
-    "is": "?",
+    "is": "ask phone \"Phone number\"",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Phone number\nInclude the country code with +"
@@ -242,14 +242,14 @@
   "line": "> +15550101",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Input the pairing code in the Example app"
     }
    },
    {
-    "is": "?",
+    "is": "show code ABCD-EFGH",
     "content": {
      "msgtype": "m.notice",
      "body": "`ABCD-EFGH`"
@@ -261,7 +261,7 @@
   "line": "~ Successfully",
   "replies": [
    {
-    "is": "?",
+    "is": "done name=+15550101",
     "content": {
      "msgtype": "m.notice",
      "body": "Successfully logged in as +15550101"
@@ -273,7 +273,7 @@
   "line": "> list-logins",
   "replies": [
    {
-    "is": "?",
+    "is": "items [15550100 | +15550100 | CONNECTED] [15550101 | +15550101 | CONNECTED]",
     "content": {
      "msgtype": "m.notice",
      "body": "* `15550100` (+15550100) - `CONNECTED`\n* `15550101` (+15550101) - `CONNECTED`"
@@ -285,14 +285,14 @@
   "line": "> login qr-timeout",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Scan the QR code with the Example app"
     }
    },
    {
-    "is": "?",
+    "is": "show qr https://example.com/link#invented-1",
     "content": {
      "msgtype": "m.image",
      "body": "https://example.com/link#invented-1"
@@ -304,14 +304,14 @@
   "line": "~ timed out",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Scan the QR code with the Example app"
     }
    },
    {
-    "is": "?",
+    "is": "show qr https://example.com/link#invented-2",
     "content": {
      "msgtype": "m.image",
      "body": "https://example.com/link#invented-2",
@@ -329,7 +329,7 @@
     "deletes": "$26"
    },
    {
-    "is": "?",
+    "is": "failed expired",
     "content": {
      "msgtype": "m.notice",
      "body": "Login failed: Login process timed out"
@@ -341,14 +341,14 @@
   "line": "> login qr",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Scan the QR code with the Example app"
     }
    },
    {
-    "is": "?",
+    "is": "show qr https://example.com/link#invented-1",
     "content": {
      "msgtype": "m.image",
      "body": "https://example.com/link#invented-1"
@@ -360,7 +360,7 @@
   "line": "> cancel",
   "replies": [
    {
-    "is": "?",
+    "is": "done",
     "content": {
      "msgtype": "m.notice",
      "body": "Login cancelled."
@@ -370,7 +370,7 @@
     "deletes": "$31"
    },
    {
-    "is": "?",
+    "is": "failed cancelled",
     "content": {
      "msgtype": "m.notice",
      "body": "Login failed: context canceled"
@@ -386,7 +386,7 @@
   "line": "> login phone",
   "replies": [
    {
-    "is": "?",
+    "is": "ask phone \"Phone number\"",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Phone number\nInclude the country code with +"
@@ -398,7 +398,7 @@
   "line": "> 0301234",
   "replies": [
    {
-    "is": "?",
+    "is": "retry wrongInput",
     "content": {
      "msgtype": "m.notice",
      "body": "Invalid value: phone number must start with +"
@@ -410,14 +410,14 @@
   "line": "> +49 (30) 555-0102",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Enter the login code Example sent you"
     }
    },
    {
-    "is": "?",
+    "is": "ask code \"Code\"",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Code\nThe code was sent to your phone via SMS"
@@ -429,14 +429,14 @@
   "line": "> 00000",
   "replies": [
    {
-    "is": "?",
+    "is": "retry wrongInput",
     "content": {
      "msgtype": "m.notice",
      "body": "Incorrect code"
     }
    },
    {
-    "is": "?",
+    "is": "ask code \"Code\"",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Code"
@@ -448,14 +448,14 @@
   "line": "> 12345",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "You have two-factor authentication enabled."
     }
    },
    {
-    "is": "?",
+    "is": "ask password \"Password\"",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Password"
@@ -467,7 +467,7 @@
   "line": "> help me please",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "This is your management room: prefixing commands with `!ex` is not required.\nParameters in [square brackets] are optional, while parameters in <angle brackets> are required.\n\n#### General\n\n**cancel** - Cancel an ongoing action.\n**help** - Show this help message.\n**set-management-room** - Mark this room as your management room\n**version** - Get the bridge version.\n\n#### Authentication\n\n**list-logins** - List your logins\n**login** [_flow ID_] - Log into the bridge\n**login-matrix** <_access token_> - Enable double puppeting.\n**logout** <_login ID_> - Log out of the bridge\n**logout-matrix** - Disable double puppeting.\n**ping-matrix** - Ping the Matrix server with the double puppet.\n**relogin** <_login ID_> [_flow ID_] - Re-authenticate an existing login\n**set-preferred-login** <_login ID_> - Set the preferred login ID for sending messages to this portal (only relevant when logged into multiple accounts via the bridge)\n**set-relay** [_login ID_] - Use your account to relay messages sent by users who haven't logged in\n**unset-relay** - Stop relaying messages sent by users who haven't logged in\n\n#### Starting and managing chats\n\n**bridge** [login ID] <chat ID> - Bridge an existing chat on the remote network to this Matrix room\n**create-group** [_group type_] - Create a new group chat for the current Matrix room\n**create-portal** [login ID] <chat ID> - Create a new Matrix room for an existing chat on the remote network\n**id** - View the internal network ID of the current portal room\n**resolve-identifier** [_login ID_] <_identifier_> - Check if a given identifier is on the remote network\n**search** <_query_> - Search for users on the remote network\n**start-chat** [_login ID_] <_identifier_> - Start a direct chat with the given user\n**sync-portal** - Sync the current portal room\n**unbridge** - Unbridge the current portal room\n\n#### Administration\n\n**doin** <_room ID_> <_command_> [_args..._] - Run a command in a different room."
@@ -482,7 +482,7 @@
     "deletes": "$own"
    },
    {
-    "is": "?",
+    "is": "done name=+49305550102",
     "content": {
      "msgtype": "m.notice",
      "body": "Successfully logged in as +49305550102"
@@ -498,7 +498,7 @@
   "line": "> list-logins",
   "replies": [
    {
-    "is": "?",
+    "is": "items [15550100 | +15550100 | CONNECTED] [15550101 | +15550101 | CONNECTED] [49305550102 | +49305550102 | CONNECTED]",
     "content": {
      "msgtype": "m.notice",
      "body": "* `15550100` (+15550100) - `CONNECTED`\n* `15550101` (+15550101) - `CONNECTED`\n* `49305550102` (+49305550102) - `CONNECTED`"
@@ -510,14 +510,14 @@
   "line": "> login cookies",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Enter a JSON object with your cookies, or a cURL command copied from browser devtools."
     }
    },
    {
-    "is": "?",
+    "is": "web https://example.com/login",
     "content": {
      "msgtype": "m.notice",
      "body": "Login URL: <https://example.com/login>"
@@ -532,7 +532,7 @@
     "deletes": "$own"
    },
    {
-    "is": "?",
+    "is": "retry wrongInput",
     "content": {
      "msgtype": "m.notice",
      "body": "Failed to parse input as JSON: invalid character 'h' looking for beginning of value"
@@ -547,7 +547,7 @@
     "deletes": "$own"
    },
    {
-    "is": "?",
+    "is": "retry wrongInput",
     "content": {
      "msgtype": "m.notice",
      "body": "Missing some keys: [sessionid csrftoken]"
@@ -562,7 +562,7 @@
     "deletes": "$own"
    },
    {
-    "is": "?",
+    "is": "retry wrongInput",
     "content": {
      "msgtype": "m.notice",
      "body": "Missing some keys: [csrftoken]"
@@ -577,7 +577,7 @@
     "deletes": "$own"
    },
    {
-    "is": "?",
+    "is": "failed bridgeError",
     "content": {
      "msgtype": "m.notice",
      "body": "Login failed: Checkpoint required, please check the official website or app and then try again"
@@ -589,14 +589,14 @@
   "line": "> login cookies",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Enter a JSON object with your cookies, or a cURL command copied from browser devtools."
     }
    },
    {
-    "is": "?",
+    "is": "web https://example.com/login",
     "content": {
      "msgtype": "m.notice",
      "body": "Login URL: <https://example.com/login>"
@@ -611,7 +611,7 @@
     "deletes": "$own"
    },
    {
-    "is": "?",
+    "is": "done name=+15550104",
     "content": {
      "msgtype": "m.notice",
      "body": "Successfully logged in as +15550104"
@@ -627,14 +627,14 @@
   "line": "> login cookies",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Enter a JSON object with your cookies, or a cURL command copied from browser devtools."
     }
    },
    {
-    "is": "?",
+    "is": "web https://example.com/login",
     "content": {
      "msgtype": "m.notice",
      "body": "Login URL: <https://example.com/login>"
@@ -649,7 +649,7 @@
     "deletes": "$own"
    },
    {
-    "is": "?",
+    "is": "failed bridgeError",
     "content": {
      "msgtype": "m.notice",
      "body": "Login failed: Checkpoint required, please check the official website or app and then try again"
@@ -661,14 +661,14 @@
   "line": "> login select",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Choose how to continue."
     }
    },
    {
-    "is": "?",
+    "is": "ask choice \"Verification method\" (sms=sms, app=app)",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Verification method\nOptions: `sms`, `app`"
@@ -680,7 +680,7 @@
   "line": "> letter",
   "replies": [
    {
-    "is": "?",
+    "is": "retry wrongInput",
     "content": {
      "msgtype": "m.notice",
      "body": "Invalid value: doesn't match regex `^(sms|app)$`"
@@ -692,7 +692,7 @@
   "line": "> sms",
   "replies": [
    {
-    "is": "?",
+    "is": "ask text \"Nickname\" skip=skip",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Nickname\nEnter `skip` to skip this field"
@@ -704,14 +704,14 @@
   "line": "> skip",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Enter the login code Example sent you"
     }
    },
    {
-    "is": "?",
+    "is": "ask code \"Code\"",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Code"
@@ -723,7 +723,7 @@
   "line": "> cancel",
   "replies": [
    {
-    "is": "?",
+    "is": "done",
     "content": {
      "msgtype": "m.notice",
      "body": "Login cancelled."
@@ -735,14 +735,14 @@
   "line": "> login select",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Choose how to continue."
     }
    },
    {
-    "is": "?",
+    "is": "ask choice \"Verification method\" (sms=sms, app=app)",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Verification method\nOptions: `sms`, `app`"
@@ -754,7 +754,7 @@
   "line": "> app",
   "replies": [
    {
-    "is": "?",
+    "is": "ask text \"Nickname\" skip=skip",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Nickname\nEnter `skip` to skip this field"
@@ -766,14 +766,14 @@
   "line": "> anna",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Compare the emoji"
     }
    },
    {
-    "is": "?",
+    "is": "show emoji 🐢",
     "content": {
      "msgtype": "m.notice",
      "body": "🐢"
@@ -785,7 +785,7 @@
   "line": "~ Successfully",
   "replies": [
    {
-    "is": "?",
+    "is": "done name=+15550100",
     "content": {
      "msgtype": "m.notice",
      "body": "Successfully logged in as +15550100"
@@ -797,7 +797,7 @@
   "line": "> login approve",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Approve the sign-in in the Example app"
@@ -809,7 +809,7 @@
   "line": "~ Successfully",
   "replies": [
    {
-    "is": "?",
+    "is": "done name=+15550100",
     "content": {
      "msgtype": "m.notice",
      "body": "Successfully logged in as +15550100"
@@ -821,7 +821,7 @@
   "line": "> login passkey",
   "replies": [
    {
-    "is": "?",
+    "is": "unsupported",
     "content": {
      "msgtype": "m.notice",
      "body": "Run the following JS on <https://example.com>:\n\n```js\nconsole.log((await navigator.credentials.get({\n  publicKey: PublicKeyCredential.parseRequestOptionsFromJSON({\n    \"challenge\": \"aW52ZW50ZWQ\",\n    \"rpId\": \"example.com\"\n})\n})).toJSON())\n```\n\nThen paste the resulting JSON object here."
@@ -833,7 +833,7 @@
   "line": "> hello",
   "replies": [
    {
-    "is": "?",
+    "is": "retry wrongInput",
     "content": {
      "msgtype": "m.notice",
      "body": "Input is not valid JSON"
@@ -845,7 +845,7 @@
   "line": "> cancel",
   "replies": [
    {
-    "is": "?",
+    "is": "done",
     "content": {
      "msgtype": "m.notice",
      "body": "Login cancelled."
@@ -857,7 +857,7 @@
   "line": "> login fail",
   "replies": [
    {
-    "is": "?",
+    "is": "failed bridgeError",
     "content": {
      "msgtype": "m.notice",
      "body": "Failed to start login: failed to connect to Example: connection refused"
@@ -869,14 +869,14 @@
   "line": "> login phone +15550103",
   "replies": [
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Enter the login code Example sent you"
     }
    },
    {
-    "is": "?",
+    "is": "ask code \"Code\"",
     "content": {
      "msgtype": "m.notice",
      "body": "Please enter your Code\nThe code was sent to your phone via SMS"
@@ -888,7 +888,7 @@
   "line": "> cancel",
   "replies": [
    {
-    "is": "?",
+    "is": "done",
     "content": {
      "msgtype": "m.notice",
      "body": "Login cancelled."
@@ -908,21 +908,21 @@
   "line": "~ timed out",
   "replies": [
    {
-    "is": "?",
+    "is": "done",
     "content": {
      "msgtype": "m.notice",
      "body": "No ongoing command."
     }
    },
    {
-    "is": "?",
+    "is": "note",
     "content": {
      "msgtype": "m.notice",
      "body": "Scan the QR code with the Example app"
     }
    },
    {
-    "is": "?",
+    "is": "show qr https://example.com/link#invented-1",
     "content": {
      "msgtype": "m.image",
      "body": "https://example.com/link#invented-1"
@@ -932,7 +932,7 @@
     "deletes": "$81"
    },
    {
-    "is": "?",
+    "is": "failed expired",
     "content": {
      "msgtype": "m.notice",
      "body": "Login failed: Login process timed out"
