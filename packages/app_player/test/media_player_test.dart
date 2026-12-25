@@ -594,6 +594,24 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  test('looks at two files at a time, and the others follow', () async {
+    final wanted = [for (var i = 0; i < 4; i++) app.look(memory('video/mp4'))];
+    await pumpEventQueue();
+    expect(system.opened, hasLength(2));
+    // One that is refused makes room as well.
+    await system.tell(system.opened.first['id']! as int, 'failed', {
+      'reason': 'unsupported',
+    });
+    expect(await wanted.first, isNull);
+    await pumpEventQueue();
+    expect(system.opened, hasLength(3));
+    // Those that still wait are never opened.
+    await app.closeAll();
+    expect(await Future.wait(wanted), everyElement(isNull));
+    expect(system.opened, hasLength(3));
+    expect(() => app.look(memory('video/mp4')), throwsStateError);
+  });
+
   testWidgets('the picture is turned, and sound goes on without it', (
     tester,
   ) async {
