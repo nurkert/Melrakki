@@ -514,7 +514,7 @@ Tests: access refused, limited and withdrawn; one number in two entries; numbers
 ## 5a. Chat features from the start
 
 - **Media:** photo albums, videos, files, full-screen view, selectable compression; metadata such as location is removed before sending. Everything that is chosen, pasted or dropped is shown before it goes out, with caption, order and size. Pictures are always drawn again. Videos and other files go out as they are, and the app says before sending that they can tell place, device and author.
-- **Voice:** recording with waveform, 1x, 1.5x and 2x, playback continues after switching chats, on-device transcription.
+- **Voice:** recording with waveform, 1x, 1.5x and 2x, playback continues after switching chats, on-device transcription. A recording that somebody leaves, also by the lock, is neither sent nor lost: it waits with its chat in the vault. Only a crash or a killed app loses what was not finished. On a phone that is covered nothing plays on, because the content of the app is closed then; playing there would need the vault to stay open and waits for a decision.
 - **Playing and recording** never leave memory: no temporary file, no local port. No published package does that everywhere, so one small plugin of our own hands the bytes to the player of the system: AVPlayer, GStreamer, Media3 and Media Foundation. Voice messages are written and, where the system cannot read them, read with the Opus library. WebM does not play on Apple systems; Melrakki says so and offers to save the file. Results and limits are in [prototype 11](prototypes/11-playback.md). `app_player` is built from it. On Windows it reads and writes voice messages but does not play yet: the app shows that this is not available there.
 - **Conversation:** replies, threads, reactions, editing, deleting, read receipts, typing indicator, polls, location, scheduled messages, stickers, GIFs, link previews, search.
 - **Calls** come after 1.0 (see section 10). Until then the app shows no call buttons.
@@ -780,7 +780,7 @@ Tests check each of these defaults. If one changes, the build fails.
 - The logger accepts event codes only. There is no automatic crash upload.
 - Swap and hibernation rely on the system's disk encryption. Melrakki says so and recommends it.
 
-The marker-text test also runs after opening an attachment, playing a video, a crash and a forced kill.
+The marker-text test also runs after opening an attachment, playing a video, recording, a crash and a forced kill.
 
 ### Storage
 

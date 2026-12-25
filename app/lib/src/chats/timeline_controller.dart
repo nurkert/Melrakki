@@ -221,6 +221,10 @@ final class TimelineController extends Notifier<TimelineView> {
     return isStored;
   }
 
+  /// Stores a voice message. It answers what the draft answers, and the text of
+  /// the draft stays.
+  Future<bool> sendVoice(NewAttachment voice) => sendFiles([voice], '');
+
   void _show(TimelineState next) =>
       state = state.copyWith(state: next, rows: state.rows.next(next));
 

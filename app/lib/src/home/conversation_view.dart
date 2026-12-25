@@ -23,8 +23,12 @@ import '../media/file_drops.dart';
 import '../media/handing_out.dart';
 import '../media/paste_files.dart';
 import '../media/picture_viewer.dart';
+import '../media/playing.dart';
+import '../media/recording.dart';
 import '../media/send_dialog.dart';
+import '../media/sound_views.dart';
 import '../media/system_files.dart';
+import '../media/voice_field.dart';
 import '../people/chat_dialog.dart';
 import '../people/matrix_link_dialog.dart';
 import '../search/chat_finder.dart';
@@ -82,6 +86,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   /// Height of what floats at the bottom.
   double _bottom = 74;
 
+  /// Height of what plays, on a phone.
+  double _playing = 0;
+
   /// Height of the search at the top, which grows with what it says.
   double _bar = 0;
   bool _isSending = false;
@@ -94,6 +101,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   late final FileDrops _drops = ref.read(fileDropsProvider);
   late final SystemFiles _system = ref.read(systemFilesProvider);
   bool _isChoosing = false;
+  final _voice = VoiceFieldController();
 
   /// The preview of what was chosen is on the screen.
   bool _isPreviewing = false;
@@ -436,6 +444,8 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       AppAction.attachFiles: _canAttach(view)
           ? () => _attach(_composerPlace())
           : null,
+      AppAction.recordVoiceMessage: _canAttach(view) ? _voice.start : null,
+      AppAction.playVoiceMessage: _playByKey(view, focused),
       AppAction.openAttachment: on(focused, _hasFile, openAttachment),
       AppAction.saveAttachment: _system.canSave
           ? on(focused, _hasFile, (m) => _handOut(m, WayOut.save))
@@ -546,6 +556,16 @@ class _ConversationViewState extends ConsumerState<ConversationView>
                     ),
             ),
           ),
+          if (isNarrow)
+            Positioned(
+              top: safe.top + _besideTop(finder),
+              left: safe.left + 14,
+              right: safe.right + 14,
+              child: AppMeasured(
+                onHeight: (height) => setState(() => _playing = height),
+                child: const PlayingBar(padding: EdgeInsets.only(bottom: 8)),
+              ),
+            ),
           Positioned(
             left: safe.left + 14,
             right: safe.right + 14,
@@ -577,6 +597,10 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     );
   }
 
+  /// Where the conversation begins below what floats at the top.
+  double _besideTop(FinderView? finder) =>
+      finder == null ? _headerHeight : math.max(_headerHeight, _bar + 28);
+
   Widget _content(
     AppLocalizations texts,
     TimelineView view,
@@ -602,11 +626,25 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     final rows = view.rows.rows;
     final ownId = ref.read(accountProvider).identity?.userId;
     if (rows.isEmpty && !view.hasOlder) {
-      return Center(
-        child: Text(
-          texts.conversationEmpty,
-          style: theme.text(AppTextSizes.small, color: theme.colors.textMuted),
-        ),
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Center(
+            child: Text(
+              texts.conversationEmpty,
+              style: theme.text(
+                AppTextSizes.small,
+                color: theme.colors.textMuted,
+              ),
+            ),
+          ),
+          Positioned(
+            left: 14,
+            right: 14,
+            bottom: bottom - 12,
+            child: Center(child: _toast(texts, view)),
+          ),
+        ],
       );
     }
     final now = DateTime.now();
@@ -620,11 +658,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         notice: _toast(texts, view),
         toNewestLabel: (arrived) =>
             arrived == 0 ? texts.toNewest : texts.arrived(arrived),
-        topPadding:
-            safe.top +
-            (finder == null
-                ? _headerHeight
-                : math.max(_headerHeight, _bar + 28)),
+        topPadding: safe.top + _besideTop(finder) + _playing,
         bottomPadding: bottom,
         // After a failure only the button tries again.
         onAtNewest: (isAtNewest) {
@@ -636,11 +670,17 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           _tile = null;
         }),
         onSideways: (key, by) {
-          final count = view.rows.rows
+          final playing = ref.read(playingProvider);
+          final row = view.rows.rows
               .where((r) => r.message.key == key)
-              .firstOrNull
-              ?.album
-              .length;
+              .firstOrNull;
+          if (row != null &&
+              isAudible(row.message) &&
+              (playing.now?.key == key || playing.places.containsKey(key))) {
+            ref.read(playingProvider.notifier).stepBy(row.message, by);
+            return true;
+          }
+          final count = row?.album.length;
           if (count == null || count == 0) return false;
           final at = _tile;
           setState(
@@ -728,6 +768,12 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     );
     final said = _said;
     if (said?.undo case final undo?) return undoable('said', said!.text, undo);
+    final hasVoice = ref.watch(
+      recordingProvider.select((v) => v.discarded?.chatId == widget.chatId),
+    );
+    if (hasVoice) {
+      return undoable('voice', texts.voiceDiscarded, _voice.bringBack);
+    }
     if (_timeline.undoable case final count when count > 0) {
       return undoable('undo', texts.deleteDone(count), _timeline.undoDeletion);
     }
@@ -807,6 +853,20 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         : texts.linkMenu(foreignName(address.host));
   }
 
+  /// The message that the keyboard is at, otherwise what plays or was paused,
+  /// otherwise the last voice message.
+  VoidCallback? _playByKey(TimelineView view, Message? focused) {
+    final playing = ref.read(playingProvider.notifier);
+    final isPlaying = ref.watch(playingProvider.select((v) => v.now != null));
+    if (focused == null && isPlaying) {
+      return () => unawaited(playing.toggleNow());
+    }
+    final message = focused ?? view.messages.where(isVoice).firstOrNull;
+    return message == null || !isAudible(message)
+        ? null
+        : () => unawaited(playing.toggle(widget.chatId, message));
+  }
+
   // Files.
 
   @override
@@ -830,7 +890,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
 
   void _handOut(Message message, WayOut way) {
     // What needs a warning or a word about it has its dialog.
-    if (!isVisual(message)) return openAttachment(message);
+    if (!isVisual(message) && !isAudible(message)) {
+      return openAttachment(message);
+    }
     final item = _scroll.contextOf(_rowOf(message.key));
     unawaited(
       handOut(
@@ -1093,6 +1155,12 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       builder: (_) => dialog,
     ),
   );
+
+  void _onVoiceSent() {
+    ref.read(heldUnreadProvider.notifier).release(widget.chatId);
+    setState(() => _firstNew = null);
+    _scroll.toNewest();
+  }
 
   @override
   void openDetails(Message message) => _open(
@@ -1704,29 +1772,43 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           ?_target(texts, view),
           PasteFiles(
             onPaste: _paste,
-            child: AppComposer(
-              onAttach: _canAttach(view) ? _attach : null,
-              attachLabel: texts.attachButton,
-              attachShortcut: isTouchPlatform
-                  ? const []
-                  : shortcutOf(context, AppAction.attachFiles),
-              controller: _text,
-              focusNode: _composerFocus,
-              label: texts.messageField,
-              sendLabel: isEdit ? texts.editSave : texts.send,
-              isChanging: isEdit,
-              onChanged: (text) {
-                _onTyped();
-                if (!isEdit) _timeline.setTyping(isTyping: text.isNotEmpty);
+            child: VoiceField(
+              chatId: widget.chatId,
+              controller: _voice,
+              canRecord: _canAttach(view),
+              isEditing: isEdit,
+              onBegin: () => _say(null),
+              onSay: (text, {way}) => _say(text, way: way),
+              onSent: _onVoiceSent,
+              onDone: () {
+                if (!isTouchPlatform) _composerFocus.requestFocus();
               },
-              onArrowUp: ownLast == null ? null : () => _edit(ownLast),
-              onEscape: target == null
-                  ? (isFinding ? _finder.close : null)
-                  : () => _keepChange(() => _drafts.clearTarget(widget.chatId)),
-              // An answer waits until its message is here.
-              onSend: view.canSend && (target == null || isReady)
-                  ? () => unawaited(_send())
-                  : null,
+              builder: (context, voice) => AppComposer(
+                voice: voice,
+                onAttach: _canAttach(view) ? _attach : null,
+                attachLabel: texts.attachButton,
+                attachShortcut: isTouchPlatform
+                    ? const []
+                    : shortcutOf(context, AppAction.attachFiles),
+                controller: _text,
+                focusNode: _composerFocus,
+                label: texts.messageField,
+                sendLabel: isEdit ? texts.editSave : texts.send,
+                isChanging: isEdit,
+                onChanged: (text) {
+                  _onTyped();
+                  if (!isEdit) _timeline.setTyping(isTyping: text.isNotEmpty);
+                },
+                onArrowUp: ownLast == null ? null : () => _edit(ownLast),
+                onEscape: target == null
+                    ? (isFinding ? _finder.close : null)
+                    : () =>
+                          _keepChange(() => _drafts.clearTarget(widget.chatId)),
+                // An answer waits until its message is here.
+                onSend: view.canSend && (target == null || isReady)
+                    ? () => unawaited(_send())
+                    : null,
+              ),
             ),
           ),
         ],

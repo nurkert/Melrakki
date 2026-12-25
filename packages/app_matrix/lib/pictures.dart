@@ -107,6 +107,34 @@ Future<NewAttachment> preparedPicture(
   );
 }
 
+/// The small picture of a video for the chat, from one that whoever plays it
+/// has drawn. [picture] stays with the caller.
+Future<({AttachmentPreview preview, String blurhash})> previewOf(
+  Image picture,
+) async {
+  final data = await picture.toByteData(
+    format: ImageByteFormat.rawStraightRgba,
+  );
+  final pixels = (
+    bytes: TransferableTypedData.fromList([data!]),
+    width: picture.width,
+    height: picture.height,
+  );
+  final result = await Isolate.run(
+    () => encodeStill(pixels, quality: 75, isDrawn: false),
+  );
+  return (
+    preview:
+        result.preview ??
+        AttachmentPreview(
+          result.bytes,
+          width: result.width,
+          height: result.height,
+        ),
+    blurhash: result.blurhash,
+  );
+}
+
 Future<EncodedPicture> _encode(
   Uint8List file,
   String type,

@@ -737,6 +737,52 @@ abstract final class AppIcons {
       fill: false,
     ),
   ]);
+  static final sound = AppIconData('sound', [
+    IconLayer(
+      Path()
+        ..moveTo(4.5, 9.5)
+        ..lineTo(4.5, 14.5)
+        ..lineTo(7.7, 14.5)
+        ..lineTo(12, 18.5)
+        ..lineTo(12, 5.5)
+        ..lineTo(7.7, 9.5)
+        ..close()
+        ..moveTo(15.5, 9.3)
+        ..arcToPoint(
+          const Offset(15.5, 14.7),
+          radius: const Radius.elliptical(4, 4),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..moveTo(18, 6.8)
+        ..arcToPoint(
+          const Offset(18, 17.2),
+          radius: const Radius.elliptical(7.5, 7.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        ),
+      fill: false,
+    ),
+  ]);
+  static final soundOff = AppIconData('soundOff', [
+    IconLayer(
+      Path()
+        ..moveTo(4.5, 9.5)
+        ..lineTo(4.5, 14.5)
+        ..lineTo(7.7, 14.5)
+        ..lineTo(12, 18.5)
+        ..lineTo(12, 5.5)
+        ..lineTo(7.7, 9.5)
+        ..close()
+        ..moveTo(15.5, 9.8)
+        ..lineTo(19.9, 14.2)
+        ..moveTo(19.9, 9.8)
+        ..lineTo(15.5, 14.2),
+      fill: false,
+    ),
+  ]);
   static final mic = AppIconData('mic', [
     IconLayer(
       Path()

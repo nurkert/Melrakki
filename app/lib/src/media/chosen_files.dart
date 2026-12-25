@@ -10,7 +10,8 @@ import 'package:flutter/foundation.dart';
 /// nothing of it was copied to a disk.
 final class ChosenFile implements AttachmentFile {
   ChosenFile._(this.name, Uint8List start, this.size, this._bytes, this._file)
-    : kind = kindOfFile(start);
+    : kind = kindOfFile(start),
+      type = typeOfFile(start);
 
   /// One that is already in memory.
   factory ChosenFile.ofBytes(String name, Uint8List bytes) => ChosenFile._(
@@ -56,7 +57,7 @@ final class ChosenFile implements AttachmentFile {
   final AttachmentKind kind;
 
   @override
-  String? get type => null;
+  final String? type;
 
   @override
   final int size;

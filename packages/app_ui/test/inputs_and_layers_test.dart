@@ -668,6 +668,70 @@ void main() {
     expect(find.text('Lock'), findsNothing);
   });
 
+  testWidgets(
+    'AppTooltip does not name what comes up below a resting pointer',
+    (tester) async {
+      final isSecond = ValueNotifier(false);
+      addTearDown(isSecond.dispose);
+      await tester.pumpWidget(
+        app(
+          ValueListenableBuilder(
+            valueListenable: isSecond,
+            builder: (_, isSecond, _) => isSecond
+                ? const AppTooltip(
+                    key: Key('2'),
+                    text: 'Two',
+                    child: Text('ab'),
+                  )
+                : const AppTooltip(
+                    key: Key('1'),
+                    text: 'One',
+                    child: Text('ab'),
+                  ),
+          ),
+        ),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('ab')));
+      isSecond.value = true;
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Two'), findsNothing);
+      await mouse.moveBy(const Offset(1, 0));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Two'), findsOneWidget);
+    },
+  );
+
+  testWidgets('AppTooltip leaves Escape to what needs it more', (tester) async {
+    var escapes = 0;
+    await tester.pumpWidget(
+      app(
+        AppOwnEscape(
+          child: Focus(
+            autofocus: true,
+            onKeyEvent: (_, event) {
+              if (event is KeyDownEvent) escapes++;
+              return KeyEventResult.handled;
+            },
+            child: const AppTooltip(text: 'One', child: Text('a')),
+          ),
+        ),
+      ),
+    );
+    await tester.longPress(find.text('a'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('One'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('One'), findsNothing);
+    expect(escapes, 1);
+  });
+
   testWidgets('AppTooltip goes with a press, Escape, and its page', (
     tester,
   ) async {
