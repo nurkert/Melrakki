@@ -76,7 +76,7 @@ extension LaneTexts on AppLocalizations {
       };
 
   /// Where something goes that is shown once more before it is sent.
-  String sendToLane(String chatName, LanesView lanes, String? threadId) =>
+  String goesTo(String chatName, LanesView lanes, String? threadId) =>
       threadId == null && lanes.tabs.isEmpty
       ? sendTo(chatName)
       : sendToThread(chatName, laneTitle(lanes, threadId));

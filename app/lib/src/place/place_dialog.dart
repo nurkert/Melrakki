@@ -167,7 +167,7 @@ class _PlaceDialogState extends ConsumerState<PlaceDialog> {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
             child: Text(
-              texts.sendToLane(widget.to, lanes, lanes.selected?.threadId),
+              texts.goesTo(widget.to, lanes, lanes.selected?.threadId),
               style: quiet,
             ),
           ),

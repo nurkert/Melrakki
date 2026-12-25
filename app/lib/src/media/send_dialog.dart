@@ -489,7 +489,7 @@ class _SendDialogState extends ConsumerState<SendDialog> {
     return StreamBuilder(
       stream: ref.read(draftsProvider).changes,
       builder: (context, _) => _small(
-        texts.sendToLane(widget.to, lanes, switch (_files.insteadOf) {
+        texts.goesTo(widget.to, lanes, switch (_files.insteadOf) {
           null => ref.read(draftsProvider).threadOf(widget.chatId),
           final refused => refused.target.threadId,
         }),
