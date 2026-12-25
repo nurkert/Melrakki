@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 
 import '../controls/app_button.dart';
+import '../controls/app_pressable.dart';
 import '../icons/app_icon.dart';
 import '../icons/icon_data.dart';
 import '../icons/icons.g.dart';
@@ -12,10 +11,9 @@ import '../theme/app_theme.dart';
 import '../tokens.g.dart';
 import 'app_text_input.dart' show isTouchPlatform;
 
-/// Above the field: which message is answered or changed. It rises when it
-/// comes. With [actions] something is wrong with that message, and [text] says
-/// what.
-class AppReplyBar extends StatefulWidget {
+/// Above the field: which message is answered or changed. With [actions]
+/// something is wrong with that message, and [text] says what.
+class AppReplyBar extends StatelessWidget {
   const AppReplyBar({
     super.key,
     required this.icon,
@@ -25,6 +23,7 @@ class AppReplyBar extends StatefulWidget {
     required this.onClose,
     this.onPressed,
     this.actions = const [],
+    this.isTight = false,
   });
 
   final AppIconData icon;
@@ -33,131 +32,109 @@ class AppReplyBar extends StatefulWidget {
   final String closeLabel;
   final VoidCallback onClose;
 
-  /// Leads to the message.
+  /// Leads to the message. If [isTight] leaves [actions] out, it has to lead to
+  /// them.
   final VoidCallback? onPressed;
 
   /// What can be done now.
   final List<Widget> actions;
 
-  @override
-  State<AppReplyBar> createState() => _AppReplyBarState();
-}
-
-class _AppReplyBarState extends State<AppReplyBar>
-    with SingleTickerProviderStateMixin {
-  late final _rise = AnimationController(
-    vsync: this,
-    duration: AppDurations.base,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_rise.isCompleted) return;
-    AppTheme.of(context).reduceMotion
-        ? _rise.value = 1
-        : unawaited(_rise.forward());
-  }
-
-  @override
-  void dispose() {
-    _rise.dispose();
-    super.dispose();
-  }
+  /// Everything on one line.
+  final bool isTight;
 
   @override
   Widget build(BuildContext context) {
     final theme = AppTheme.of(context);
     final colors = theme.colors;
-    final warns = widget.actions.isNotEmpty;
-    return AnimatedBuilder(
-      animation: _rise,
-      builder: (context, child) {
-        final value = Curves.easeOutCubic.transform(_rise.value);
-        return Opacity(
-          opacity: value,
-          child: Transform.translate(
-            offset: Offset(0, 14 * (1 - value)),
-            child: child,
-          ),
-        );
-      },
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: AppGlass(
-          radius: AppRadii.xl,
-          isSolid: true,
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 6, 6),
-          child: Row(
+    final warns = actions.isNotEmpty;
+    final titleStyle = theme.text(AppTextSizes.small, weight: FontWeight.w600);
+    final textStyle = theme.text(AppTextSizes.small, color: colors.textMuted);
+    final Widget words = isTight
+        ? Text.rich(
+            TextSpan(
+              children: [
+                // What is wrong says more than whom it is about.
+                if (!warns) TextSpan(text: '$title  ', style: titleStyle),
+                TextSpan(text: text, style: textStyle),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              AppIcon(
-                warns ? AppIcons.warning : widget.icon,
-                size: AppTextSizes.title,
-                color: warns ? colors.warning : colors.textMuted,
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: titleStyle,
               ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    MouseRegion(
-                      cursor: widget.onPressed == null
-                          ? MouseCursor.defer
-                          : SystemMouseCursors.click,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        excludeFromSemantics: true,
-                        onTap: widget.onPressed,
-                        child: Semantics(
-                          liveRegion: warns,
-                          child: MergeSemantics(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  widget.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.text(
-                                    AppTextSizes.small,
-                                    weight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  widget.text,
-                                  maxLines: warns ? 3 : 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.text(
-                                    AppTextSizes.small,
-                                    color: colors.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (warns)
-                      // The room around the words of a link starts earlier.
-                      Transform.translate(
-                        offset: const Offset(-6, 0),
-                        child: Wrap(spacing: 14, children: widget.actions),
-                      ),
-                  ],
-                ),
-              ),
-              AppIconButton(
-                icon: AppIcon(AppIcons.close),
-                label: widget.closeLabel,
-                touch: isTouchPlatform,
-                onPressed: widget.onClose,
+              Text(
+                text,
+                maxLines: warns ? 3 : 1,
+                overflow: TextOverflow.ellipsis,
+                style: textStyle,
               ),
             ],
+          );
+    return AppGlass(
+      radius: AppRadii.xl,
+      isSolid: true,
+      padding: isTight
+          ? const EdgeInsetsDirectional.only(start: 16)
+          : const EdgeInsetsDirectional.fromSTEB(16, 6, 6, 6),
+      child: Row(
+        children: [
+          AppIcon(
+            warns ? AppIcons.warning : icon,
+            size: AppTextSizes.title,
+            color: warns ? colors.warning : colors.textMuted,
           ),
-        ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  liveRegion: warns,
+                  child: onPressed == null
+                      ? MergeSemantics(child: words)
+                      : AppPressable(
+                          onPressed: onPressed,
+                          label: '$title, $text',
+                          radius: AppRadii.xs,
+                          shrinks: false,
+                          builder: (context, state) => Container(
+                            width: double.infinity,
+                            constraints: BoxConstraints(
+                              minHeight: isTouchPlatform
+                                  ? AppControlSizes.touch
+                                  : 0,
+                            ),
+                            alignment: AlignmentDirectional.centerStart,
+                            child: words,
+                          ),
+                        ),
+                ),
+                if (warns && !isTight)
+                  // The room around the words of a link starts earlier.
+                  Transform.translate(
+                    offset: const Offset(-6, 0),
+                    child: Wrap(spacing: 14, children: actions),
+                  ),
+              ],
+            ),
+          ),
+          AppIconButton(
+            icon: AppIcon(AppIcons.close),
+            label: closeLabel,
+            touch: isTouchPlatform || isTight,
+            onPressed: onClose,
+          ),
+        ],
       ),
     );
   }

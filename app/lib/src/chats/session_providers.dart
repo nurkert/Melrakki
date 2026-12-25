@@ -42,6 +42,11 @@ final class _AccountState extends Notifier<AccountState> {
   }
 }
 
+/// What this device may keep. It never changes while the vault exists.
+final deviceProfileProvider = Provider<DeviceProfile>(
+  (_) => throw StateError('the vault is locked'),
+);
+
 /// Opens an address in the browser of the system. False if that fails.
 final openLinkProvider = Provider<Future<bool> Function(Uri)>(
   (_) => throw StateError('the vault is locked'),

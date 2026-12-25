@@ -190,6 +190,9 @@ final class Recording extends Notifier<RecordingView> {
     await state.live?.recorder.resume();
   }
 
+  /// The controls of what is heard before it is sent are gone.
+  void stopListening() => _closePreview();
+
   void _closePreview() {
     final preview = state.preview;
     if (preview == null) return;

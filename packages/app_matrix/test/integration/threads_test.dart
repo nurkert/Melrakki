@@ -53,7 +53,7 @@ void main() {
     final people = [alice, bob];
     if (isEncrypted) {
       chat = await alice.createChat([bob.identity!.userId]);
-      await bob.sdkClient!.joinRoom(RoomId(chat));
+      await enter(bob.sdkClient!, RoomId(chat));
     } else {
       final host = await RawUser.signUp('host');
       chat = await host.createRoom(
@@ -61,12 +61,11 @@ void main() {
         invite: [for (final a in people) a.identity!.userId],
       );
       for (final account in people) {
-        await account.sdkClient!.joinRoom(RoomId(chat));
+        await enter(account.sdkClient!, RoomId(chat));
       }
     }
     for (final account in people) {
       final client = account.sdkClient!;
-      await client.waitForRoomInSync(RoomId(chat), join: true);
       final room = client.getRoomById(RoomId(chat))!;
       await eventually('the members', () async {
         await room.requestParticipants([Membership.join], true);

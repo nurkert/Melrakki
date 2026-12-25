@@ -25,6 +25,7 @@ extension ActionLabels on AppLocalizations {
     AppAction.markUnread => actionMarkUnread,
     AppAction.muteChat => actionMuteChat,
     AppAction.chatDetails => actionChatDetails,
+    AppAction.showBars => actionShowBars,
     AppAction.attachFiles => actionAttachFiles,
     AppAction.searchChat => actionSearchChat,
     AppAction.nextHit => actionNextHit,

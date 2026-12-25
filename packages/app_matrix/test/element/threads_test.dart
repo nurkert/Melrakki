@@ -327,8 +327,7 @@ void main() {
       name: 'Without fallback',
       invite: ['@$dan:localhost', alice.identity!.userId],
     );
-    await alice.sdkClient!.joinRoom(RoomId(chat));
-    await alice.sdkClient!.waitForRoomInSync(RoomId(chat), join: true);
+    await enter(alice.sdkClient!, RoomId(chat));
     final timeline = await alice.openTimeline(chat);
     await element.openChat(chat);
     Future<String> write(String text, [Map<String, Object?>? relation]) =>

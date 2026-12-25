@@ -87,8 +87,7 @@ void main() {
       dan.id,
     ], name: 'Invented');
     final id = RoomId(chat);
-    await carol.joinRoom(id);
-    await carol.waitForRoomInSync(id, join: true);
+    await enter(carol, id);
     await dan.join(chat);
     final timeline = await alice.openTimeline(chat);
     await timeline.shows((state) => state.issues.length <= 1);
@@ -276,8 +275,7 @@ void main() {
     ], name: 'Invented');
     final other = await alice.createChat([carol.userID!], name: 'Other');
     for (final id in [chat, other]) {
-      await carol.joinRoom(RoomId(id));
-      await carol.waitForRoomInSync(RoomId(id), join: true);
+      await enter(carol, RoomId(id));
     }
     await dan.join(chat);
     final timeline = await alice.openTimeline(chat);

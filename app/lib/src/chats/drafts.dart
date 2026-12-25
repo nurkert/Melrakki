@@ -58,6 +58,31 @@ final class Drafts {
         if (text.isNotEmpty) text,
   ];
 
+  /// Why a text could not be sent, by its chat and the message it changes.
+  /// Only as long as the app is unlocked: later nobody knows what they did.
+  final _failures = <(String, String?), AccountFailure>{};
+
+  static String? _edited(DraftTarget? target) =>
+      target?.use == DraftUse.edit ? target!.messageId : null;
+
+  /// Why the text in the field could not be sent the last time. It belongs to
+  /// that text: another one that takes its place for a while has none.
+  AccountFailure? failureOf(String chatId) =>
+      _failures[(chatId, _edited(targetOf(chatId)))];
+
+  void onFailed(String chatId, DraftTarget? target, AccountFailure failure) {
+    _failures[(chatId, _edited(target))] = failure;
+    // Somebody may have deleted it while it was being stored.
+    if (of(chatId).trim().isEmpty) forgetFailure(chatId);
+    _tell(chatId);
+  }
+
+  /// There is nothing left that could be sent again.
+  void forgetFailure(String chatId) {
+    final key = (chatId, _edited(targetOf(chatId)));
+    if (_failures.remove(key) != null) _tell(chatId);
+  }
+
   /// The chats whose draft was changed by something else than typing.
   Stream<String> get changes => _changes.stream;
 
@@ -119,6 +144,8 @@ final class Drafts {
 
   /// Takes the text of a message into the field.
   void edit(String chatId, String messageId, String text) {
+    // Begun anew, whatever came of it before.
+    _failures.remove((chatId, messageId));
     final next = _newIn(chatId);
     _save(
       chatId,
@@ -164,6 +191,9 @@ final class Drafts {
   void loseTarget(String chatId) {
     final target = targetOf(chatId);
     if (target == null) return;
+    if (_failures.remove((chatId, _edited(target))) case final failure?) {
+      _failures[(chatId, null)] = failure;
+    }
     final next = _newIn(chatId);
     _save(
       chatId,
@@ -180,12 +210,16 @@ final class Drafts {
   void moveTarget(String chatId, String messageId) {
     final now = _of(chatId);
     final isEdit = now.editOf != null;
+    final edited = isEdit ? messageId : null;
+    if (_failures.remove((chatId, now.editOf)) case final failure?) {
+      _failures[(chatId, edited)] = failure;
+    }
     _save(
       chatId,
       Draft(
         now.text,
         replyTo: isEdit ? null : messageId,
-        editOf: isEdit ? messageId : null,
+        editOf: edited,
         threadId: now.threadId,
         behind: now.behind,
       ),
@@ -197,6 +231,7 @@ final class Drafts {
   /// closed, or the app is locking. It is stored without a pause: if the app is
   /// killed now, the text must not wait in the field to be sent again.
   void onSent(String chatId, String text, DraftTarget? target) {
+    _failures.remove((chatId, _edited(target)));
     final next = _newIn(chatId);
     if (target?.use == DraftUse.edit) {
       if (targetOf(chatId) == target) _save(chatId, next, isUrgent: true);

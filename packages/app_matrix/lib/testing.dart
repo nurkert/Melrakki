@@ -63,8 +63,11 @@ final class TestPerson {
     final client = _account.sdkClient!;
     final room = client.rooms.firstOrNull;
     if (room == null) return false;
-    await room.join();
-    await client.waitForRoomInSync(room.id, join: true);
+    // Listens first: asked afterwards, it could miss the only sync it waits for.
+    await Future.wait([
+      client.waitForRoomInSync(room.id, join: true),
+      room.join(),
+    ]);
     _timeline = await _account.openTimeline(room.id);
     return true;
   }

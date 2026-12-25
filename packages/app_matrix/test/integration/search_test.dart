@@ -53,8 +53,7 @@ void main() {
     final alice = await signIn(await register('alice'));
     final bob = await signIn(await register('bob'));
     final chat = await alice.createChat([bob.identity!.userId]);
-    await bob.sdkClient!.joinRoom(RoomId(chat));
-    await bob.sdkClient!.waitForRoomInSync(RoomId(chat), join: true);
+    await enter(bob.sdkClient!, RoomId(chat));
     final atAlice = await alice.openTimeline(chat);
     final atBob = await bob.openTimeline(chat);
     for (final text in ['wrong words', 'secret words', 'kept words']) {

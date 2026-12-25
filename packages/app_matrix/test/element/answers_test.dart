@@ -52,7 +52,7 @@ void main() {
           ),
       ],
     );
-    await from.waitForRoomInSync(id, join: true);
+    await inside(from, id);
     return from.getRoomById(id)!;
   }
 

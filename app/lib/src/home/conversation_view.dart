@@ -15,19 +15,15 @@ import '../chats/drafts.dart';
 import '../chats/emoji.dart';
 import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
-import '../identity/identity_providers.dart';
 import '../media/attachment_dialog.dart';
 import '../media/attachment_status.dart';
 import '../media/chosen_files.dart';
-import '../media/file_drops.dart';
+import '../media/file_sending.dart';
 import '../media/handing_out.dart';
-import '../media/paste_files.dart';
 import '../media/picture_viewer.dart';
 import '../media/playing.dart';
 import '../media/recording.dart';
-import '../media/send_dialog.dart';
 import '../media/sound_views.dart';
-import '../media/system_files.dart';
 import '../media/voice_field.dart';
 import '../people/chat_dialog.dart';
 import '../people/matrix_link_dialog.dart';
@@ -39,8 +35,7 @@ import '../shared/failure_text.dart';
 import '../shared/links.dart';
 import '../shared/people_texts.dart';
 import 'chat_toast.dart';
-import 'identity_dialog.dart';
-import 'issue_note.dart';
+import 'composer_area.dart';
 import 'link_dialog.dart';
 import 'message_dialogs.dart';
 import 'message_view.dart';
@@ -69,12 +64,18 @@ typedef _Said = ({
 });
 
 class _ConversationViewState extends ConsumerState<ConversationView>
-    implements MessageActions {
+    with FileSending
+    implements MessageActions, ComposerActions {
   static const _headerHeight = 74.0;
 
-  late final Drafts _drafts = ref.read(draftsProvider);
-  late final _text = TextEditingController(text: _drafts.of(widget.chatId));
-  final _composerFocus = FocusNode();
+  @override
+  String get chatId => widget.chatId;
+
+  @override
+  late final Drafts drafts = ref.read(draftsProvider);
+  late final _text = TextEditingController(text: drafts.of(widget.chatId));
+  @override
+  final composerFocus = FocusNode();
   final _findFocus = FocusNode();
   late final ChatFinder _finder = ref.read(chatFinderProvider.notifier);
   late final StreamSubscription<FinderGoal> _goals;
@@ -83,8 +84,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   late final StreamSubscription<String> _draftChanges;
   late final AppLifecycleListener _lifecycle;
 
-  /// Height of what floats at the bottom.
-  double _bottom = 74;
+  /// Height of what floats at the bottom. It can change with every frame, and
+  /// then only the place of the messages follows, not what is in them.
+  final _bottom = ValueNotifier(74.0);
 
   /// Height of what plays, on a phone.
   double _playing = 0;
@@ -97,14 +99,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   bool _isInFront = true;
   bool _isAtNewest = false;
 
-  late final WaitingFiles _files = ref.read(waitingFilesProvider);
-  late final FileDrops _drops = ref.read(fileDropsProvider);
-  late final SystemFiles _system = ref.read(systemFilesProvider);
-  bool _isChoosing = false;
   final _voice = VoiceFieldController();
-
-  /// The preview of what was chosen is on the screen.
-  bool _isPreviewing = false;
 
   /// Up to where the server was told that this chat is read.
   String? _readUpTo;
@@ -138,8 +133,8 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   void initState() {
     super.initState();
     _text.addListener(_keepDraft);
-    _draftChanges = _drafts.changes.listen(_onDraft);
-    _files.addListener(_onFiles);
+    _draftChanges = drafts.changes.listen(_onDraft);
+    waitingFiles.addListener(showWaiting);
     _goals = _finder.goals.listen((goal) => unawaited(_showHit(goal)));
     _isInFront = switch (WidgetsBinding.instance.lifecycleState) {
       AppLifecycleState.resumed || null => true,
@@ -155,13 +150,16 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         // A search can lead here from outside.
         if (mounted && ref.read(chatFinderProvider) == null) {
-          _composerFocus.requestFocus();
+          composerFocus.requestFocus();
         }
       });
     }
   }
 
-  void _keepDraft() => _drafts.keep(widget.chatId, _text.text);
+  void _keepDraft() {
+    drafts.keep(widget.chatId, _text.text);
+    if (_text.text.trim().isEmpty) drafts.forgetFailure(widget.chatId);
+  }
 
   @override
   void dispose() {
@@ -169,15 +167,16 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     // Nothing may change while widgets go.
     scheduleMicrotask(() => watched.leave(widget.chatId));
     unawaited(_draftChanges.cancel());
-    _files.removeListener(_onFiles);
-    final drops = _drops;
-    final taker = _onDrop;
+    waitingFiles.removeListener(showWaiting);
+    final drops = this.drops;
+    final taker = takeDropped;
     scheduleMicrotask(() => drops.leave(taker));
     unawaited(_goals.cancel());
     _saying?.cancel();
     _lifecycle.dispose();
     _text.dispose();
-    _composerFocus.dispose();
+    _bottom.dispose();
+    composerFocus.dispose();
     _findFocus.dispose();
     super.dispose();
   }
@@ -233,7 +232,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   /// sent from, after going away and back.
   void _onDraft(String chatId) {
     if (chatId != widget.chatId) return;
-    final text = _drafts.of(chatId);
+    final text = drafts.of(chatId);
     if (text != _text.text) {
       _text.value = TextEditingValue(
         text: text,
@@ -243,25 +242,35 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     setState(() {});
   }
 
+  @override
+  String get chatName => AppLocalizations.of(context).chatName(_lastChat);
+
+  @override
+  void keepText(String text) {
+    drafts.keep(widget.chatId, text);
+    _onDraft(widget.chatId);
+  }
+
+  @override
+  void send() => unawaited(_send());
+
   Future<void> _send() async {
     final view = ref.read(timelineProvider(widget.chatId));
     if (_isSending || !view.canSend) return;
-    final isEdit = _drafts.targetOf(widget.chatId)?.use == DraftUse.edit;
+    final isEdit = drafts.targetOf(widget.chatId)?.use == DraftUse.edit;
     _isSending = true;
     final isStored = await _timeline.send(_text.text);
     _isSending = false;
     if (!mounted || !isStored) return;
-    // Whoever answers has read it.
-    ref.read(heldUnreadProvider.notifier).release(widget.chatId);
-    if (isEdit) return;
-    setState(() => _firstNew = null);
-    _scroll.toNewest();
+    isEdit
+        ? ref.read(heldUnreadProvider.notifier).release(widget.chatId)
+        : onStored();
   }
 
   /// Follows what the draft is about, and finds the first new message.
   void _onTimeline(TimelineView view) {
     if (!view.isOpen) return;
-    final target = _drafts.targetOf(widget.chatId);
+    final target = drafts.targetOf(widget.chatId);
     if (target != null) {
       final message = view.find(target.messageId);
       if (message == null) {
@@ -271,9 +280,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       } else if (target.use == DraftUse.reply &&
               !view.state.canReply(message) ||
           target.use == DraftUse.edit && !view.state.canEdit(message)) {
-        if (view.state.rights.canSend) _drafts.loseTarget(widget.chatId);
+        if (view.state.rights.canSend) drafts.loseTarget(widget.chatId);
       } else if (message.id != target.messageId) {
-        _drafts.moveTarget(widget.chatId, message.id);
+        drafts.moveTarget(widget.chatId, message.id);
       }
     }
     final newest = view.messages.firstOrNull?.key;
@@ -303,6 +312,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   /// said above the field, with a way on.
   bool _isFinding = false;
 
+  @override
+  void findTarget(DraftTarget target) => unawaited(_findTarget(target));
+
   Future<void> _findTarget(DraftTarget target) async {
     setState(() => _isFinding = true);
     final found = await _timeline.search(
@@ -311,9 +323,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     );
     if (!mounted) return;
     setState(() => _isFinding = false);
-    if (found == Search.missing && _drafts.targetOf(widget.chatId) == target) {
-      _drafts.loseTarget(widget.chatId);
-      _say(AppLocalizations.of(context).jumpMissing);
+    if (found == Search.missing && drafts.targetOf(widget.chatId) == target) {
+      drafts.loseTarget(widget.chatId);
+      say(AppLocalizations.of(context).jumpMissing);
     }
   }
 
@@ -345,6 +357,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       _onTimeline(next);
       if (last?.messages != next.messages || last?.gone != next.gone) {
         _finder.refresh();
+      }
+      if (next.failure != null && last?.failure == null) {
+        say(texts.failure(next.failure!));
       }
     });
     final watched = ref.watch(chatFinderProvider);
@@ -399,7 +414,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       void Function(Message) action,
     ) => message == null || !isPossible(message) ? null : () => action(message);
     final handlers = <AppAction, VoidCallback?>{
-      AppAction.focusComposer: _composerFocus.requestFocus,
+      AppAction.focusComposer: composerFocus.requestFocus,
       AppAction.retryFailed: hasFailed
           ? () => unawaited(_timeline.retryFailed())
           : null,
@@ -420,7 +435,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       AppAction.react: on(about, view.canReact, _reactByKey),
       AppAction.editLastMessage: ownLast == null
           ? null
-          : () => _edit(
+          : () => edit(
               focused != null && view.canEdit(focused) ? focused : ownLast,
             ),
       AppAction.deleteMessage: isAlbum
@@ -441,16 +456,16 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         _report,
       ),
       AppAction.openPins: pins > 0 ? _openPins : null,
-      AppAction.attachFiles: _canAttach(view)
-          ? () => _attach(_composerPlace())
+      AppAction.attachFiles: canAttach(view)
+          ? () => attach(fieldPlace())
           : null,
-      AppAction.recordVoiceMessage: _canAttach(view) ? _voice.start : null,
+      AppAction.recordVoiceMessage: canAttach(view) ? _voice.start : null,
       AppAction.playVoiceMessage: _playByKey(view, focused),
       AppAction.openAttachment: on(focused, _hasFile, openAttachment),
-      AppAction.saveAttachment: _system.canSave
+      AppAction.saveAttachment: system.canSave
           ? on(focused, _hasFile, (m) => _handOut(m, WayOut.save))
           : null,
-      AppAction.shareAttachment: _system.canShare
+      AppAction.shareAttachment: system.canShare
           ? on(focused, _hasFile, (m) => _handOut(m, WayOut.share))
           : null,
       AppAction.searchChat: _openFinder,
@@ -459,12 +474,14 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     };
     // The keys mean what lies on top.
     final isCovered = AppStage.isCovered(context);
-    final canDrop = _canAttach(view) && (!isCovered || _isPreviewing);
+    final canDrop = canAttach(view) && (!isCovered || isPreviewing);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      canDrop ? _drops.take(_onDrop) : _drops.leave(_onDrop);
-      _onFiles();
+      canDrop ? drops.take(takeDropped) : drops.leave(takeDropped);
+      showWaiting();
     });
+    final toast = _toast(texts, view);
+    final built = <int, Widget>{};
     return AppActions(
       handlers: isCovered
           ? {for (final action in handlers.keys) action: null}
@@ -474,7 +491,20 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         children: [
           Positioned.fill(
             bottom: media.viewInsets.bottom,
-            child: _content(texts, view, chat, safe, ending, finder),
+            child: ValueListenableBuilder(
+              valueListenable: _bottom,
+              builder: (_, bottom, _) => _content(
+                texts,
+                view,
+                chat,
+                safe,
+                ending,
+                finder,
+                bottom: bottom + 24 + safe.bottom,
+                toast: toast,
+                built: built,
+              ),
+            ),
           ),
           Positioned(
             top: 0,
@@ -571,16 +601,26 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             right: safe.right + 14,
             bottom: 12 + media.viewInsets.bottom + safe.bottom,
             child: AppMeasured(
-              onHeight: (height) => setState(() => _bottom = height),
-              child: _footer(texts, view, ending, isFinding: finder != null),
+              onHeight: (height) => _bottom.value = height,
+              child: ComposerArea(
+                chatId: widget.chatId,
+                ending: ending,
+                maxHeight: _roomForField(media, safe, finder),
+                controller: _text,
+                focusNode: composerFocus,
+                voice: _voice,
+                canAttach: canAttach(view),
+                isTargetLost: _hasBegun && !_isFinding,
+                actions: this,
+              ),
             ),
           ),
           Positioned.fill(
             child: ValueListenableBuilder(
-              valueListenable: _drops,
+              valueListenable: drops,
               builder: (context, isOver, _) => AppDropTarget(
                 // Then the preview is the target.
-                isVisible: isOver && !_isPreviewing,
+                isVisible: isOver && !isPreviewing,
                 text: texts.attachDrop(foreignName(texts.chatName(chat))),
                 note: texts.attachDropNote,
                 padding: EdgeInsets.fromLTRB(
@@ -597,18 +637,37 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     );
   }
 
+  /// Of the height between what floats at the top and the keyboard, so much
+  /// always belongs to the messages.
+  static const _shareOfMessages = 0.4;
+
+  double _roomForField(MediaQueryData media, EdgeInsets safe, FinderView? f) {
+    final height =
+        media.size.height -
+        media.viewInsets.bottom -
+        safe.top -
+        _besideTop(f) -
+        _playing;
+    return height * (1 - _shareOfMessages) - 12 - safe.bottom;
+  }
+
   /// Where the conversation begins below what floats at the top.
   double _besideTop(FinderView? finder) =>
       finder == null ? _headerHeight : math.max(_headerHeight, _bar + 28);
 
+  /// Called again when only [bottom] has changed. Then the messages in [built]
+  /// are the same.
   Widget _content(
     AppLocalizations texts,
     TimelineView view,
     Chat? chat,
     EdgeInsets safe,
     ChatEnding? ending,
-    FinderView? finder,
-  ) {
+    FinderView? finder, {
+    required double bottom,
+    required Widget? toast,
+    required Map<int, Widget> built,
+  }) {
     final theme = AppTheme.of(context);
     if (!view.isOpen) {
       // The reason stands at the lower edge.
@@ -622,7 +681,6 @@ class _ConversationViewState extends ConsumerState<ConversationView>
               ),
       );
     }
-    final bottom = _bottom + 24 + safe.bottom;
     final rows = view.rows.rows;
     final ownId = ref.read(accountProvider).identity?.userId;
     if (rows.isEmpty && !view.hasOlder) {
@@ -642,7 +700,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             left: 14,
             right: 14,
             bottom: bottom - 12,
-            child: Center(child: _toast(texts, view)),
+            child: Center(child: toast),
           ),
         ],
       );
@@ -655,7 +713,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         controller: _scroll,
         ids: view.rows.keys,
         startAt: _firstNew == null ? null : view.rows.rowOf(_firstNew!),
-        notice: _toast(texts, view),
+        notice: toast,
         toNewestLabel: (arrived) =>
             arrived == 0 ? texts.toNewest : texts.arrived(arrived),
         topPadding: safe.top + _besideTop(finder) + _playing,
@@ -701,7 +759,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
               ? openMenu(row.album[tile], place, one: true)
               : openMenu(row.message, place);
         },
-        onLeave: _composerFocus.requestFocus,
+        onLeave: composerFocus.requestFocus,
         onNearTop:
             view.hasOlder && !view.isLoadingOlder && view.loadFailure == null
             ? () => scheduleMicrotask(_timeline.loadOlder)
@@ -720,9 +778,10 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           ),
         ),
         itemBuilder: (context, i) {
+          if (built[i] case final same?) return same;
           final row = rows[i];
           final message = row.message;
-          return MessageView(
+          return built[i] = MessageView(
             chatId: widget.chatId,
             row: row,
             gone: view.gone,
@@ -792,11 +851,12 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           : said.way?.label ?? texts.close,
       onAction: said.isSearch
           ? _timeline.stopSearch
-          : said.way?.go ?? () => _say(null),
+          : said.way?.go ?? () => say(null),
     );
   }
 
-  void _say(
+  @override
+  void say(
     String? text, {
     bool isSearch = false,
     VoidCallback? undo,
@@ -805,7 +865,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   }) {
     _saying?.cancel();
     if (text != null && !isSearch) {
-      _saying = Timer(AppDurations.undo, () => _say(null));
+      _saying = Timer(AppDurations.undo, () => say(null));
     }
     setState(
       () => _said = text == null
@@ -841,7 +901,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       return unawaited(openMatrixLink(context, ref, link));
     }
     if (address.isScheme('matrix')) {
-      return _say(AppLocalizations.of(context).linkBroken);
+      return say(AppLocalizations.of(context).linkBroken);
     }
     _open(LinkDialog(address: address));
   }
@@ -905,13 +965,13 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       ).then((result) {
         if (!mounted) return;
         if (result.needsWarning) return explainAttachment(message);
-        if (result.said != null) _say(result.said);
+        if (result.said != null) say(result.said);
       }),
     );
   }
 
   @override
-  void keepAttachment(Message message) => _handOut(message, keepingOn(_system));
+  void keepAttachment(Message message) => _handOut(message, keepingOn(system));
 
   @override
   void explainAttachment(Message message) =>
@@ -924,7 +984,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
 
   Future<void> _sendSmaller(List<Message> messages) async {
     final userId = ref.read(userIdProvider);
-    if (userId == null || _isPreviewing) return;
+    if (userId == null || isPreviewing) return;
     final files = <ChosenFile>[];
     var longest = 0;
     for (final message in messages) {
@@ -952,9 +1012,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     }
     if (!mounted) return;
     if (files.length < messages.length) {
-      return _say(AppLocalizations.of(context).problemDevice);
+      return say(AppLocalizations.of(context).problemDevice);
     }
-    _files.change(
+    waitingFiles.change(
       ChosenFiles(
         userId: userId,
         chatId: widget.chatId,
@@ -978,176 +1038,6 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   String _rowOf(String key) =>
       ref.read(timelineProvider(widget.chatId)).rows.rowOf(key);
 
-  /// Not while a sent message is changed: only its words can be.
-  bool _canAttach(TimelineView view) =>
-      view.canSend && _drafts.targetOf(widget.chatId)?.use != DraftUse.edit;
-
-  /// For the command, which has no button: the start of the field.
-  Rect _composerPlace() {
-    final box = _composerFocus.context?.findRenderObject();
-    return box is RenderBox && box.hasSize
-        ? box.localToGlobal(Offset.zero) & box.size
-        : Rect.zero;
-  }
-
-  void _attach(Rect place) {
-    final sources = _system.sources;
-    if (sources.length == 1) return unawaited(_choose(sources.first));
-    final texts = AppLocalizations.of(context);
-    unawaited(
-      showAppContextMenu(
-        context,
-        place: place,
-        label: texts.attachButton,
-        closeLabel: texts.close,
-        entries: [
-          for (final source in sources)
-            AppContextMenuEntry(
-              switch (source) {
-                FileSource.photos => texts.attachPhotos,
-                FileSource.camera => texts.attachCamera,
-                FileSource.files => texts.attachFilesEntry,
-              },
-              switch (source) {
-                FileSource.photos => AppIcons.picture,
-                FileSource.camera => AppIcons.camera,
-                FileSource.files => AppIcons.file,
-              },
-              () => unawaited(_choose(source)),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _choose(FileSource source) async {
-    if (_isChoosing) return;
-    _isChoosing = true;
-    try {
-      // On phones this view is gone until the choice comes back.
-      await _take(_system.pick(source));
-    } on SourceException catch (problem) {
-      if (!mounted) return;
-      final texts = AppLocalizations.of(context);
-      _say(
-        !problem.isRefused
-            ? texts.failureUnexpected
-            : source == FileSource.camera
-            ? texts.attachNoCamera
-            : texts.attachNoPhotos,
-        way: problem.isRefused && _system.canOpenSettings
-            ? (
-                label: texts.noticesOpenSettings,
-                go: () => unawaited(_system.openSettings()),
-              )
-            : null,
-      );
-    } finally {
-      _isChoosing = false;
-    }
-  }
-
-  /// They wait where neither a covered app nor another chat loses them.
-  Future<bool> _take(Future<PickedFiles> choice) async {
-    final files = _files;
-    final userId = ref.read(userIdProvider);
-    final chatId = widget.chatId;
-    final picked = await choice;
-    if (userId == null || picked.isNothing) {
-      return false;
-    }
-    if (picked.files.isEmpty) {
-      if (mounted) {
-        final texts = AppLocalizations.of(context);
-        _say(
-          [
-            if (picked.folders > 0) texts.attachFolders,
-            if (picked.unreadable > 0)
-              texts.attachUnreadable(picked.unreadable),
-          ].join(' '),
-        );
-      }
-      return true;
-    }
-    files.put(userId, chatId, picked);
-    return true;
-  }
-
-  void _onDrop(List<String> paths) =>
-      unawaited(_take(_system.readPaths(paths)));
-
-  Future<bool> _paste() async {
-    if (!_canAttach(ref.read(timelineProvider(widget.chatId)))) return false;
-    return _take(_system.paste(AppLocalizations.of(context).attachmentPicture));
-  }
-
-  /// Shows what waits here, whoever chose it and when.
-  void _onFiles() {
-    if (!mounted || _isPreviewing) return;
-    final waiting = _files.of(ref.read(userIdProvider), widget.chatId);
-    final view = ref.read(timelineProvider(widget.chatId));
-    if (waiting == null || !_canAttach(view)) return;
-    _isPreviewing = true;
-    unawaited(_preview());
-  }
-
-  Future<void> _preview() async {
-    // The listener can be called while something is built.
-    await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) return;
-    final texts = AppLocalizations.of(context);
-    final again = _files.of(ref.read(userIdProvider), widget.chatId)?.insteadOf;
-    await showAppDialog<void>(
-      context,
-      closeLabel: texts.close,
-      builder: (_) => SendDialog(
-        chatId: widget.chatId,
-        to: texts.chatName(_lastChat),
-        caption: again?.caption ?? _text.text,
-        onCaption: (text) {
-          // The draft is about something else then.
-          if (again != null) return;
-          _drafts.keep(widget.chatId, text);
-          _onDraft(widget.chatId);
-        },
-        onMore: _attach,
-        onPaste: _paste,
-        onSend: (files, draft) => _sendFiles(files, draft, again),
-      ),
-    );
-    // Not when the app was covered or locked: then this never goes on.
-    _isPreviewing = false;
-    final rest = _files.value;
-    _files.clear();
-    if (rest == null || !mounted) return;
-    // One touch beside it is no decision to throw all of it away.
-    _say(
-      texts.sendPutAway(rest.files.length),
-      isFragile: false,
-      undo: () {
-        _say(null);
-        _files.change(rest);
-      },
-    );
-  }
-
-  Future<bool> _sendFiles(
-    List<NewAttachment> files,
-    String draft,
-    RefusedFiles? insteadOf,
-  ) async {
-    final isStored = await _timeline.sendFiles(
-      files,
-      draft,
-      insteadOf: insteadOf,
-    );
-    if (!mounted || !isStored) return isStored;
-    ref.read(heldUnreadProvider.notifier).release(widget.chatId);
-    setState(() => _firstNew = null);
-    _scroll.toNewest();
-    return true;
-  }
-
   void _open(Widget dialog) => unawaited(
     showAppDialog<void>(
       context,
@@ -1156,7 +1046,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     ),
   );
 
-  void _onVoiceSent() {
+  /// Whoever sends something has read the chat, and looks at what was sent.
+  @override
+  void onStored() {
     ref.read(heldUnreadProvider.notifier).release(widget.chatId);
     setState(() => _firstNew = null);
     _scroll.toNewest();
@@ -1172,37 +1064,44 @@ class _ConversationViewState extends ConsumerState<ConversationView>
 
   @override
   void reply(Message message) {
-    _keepChange(() => _drafts.reply(widget.chatId, message.id));
-    _composerFocus.requestFocus();
+    _keepChange(() => drafts.reply(widget.chatId, message.id));
+    composerFocus.requestFocus();
   }
 
   /// [action] takes the text of an edit out of the field. If something was
   /// changed in it, that can be brought back for a moment.
   void _keepChange(VoidCallback action) {
-    final target = _drafts.targetOf(widget.chatId);
+    final target = drafts.targetOf(widget.chatId);
     final message = ref
         .read(timelineProvider(widget.chatId))
         .find(target?.messageId);
     final original = _words(message?.content);
     final comeBack =
-        original != null && _drafts.hasChange(widget.chatId, original)
-        ? _drafts.remember(widget.chatId)
+        original != null && drafts.hasChange(widget.chatId, original)
+        ? drafts.remember(widget.chatId)
         : null;
     action();
     if (comeBack == null) return;
-    _say(
+    say(
       AppLocalizations.of(context).editDropped,
       undo: () {
-        _say(null);
+        say(null);
         comeBack();
-        _composerFocus.requestFocus();
+        composerFocus.requestFocus();
       },
     );
   }
 
+  @override
+  void clearTarget() => _keepChange(() => drafts.clearTarget(widget.chatId));
+
+  @override
+  void showMessage(Message message) => _scroll.show(_rowOf(message.key));
+
   /// What is typed now would be lost by going back.
-  void _onTyped() {
-    if (_said?.undo != null && _said!.isFragile) _say(null);
+  @override
+  void onTyped() {
+    if (_said?.undo != null && _said!.isFragile) say(null);
   }
 
   /// What an edit changes. Of an attachment that is what was written about it.
@@ -1212,20 +1111,21 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     _ => null,
   };
 
-  void _edit(Message message) {
+  @override
+  void edit(Message message) {
     if (_words(message.content) case final text?) {
       // What was refused is not lost.
       final failed = message.pending
           .where((c) => c.kind == ChangeKind.edit)
           .lastOrNull;
       // The same one again: what was typed goes on.
-      if (_drafts.targetOf(widget.chatId) !=
+      if (drafts.targetOf(widget.chatId) !=
           (use: DraftUse.edit, messageId: message.id)) {
         _keepChange(
-          () => _drafts.edit(widget.chatId, message.id, failed?.text ?? text),
+          () => drafts.edit(widget.chatId, message.id, failed?.text ?? text),
         );
       }
-      _composerFocus.requestFocus();
+      composerFocus.requestFocus();
     }
   }
 
@@ -1259,7 +1159,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         chatId: widget.chatId,
         messageId: message.id,
         onDone: () {
-          if (mounted) _say(texts.reportDone);
+          if (mounted) say(texts.reportDone);
         },
       ),
     );
@@ -1275,7 +1175,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   void showAnswered(Message message) {
     final texts = AppLocalizations.of(context);
     message.replyTo?.state == ReferenceState.missing
-        ? _say(texts.jumpMissing)
+        ? say(texts.jumpMissing)
         : unawaited(_show(message.replyTo!.id));
   }
 
@@ -1296,7 +1196,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     final isClosed = last?.chatId == widget.chatId && next == null;
     if (!isClosed || isTouchPlatform) return;
     if (ref.read(openChatProvider) == widget.chatId) {
-      _composerFocus.requestFocus();
+      composerFocus.requestFocus();
     }
   }
 
@@ -1336,10 +1236,10 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     final texts = AppLocalizations.of(context);
     Message? find() => ref.read(timelineProvider(widget.chatId)).find(id);
     if (find() == null) {
-      _say(texts.searching, isSearch: true);
+      say(texts.searching, isSearch: true);
       final result = await _timeline.search(id);
       if (!mounted) return;
-      _say(switch (result) {
+      say(switch (result) {
         Search.missing || Search.tooFar => texts.jumpMissing,
         Search.failed => texts.jumpFailed,
         Search.found || Search.stopped => null,
@@ -1529,13 +1429,13 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             entry(texts.copyText, AppIcons.copy, _copyText),
           if (_hasFile(message)) ...[
             entry(texts.attachmentOpen, AppIcons.enlarge, openAttachment),
-            if (_system.canSave && here.length < 2)
+            if (system.canSave && here.length < 2)
               entry(
                 texts.exportSaveAs,
                 AppIcons.save,
                 (m) => _handOut(m, WayOut.save),
               ),
-            if (_system.canShare && here.length < 2)
+            if (system.canShare && here.length < 2)
               entry(
                 texts.exportShare,
                 AppIcons.share,
@@ -1550,7 +1450,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
                 () => openLink(link.address),
               ),
           if (view.canEdit(message))
-            entry(texts.menuEditMessage, AppIcons.edit, _edit),
+            entry(texts.menuEditMessage, AppIcons.edit, edit),
           if (view.canPin(message))
             entry(
               view.isPinned(message) ? texts.menuUnpin : texts.menuPin,
@@ -1598,221 +1498,4 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       ],
     ),
   );
-
-  /// Somebody who is out of the chat can still read what is here.
-  Widget _ended(AppLocalizations texts, ChatEnding? ending) {
-    final reason = texts.said(ending?.reason ?? '');
-    final name = ending == null ? '' : texts.personName(ending.by);
-    return AppNotice(
-      icon: AppIcon(AppIcons.info),
-      title: switch (ending?.kind) {
-        null => texts.endedLeft,
-        EndingKind.banned => texts.endedBanned(name),
-        _ => texts.endedRemoved(name),
-      },
-      text: [
-        if (reason.isNotEmpty) texts.endedReason(reason),
-        texts.endedReadOnly,
-      ].join('\n'),
-      actions: [
-        AppButton(
-          label: texts.endedClose,
-          onPressed: () {
-            final directory = ref.read(accountProvider).directory;
-            if (ending != null) {
-              unawaited(
-                failureIn(() => directory.dismissEnding(widget.chatId)),
-              );
-            }
-            ref.read(openChatProvider.notifier).open(null);
-          },
-        ),
-      ],
-    );
-  }
-
-  Future<void> _stopIgnoring(String userId) async {
-    final account = ref.read(accountProvider);
-    final problem = await problemIn(() => account.stopIgnoring(userId));
-    if (problem != null && mounted) {
-      _say(AppLocalizations.of(context).problem(problem));
-    }
-  }
-
-  /// Which message the text is about.
-  Widget? _target(AppLocalizations texts, TimelineView view) {
-    void sendWithout() {
-      _drafts.loseTarget(widget.chatId);
-      if (_text.text.trim().isNotEmpty) unawaited(_send());
-    }
-
-    final target = _drafts.targetOf(widget.chatId);
-    if (target == null) return null;
-    final message = view.find(target.messageId);
-    final isEdit = target.use == DraftUse.edit;
-    final isAway = message == null && _hasBegun && !_isFinding;
-    return AppReplyBar(
-      key: ValueKey(target),
-      icon: isEdit ? AppIcons.edit : AppIcons.reply,
-      title: isEdit
-          ? texts.editTitle
-          : message == null
-          ? texts.actionReply
-          : message.isMine
-          ? texts.replyTitleOwn
-          : texts.replyTitle(texts.sender(message)),
-      text: isAway
-          ? texts.targetFailed
-          : message == null
-          ? texts.quoteLoading
-          : texts.content(message.content).replaceAll(RegExp(r'\s+'), ' '),
-      closeLabel: isEdit ? texts.editCancel : texts.replyCancel,
-      onClose: () => _keepChange(() => _drafts.clearTarget(widget.chatId)),
-      onPressed: message == null
-          ? null
-          : () => _scroll.show(_rowOf(message.key)),
-      actions: [
-        if (isAway) ...[
-          AppTextLink(
-            label: texts.tryAgain,
-            onPressed: () => unawaited(_findTarget(target)),
-          ),
-          if (isEdit)
-            // The text stays in the field, below what waited behind it.
-            AppTextLink(
-              label: texts.editAsNew,
-              onPressed: () => _drafts.loseTarget(widget.chatId),
-            )
-          else if (view.canSend)
-            AppTextLink(label: texts.replyWithout, onPressed: sendWithout),
-        ],
-      ],
-    );
-  }
-
-  Widget _footer(
-    AppLocalizations texts,
-    TimelineView view,
-    ChatEnding? ending, {
-    required bool isFinding,
-  }) {
-    if (view.isOpen ? !view.state.isMember : ending != null) {
-      return _ended(texts, ending);
-    }
-    final changed = view.changedIdentities.firstOrNull;
-    final others = [
-      for (final issue in view.issues)
-        if (issue.problem != RecipientProblem.identityChanged) issue,
-    ];
-    final own = ref.read(accountProvider).identity?.userId;
-    final target = _drafts.targetOf(widget.chatId);
-    final isReady = view.find(target?.messageId) != null;
-    final isEdit = target?.use == DraftUse.edit;
-    final ownLast = view.messages.where(view.canEdit).firstOrNull;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (changed != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: AppNotice(
-              icon: AppIcon(AppIcons.warning),
-              tone: AppNoticeTone.warning,
-              title: changed.userId == own
-                  ? texts.identityOwnTitle
-                  : texts.identityTitle(
-                      texts.person(changed.name, changed.userId),
-                    ),
-              text: texts.identityNotice,
-              actions: [
-                AppButton(
-                  label: texts.identityReview,
-                  onPressed: changed.userId == own
-                      ? ref.read(identityPageProvider.notifier).open
-                      : () => _open(
-                          IdentityDialog(
-                            chatId: widget.chatId,
-                            userId: changed.userId,
-                          ),
-                        ),
-                ),
-              ],
-            ),
-          )
-        else if (others.isNotEmpty)
-          IssueNote(chatId: widget.chatId, issues: others),
-        if (view.sendFailure case final failure?)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: AppNotice(
-              icon: AppIcon(AppIcons.warning),
-              tone: AppNoticeTone.warning,
-              text: texts.failure(failure),
-            ),
-          ),
-        if (_lastChat?.contactId case final id?
-            when ref.watch(ignoredProvider).contains(id))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: AppNotice(
-              icon: AppIcon(AppIcons.eyeOff),
-              text: texts.ignoreNotice,
-              actions: [
-                AppButton(
-                  label: texts.ignoreEnd,
-                  onPressed: () => unawaited(_stopIgnoring(id)),
-                ),
-              ],
-            ),
-          ),
-        if (view.isOpen && !view.state.rights.canSend)
-          AppNotice(icon: AppIcon(AppIcons.info), text: texts.readOnly)
-        else ...[
-          ?_target(texts, view),
-          PasteFiles(
-            onPaste: _paste,
-            child: VoiceField(
-              chatId: widget.chatId,
-              controller: _voice,
-              canRecord: _canAttach(view),
-              isEditing: isEdit,
-              onBegin: () => _say(null),
-              onSay: (text, {way}) => _say(text, way: way),
-              onSent: _onVoiceSent,
-              onDone: () {
-                if (!isTouchPlatform) _composerFocus.requestFocus();
-              },
-              builder: (context, voice) => AppComposer(
-                voice: voice,
-                onAttach: _canAttach(view) ? _attach : null,
-                attachLabel: texts.attachButton,
-                attachShortcut: isTouchPlatform
-                    ? const []
-                    : shortcutOf(context, AppAction.attachFiles),
-                controller: _text,
-                focusNode: _composerFocus,
-                label: texts.messageField,
-                sendLabel: isEdit ? texts.editSave : texts.send,
-                isChanging: isEdit,
-                onChanged: (text) {
-                  _onTyped();
-                  if (!isEdit) _timeline.setTyping(isTyping: text.isNotEmpty);
-                },
-                onArrowUp: ownLast == null ? null : () => _edit(ownLast),
-                onEscape: target == null
-                    ? (isFinding ? _finder.close : null)
-                    : () =>
-                          _keepChange(() => _drafts.clearTarget(widget.chatId)),
-                // An answer waits until its message is here.
-                onSend: view.canSend && (target == null || isReady)
-                    ? () => unawaited(_send())
-                    : null,
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
 }
