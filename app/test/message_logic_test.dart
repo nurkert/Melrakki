@@ -6,11 +6,9 @@ import 'dart:math';
 import 'package:app/src/chats/drafts.dart';
 import 'package:app/src/chats/emoji.dart';
 import 'package:app/src/chats/timeline_rows.dart';
-import 'package:app/src/start/local_store.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart' show AppEmojiGroup, findEmoji;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/fake_account.dart';
 
@@ -259,19 +257,13 @@ void main() {
   });
 
   group('Drafts', () {
-    late Database database;
-    late LocalStore store;
+    late FakeAccount account;
     late Drafts drafts;
 
-    setUp(() async {
-      sqfliteFfiInit();
-      database = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
-      store = await LocalStore.open(database);
-      drafts = Drafts(store);
-    });
+    setUp(() => drafts = Drafts(account = FakeAccount()));
     tearDown(() async {
-      await store.close();
-      await database.close();
+      await drafts.close();
+      await account.close();
     });
 
     test('put a text aside while a message is edited', () {
@@ -326,6 +318,110 @@ void main() {
         // It was deleted while it was being stored.
         ..onFailed('a', null, failure);
       expect(drafts.failureOf('a'), isNull);
+    });
+
+    test('are one draft of the account, also with a text behind', () {
+      drafts
+        ..setThread('a', 'root')
+        ..keep('a', 'half a thought')
+        ..reply('a', 'm1')
+        ..edit('a', 'm2', 'old words');
+      const first = Draft('half a thought', replyTo: 'm1', threadId: 'root');
+      expect(
+        account.draftOf('a'),
+        const Draft('old words', editOf: 'm2', behind: first),
+      );
+      drafts.moveTarget('a', 'm3');
+      expect(drafts.targetOf('a'), (use: DraftUse.edit, messageId: 'm3'));
+      final comeBack = drafts.remember('a');
+      drafts.reply('a', 'm4');
+      expect(
+        account.draftOf('a'),
+        const Draft('half a thought', replyTo: 'm4', threadId: 'root'),
+      );
+      comeBack();
+      expect(account.draftOf('a')!.behind, first);
+      drafts.clearTarget('a');
+      expect(account.draftOf('a'), first);
+      drafts
+        ..moveTarget('a', 'm5')
+        ..loseTarget('a');
+      expect(
+        account.draftOf('a'),
+        const Draft('half a thought', threadId: 'root'),
+      );
+    });
+
+    test('keep their thread, also when nothing is left to keep', () async {
+      expect(drafts.threadOf('a'), isNull);
+      drafts
+        ..setThread('a', 'root')
+        ..keep('a', 'first');
+      expect(account.draftOf('a')!.threadId, 'root');
+      drafts.onSent('a', 'first', null);
+      expect(account.draftOf('a'), isNull, reason: 'a thread is no text');
+      expect(drafts.threadOf('a'), 'root', reason: 'the next one goes there');
+      // An edit is for its message, and the thread waits behind it.
+      drafts.edit('a', 'm1', 'old words');
+      expect(drafts.threadOf('a'), 'root');
+      drafts.setThread('a', 'other');
+      expect(drafts.of('a'), 'old words');
+      drafts.clearTarget('a');
+      expect(drafts.threadOf('a'), 'other');
+      drafts
+        ..keep('a', 'second')
+        ..setThread('a', null);
+      expect(account.draftOf('a'), const Draft('second'));
+      // As after a restart: only the account knows it.
+      await account.saveDraft('b', const Draft('third', threadId: 'root'));
+      expect(drafts.threadOf('b'), 'root');
+      drafts.onSent('b', 'third', null);
+      expect(drafts.threadOf('b'), 'root');
+    });
+
+    test('tell what the account has changed', () async {
+      drafts.keep('a', 'half a thought');
+      final told = <String>[];
+      drafts.changes.listen(told.add);
+      // Others may take the chat away, but not the text.
+      await account.removeChat('a');
+      await pumpEventQueue();
+      expect(told, isEmpty);
+      expect(drafts.of('a'), 'half a thought');
+      account.chats = [chat('a')];
+      await account.leave('a');
+      await pumpEventQueue();
+      expect(told, ['a']);
+      expect(drafts.of('a'), isEmpty);
+      expect(drafts.all, isEmpty);
+    });
+
+    test('are still there when the server has ended the session', () {
+      drafts
+        ..keep('a', 'half a thought')
+        ..edit('a', 'm2', 'old words');
+      account.state = AccountState.ended;
+      expect(drafts.all, unorderedEquals(['old words', 'half a thought']));
+      // Nobody can write now, and nothing may be lost by trying.
+      drafts.keep('a', '');
+      expect(drafts.all, hasLength(2));
+    });
+
+    test('are stored at once after sending, and not while typing', () {
+      const edit = (use: DraftUse.edit, messageId: 'm1');
+      drafts
+        ..keep('a', 'first')
+        ..edit('a', 'm1', 'old words');
+      expect(account.urgentDrafts, isEmpty);
+      drafts.onSent('a', 'first', null);
+      expect(account.urgentDrafts, ['a']);
+      drafts.onSent('a', 'old words', edit);
+      expect(account.urgentDrafts, ['a', 'a']);
+      drafts
+        ..keep('b', 'second')
+        ..onSent('b', 'second', null);
+      expect(account.urgentDrafts, ['a', 'a', 'b']);
+      expect(account.drafts, isEmpty);
     });
 
     test('let go only of what was sent', () {

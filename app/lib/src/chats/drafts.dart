@@ -2,9 +2,7 @@
 import 'dart:async';
 import 'dart:ui' show VoidCallback;
 
-import 'package:app_core/app_core.dart' show AccountFailure;
-
-import '../start/local_store.dart';
+import 'package:app_core/app_core.dart';
 
 /// What the text in the field is for, if it is not simply a new message.
 typedef DraftTarget = ({DraftUse use, String messageId});
@@ -12,24 +10,53 @@ typedef DraftTarget = ({DraftUse use, String messageId});
 enum DraftUse { reply, edit }
 
 /// The unsent text in the field of each chat, and what it answers or changes.
+/// The account keeps it.
 ///
 /// While a message is edited, the text that stood in the field before waits
 /// behind it.
 final class Drafts {
-  Drafts(this._store);
+  Drafts(this._account) {
+    _others = _account.draftChanges.listen(_tell);
+  }
 
-  static const _text = 'draft:';
-  static const _use = 'draftFor:';
-  static const _behind = 'draftBehind:';
-  static const _behindUse = 'draftBehindFor:';
-  final LocalStore _store;
+  final ChatAccount _account;
+  late final StreamSubscription<String> _others;
   final _changes = StreamController<String>.broadcast(sync: true);
 
-  String of(String chatId) => _store['$_text$chatId'] ?? '';
-  void keep(String chatId, String text) => _store['$_text$chatId'] = text;
+  /// The threads that the fields of the chats are for. A field without a text
+  /// has no draft that could say it.
+  final _threads = <String, String>{};
+
+  Draft _of(String chatId) =>
+      _account.draftOf(chatId) ?? Draft('', threadId: _threads[chatId]);
+
+  /// The new message, whether it is in the field or waits behind an edit.
+  Draft _newIn(String chatId) => switch (_of(chatId)) {
+    Draft(editOf: null) && final draft => draft,
+    Draft(:final behind) => behind ?? Draft('', threadId: _threads[chatId]),
+  };
+
+  void _save(String chatId, Draft draft, {bool isUrgent = false}) {
+    if (draft.editOf == null) {
+      draft.threadId == null
+          ? _threads.remove(chatId)
+          : _threads[chatId] = draft.threadId!;
+    }
+    // The text is still in memory if this fails, and the next change tries
+    // again.
+    _account.saveDraft(chatId, draft, isUrgent: isUrgent).ignore();
+  }
+
+  String of(String chatId) => _of(chatId).text;
+  void keep(String chatId, String text) =>
+      _save(chatId, _of(chatId).withText(text));
 
   /// Every text that waits somewhere.
-  List<String> get all => [..._store.all(_text), ..._store.all(_behind)];
+  List<String> get all => [
+    for (final draft in _account.drafts.values)
+      for (final text in [draft.text, ?draft.behind?.text])
+        if (text.isNotEmpty) text,
+  ];
 
   /// Why a text could not be sent, by its chat and the message it changes.
   /// Only as long as the app is unlocked: later nobody knows what they did.
@@ -63,21 +90,55 @@ final class Drafts {
     if (!_changes.isClosed) _changes.add(chatId);
   }
 
-  DraftTarget? targetOf(String chatId) {
-    if (_store['$_use$chatId']?.split(' ') case [final use, final id]) {
-      return (use: DraftUse.values.byName(use), messageId: id);
-    }
-    return null;
+  DraftTarget? targetOf(String chatId) => switch (_of(chatId)) {
+    Draft(:final editOf?) => (use: DraftUse.edit, messageId: editOf),
+    Draft(:final replyTo?) => (use: DraftUse.reply, messageId: replyTo),
+    _ => null,
+  };
+
+  /// The thread in which the next new message will stand. Null in the main
+  /// lane.
+  String? threadOf(String chatId) => _newIn(chatId).threadId;
+
+  /// Where something new goes now. While a message is edited, the answer that
+  /// waits behind it is not meant.
+  SendTarget sendTargetOf(String chatId) =>
+      SendTarget(replyTo: _of(chatId).replyTo, threadId: threadOf(chatId));
+
+  /// The text stays in the field and goes to another lane.
+  void setThread(String chatId, String? threadId) {
+    final next = _newIn(chatId);
+    _saveNew(
+      chatId,
+      Draft(next.text, replyTo: next.replyTo, threadId: threadId),
+    );
+    _tell(chatId);
   }
 
-  void _setTarget(String chatId, DraftTarget? target) =>
-      _store['$_use$chatId'] = target == null
-      ? null
-      : '${target.use.name} ${target.messageId}';
+  /// Leaves an edit in the field as it is.
+  void _saveNew(String chatId, Draft next, {bool isUrgent = false}) {
+    final now = _of(chatId);
+    if (now.editOf == null) return _save(chatId, next, isUrgent: isUrgent);
+    next.threadId == null
+        ? _threads.remove(chatId)
+        : _threads[chatId] = next.threadId!;
+    _save(
+      chatId,
+      Draft(
+        now.text,
+        editOf: now.editOf,
+        behind: next == const Draft('') ? null : next,
+      ),
+      isUrgent: isUrgent,
+    );
+  }
 
   void reply(String chatId, String messageId) {
-    if (targetOf(chatId)?.use == DraftUse.edit) _stopEditing(chatId);
-    _setTarget(chatId, (use: DraftUse.reply, messageId: messageId));
+    final next = _newIn(chatId);
+    _save(
+      chatId,
+      Draft(next.text, replyTo: messageId, threadId: next.threadId),
+    );
     _tell(chatId);
   }
 
@@ -85,20 +146,16 @@ final class Drafts {
   void edit(String chatId, String messageId, String text) {
     // Begun anew, whatever came of it before.
     _failures.remove((chatId, messageId));
-    if (targetOf(chatId)?.use != DraftUse.edit) {
-      _store['$_behind$chatId'] = of(chatId);
-      _store['$_behindUse$chatId'] = _store['$_use$chatId'];
-    }
-    _setTarget(chatId, (use: DraftUse.edit, messageId: messageId));
-    keep(chatId, text);
+    final next = _newIn(chatId);
+    _save(
+      chatId,
+      Draft(
+        text,
+        editOf: messageId,
+        behind: next == const Draft('') ? null : next,
+      ),
+    );
     _tell(chatId);
-  }
-
-  void _stopEditing(String chatId) {
-    keep(chatId, _store['$_behind$chatId'] ?? '');
-    _store['$_use$chatId'] = _store['$_behindUse$chatId'];
-    _store['$_behind$chatId'] = null;
-    _store['$_behindUse$chatId'] = null;
   }
 
   /// Without an answer the text stays. After editing, the text from before
@@ -106,9 +163,13 @@ final class Drafts {
   void clearTarget(String chatId) {
     final target = targetOf(chatId);
     if (target == null) return;
-    target.use == DraftUse.edit
-        ? _stopEditing(chatId)
-        : _setTarget(chatId, null);
+    final next = _newIn(chatId);
+    _save(
+      chatId,
+      target.use == DraftUse.edit
+          ? next
+          : Draft(next.text, threadId: next.threadId),
+    );
     _tell(chatId);
   }
 
@@ -118,12 +179,9 @@ final class Drafts {
 
   /// Everything that is stored for a chat now, to come back to it.
   VoidCallback remember(String chatId) {
-    final before = {
-      for (final name in const [_text, _use, _behind, _behindUse])
-        '$name$chatId': _store['$name$chatId'],
-    };
+    final before = _of(chatId);
     return () {
-      before.forEach((name, value) => _store[name] = value);
+      _save(chatId, before);
       _tell(chatId);
     };
   }
@@ -133,52 +191,69 @@ final class Drafts {
   void loseTarget(String chatId) {
     final target = targetOf(chatId);
     if (target == null) return;
-    if (target.use == DraftUse.edit) {
-      if (_failures.remove((chatId, target.messageId)) case final failure?) {
-        _failures[(chatId, null)] = failure;
-      }
-      final text = of(chatId);
-      _stopEditing(chatId);
-      keep(chatId, [of(chatId), text].where((t) => t.isNotEmpty).join('\n'));
-    } else {
-      _setTarget(chatId, null);
+    if (_failures.remove((chatId, _edited(target))) case final failure?) {
+      _failures[(chatId, null)] = failure;
     }
+    final next = _newIn(chatId);
+    _save(
+      chatId,
+      target.use == DraftUse.edit
+          ? next.withText(
+              [next.text, of(chatId)].where((t) => t.isNotEmpty).join('\n'),
+            )
+          : Draft(next.text, threadId: next.threadId),
+    );
     _tell(chatId);
   }
 
   /// The message got its final ID.
   void moveTarget(String chatId, String messageId) {
-    final before = targetOf(chatId)!;
-    _setTarget(chatId, (use: before.use, messageId: messageId));
-    if (before.use != DraftUse.edit) return;
-    if (_failures.remove((chatId, before.messageId)) case final failure?) {
-      _failures[(chatId, messageId)] = failure;
+    final now = _of(chatId);
+    final isEdit = now.editOf != null;
+    final edited = isEdit ? messageId : null;
+    if (_failures.remove((chatId, now.editOf)) case final failure?) {
+      _failures[(chatId, edited)] = failure;
     }
+    _save(
+      chatId,
+      Draft(
+        now.text,
+        replyTo: isEdit ? null : messageId,
+        editOf: edited,
+        threadId: now.threadId,
+        behind: now.behind,
+      ),
+    );
   }
 
   /// [text] is a message now, so it is no draft any more. This is said where
   /// the message is stored, because the field may be gone by then: the chat was
-  /// closed, or the app is locking.
+  /// closed, or the app is locking. It is stored without a pause: if the app is
+  /// killed now, the text must not wait in the field to be sent again.
   void onSent(String chatId, String text, DraftTarget? target) {
     _failures.remove((chatId, _edited(target)));
+    final next = _newIn(chatId);
     if (target?.use == DraftUse.edit) {
-      if (targetOf(chatId) == target) _stopEditing(chatId);
+      if (targetOf(chatId) == target) _save(chatId, next, isUrgent: true);
     } else {
       // Editing can have begun meanwhile.
-      final isBehind = targetOf(chatId)?.use == DraftUse.edit;
-      final textName = '${isBehind ? _behind : _text}$chatId';
-      _store[textName] = withoutSent(_store[textName] ?? '', text);
-      if (target != null) {
-        final useName = '${isBehind ? _behindUse : _use}$chatId';
-        if (_store[useName] == 'reply ${target.messageId}') {
-          _store[useName] = null;
-        }
-      }
+      _saveNew(
+        chatId,
+        Draft(
+          withoutSent(next.text, text),
+          replyTo: next.replyTo == target?.messageId ? null : next.replyTo,
+          threadId: next.threadId,
+        ),
+        isUrgent: true,
+      );
     }
     _tell(chatId);
   }
 
-  Future<void> close() => _changes.close();
+  Future<void> close() async {
+    await _others.cancel();
+    await _changes.close();
+  }
 }
 
 /// Somebody may have typed on while [sent] was being stored.
