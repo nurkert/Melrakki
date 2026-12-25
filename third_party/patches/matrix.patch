@@ -14,6 +14,11 @@ runs the server can write to a key backup: a false entry with an early index
 replaced a known session, or kept out the real one that came later. A key straight
 from a device is signed and wins over any other. Not reported yet.
 
+KeyVerification.maybeRequestSSSSSecrets asks for secrets in the background, up
+to 70 seconds after a comparison. Nobody caught its errors, such as those of an
+account that was closed meanwhile. Now they are logged, as those of the other
+requests for secrets. Not reported yet.
+
 --- a/lib/encryption/key_manager.dart
 +++ b/lib/encryption/key_manager.dart
 @@ -4,6 +4,7 @@
@@ -68,6 +73,56 @@ from a device is signed and wins over any other. Not reported yet.
          newFirstIndex < oldFirstIndex ||
          (oldFirstIndex == newFirstIndex &&
              newSession.forwardingCurve25519KeyChain.length <
+--- a/lib/encryption/utils/key_verification.dart
++++ b/lib/encryption/utils/key_verification.dart
+@@ -12,6 +12,7 @@
+ 
+ import '../../matrix.dart';
+ import '../../src/utils/crypto/crypto.dart' as uc;
++import '../../src/utils/run_in_root.dart';
+ import '../encryption.dart';
+ import 'base64_unpadded.dart';
+ 
+@@ -742,8 +743,8 @@
+       // no need to request cache, we already have it
+       return;
+     }
+-    unawaited(
+-      encryption.ssss.maybeRequestAll(
++    runInRoot(
++      () => encryption.ssss.maybeRequestAll(
+         _verifiedDevices.whereType<DeviceKeys>().toList(),
+       ),
+     );
+@@ -752,7 +753,7 @@
+     }
+     Timer(
+       Duration(seconds: requestInterval[i]),
+-      () => maybeRequestSSSSSecrets(i + 1),
++      () => runInRoot(() => maybeRequestSSSSSecrets(i + 1)),
+     );
+   }
+ 
+@@ -795,8 +796,7 @@
+     if (verifiedMasterKey && userId == client.userID) {
+       // it was our own master key, let's request the cross signing keys
+       // we do it in the background, thus no await needed here
+-      // ignore: unawaited_futures
+-      maybeRequestSSSSSecrets();
++      runInRoot(maybeRequestSSSSSecrets);
+     }
+     await send(EventTypes.KeyVerificationDone, {});
+ 
+@@ -833,8 +833,7 @@
+     if (verifiedMasterKey && userId == client.userID) {
+       // it was our own master key, let's request the cross signing keys
+       // we do it in the background, thus no await needed here
+-      // ignore: unawaited_futures
+-      maybeRequestSSSSSecrets();
++      runInRoot(maybeRequestSSSSSecrets);
+     }
+     if (shower) {
+       await send(EventTypes.KeyVerificationDone, {});
 --- a/lib/src/database/sqflite_box.dart
 +++ b/lib/src/database/sqflite_box.dart
 @@ -154,10 +154,21 @@

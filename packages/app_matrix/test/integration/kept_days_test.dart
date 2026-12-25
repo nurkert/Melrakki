@@ -85,9 +85,14 @@ void main() {
 
   /// A moment that no message shares.
   Future<DateTime> moment(Room room, String? newest) async {
-    final event = await room.getEventById(EventId(newest!));
+    // By the clock of the server. Until a sync has brought its own message back,
+    // a client has it with the time at which it was written there.
+    final event = await eventually('the time of the message', () async {
+      final event = await room.getEventById(EventId(newest!));
+      return event?.status.isSynced ?? false ? event : null;
+    });
     await Future<void>.delayed(const Duration(milliseconds: 50));
-    return event!.originServerTs.add(const Duration(milliseconds: 1));
+    return event.originServerTs.add(const Duration(milliseconds: 1));
   }
 
   /// Such a device has no key of the backup, which would hide a loss.
@@ -298,11 +303,31 @@ void main() {
     await withoutBackup();
     await reopen();
     await shown(chat);
+    // Also when the devices of somebody come while it closes. They are asked
+    // for again then; see 'when a list of devices comes after closing'.
+    final asked = Completer<void>();
+    final closed = Completer<void>();
+    line.holds = (request) {
+      if (request.path != '/keys/query') return null;
+      if (!asked.isCompleted) asked.complete();
+      return closed.future;
+    };
+    unawaited(client().updateUserDeviceKeys(additionalUsers: {carol.userID!}));
+    await asked.future;
     // Our line stays open, so the question of the closed client gets its answer
     // now, and it says that it drops it.
     await there(chat).setTyping(true, timeout: 1000);
     await Future<void>.delayed(const Duration(seconds: 2));
     await alice.close();
+    line.holds = null;
+    closed.complete();
+    const tooLate =
+        'error: [Vodozemac] Unable to update user device keys '
+        'AccountException(wrongState)';
+    await eventually(
+      'the list that comes too late',
+      () async => faults.contains(tooLate) ? true : null,
+    );
     final usual = {...faults};
     faults.clear();
 
@@ -325,7 +350,7 @@ void main() {
         .convert(text)
         .where((row) => row.contains('marmot'));
     expect(quoting, isNotEmpty);
-    expect(quoting.every((row) => row.contains('badger answer')), isTrue);
+    expect(quoting.where((row) => !row.contains('badger answer')), isEmpty);
     expect(text, contains('badger there 499'));
     // No key that is left opens it, and what stays can still be opened.
     final gone = rowsBefore.keys.where((id) => !rowsAfter.containsKey(id));
