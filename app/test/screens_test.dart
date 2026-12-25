@@ -356,7 +356,7 @@ void main() {
         await app.picture('identity-1-${look.name}');
         // The letters of the tests are so wide that it is one line on the
         // smallest phone.
-        final line = find.text(t('New identity', 'Neue Identität'));
+        final line = find.text(t('Sending is blocked', 'Senden gesperrt'));
         if (line.evaluate().isNotEmpty) await app.tap(line);
         await app.press(t('Check', 'Prüfen'));
         await app.picture('identity-2-${look.name}');
