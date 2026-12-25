@@ -213,6 +213,8 @@ const read = (isThread) =>
           id: tile.dataset.eventId,
           sender,
           text: body.innerText.trim(),
+          quote: tile.querySelector('blockquote')?.innerText.trim() ?? null,
+          summary: tile.querySelector('button[aria-label="Open thread"]')?.innerText.trim() ?? null,
           // Only pictures that were loaded and can be seen.
           pictures: [...body.querySelectorAll('img:not([aria-hidden])')]
             .filter((picture) => picture.complete && picture.naturalWidth > 0 && picture.checkVisibility({checkOpacity: true}))
@@ -343,6 +345,20 @@ const steps = {
   },
 
   sendInThread: ({text}) => send(threadComposer, text, true),
+
+  /** Answers one message of the open thread. */
+  async answerInThread({id, text}) {
+    await until('the message', async () => {
+      const spot = await evaluate((id) => {
+        const {left, top, height} = document.querySelector(`aside [data-event-id="${id}"]`).getBoundingClientRect();
+        return {x: left + 100, y: top + height / 2};
+      }, id);
+      await call('Input.dispatchMouseEvent', {type: 'mouseMoved', ...spot});
+      return (await look('button', 'Reply', await thread())).length;
+    });
+    await click('button', 'Reply', thread);
+    return send(threadComposer, text, true);
+  },
 
   readThread: () => read(true),
 

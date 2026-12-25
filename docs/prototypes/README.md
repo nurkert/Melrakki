@@ -16,6 +16,7 @@ Every result file has the same parts: question, setup with exact versions, measu
 | 8 | Glass | Refraction, frosted and solid level behind one component on macOS; frosted on Linux without Impeller. At most 4 ms extra per frame for one header and one composer at 1440 × 900 on the Mac | Frosted, then solid |
 | 9 | Lanes | 10,000 rows with random heights, four lanes, paging and late messages: no visible seam, no scroll jump, 99 % of frames within 8.3 ms on the Mac, the graph at most 1 ms of it | Simpler lanes without bends inside rows |
 | 11 | [Playback and recording](11-playback.md) | Sound, video and voice recording on all five platforms with decrypted media only in memory: no file, no port. Ogg/Opus, AAC, MP3, H.264, WebM; the 17 criteria stand in the result file | libmpv through its stream callback |
+| 14 | [Threads, and holding a message](14-threads-and-holding.md) | Criteria of 24 December 2026, from the build plan of stage 1b. Threads right in both directions with Element; 1,000 thread messages known after 100 deletions and a restart; all 8 orders of receipts give the same count here and on the server; a held message moves 0 px at rest and at most 1 px in a fling over 500 random changes; pictures of the lines at five pixel ratios | Our own relation; a note in Dart; only receipts for all; a cross-fade; lines 3 / 1.5 / 2 at distance 18 |
 
 | # | Check | Passes when |
 |---|---|---|
