@@ -21,10 +21,11 @@ final _berlin = LocalZone(
 );
 
 class _Page extends StatefulWidget {
-  const _Page({required this.now, this.value});
+  const _Page({required this.now, this.value, this.zone});
 
   final DateTime Function() now;
   final DateTime? value;
+  final LocalZone? zone;
 
   @override
   State<_Page> createState() => _PageState();
@@ -43,7 +44,7 @@ class _PageState extends State<_Page> {
     limit: AppLocalizations.of(context).localeName == 'de'
         ? 'Der Server hebt Nachrichten höchstens 93 Tage auf.'
         : 'The server keeps messages for at most 93 days.',
-    zone: _berlin,
+    zone: widget.zone ?? _berlin,
   );
 }
 
@@ -62,6 +63,7 @@ void main() {
     double scale = 1,
     Brightness brightness = Brightness.light,
     DateTime? value,
+    LocalZone? zone,
   }) async {
     final app = await AppTester.create(tester);
     await app.createVault();
@@ -86,7 +88,7 @@ void main() {
       builder: (context) => AppDialog(
         title: german ? 'Andere Zeit' : 'Another time',
         closeLabel: german ? 'Schließen' : 'Close',
-        child: _Page(now: () => start, value: value),
+        child: _Page(now: () => start, value: value, zone: zone),
       ),
     ).ignore();
     await app.settle();
@@ -128,6 +130,10 @@ void main() {
         }
 
         await picture('empty');
+        final next = find.bySemanticsLabel(
+          german ? 'Nächster Monat' : 'Next month',
+        );
+        final place = tester.getRect(next);
         await app.tap(
           find.bySemanticsLabel(
             RegExp(german ? '^Montag, 28. Dezember' : '^Monday, December 28'),
@@ -162,6 +168,9 @@ void main() {
           find.textContaining(german ? 'Daraus wird 03:30' : 'becomes 3:30'),
           findsOneWidget,
         );
+        // After every warning, a note and the last month.
+        expect(tester.getRect(next).size, place.size);
+        if (look.scale == 1) expect(tester.getRect(next), place);
         if (look.size == desktop) {
           FocusManager.instance.primaryFocus!.unfocus();
           await app.settle();
@@ -192,11 +201,19 @@ void main() {
       for (final (scale, name) in [(1.3, '130'), (2.0, '200')]) {
         final app = await open(
           tester,
-          size: const Size(360, 640),
+          size: const Size(320, 568),
           scale: scale,
           value: berlin(CalendarDay(2026, 12, 28), 21, 15),
         );
         await app.picture('narrow-$name-top', isCut: true);
+        // The arrow stays under the finger, however long the month is called.
+        final next = find.bySemanticsLabel('Next month');
+        final place = tester.getRect(next);
+        // Not by the app tester, which would scroll to it first.
+        await tester.tap(next);
+        await app.settle();
+        expect(find.text('January 2027'), findsOneWidget);
+        expect(tester.getRect(next), place);
         await tester.ensureVisible(time);
         await app.settle();
         await app.picture('narrow-$name', isCut: true);
@@ -270,6 +287,33 @@ void main() {
       }
       await tester.pumpWidget(const SizedBox());
     }
+  });
+
+  testWidgets('a time that moves to the next day names the day', (
+    tester,
+  ) async {
+    // As in Nuuk: on Saturday 23:00 becomes 0:00 on Sunday.
+    final nuuk = LocalZone(
+      (time) => Duration(
+        hours: time.isBefore(DateTime.utc(2027, 3, 28, 1)) ? -2 : -1,
+      ),
+    );
+    final app = await open(
+      tester,
+      locale: const Locale('de'),
+      value: DateTime.utc(2027, 3, 27, 12),
+      zone: nuuk,
+    );
+    await type(app, '23:30');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await app.settle();
+    expect(
+      find.text(
+        '23:30 gibt es an diesem Tag nicht, weil die Uhr umgestellt wird. '
+        'Daraus wird So., 28. März, 00:30.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('12 and 24 hours follow the language and the system', (

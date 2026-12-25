@@ -1153,7 +1153,7 @@ void main() {
           unreadable: 'Gib eine Uhrzeit ein',
           tooEarly: (_) => 'Der früheste mögliche Zeitpunkt ist später',
           tooLate: (_) => '',
-          skipped: (_, _) => '',
+          skipped: (_, _, {required isNextDay}) => '',
           twice: (_) => '',
         ),
       ),

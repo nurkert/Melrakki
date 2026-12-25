@@ -51,12 +51,18 @@ typedef AppDateTimeTexts = ({
   String Function(DateTime earliest) tooEarly,
   String Function(DateTime latest) tooLate,
 
-  /// Of the time that does not exist on that day, and the one it becomes.
-  String Function(ClockTime wish, ClockTime becomes) skipped,
+  /// Of the time that does not exist on that day, and the moment it becomes,
+  /// which in some zones lies on the next day.
+  String Function(ClockTime wish, DateTime becomes, {required bool isNextDay})
+  skipped,
 
   /// Of the time that is there two times. The first one counts.
   String Function(ClockTime clock) twice,
 });
+
+enum _Reason { unreadable, tooEarly, tooLate }
+
+typedef _Problem = ({_Reason reason, String text});
 
 /// A moment ahead: a month to choose the day from, and the time as text.
 ///
@@ -101,7 +107,8 @@ class AppDateTimeField extends StatefulWidget {
   final int firstWeekday;
   final AppDateTimeTexts texts;
 
-  /// Why it ends where it does. Shown with the last month.
+  /// Why it ends where it does. Always there, or the days and the arrows would
+  /// move when it comes with the last month.
   final String? limit;
 
   /// After Enter in the field, if the time is possible.
@@ -121,6 +128,7 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
   final _text = TextEditingController();
   final _time = FocusNode();
   final _block = GlobalKey();
+  final _message = GlobalKey();
   final _days = [for (var i = 0; i < _cells; i++) FocusNode()];
   final _earlier = FocusNode(canRequestFocus: false, skipTraversal: true);
   final _later = FocusNode(canRequestFocus: false, skipTraversal: true);
@@ -145,6 +153,10 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
 
   /// Whether a problem is said. Not while somebody is still typing.
   bool _isChecked = false;
+
+  /// The problem as it was read aloud. The time it names moves on with every
+  /// minute, and nobody wants to hear that each time.
+  _Problem? _told;
 
   /// Where the keyboard is going, until the next frame.
   CalendarDay? _cursor;
@@ -232,14 +244,19 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
     _ => null,
   };
 
-  String? get _problem {
+  _Problem? get _problem {
+    final texts = widget.texts;
     final moment = _moment;
-    if (moment == null) return widget.texts.unreadable;
+    if (moment == null) {
+      return (reason: _Reason.unreadable, text: texts.unreadable);
+    }
     final (earliest, latest) = (_earliest, _latest);
-    if (moment.time.isBefore(earliest)) return widget.texts.tooEarly(earliest);
+    if (moment.time.isBefore(earliest)) {
+      return (reason: _Reason.tooEarly, text: texts.tooEarly(earliest));
+    }
     // Of a moment from outside the seconds do not count.
     return moment.time.difference(latest).inMinutes > 0
-        ? widget.texts.tooLate(latest)
+        ? (reason: _Reason.tooLate, text: texts.tooLate(latest))
         : null;
   }
 
@@ -254,11 +271,13 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
     _write();
   }
 
-  /// The time in the usual form. A missing one shows what it becomes.
+  /// The time in the usual form. A missing one shows what it becomes, but not
+  /// beside a day on which that is not.
   void _write() {
     final moment = _moment;
     if (moment == null) return;
-    final clock = widget.zone.read(moment.time).$2;
+    final (day, at) = widget.zone.read(moment.time);
+    final clock = day == _day ? at : _wish!;
     _isAfternoon = clock.hour >= 12;
     final text = widget.texts.clock(clock);
     if (text == _text.text) return;
@@ -334,10 +353,17 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
     _revealing?.cancel();
     _revealing = Timer(AppDurations.press, () {
       final block = _block.currentContext?.findRenderObject();
-      if (!_time.hasFocus || block is! RenderBox) return;
-      final size = block.size;
+      final message = _message.currentContext?.findRenderObject();
+      if (!_time.hasFocus || block is! RenderBox || message is! RenderBox) {
+        return;
+      }
+      // Without the room that is kept below it.
+      final end = message.localToGlobal(
+        Offset(0, message.size.height),
+        ancestor: block,
+      );
       block.showOnScreen(
-        rect: Offset.zero & Size(size.width, size.height + _edge),
+        rect: Offset.zero & Size(block.size.width, end.dy + _edge),
         duration: AppTheme.of(context).duration(AppDurations.fast),
         curve: Curves.easeOutCubic,
       );
@@ -539,9 +565,22 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
             child: Semantics(
               header: true,
               liveRegion: true,
-              child: Text(
-                texts.month(_month),
-                style: theme.text(AppTextSizes.title, weight: FontWeight.w600),
+              // One line of the same height for every month, or the days and the
+              // arrows would move with the length of its name.
+              child: SizedBox(
+                height: MediaQuery.textScalerOf(context)
+                    .scale(AppTextSizes.title * 1.5),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    texts.month(_month),
+                    style: theme.text(
+                      AppTextSizes.title,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -699,18 +738,8 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
   Widget build(BuildContext context) {
     final theme = AppTheme.of(context);
     final texts = widget.texts;
-    final moment = _moment;
     final problem = _isChecked ? _problem : null;
-    final note = switch ((moment?.kind, _wish)) {
-      // "2" may still become "21".
-      _ when !_isChecked || problem != null => null,
-      (WallCase.skipped, final wish?) => texts.skipped(
-        wish,
-        widget.zone.read(moment!.time).$2,
-      ),
-      (WallCase.twice, final wish?) => texts.twice(wish),
-      _ => null,
-    };
+    if (problem?.reason != _told?.reason) _told = problem;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -730,18 +759,14 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
                 onKeyEvent: _onKey,
                 child: _grid(theme),
               ),
-              if (widget.limit case final limit?
-                  when _month == _lastDay.monthStart)
+              if (widget.limit case final limit?)
                 Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 14, 0),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      limit,
-                      style: theme.text(
-                        AppTextSizes.small,
-                        color: theme.colors.textMuted,
-                      ),
+                  child: Text(
+                    limit,
+                    style: theme.text(
+                      AppTextSizes.small,
+                      color: theme.colors.textMuted,
                     ),
                   ),
                 ),
@@ -749,60 +774,68 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
           ),
         ),
         SizedBox(height: theme.space(16)),
-        Column(
+        AppTextField(
           key: _block,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AppTextField(
-              label: texts.time,
-              controller: _text,
-              focusNode: _time,
-              keyboardType: TextInputType.datetime,
-              action: TextInputAction.done,
-              error: problem,
-              // Always there, or the days would move when it goes.
-              hint: note == null ? texts.unreadable : null,
-              onChanged: _onTyped,
-              onSubmitted: _onSubmitted,
-              beside: switch (texts.halves) {
-                (:final morning, :final afternoon) => AppSegmented(
-                  options: {false: morning, true: afternoon},
-                  value: (_wish?.hour ?? (_isAfternoon ? 12 : 0)) >= 12,
-                  touch: isTouchPlatform,
-                  onChanged: _onHalf,
-                ),
-                null => null,
-              },
+          label: texts.time,
+          controller: _text,
+          focusNode: _time,
+          keyboardType: TextInputType.datetime,
+          action: TextInputAction.done,
+          error: problem?.text,
+          onChanged: _onTyped,
+          onSubmitted: _onSubmitted,
+          beside: switch (texts.halves) {
+            (:final morning, :final afternoon) => AppSegmented(
+              options: {false: morning, true: afternoon},
+              value: (_wish?.hour ?? (_isAfternoon ? 12 : 0)) >= 12,
+              touch: isTouchPlatform,
+              onChanged: _onHalf,
             ),
-            if (note != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 7, 18, 0),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 1),
-                        child: AppIcon(
-                          AppIcons.info,
-                          size: AppTextSizes.title,
-                          color: theme.colors.text,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          note,
-                          style: theme.text(AppTextSizes.small),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
+            null => null,
+          },
+          below: _below(problem),
+        ),
+      ],
+    );
+  }
+
+  Widget _below(_Problem? problem) {
+    final texts = widget.texts;
+    final moment = _moment;
+    // "2" may still become "21".
+    final note = !_isChecked || problem != null
+        ? null
+        : switch ((moment?.kind, _wish)) {
+            (WallCase.skipped, final wish?) => texts.skipped(
+              wish,
+              moment!.time,
+              isNextDay: widget.zone.read(moment.time).$1 != _day,
+            ),
+            (WallCase.twice, final wish?) => texts.twice(wish),
+            _ => null,
+          };
+    const sample = (hour: 22, minute: 30);
+    return Stack(
+      children: [
+        // Whatever is said, by itself or after a press, nothing moves under
+        // the finger that is on its way to a day.
+        for (final text in [
+          texts.unreadable,
+          texts.tooEarly(_earliest),
+          texts.tooLate(_latest),
+          texts.skipped(sample, _latest, isNextDay: false),
+          texts.twice(sample),
+        ])
+          AppFieldMessage.room(context, text),
+        AppFieldMessage(
+          key: _message,
+          problem?.text ?? note ?? texts.unreadable,
+          tone: problem != null
+              ? AppFieldTone.warning
+              : note != null
+              ? AppFieldTone.note
+              : AppFieldTone.hint,
+          isNews: problem == null || problem.text == _told?.text,
         ),
       ],
     );

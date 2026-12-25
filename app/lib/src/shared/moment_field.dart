@@ -83,8 +83,10 @@ class MomentField extends StatelessWidget {
         unreadable: texts.momentUnreadable(clock((hour: 9, minute: 30))),
         tooEarly: (time) => texts.momentTooEarly(when(time)),
         tooLate: (time) => texts.momentTooLate(when(time)),
-        skipped: (wish, becomes) =>
-            texts.momentSkipped(clock(wish), clock(becomes)),
+        skipped: (wish, becomes, {required isNextDay}) => texts.momentSkipped(
+          clock(wish),
+          isNextDay ? when(becomes) : clock(zone.read(becomes).$2),
+        ),
         twice: (time) => texts.momentTwice(clock(time)),
       ),
     );

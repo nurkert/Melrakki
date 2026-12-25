@@ -32,6 +32,7 @@ class AppTextField extends StatefulWidget {
     this.autofillHints,
     this.formatters,
     this.beside,
+    this.below,
     this.onChanged,
     this.onSubmitted,
   }) : assert((revealLabel == null) == (concealLabel == null));
@@ -62,6 +63,10 @@ class AppTextField extends StatefulWidget {
 
   /// On the line of the field, after it, for what belongs to its text.
   final Widget? beside;
+
+  /// In place of [hint] and [error], where they need more than one line of
+  /// text. The frame still shows that there is an [error].
+  final Widget? below;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
@@ -148,41 +153,94 @@ class _AppTextFieldState extends State<AppTextField> {
               ),
             ),
           ),
-          if (widget.error ?? widget.hint case final text?)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 7, 18, 0),
-              child: Semantics(
-                liveRegion: widget.error != null,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (widget.error != null) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(top: 1),
-                        child: AppIcon(
-                          AppIcons.warning,
-                          size: AppTextSizes.title,
-                          color: colors.warning,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    Expanded(
-                      child: Text(
-                        text,
-                        style: theme.text(
-                          AppTextSizes.small,
-                          color: widget.error != null
-                              ? colors.warning
-                              : colors.textMuted,
-                        ),
-                      ),
-                    ),
-                  ],
+          if (widget.below case final below?)
+            below
+          else if (widget.error case final error?)
+            AppFieldMessage(error, tone: AppFieldTone.warning)
+          else if (widget.hint case final hint?)
+            AppFieldMessage(hint),
+        ],
+      ),
+    );
+  }
+}
+
+/// How much an [AppFieldMessage] matters. All but a [hint] have a sign and are
+/// read aloud when they appear.
+enum AppFieldTone { hint, note, warning }
+
+/// What stands below a field.
+class AppFieldMessage extends StatelessWidget {
+  const AppFieldMessage(
+    this.text, {
+    super.key,
+    this.tone = AppFieldTone.hint,
+    this.isNews = true,
+  });
+
+  final String text;
+  final AppFieldTone tone;
+
+  /// False keeps a change of the [text] from being read aloud.
+  final bool isNews;
+
+  static const _padding = EdgeInsets.fromLTRB(18, 7, 18, 0);
+  static const _gap = 6.0;
+
+  /// Nothing but the room that [text] takes with a sign.
+  static Widget room(BuildContext context, String text) => ExcludeSemantics(
+    child: Opacity(
+      opacity: 0,
+      child: Padding(
+        padding:
+            _padding + const EdgeInsets.only(left: _gap + AppTextSizes.title),
+        child: RichText(
+          text: TextSpan(
+            text: text,
+            // The font comes from around it, as for every other text.
+            style: DefaultTextStyle.of(context).style
+                .merge(AppTheme.of(context).text(AppTextSizes.small)),
+          ),
+          textScaler: MediaQuery.textScalerOf(context),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppTheme.of(context);
+    final color = switch (tone) {
+      AppFieldTone.hint => theme.colors.textMuted,
+      AppFieldTone.note => theme.colors.text,
+      AppFieldTone.warning => theme.colors.warning,
+    };
+    return Padding(
+      padding: _padding,
+      child: Semantics(
+        liveRegion: tone != AppFieldTone.hint && isNews,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (tone != AppFieldTone.hint) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: AppIcon(
+                  tone == AppFieldTone.note ? AppIcons.info : AppIcons.warning,
+                  size: AppTextSizes.title,
+                  color: color,
                 ),
               ),
+              const SizedBox(width: _gap),
+            ],
+            Expanded(
+              child: Text(
+                text,
+                style: theme.text(AppTextSizes.small, color: color),
+              ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }

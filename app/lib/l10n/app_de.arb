@@ -924,7 +924,7 @@
   "momentTooEarly": "Der früheste mögliche Zeitpunkt ist {when}.",
   "momentTooLate": "Der späteste mögliche Zeitpunkt ist {when}.",
   "momentSkipped": "{time} gibt es an diesem Tag nicht, weil die Uhr umgestellt wird. Daraus wird {becomes}.",
-  "momentTwice": "{time} gibt es an diesem Tag zweimal, weil die Uhr umgestellt wird. Es zählt das erste Mal.",
+  "momentTwice": "{time} gibt es an diesem Tag zweimal, weil die Uhr umgestellt wird. Die erste zählt.",
   "workplaceBegin": "Dieses Gerät verwaltet jemand anderes",
   "workplaceTitle": "Ein Gerät, das jemand anderes verwaltet",
   "workplaceText": "Für ein Gerät von der Arbeit oder ein geliehenes. {appName} sperrt sich hier, sobald du es eine Minute lang nicht benutzt, auch wenn du in anderen Programmen weiterarbeitest.",

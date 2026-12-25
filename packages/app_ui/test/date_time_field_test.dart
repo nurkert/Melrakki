@@ -21,6 +21,9 @@ final _berlin = LocalZone(
 late LocalZone _here;
 final _zone = LocalZone((time) => _here.offsetAt(time));
 
+/// Some tests need one that changes with the time or takes several lines.
+late String Function(DateTime earliest) _tooEarly;
+
 String _two(int number) => '$number'.padLeft(2, '0');
 
 AppDateTimeTexts _texts({bool hasHalves = false}) => (
@@ -37,11 +40,13 @@ AppDateTimeTexts _texts({bool hasHalves = false}) => (
       : '${_two(clock.hour)}:${_two(clock.minute)}',
   halves: hasHalves ? (morning: 'AM', afternoon: 'PM') : null,
   unreadable: 'Not a time',
-  tooEarly: (time) => 'Too early',
+  tooEarly: _tooEarly,
   tooLate: (time) => 'Too late',
-  skipped: (wish, becomes) =>
-      '${wish.hour}:${_two(wish.minute)} becomes '
-      '${becomes.hour}:${_two(becomes.minute)}',
+  skipped: (wish, becomes, {required isNextDay}) {
+    final (day, clock) = _zone.read(becomes);
+    return '${wish.hour}:${_two(wish.minute)} becomes '
+        '${isNextDay ? '$day ' : ''}${clock.hour}:${_two(clock.minute)}';
+  },
   twice: (clock) => '${clock.hour}:${_two(clock.minute)} is there twice',
 );
 
@@ -141,6 +146,7 @@ void main() {
   setUp(() {
     now = start;
     _here = _berlin;
+    _tooEarly = (_) => 'Too early';
   });
 
   DateTime berlin(int year, int month, int day, int hour, [int minute = 0]) =>
@@ -327,7 +333,6 @@ void main() {
       value: berlin(2026, 12, 28, 9),
       most: const Duration(days: 30),
     );
-    expect(find.text('Ends here'), findsNothing);
     await press(tester, LogicalKeyboardKey.tab);
     await press(tester, LogicalKeyboardKey.enter);
     expect(find.text('2027-1'), findsOneWidget);
@@ -430,6 +435,38 @@ void main() {
     await tester.tap(dayOf('2026-12-30'));
     await tester.pumpAndSettle();
     expect(holder.value, berlin(2026, 12, 30, 9));
+  });
+
+  testWidgets('a reason is read aloud once, not with every minute', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    _tooEarly = (earliest) {
+      final (_, clock) = _berlin.read(earliest);
+      return 'Not before ${clock.hour}:${_two(clock.minute)}';
+    };
+    await show(tester);
+    Future<void> check(String text, {required bool isRead}) async {
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(find.text(text)),
+        isSemantics(label: text, isLiveRegion: isRead),
+      );
+    }
+
+    await type(tester, '9:00');
+    await check('Not before 14:33', isRead: true);
+    for (final minute in [34, 35]) {
+      now = now.add(const Duration(minutes: 1));
+      await tester.pump(const Duration(seconds: 1));
+      await check('Not before 14:$minute', isRead: false);
+    }
+    // Another reason, and the same one after another try, are news.
+    await type(tester, '9:');
+    await check('Not a time', isRead: true);
+    await type(tester, '9:10');
+    await check('Not before 14:35', isRead: true);
+    semantics.dispose();
   });
 
   testWidgets('sleep, or a clock that is set, is noticed on the way back', (
@@ -594,6 +631,31 @@ void main() {
     expect(find.textContaining('becomes'), findsNothing);
   });
 
+  testWidgets('a missing time that becomes one of the next day says so', (
+    tester,
+  ) async {
+    // As in Nuuk: on Saturday 23:00 becomes 0:00 on Sunday.
+    _here = LocalZone(
+      (time) => Duration(
+        hours: time.isBefore(DateTime.utc(2027, 3, 28, 1)) ? -2 : -1,
+      ),
+    );
+    now = DateTime.utc(2027, 3, 26, 12);
+    final holder = await show(tester);
+    await tester.tap(dayOf('2027-03-27'));
+    await type(tester, '23:30');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('23:30 becomes 2027-03-28 0:30'), findsOneWidget);
+    expect(holder.value!.toUtc(), DateTime.utc(2027, 3, 28, 1, 30));
+    // "00:30" beside the ring on Saturday would be a day too early.
+    expect(field(tester), '23:30');
+    expect(
+      tester.getSemantics(dayOf('2027-03-27')),
+      isSemantics(isSelected: true),
+    );
+  });
+
   testWidgets('of a time that is there twice the first one counts', (
     tester,
   ) async {
@@ -659,17 +721,34 @@ void main() {
     expect(holder.value, berlin(2026, 12, 28, 21, 15));
   });
 
-  testWidgets('the days stay in their place when a warning comes', (
-    tester,
-  ) async {
-    await show(tester);
-    final before = tester.getCenter(dayOf('2026-12-28'));
+  testWidgets('nothing moves under a finger, whatever is said', (tester) async {
+    _tooEarly = (_) => 'Too early, and that on several lines ' * 4;
+    now = DateTime.utc(2027, 3, 27, 10);
+    await show(tester, most: const Duration(days: 20));
+    final next = find.bySemanticsLabel('Later');
+    final before = tester.getRect(next);
+    void check(String what) =>
+        expect(tester.getRect(next), before, reason: what);
     await type(tester, '9:');
     expect(warning(tester), 'Not a time');
-    expect(tester.getCenter(dayOf('2026-12-28')), before);
-    await type(tester, '16');
-    expect(warning(tester), isNull);
-    expect(tester.getCenter(dayOf('2026-12-28')), before);
+    check('unreadable');
+    await type(tester, '9:00');
+    expect(warning(tester), startsWith('Too early'));
+    check('too early');
+    // The room is that of the longest text, and no more.
+    expect(
+      tester.getRect(find.byType(AppDateTimeField)).bottom,
+      tester.getRect(find.textContaining('Too early')).bottom,
+    );
+    await type(tester, '2:30');
+    await tester.tap(dayOf('2027-03-28'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('becomes'), findsOneWidget);
+    check('missing');
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('2027-4'), findsOneWidget);
+    check('the last month');
   });
 
   testWidgets(
