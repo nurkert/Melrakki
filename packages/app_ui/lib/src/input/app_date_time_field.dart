@@ -149,6 +149,7 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
   /// Where the keyboard is going, until the next frame.
   CalendarDay? _cursor;
   Timer? _pause;
+  Timer? _revealing;
   Timer? _second;
 
   /// What depends on the clock and the zone, as it was drawn last.
@@ -193,6 +194,7 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _pause?.cancel();
+    _revealing?.cancel();
     _second?.cancel();
     _turn.dispose();
     _text.dispose();
@@ -326,19 +328,24 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
   void didChangeMetrics() => _reveal();
 
   /// Above the keyboard of a phone, what is said about the time counts as much
-  /// as the time.
-  void _reveal() => _afterFrame(() {
-    final block = _block.currentContext;
-    if (!_time.hasFocus || block == null) return;
-    unawaited(
-      Scrollable.ensureVisible(
-        block,
+  /// as the time. The field itself moves its mark into view first, and only
+  /// that.
+  void _reveal() {
+    _revealing?.cancel();
+    _revealing = Timer(AppDurations.press, () {
+      final block = _block.currentContext?.findRenderObject();
+      if (!_time.hasFocus || block is! RenderBox) return;
+      final size = block.size;
+      block.showOnScreen(
+        rect: Offset.zero & Size(size.width, size.height + _edge),
         duration: AppTheme.of(context).duration(AppDurations.fast),
         curve: Curves.easeOutCubic,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-      ),
-    );
-  });
+      );
+    });
+  }
+
+  /// A dialog fades its content over this height.
+  static const _edge = 22.0;
 
   void _onFocus() {
     if (!_time.hasFocus) return _finish(isLeft: true);
@@ -632,16 +639,19 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: row(
-              (column) => FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  widget.texts.weekday(
-                    (widget.firstWeekday - 1 + column) % 7 + 1,
-                  ),
-                  style: theme.text(
-                    AppTextSizes.caption,
-                    weight: FontWeight.w600,
-                    color: theme.colors.textMuted,
+              (column) => Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    widget.texts.weekday(
+                      (widget.firstWeekday - 1 + column) % 7 + 1,
+                    ),
+                    style: theme.text(
+                      AppTextSizes.caption,
+                      weight: FontWeight.w600,
+                      color: theme.colors.textMuted,
+                    ),
                   ),
                 ),
               ),

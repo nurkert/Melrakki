@@ -120,7 +120,11 @@ void main() {
         var number = 0;
         Future<void> picture(String what) async {
           await app.settle();
-          await app.picture('${++number}-$what-${look.name}');
+          // Large text or the keyboard makes it scroll.
+          await app.picture(
+            '${++number}-$what-${look.name}',
+            isCut: look.scale > 1 || tester.view.viewInsets.bottom > 0,
+          );
         }
 
         await picture('empty');
@@ -153,8 +157,7 @@ void main() {
         );
         await type(app, '2:30');
         await tester.testTextInput.receiveAction(TextInputAction.done);
-        await app.settle();
-        await app.picture('${++number}-missing-hour-${look.name}', isCut: true);
+        await picture('missing-hour');
         expect(
           find.textContaining(german ? 'Daraus wird 03:30' : 'becomes 3:30'),
           findsOneWidget,
@@ -167,8 +170,17 @@ void main() {
         tester.view.viewInsets = FakeViewPadding(
           bottom: 280 * tester.view.devicePixelRatio,
         );
-        await app.settle();
-        await app.picture('${++number}-keyboard-${look.name}', isCut: true);
+        // Frames as a device draws them, not only every 100 ms.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        await picture('keyboard');
+        // What it becomes can be read above the keyboard.
+        expect(
+          tester
+              .getRect(find.textContaining(german ? 'Daraus' : 'becomes'))
+              .bottom,
+          lessThan(look.size.height - 280 - 20),
+        );
       },
     );
   }
