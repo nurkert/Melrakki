@@ -80,6 +80,29 @@ final class TestPerson {
         ),
       ]);
 
+  Future<void> sendVoice(Uint8List bytes, Duration duration) =>
+      _timeline!.attachments.send([
+        NewAttachment(
+          kind: AttachmentKind.voice,
+          name: 'voice.ogg',
+          bytes: Stream.value(bytes),
+          duration: duration,
+        ),
+      ]);
+
+  /// The newest voice message, or null while there is none.
+  Future<Uint8List?> loadVoice() async {
+    for (final Message(:content) in _timeline!.state.messages) {
+      if (content case AttachmentContent(
+        kind: AttachmentKind.voice,
+        :final name,
+      )) {
+        return loadFile(name);
+      }
+    }
+    return null;
+  }
+
   /// The attachment called [name], or null while its message is not here. It
   /// fails if the file did not leave its sender encrypted.
   Future<Uint8List?> loadFile(String name) => loadFrom(_timeline!, name);

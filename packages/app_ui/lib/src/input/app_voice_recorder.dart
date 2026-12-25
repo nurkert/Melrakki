@@ -445,21 +445,29 @@ class _AppVoiceRecorderState extends State<AppVoiceRecorder> {
         : _RecordingMark(isOn: isRecording);
     final Widget content;
     if (isHeld) {
-      content = Row(
-        children: [
-          const SizedBox(width: 12),
-          mark,
-          const SizedBox(width: 8),
-          time,
-          const SizedBox(width: 12),
-          Expanded(
-            child: AppWaveform(
-              levels: widget.levels,
-              color: colors.text,
-              isLive: true,
+      content = LayoutBuilder(
+        builder: (context, room) => Row(
+          children: [
+            const SizedBox(width: 12),
+            mark,
+            const SizedBox(width: 8),
+            // Beside a long hint there may be room for nothing else.
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: math.max(0, room.maxWidth - 42),
+              ),
+              child: FittedBox(fit: BoxFit.scaleDown, child: time),
             ),
-          ),
-        ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: AppWaveform(
+                levels: widget.levels,
+                color: colors.text,
+                isLive: true,
+              ),
+            ),
+          ],
+        ),
       );
     } else {
       final wave = state == AppRecorderState.resting && widget.place != null
@@ -482,50 +490,61 @@ class _AppVoiceRecorderState extends State<AppVoiceRecorder> {
               color: colors.text,
               isLive: state != AppRecorderState.resting,
             );
-      content = Row(
-        children: [
-          _button((AppIcons.trash, texts.discard), widget.onDiscard),
-          if (state == AppRecorderState.resting && widget.onPlay != null)
-            _button((
-              widget.isPlaying ? AppIcons.pause : AppIcons.play,
-              widget.isPlaying ? texts.pause : texts.play,
-            ), widget.onPlay)
-          else
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: mark,
-            ),
-          const SizedBox(width: 4),
-          Expanded(child: wave),
-          const SizedBox(width: 10),
-          time,
-          const SizedBox(width: 6),
-          if (isRecording)
-            _button((AppIcons.pause, texts.pause), widget.onPause)
-          else if (widget.onGoOn != null)
-            _button((AppIcons.mic, texts.goOn), widget.onGoOn),
-          AppTooltip(
-            text: texts.send,
-            child: AppPressable(
-              label: texts.send,
-              onPressed: widget.isBusy || isStarting ? null : widget.onSend,
-              builder: (context, state) => Container(
-                width: AppControlSizes.touch,
-                height: AppControlSizes.touch,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: colors.accent,
-                  shape: BoxShape.circle,
+      content = LayoutBuilder(
+        builder: (context, room) => Row(
+          children: [
+            _button((AppIcons.trash, texts.discard), widget.onDiscard),
+            if (state == AppRecorderState.resting && widget.onPlay != null)
+              _button((
+                widget.isPlaying ? AppIcons.pause : AppIcons.play,
+                widget.isPlaying ? texts.pause : texts.play,
+              ), widget.onPlay)
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: mark,
+              ),
+            const SizedBox(width: 4),
+            Expanded(child: wave),
+            const SizedBox(width: 10),
+            // Large or long, it leaves something for the waveform.
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: math.max(
+                  0,
+                  (room.maxWidth - 4 * AppControlSizes.touch - 20) * 0.65,
                 ),
-                child: AppIcon(
-                  AppIcons.send,
-                  size: AppTextSizes.heading,
-                  color: colors.onAccent,
+              ),
+              child: FittedBox(fit: BoxFit.scaleDown, child: time),
+            ),
+            const SizedBox(width: 6),
+            if (isRecording)
+              _button((AppIcons.pause, texts.pause), widget.onPause)
+            else if (widget.onGoOn != null)
+              _button((AppIcons.mic, texts.goOn), widget.onGoOn),
+            AppTooltip(
+              text: texts.send,
+              child: AppPressable(
+                label: texts.send,
+                onPressed: widget.isBusy || isStarting ? null : widget.onSend,
+                builder: (context, state) => Container(
+                  width: AppControlSizes.touch,
+                  height: AppControlSizes.touch,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: colors.accent,
+                    shape: BoxShape.circle,
+                  ),
+                  child: AppIcon(
+                    AppIcons.send,
+                    size: AppTextSizes.heading,
+                    color: colors.onAccent,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
     return Focus(

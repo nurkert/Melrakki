@@ -16,9 +16,13 @@ typedef MediaLook = ({Duration? duration, ui.Size size, ui.Image? picture});
 /// Everything that plays and records. There is one while the vault is open,
 /// and [closeAll] ends it with the lock.
 final class AppPlayer {
-  AppPlayer({this._microphone = Microphone.new});
+  AppPlayer({this._microphone = Microphone.new, this._isSilent = false});
 
   final SampleSource Function() _microphone;
+
+  /// Everything plays without a sound, for tests on a computer that somebody
+  /// works at.
+  final bool _isSilent;
   final _players = <MediaPlayer>{};
   final _voices = <VoiceFile>{};
   VoiceRecorder? _recorder;
@@ -40,7 +44,7 @@ final class AppPlayer {
     _checkOpen();
     final player = MediaPlayer.create(
       source,
-      isMuted: isMuted,
+      isMuted: isMuted || _isSilent,
       longest: longest,
       onPlay: _pauseOthers,
       onClosed: _players.remove,

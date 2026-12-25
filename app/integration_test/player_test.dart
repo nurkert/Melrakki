@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'support/files_with.dart';
+import 'support/generated_voice.dart';
 import 'support/leading_away.dart';
 import 'support/media.g.dart';
 
@@ -67,6 +68,49 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
   }
+
+  /// A generated voice message that was paused, heard and continued.
+  Future<VoiceRecording> recorded() async {
+    final recorder = AppPlayer(microphone: GeneratedVoice.new).record();
+    await recorder.start();
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    await recorder.pause();
+    final soFar = await recorder.soFar();
+    final player = await ready(source('audio/ogg', soFar!.bytes));
+    await player.play();
+    await until(() => player.hasEnded);
+    await player.close();
+    await recorder.resume();
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    final result = (await recorder.stop())!;
+    expect(result.duration, greaterThan(soFar.duration));
+    return result;
+  }
+
+  test('what is recorded is played, in memory only', () async {
+    final spoken = await recorded();
+    final player = await ready(source('audio/ogg', spoken.bytes));
+    await player.play();
+    await until(() => player.hasEnded);
+    expect(player.duration, isNotNull);
+  });
+
+  test('the sound goes off and on again', () async {
+    for (final type in ['audio/mp4', 'video/mp4']) {
+      // Off from its beginning, so that nobody hears it.
+      final player = app.open(source(type));
+      await player.setMuted(isMuted: true);
+      await player.opened;
+      await player.play();
+      await until(() => player.position.value > Duration.zero);
+      expect(player.isMuted, isTrue);
+      await player.pause();
+      await player.setMuted(isMuted: false);
+      expect(player.isMuted, isFalse);
+      expect(player.problem, isNull);
+      await player.close();
+    }
+  });
 
   for (final type in files.keys) {
     test('plays $type to its end', () async {
@@ -419,28 +463,19 @@ void main() {
     }
     await app.firstPicture(source('video/mp4'));
     await app.waveform(source('audio/ogg'));
+    final spoken = await recorded();
 
     final pieces = [
+      Uint8List.sublistView(
+        spoken.bytes,
+        spoken.bytes.length ~/ 2,
+        spoken.bytes.length ~/ 2 + 48,
+      ),
       Uint8List.fromList('MARKER-7f3a91c2'.codeUnits),
       for (final bytes in files.values)
         Uint8List.sublistView(bytes, bytes.length ~/ 2, bytes.length ~/ 2 + 48),
     ];
-    final home = Platform.environment['HOME'];
-    final folders = [
-      Directory.systemTemp,
-      if (Platform.isLinux) ...[
-        Directory('/tmp'),
-        Directory('/dev/shm'),
-        Directory('$home/.cache'),
-        Directory('$home/.local'),
-      ] else ...[
-        // The container of the app, as it has no other place.
-        Directory('$home/Library/Caches'),
-        Directory('$home/Library/Application Support'),
-        Directory('$home/Library/Saved Application State'),
-        Directory('$home/tmp'),
-      ],
-    ];
+    final folders = writableFolders();
     // The search itself works.
     final planted = File('${Directory.systemTemp.path}/planted-by-test')
       ..writeAsBytesSync([1, 2, 3, ...pieces.last, 4]);

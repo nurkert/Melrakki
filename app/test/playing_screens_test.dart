@@ -114,20 +114,43 @@ void _screens(Look look) {
     testWidgets('voice messages', variant: platform, (tester) async {
       final app = await open(tester, voices);
       await app.picture('1-voices-${look.name}');
-      // Out from below the title.
-      await tester.drag(find.byType(CustomScrollView), const Offset(0, 330));
-      await app.settle();
+      final oldest = find.descendant(
+        of: find.byType(AppFileRow),
+        matching: labelled(play),
+      );
+      Future<void> show(Finder message) async {
+        // Out from below the title or the field.
+        for (var i = 0; i < 40; i++) {
+          final seen = message.evaluate().isEmpty
+              ? 0.0
+              : tester.getCenter(message).dy;
+          if (seen > 160 && seen < look.size.height - 160) return;
+          final by = seen > 160 ? -60.0 : 60.0;
+          await tester.drag(find.byType(CustomScrollView), Offset(0, by));
+          await app.settle();
+        }
+      }
+
+      await show(oldest);
       // The one of Ben, and the sound was heard to a place before.
-      await app.tap(labelled(play).last);
+      await app.tap(oldest);
       await app.sound!.playTo(const Duration(seconds: 31));
       await app.picture('2-sound-${look.name}');
       app.sound!.length = const Duration(seconds: 27);
-      await app.tap(labelled(play).last);
+      final voice = find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is AppVoiceMessage && w.time.contains('0:27'),
+        ),
+        matching: labelled(play),
+      );
+      await show(voice);
+      await app.tap(voice);
       await app.sound!.playTo(const Duration(seconds: 11));
       await app.picture('3-playing-${look.name}');
       await app.tap(find.byType(AppSpeedButton));
       app.sound!.reason = 'unsupported';
-      await app.tap(labelled(play).last);
+      await show(oldest);
+      await app.tap(oldest);
       await app.settle();
       await app.picture('4-problem-${look.name}');
       playing(app).stop();

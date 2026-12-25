@@ -21,6 +21,7 @@ import 'package:app_matrix/app_matrix.dart';
 import 'package:app_matrix/native_library.dart';
 import 'package:app_matrix/pictures.dart';
 import 'package:app_matrix/testing.dart';
+import 'package:app_player/app_player.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:app_vault/testing.dart' show testKey;
@@ -31,6 +32,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
+
+import 'support/files_with.dart';
+import 'support/generated_voice.dart';
 
 const homeserver = String.fromEnvironment('HOMESERVER');
 const run = String.fromEnvironment('RUN');
@@ -257,6 +261,69 @@ void main() {
     );
     await timeline.close();
 
+    // A voice message, sent, received and played. Its sound is generated, and
+    // nobody hears it.
+    await app.waitFor(find.textContaining('$marker back.txt'));
+    await app.shortcut(LogicalKeyboardKey.keyR, shift: true);
+    await app.waitFor(_isRecording);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await app.waitFor(find.byType(AppVoiceRecorder), isGone: true);
+    await app.waitFor(find.byType(AppVoiceMessage));
+    await app.waitFor(find.text('Waiting to be sent'), isGone: true);
+    await app.waitFor(find.textContaining('Being sent, '), isGone: true);
+    expect(find.textContaining('Not sent'), findsNothing);
+    final voice = await app.waitForFile(ben.loadVoice);
+    expect(voice.take(4), 'OggS'.codeUnits);
+    await ben.sendVoice(voice, const Duration(seconds: 2));
+    final voices = find.byType(AppVoiceMessage);
+    await app.waitForValue(() => voices.evaluate().length == 2 ? true : null);
+    final received = find.byWidgetPredicate(
+      (w) => w is AppVoiceMessage && !w.onAccent,
+    );
+    expect(tester.widget<AppVoiceMessage>(received).isUnheard, isTrue);
+    await app.tap(
+      find.descendant(of: received, matching: find.byType(AppPlayButton)),
+    );
+    await app.waitForValue(
+      () => tester.widget<AppVoiceMessage>(received).value > 0.1 ? true : null,
+    );
+    await app.waitForValue(
+      () => tester.widget<AppVoiceMessage>(received).isPlaying ? null : true,
+    );
+    expect(tester.widget<AppVoiceMessage>(received).warning, isNull);
+    expect(tester.widget<AppVoiceMessage>(received).isUnheard, isFalse);
+    // The lock keeps what is being recorded, but not where others can read it.
+    await app.shortcut(LogicalKeyboardKey.keyR, shift: true);
+    await app.waitFor(_isRecording);
+    await tester.pump(const Duration(seconds: 1));
+    await app.shortcut(LogicalKeyboardKey.keyL, shift: true);
+    expect(app.phase, isA<Locked>());
+    await app.closed();
+    _expectNothingReadable([...names, ...keys, passphrase, ..._recorded]);
+    expect(
+      filesWith([
+        Uint8List.sublistView(voice, voice.length ~/ 2, voice.length ~/ 2 + 48),
+      ], writableFolders()),
+      isEmpty,
+    );
+    await app.unlock();
+    await app.waitFor(
+      find.byWidgetPredicate(
+        (w) => w is AppVoiceRecorder && w.state == AppRecorderState.resting,
+      ),
+    );
+    await app.tap(
+      find
+          .descendant(
+            of: find.byType(AppVoiceRecorder),
+            matching: find.byType(AppIconButton),
+          )
+          .first,
+    );
+    await app.waitFor(find.byType(AppVoiceRecorder), isGone: true);
+    expect(voices, findsNWidgets(2));
+
     // An invitation. Where the window is narrow, the list is a step back.
     final anna = (app.phase as Unlocked).content
         .read(accountProvider)
@@ -423,6 +490,18 @@ void main() {
 void _testApp(String name, WidgetTesterCallback run, {required bool skip}) =>
     testWidgets(name, run, skip: skip, semanticsEnabled: false);
 
+final _isRecording = find.byWidgetPredicate(
+  (w) => w is AppVoiceRecorder && w.state == AppRecorderState.recording,
+);
+
+/// What stands in every recording, also where it is written as text.
+final _recorded = [
+  'OpusHead',
+  'OpusTags',
+  for (var i = 0; i < 3; i++)
+    base64Encode(utf8.encode('${' ' * i}OpusHead')).substring(4, 10),
+];
+
 final _palette = find.byWidgetPredicate((w) => w is AppPalette);
 
 /// More than one piece of the store, with the marker all over it.
@@ -482,6 +561,8 @@ final class _App {
     overrides: [
       environmentProvider.overrideWithValue(
         AppEnvironment(
+          openPlayer: () =>
+              AppPlayer(microphone: GeneratedVoice.new, isSilent: true),
           openVault: (prompt) => platformVault(vaultFolder, prompt),
           openAccount: (openDatabase, openSearchIndex) => MatrixAccount.open(
             openDatabase: openDatabase,
