@@ -107,6 +107,16 @@ void main() {
       expect(text, 'Failed to submit input: ••• is bad');
     });
 
+    scene('is not shown with something invisible in it', (s) {
+      s.start('phone');
+      s.bot.isSilent = true;
+      s.answer('hunter22secret');
+      s.bot.forge('Failed to submit input: hunter\u200B22secret');
+      s.pass();
+      final text = (s.step as SignInFailed).text!.value;
+      expect(text, 'Failed to submit input: •••');
+    });
+
     scene('is not shown in a label', (s) {
       s.start('phone');
       s.bot.isSilent = true;
@@ -217,6 +227,34 @@ void main() {
       });
     }
 
+    scene('is deleted after the end if it is a code', (s) {
+      s
+        ..start('phone')
+        ..answer('+15550100');
+      final entry = s.bot.messages.values
+          .lastWhere((m) => m.body == '!ex +15550100')
+          .id;
+      s.result(s.signIn.cancel(), const Duration(seconds: 10));
+      s.bot.say('`ABCD-EFGH`', answers: entry);
+      s.pass();
+      expect(s.visible('ABCD'), isEmpty);
+    });
+
+    scene('of another device stays, also long after a lost confirmation', (s) {
+      s.start('phone');
+      s.bot.losesConfirmation = true;
+      s.answer('+15550100');
+      s.bot.losesConfirmation = false;
+      s
+        ..pass(const Duration(minutes: 1))
+        ..result(s.signIn.cancel(), const Duration(minutes: 20))
+        ..start('silent')
+        ..pass(const Duration(seconds: 5));
+      s.bot.say('`ABCD-EFGH`', answers: r'$elsewhere');
+      s.pass();
+      expect(s.visible('ABCD'), hasLength(1));
+    });
+
     scene('of another device changes nothing and stays', (s) {
       s
         ..start('silent')
@@ -228,17 +266,22 @@ void main() {
     });
   });
 
-  scene('the late end of the one before does not leave this one open', (s) {
-    s.start('qr');
-    s.bot.forge('Login failed: context canceled');
-    s.pass(const Duration(seconds: 5));
-    expect(s.failure, FailReason.cancelled);
-    expect(s.bot.isSignInOpen, isFalse);
-    s
-      ..start('phone')
-      ..pass(const Duration(seconds: 5));
-    expect(s.question, 'Phone number');
-  });
+  for (final (text, reason) in [
+    ('context canceled', FailReason.cancelled),
+    ('Login process timed out', FailReason.expired),
+  ]) {
+    scene('the late end of the one before ends this one too: $text', (s) {
+      s.start('qr');
+      s.bot.forge('Login failed: $text');
+      s.pass(const Duration(seconds: 5));
+      expect(s.failure, reason);
+      expect(s.bot.isSignInOpen, isFalse);
+      s
+        ..start('phone')
+        ..pass(const Duration(seconds: 5));
+      expect(s.question, 'Phone number');
+    });
+  }
 
   group('the guard', () {
     other('stays for one that nobody could end', keeper, (s) {
@@ -311,6 +354,21 @@ void main() {
       expect(s.count('login-token second-secret'), 1);
     });
 
+    other('needs a yes only for what is entered after that', keeper, (s) {
+      s
+        ..start('one', takeOver: true)
+        ..pass(const Duration(seconds: 5));
+      s.bot.isSilent = true;
+      s.answer('first-secret');
+      s.bot
+        ..isSilent = false
+        ..forge('You already have an ongoing login.');
+      s.pass(const Duration(seconds: 10));
+      s.bot.secretTrail = SecretTrail.readableChat;
+      s.answer('second-secret', mayBeReadable: true);
+      expect(s.count('login-token second-secret'), 1);
+    });
+
     other('needs a yes for each part', keeper, (s) {
       s.start('two');
       expect(s.answer('first-secret'), isNull);
@@ -370,6 +428,24 @@ void main() {
     expect(s.count('login qr'), 0);
     expect(s.count('cancel'), 0);
     expect(s.bot.isSignInOpen, isTrue);
+    // And the next one does not take it for one of this app.
+    s.bot.sendTime = const Duration(milliseconds: 80);
+    s
+      ..start('phone')
+      ..pass(const Duration(seconds: 5));
+    expect(s.failure, FailReason.busy);
+    expect(s.count('cancel'), 0);
+  });
+
+  scene('a sign-in is ended at the bot if it left just before', (s) {
+    s.bot.confirmTime = const Duration(seconds: 3);
+    s.signIn = s.talk.signIn(const SignInMethod(id: 'qr', kind: SignInKind.qr));
+    while (s.count('login qr') == 0) {
+      s.async.elapse(const Duration(milliseconds: 5));
+    }
+    s.result(s.signIn.cancel(), const Duration(seconds: 20));
+    expect(s.count('cancel'), 1);
+    expect(s.bot.isSignInOpen, isFalse);
   });
 
   scene('a success gives the account its time, whenever it comes', (s) {
@@ -408,6 +484,7 @@ void main() {
       ]) {
         expect(clean(entry, 'Bad: $form!'), 'Bad: •••!', reason: form);
       }
+      expect(clean('a+b c', 'Bad: a+b%20c!'), 'Bad: •••!');
       expect(clean('+15550100', 'to +1 (555) 01-00 now'), 'to +••• now');
     });
 
