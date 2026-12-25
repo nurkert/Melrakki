@@ -4,6 +4,7 @@
 // in the looks of screens_test.dart, which also says how to see the pictures.
 // The coordinates are those of public landmarks.
 import 'package:app/l10n/generated/app_localizations.dart';
+import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/home/link_dialog.dart';
 import 'package:app/src/place/place_dialog.dart';
 import 'package:app_core/app_core.dart';
@@ -11,6 +12,7 @@ import 'package:app_ui/app_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'screens_test.dart' show looks;
@@ -19,7 +21,7 @@ import 'support/fake_account.dart';
 
 const _gate = GeoPoint(52.51628, 13.3777);
 
-FakeAccount _account(bool isGerman) {
+FakeAccount _account({required bool isGerman}) {
   final now = DateTime.now();
   final noon = DateTime(now.year, now.month, now.day, 12);
   DateTime at(int minutes) => noon.add(Duration(minutes: minutes));
@@ -84,7 +86,7 @@ void main() {
         final isGerman = look.locale.languageCode == 'de';
         final app = await AppTester.create(tester);
         await app.createVault();
-        app.account = _account(isGerman);
+        app.account = _account(isGerman: isGerman);
         await app.start(
           locale: look.locale,
           size: look.size,
@@ -104,7 +106,7 @@ void main() {
 
         await app.tap(find.bySemanticsLabel(texts.attachButton));
         await app.picture('places-3-clip-${look.name}');
-        await app.tap(find.text(texts.contentPlace).hitTestable().last);
+        await app.tap(find.text(texts.placeOther).hitTestable().last);
         expect(find.byType(PlaceDialog), findsOneWidget);
         await app.picture('places-4-empty-${look.name}');
 
@@ -138,7 +140,7 @@ void main() {
       );
       final app = await AppTester.create(tester);
       await app.start(size: const Size(360, 640), textScale: 1.3);
-      var opened = 0;
+      var presses = 0;
       await app.showMirrored(
         Builder(
           builder: (context) => ColoredBox(
@@ -151,7 +153,7 @@ void main() {
                   text: 'مكان',
                   name: 'دار الأوبرا في سيدني',
                   openLabel: 'خرائط',
-                  onOpen: () => opened++,
+                  onOpen: () => presses++,
                 ),
               ),
             ),
@@ -178,10 +180,20 @@ void main() {
       expect(left(1), lessThan(left(2)));
       expect(left(2), lessThan(left(6)));
       await app.tap(find.text('خرائط'));
-      expect(opened, 1);
+      expect(presses, 1);
 
+      // An open vault of its own, as the app keeps one.
+      final opened = ProviderContainer(
+        overrides: [
+          accountProvider.overrideWithValue(_account(isGerman: false)),
+        ],
+      );
+      addTearDown(opened.dispose);
       await app.showMirrored(
-        PlaceDialog(to: 'Ben', isEncrypted: false, onSend: (_) async => null),
+        UncontrolledProviderScope(
+          container: opened,
+          child: const PlaceDialog(chatId: 'a', to: 'Ben'),
+        ),
       );
       expect(tester.takeException(), isNull);
       await app.picture('places-8-dialog-mirrored');
