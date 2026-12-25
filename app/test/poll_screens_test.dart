@@ -147,7 +147,13 @@ void main() {
         await app.tap(find.text('Mira').first);
         await app.settle();
         await app.picture('polls-3-odd-${look.name}');
-        await app.tap(find.text(texts.pollShowResult).hitTestable().last);
+        // With large text it lies further up.
+        final button = find.text(texts.pollShowResult).hitTestable();
+        for (var i = 0; i < 10 && button.evaluate().isEmpty; i++) {
+          await tester.drag(find.byType(AppTimelineView), const Offset(0, 150));
+          await app.settle();
+        }
+        await app.tap(button.last);
         await app.settle();
         await app.picture('polls-4-shown-${look.name}', isCut: true);
         await tester.drag(find.byType(AppTimelineView), const Offset(0, 500));
