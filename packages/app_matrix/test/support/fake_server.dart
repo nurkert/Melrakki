@@ -368,6 +368,11 @@ final class FakeServer extends BaseClient {
         path.contains('/state/') && method == 'GET') {
       return (404, {'errcode': 'M_NOT_FOUND'});
     }
+    // Nobody has an identity, a backup or anything else of their own.
+    if (method == 'GET' &&
+        (path.contains('/account_data/') || path == '/room_keys/version')) {
+      return (404, {'errcode': 'M_NOT_FOUND'});
+    }
     if (path.contains('/send/') ||
         path.contains('/state/') ||
         path.contains('/redact/')) {

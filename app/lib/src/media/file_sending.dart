@@ -59,9 +59,16 @@ mixin FileSending<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         : Rect.zero;
   }
 
-  void attach(Rect place) {
+  void attach(Rect place) => openSources(place);
+
+  /// Files, and [others] that can be sent below them. If only one thing can be
+  /// chosen, that happens at once.
+  @protected
+  void openSources(Rect place, {List<AppContextMenuEntry> others = const []}) {
     final sources = system.sources;
-    if (sources.length == 1) return unawaited(_choose(sources.first));
+    if (sources.length == 1 && others.isEmpty) {
+      return unawaited(_choose(sources.first));
+    }
     final texts = AppLocalizations.of(context);
     unawaited(
       showAppContextMenu(
@@ -84,6 +91,7 @@ mixin FileSending<T extends ConsumerStatefulWidget> on ConsumerState<T> {
               },
               () => unawaited(_choose(source)),
             ),
+          ...others,
         ],
       ),
     );

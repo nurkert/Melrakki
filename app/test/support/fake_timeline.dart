@@ -543,15 +543,32 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     if (target.threadId case final id?) ' in $id',
   ].join();
 
-  /// Only among [calls]: how it looks comes with each kind.
+  /// What was sent with [sendNew], in this order.
+  final sentNew = <NewContent>[];
+
   @override
   Future<void> sendNew(
     NewContent content, {
     SendTarget target = SendTarget.main,
   }) async {
-    _requireSendable(target);
+    final answered = _requireSendable(target);
     await storing;
     await call('sendNew ${content.runtimeType}${toldOf(target)}');
+    sentNew.add(content);
+    receive(
+      message(
+        '',
+        content: switch (content) {
+          NewPlace(:final point) => PlaceContent(point: point),
+        },
+        sender: anna,
+        delivery: Delivery.sending,
+        replyTo: answered == null ? null : reference(answered.id),
+        threadId: target.threadId,
+      ),
+    );
+    _settle();
+    _show();
   }
 
   /// Storing a message waits for this.

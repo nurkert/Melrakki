@@ -248,17 +248,21 @@ void main() {
 
     Future<Set<String>> found() async {
       await database.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
-      final texts = [
-        for (final file in folder.listSync().whereType<File>())
-          latin1.decode(file.readAsBytesSync()),
-        for (final table in await database.query(
-          'sqlite_master',
-          where: "type = 'table'",
-        ))
-          for (final row in await database.query('"${table['name']}"'))
-            for (final value in row.values)
-              value is Uint8List ? latin1.decode(value) : '$value',
-      ].join('\n');
+      // Nothing is written meanwhile, so that no journal comes or goes.
+      final parts = await database.transaction(
+        (t) async => [
+          for (final file in folder.listSync().whereType<File>())
+            latin1.decode(file.readAsBytesSync()),
+          for (final table in await t.query(
+            'sqlite_master',
+            where: "type = 'table'",
+          ))
+            for (final row in await t.query('"${table['name']}"'))
+              for (final value in row.values)
+                value is Uint8List ? latin1.decode(value) : '$value',
+        ],
+      );
+      final texts = parts.join('\n');
       return spellings(key.bytes).where(texts.contains).toSet();
     }
 

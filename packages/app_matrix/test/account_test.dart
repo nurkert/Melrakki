@@ -8,7 +8,9 @@ import 'package:app_matrix/app_matrix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:vodozemac/vodozemac.dart' show PkSigning;
 
+import 'support/fake_device.dart';
 import 'support/fake_server.dart';
 import 'support/matchers.dart';
 import 'support/storage.dart';
@@ -612,6 +614,46 @@ void main() {
       expect(await creating, roomId);
       expect(server.called('/user/').last.path, contains('m.direct'));
     });
+  });
+
+  test('an identity that appears while the server is asked is seen', () async {
+    final identity = (await signedIn()).ownIdentity;
+    await identity.reaches(IdentityState.missing);
+
+    // The last question of a look, after the one for the identity.
+    final asked = Completer<void>();
+    final answered = Completer<void>();
+    server.overrides['/room_keys/version'] = (_) async {
+      if (!asked.isCompleted) asked.complete();
+      await answered.future;
+      return (404, {'errcode': 'M_NOT_FOUND'});
+    };
+    final look = identity.refresh();
+    await asked.future;
+    // Another device creates one. What a sync asks for because of it takes
+    // longer than the rest of that look.
+    final changed = Completer<void>();
+    final listed = Completer<void>();
+    server.overrides['/keys/query'] = (_) async {
+      if (!changed.isCompleted) changed.complete();
+      await listed.future;
+      return (
+        200,
+        {
+          'device_keys': <String, Object?>{},
+          'master_keys': {
+            userId: crossSigningKey(userId, PkSigning(), ['master']),
+          },
+        },
+      );
+    };
+    server.pushDevicesChanged(userId);
+    await changed.future;
+    answered.complete();
+    await look;
+    expect(identity.status.state, IdentityState.missing);
+    listed.complete();
+    await identity.reaches(IdentityState.unconfirmed);
   });
 
   test('an answer is decoded without holding up the interface', () async {

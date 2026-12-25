@@ -383,7 +383,8 @@ void main() {
 
       test('only what was asked for may take long', () async {
         patience = const Duration(milliseconds: 500);
-        final message = picture(jpeg(4000000));
+        final bytes = jpeg(4000000);
+        final message = picture(bytes);
         final timeline = await chat([message]);
         final id = idOf(message);
         // Fast enough for the pace, 40 pieces of 100 KB in two seconds.
@@ -391,7 +392,7 @@ void main() {
           200,
           Stream.periodic(
             const Duration(milliseconds: 50),
-            (i) => jpeg(4000000).sublist(i * 100000, (i + 1) * 100000),
+            (i) => bytes.sublist(i * 100000, (i + 1) * 100000),
           ).take(40),
         );
         await timeline.attachments.loadUnasked(id, full);
@@ -1198,6 +1199,46 @@ void main() {
         (s) => (s.messages.single.content as AttachmentContent).caption == '',
       );
       expect(server.called(upload), isEmpty);
+    });
+
+    test('is changed after a sync was faster than the answer', () async {
+      final timeline = await chat([text('first')]);
+      final arrived = Completer<Call>();
+      final answered = Completer<void>();
+      late Map<String, Object?> there;
+      final sending = '/rooms/${Uri.encodeComponent(roomId)}/send/';
+      server.overrides[sending] = (call) async {
+        if (arrived.isCompleted) {
+          return (200, {'event_id': '\$${call.path.split('/').last}'});
+        }
+        there = event(
+          'm.room.message',
+          call.body,
+          unsigned: {'transaction_id': call.path.split('/').last},
+        );
+        arrived.complete(call);
+        await answered.future;
+        return (200, {'event_id': idOf(there)});
+      };
+      await timeline.attachments.send([file(jpeg(10), caption: 'a')]);
+      await arrived.future;
+      server.pushRoom(timeline: [there]);
+      await attachment(timeline, 'x.jpg', Delivery.sent);
+      answered.complete();
+      // The next one goes out when the first is done.
+      await timeline.send('after');
+      await timeline.message('after', Delivery.sent);
+
+      await timeline.edit(idOf(there), 'b');
+      final edit = await eventuallyValue(
+        () => sent()
+            .map((call) => call.body)
+            .where((body) => body.containsKey('m.new_content'))
+            .firstOrNull,
+      );
+      final url = (there['content']! as Map)['url'];
+      expect(url, isNotNull);
+      expect((edit['m.new_content']! as Map)['url'], url);
     });
 
     test('is changed before the file is sent', () async {

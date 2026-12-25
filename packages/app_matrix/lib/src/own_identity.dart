@@ -224,9 +224,17 @@ final class MatrixIdentity implements OwnIdentity {
     await client.userDeviceKeysLoading;
     if (!_isAsked) {
       _publish(await _statusOf(client, null));
-      final answer = await _ask(client);
-      if (_client != client) return;
+      // Before it asks: what changes meanwhile may be missing in the answer,
+      // so that it has to look again.
       _isAsked = true;
+      final _Answer answer;
+      try {
+        answer = await _ask(client);
+      } catch (_) {
+        _isAsked = false;
+        rethrow;
+      }
+      if (_client != client) return;
       await _settle(client, answer);
       if (_hasLimits(client)) {
         _publish(await _statusOf(client, answer));

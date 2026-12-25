@@ -12,6 +12,7 @@ import 'package:vodozemac/vodozemac.dart' as vod;
 
 import '../../matrix.dart';
 import '../../src/utils/crypto/crypto.dart' as uc;
+import '../../src/utils/run_in_root.dart';
 import '../encryption.dart';
 import 'base64_unpadded.dart';
 
@@ -742,8 +743,8 @@ class KeyVerification {
       // no need to request cache, we already have it
       return;
     }
-    unawaited(
-      encryption.ssss.maybeRequestAll(
+    runInRoot(
+      () => encryption.ssss.maybeRequestAll(
         _verifiedDevices.whereType<DeviceKeys>().toList(),
       ),
     );
@@ -752,7 +753,7 @@ class KeyVerification {
     }
     Timer(
       Duration(seconds: requestInterval[i]),
-      () => maybeRequestSSSSSecrets(i + 1),
+      () => runInRoot(() => maybeRequestSSSSSecrets(i + 1)),
     );
   }
 
@@ -795,8 +796,7 @@ class KeyVerification {
     if (verifiedMasterKey && userId == client.userID) {
       // it was our own master key, let's request the cross signing keys
       // we do it in the background, thus no await needed here
-      // ignore: unawaited_futures
-      maybeRequestSSSSSecrets();
+      runInRoot(maybeRequestSSSSSecrets);
     }
     await send(EventTypes.KeyVerificationDone, {});
 
@@ -833,8 +833,7 @@ class KeyVerification {
     if (verifiedMasterKey && userId == client.userID) {
       // it was our own master key, let's request the cross signing keys
       // we do it in the background, thus no await needed here
-      // ignore: unawaited_futures
-      maybeRequestSSSSSecrets();
+      runInRoot(maybeRequestSSSSSecrets);
     }
     if (shower) {
       await send(EventTypes.KeyVerificationDone, {});

@@ -77,7 +77,10 @@ void main() {
   group('an invitation', () {
     test('shows who sent it and loads nothing', () async {
       await signIn();
-      // Asked for once more when the account is online, whoever invites.
+      // What is asked for after every sign-in, whoever invites: the identity,
+      // as long as the server has not said that there is none, and once more
+      // the page for the account.
+      await account!.ownIdentity.reaches(IdentityState.missing);
       await until<void>(
         Stream<void>.periodic(const Duration(milliseconds: 10)),
         () {},
@@ -111,6 +114,8 @@ void main() {
       expect(shown.wasAskedFor, isFalse);
       expect(account!.chats, isEmpty);
       await settle();
+      // What a sync gives rise to can begin a moment after it.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
       final later = server.calls.skip(calls);
       // The SDK looks after the user's own keys at times.
       expect(

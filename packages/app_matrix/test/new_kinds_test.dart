@@ -186,7 +186,7 @@ void main() {
         ),
       ),
       (
-        event('m.room.message', _place(_uri), sender: bob),
+        event('m.room.message', _place(_uri, asset: 'm.self'), sender: bob),
         const PlaceContent(point: _point, isOwnPlace: true),
       ),
       (
@@ -421,7 +421,25 @@ void main() {
           _location: 'x',
           'org.matrix.msc3488.asset': <Object?>[],
         },
-        const PlaceContent(point: _point, isOwnPlace: true),
+        const PlaceContent(point: _point),
+      ),
+      // That somebody is there counts only if they say so.
+      for (final asset in ['m.pin', 'M.SELF', 'm.self ', 5, true, null])
+        'place: of the kind $asset': (
+          'm.room.message',
+          _place(_uri, asset: asset),
+          const PlaceContent(point: _point),
+        ),
+      for (final accuracy in ['-1', '40000001', '1e9', 'NaN', '9' * 40, ''])
+        'place: off by $accuracy': (
+          'm.room.message',
+          _place('$_uri;u=$accuracy'),
+          const PlaceContent(point: _point),
+        ),
+      'place: an endless address': (
+        'm.room.message',
+        _place(_uri, newer: 'geo:${'1' * 60000}'),
+        const PlaceContent(point: _point),
       ),
       'place: a turned name': (
         'm.room.message',

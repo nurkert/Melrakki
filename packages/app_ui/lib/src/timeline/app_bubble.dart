@@ -24,7 +24,7 @@ final class AppBubbleLink {
   final VoidCallback onPressed;
 }
 
-/// Pictures or a file in a bubble, above the text.
+/// Pictures, a file or a place in a bubble, above the text.
 @immutable
 final class AppBubbleMedia {
   const AppBubbleMedia({
@@ -32,6 +32,7 @@ final class AppBubbleMedia {
     required this.builder,
     this.isFlush = false,
     this.speaks = false,
+    this.fades = false,
   });
 
   /// How wide it is where at most [widest] is free. The bubble is as wide.
@@ -47,6 +48,10 @@ final class AppBubbleMedia {
   /// Whether a screen reader finds parts in it, such as those of an album.
   /// Otherwise the label of the message says everything.
   final bool speaks;
+
+  /// Whether the bubble is paler until the server has the message, as with a
+  /// text. Pictures and files show by themselves how far they are.
+  final bool fades;
 }
 
 /// One message.
@@ -226,8 +231,7 @@ class _AppBubbleState extends State<AppBubble> {
         radius: AppRadii.xl,
         child: AnimatedOpacity(
           key: _look,
-          // A picture shows itself how far it is.
-          opacity: isPending && widget.media == null ? 0.62 : 1,
+          opacity: isPending && (widget.media?.fades ?? true) ? 0.62 : 1,
           duration: theme.duration(AppDurations.base),
           child: AppBubbleLook(widget),
         ),

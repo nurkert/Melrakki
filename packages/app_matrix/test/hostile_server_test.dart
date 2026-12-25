@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
+
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart'
-    show AlgorithmTypes, MatrixException, RoomId, UserId;
+    show AlgorithmTypes, Logs, MatrixException, RoomId, UserId;
 import 'package:vodozemac/vodozemac.dart' show PkSigning;
 
 import 'support/fake_device.dart';
@@ -314,6 +316,52 @@ void main() {
         timeline.state.issues.single.problem,
         RecipientProblem.unconfirmedDevices,
       );
+      await timeline.send('hello');
+      await timeline.message('hello', Delivery.sent);
+      expect(reached(), {'$bob/PHONE'});
+    });
+
+    test('when a list of devices comes after closing', () async {
+      await chatWithBob();
+      final asked = Completer<void>();
+      final closed = Completer<void>();
+      server.overrides['/keys/query'] = (_) async {
+        if (!asked.isCompleted) asked.complete();
+        await closed.future;
+        return (200, listed);
+      };
+      addThief(PkSigning());
+      server.pushDevicesChanged(bob);
+      await asked.future;
+      await close();
+      // The SDK says that it cannot store it, and does not.
+      final said = Completer<Object?>();
+      Logs().onLog = (event) {
+        Logs().outputEvents.clear();
+        if (event.title.contains('Unable to update user device keys')) {
+          said.complete(event.exception);
+        }
+      };
+      closed.complete();
+      expect(
+        await said.future,
+        isA<AccountException>().having(
+          (e) => e.failure,
+          'failure',
+          AccountFailure.wrongState,
+        ),
+      );
+      final known = await storage.dump();
+      expect(known, contains('PHONE'));
+      expect(known, isNot(contains('THIEF')));
+
+      // It knows that its list is old, so nobody is left out or trusted.
+      final client = (await open()).sdkClient!;
+      while (client.userDeviceKeys[bob]?.deviceKeys['THIEF'] == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      final timeline = await account!.openTimeline(roomId);
+      await timeline.shows((s) => s.issues.isNotEmpty);
       await timeline.send('hello');
       await timeline.message('hello', Delivery.sent);
       expect(reached(), {'$bob/PHONE'});
