@@ -2,6 +2,8 @@
 //
 // The places are public landmarks: the Brandenburg Gate, the opera house of
 // Sydney, the Statue of Liberty and the Christ statue of Rio de Janeiro.
+import 'dart:math';
+
 import 'package:app_core/app_core.dart';
 import 'package:test/test.dart';
 
@@ -106,6 +108,11 @@ void main() {
       '52.51628, 13,37770',
       '-33,151',
       '52,13 N',
+      // Thirteen degrees and 30 minutes, or a fraction of 52?
+      '52,13 30',
+      '-52,5 13',
+      '52,5 13.4',
+      '52,516.13,377',
     ],
     TypedPlaceProblem.latitude: [
       '90.00001, 13',
@@ -172,6 +179,23 @@ void main() {
       'geo:52.5,13.4;crs=moon',
       'geo:0,0?q=52.51628,13.37770',
       'CFG8+HJ',
+      // Half a degree in the form of receivers, not thirty.
+      '0030.50N 00012.34W',
+      '-0030.50, 0012.34',
+      '000059N 0000740W',
+      '+52.51628+13.37770',
+      '-33.85678-151.21530',
+      '52, 5 N 13, 4 E',
+      '52. 5, 13. 4',
+      '52:30:59 13:22:40',
+      'N 52.51628 13.37770 E',
+      '(52.51628, 13.37770)',
+      '[13.37770, 52.51628]',
+      '52.51628 / 13.37770',
+      '52.51628\u00AD, 13.37770',
+      '52.51628 \uFF0D13.37770',
+      '52.5\u200B13.4',
+      '52° N 30′ 13° E',
     ],
   };
   for (final MapEntry(key: problem, value: texts) in unclear.entries) {
@@ -182,6 +206,60 @@ void main() {
       });
     }
   }
+
+  test('any way of writing gives the same place on its own side', () {
+    final random = Random(21);
+    for (var i = 0; i < 3000; i++) {
+      final south = random.nextBool();
+      final west = random.nextBool();
+      // In thousandths of a second, so that every form can say it.
+      final north = random.nextInt(90 * 3600000);
+      final east = random.nextInt(180 * 3600000);
+      double value(int parts, {required bool isNegative}) =>
+          parts / 3600000 * (isNegative ? -1 : 1);
+      String decimal(int parts, {int minutes = 0}) => minutes == 0
+          ? (parts / 3600000).toStringAsFixed(9)
+          : '${parts ~/ 3600000}° '
+                '${(parts % 3600000 / 60000).toStringAsFixed(7)}\'';
+      String seconds(int parts) =>
+          '${parts ~/ 3600000}° ${parts ~/ 60000 % 60}\' '
+          '${(parts % 60000 / 1000).toStringAsFixed(3)}"';
+      final forms = {
+        for (final (a, b) in [
+          (decimal(north), decimal(east)),
+          (seconds(north), seconds(east)),
+          if (north % 3600000 < 3599999 && east % 3600000 < 3599999)
+            (decimal(north, minutes: 1), decimal(east, minutes: 1)),
+        ]) ...{
+          for (final between in [', ', ' ', '; ', ' ; ', '\u00A0', '\n'])
+            '${south ? '-' : ''}$a$between${west ? '-' : ''}$b',
+          for (final between in [', ', ' ', '']) ...{
+            '$a${south ? 'S' : 'N'}$between$b${west ? 'W' : 'E'}',
+            '${west ? 'w' : 'e'} $b$between${south ? 's' : 'n'} $a',
+          },
+        },
+      };
+      for (final form in {
+        ...forms,
+        for (final form in forms)
+          // A comma in the numbers, and nothing that looks like it between them.
+          if (!form.contains(',')) form.replaceAll('.', ','),
+      }) {
+        final typed = readTypedPlace(form);
+        expect(typed.problem, isNull, reason: form);
+        expect(
+          typed.point!.latitude,
+          closeTo(value(north, isNegative: south), 1e-6),
+          reason: form,
+        );
+        expect(
+          typed.point!.longitude,
+          closeTo(value(east, isNegative: west), 1e-6),
+          reason: form,
+        );
+      }
+    }
+  });
 
   test('O is east only where people write it so', () {
     for (final text in [

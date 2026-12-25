@@ -50,6 +50,7 @@ TypedPlace readTypedPlace(String text, {bool oIsEast = false}) {
         : (point: point, problem: null);
   }
   if (_address.hasMatch(typed)) return _problem(TypedPlaceProblem.link);
+  if (_packed.hasMatch(typed)) return _problem(TypedPlaceProblem.unclear);
 
   final upper = typed.toUpperCase();
   final withPoint = _pairIn(_partsOf(upper, '.'));
@@ -61,6 +62,7 @@ TypedPlace readTypedPlace(String text, {bool oIsEast = false}) {
           withComma != null && withComma != withPoint)) {
     return _problem(TypedPlaceProblem.commas);
   }
+  if (_oneFraction.hasMatch(typed)) return _problem(TypedPlaceProblem.commas);
   final pair = withPoint ?? withComma;
   if (pair != null) return _pointOf(pair, oIsEast: oIsEast);
   if (_angleOf(_partsOf(upper, '.')) != null || _angleOf(commas) != null) {
@@ -92,6 +94,14 @@ final _letter = RegExp('[NSEWO]');
 
 /// Something with a number, and nothing that has no place in one.
 final _isWritten = RegExp('^(?=.*\\d)[-+\\d.,; \u00B0\'"NSEWO]*\$');
+
+/// Degrees and minutes without anything between them, as receivers write them:
+/// "00030.5" is half a degree and not thirty.
+final _packed = RegExp(r'(?<![\d.,])0\d{3}');
+
+/// "52,13 30" is one comma between two numbers, the second with minutes, or one
+/// inside the first.
+final _oneFraction = RegExp(r'^[-+]?\d+,\d+ \d+$');
 
 final _commasInRow = RegExp(r'\d,\d+,\d');
 
