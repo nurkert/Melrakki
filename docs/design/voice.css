@@ -12,4 +12,4 @@
 #recp{flex:1;min-width:0;display:flex;align-items:center;gap:6px}#recp .wv{flex:1;min-width:0;height:28px;overflow:hidden}#recp .wv u{flex:0 1 4px}
 #recp>i{width:10px;height:10px;border-radius:50%;border:2px solid var(--mut)}#recp>i.on{border:0;background:var(--dot)}
 #recp .du{padding:0 4px}#recp .go{width:44px!important;border-radius:var(--r-full);background:var(--n1)!important;color:var(--on)!important}
-@media(prefers-reduced-motion:no-preference){#recp>i.on{animation:breath .9s ease-in-out infinite alternate}@keyframes breath{to{opacity:.35}}}
+@media(prefers-reduced-motion:no-preference){#recp>i.on{animation:breath var(--spin) ease-in-out infinite alternate}@keyframes breath{to{opacity:.35}}}

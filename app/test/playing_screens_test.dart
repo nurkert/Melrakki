@@ -275,10 +275,10 @@ void _screens(Look look) {
       await app.picture('18-unsupported-${look.name}');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await app.settle();
-      app.sound!.picture = const [
-        Color(0xFF4A6B7C),
-        Color(0xFF7FA0A8),
-        Color(0xFFE6D3B1),
+      app.sound!.picture = [
+        AppColors.light.telegram,
+        AppColors.light.lane2,
+        AppColors.light.lane3,
       ];
       final chosen = ChosenFile.ofBytes(
         t('Up to the hut.mp4', 'Aufstieg zur Hütte.mp4'),

@@ -651,7 +651,7 @@ void main() {
       sound
         ..length = const Duration(seconds: 20)
         ..size = const Size(1280, 720)
-        ..picture = const [Color(0xFF406080), Color(0xFFE0D0C0)];
+        ..picture = [AppColors.light.signal, AppColors.light.lane3];
       app.files.chosen = PickedFiles([chosen('Hut.mp4')]);
       await send(app);
       await app.until(

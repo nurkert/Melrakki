@@ -18,7 +18,7 @@
 |---|---|
 | Type | caption 12, small 13, body 15, title 17, heading 20, large 24, display 28, hero 34 |
 | Radii | xs 6, s 10, m 14, l 18, xl 22, xxl 28, full |
-| Durations | press 80 ms, fast 160 ms, base 300 ms, slow 450 ms, grow 520 ms, late 400 ms, hint 500 ms, spin 900 ms, glow 1600 ms, undo 5000 ms, typing 80 ms, wait 8000 ms |
+| Durations | press 80 ms, fast 160 ms, base 300 ms, slow 450 ms, grow 520 ms, late 400 ms, hint 500 ms, spin 900 ms, glow 1600 ms, linger 2600 ms, undo 5000 ms, typing 80 ms, wait 8000 ms |
 | Springs | soft (damping 1, response 0.38 s) for everything; pop (0.78 / 0.36 s) only for momentum or delight |
 
 ## Global controls
@@ -30,13 +30,13 @@ Text size, roundness, density, glass and motion are factors on top of all tokens
 Names in this list leave out the `App` prefix that the classes carry, such as `AppButton`.
 
 - **Surface:** `Glass` (frosted, solid; refracting follows; solid where text has to be read on it), `ScrollEdge`, `Split` (list beside or before what is open)
-- **Controls:** `Button` (primary, secondary, danger, quiet, icon), `TextLink`, `Segmented`, `SwitchRow`, `Spinner` (`LateSpinner` where it is usually fast), `Tooltip` with the shortcut, `CountButton`, `KeyRecorder` (shows the keys of a command and records other ones), `Row` (something to open or do in a dialog, with what is set now), `Choices` (a few choices with what follows from each); later `Slider`
+- **Controls:** `Button` (primary, secondary, danger, quiet, icon), `TextLink`, `Segmented`, `SwitchRow`, `Spinner` (`LateSpinner` where it is usually fast), `Tooltip` with the shortcut, `CountButton`, `KeyRecorder` (shows the keys of a command and records other ones), `Row` (something to open or do in a dialog, with what is set now), `Choices` (a few choices with what follows from each), `Slider` and `Scrub` (moves through what lasts, by finger, arrow key or screen reader)
 - **People:** `Avatar`, `ServiceBadge`, `ServiceMark`, `ConversationTile`, `SearchHit` (a found message in the list), `TitlePill` (opens everything about the chat), `ComparedPictures`, `Readers`, `PersonRow` and `SectionLabel` for dialogs, `PersonChip` (somebody who was chosen), `Request` (somebody waits for an answer); later `PinnedTile`
-- **Timeline:** `TimelineView`, `Bubble`, `Quote`, `MessageNote`, `DayLabel`, `NewLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Poll`, `LaneGutter`, `LaneHead`, `JoiningLane`
-- **Pictures and files:** `Picture` with `PictureRoom`, `PictureTag`, `PictureButton` and `PictureProblem`, `Album`, `FileRow`, `Viewer` (one picture in large), `DropTarget`
+- **Timeline:** `TimelineView`, `Bubble`, `Quote`, `MessageNote`, `DayLabel`, `NewLabel`, `VoiceMessage` with `Waveform`, `PlayButton` and `SpeedButton`; later `MailCard`, `OrderCard`, `Poll`, `LaneGutter`, `LaneHead`, `JoiningLane`
+- **Pictures and files:** `Picture` with `PictureRoom`, `PictureTag`, `PictureButton` and `PictureProblem`, `Album`, `FileRow`, `Viewer` (one picture or film in large), `PlayerBar` (the controls of a film), `PlayingBar` (what plays elsewhere), `DropTarget`
 - **Reactions:** `Reactions`, `MessageMenu` with the row of symbols, `EmojiPicker`
 - **Connecting:** later `ScanCode`, `PairingCode`, `StepList`, `ServicePage`, `ChoiceRow`
-- **Input:** `TextField`, `SearchField`, `Composer`, `ReplyBar`, `TextMenu`; later `ChannelButton`
+- **Input:** `TextField`, `SearchField`, `Composer`, `VoiceButton` and `VoiceRecorder` in it, `ReplyBar`, `TextMenu`; later `ChannelButton`
 - **Layers:** `Page` (one question on an empty screen, with a place for a picture), `Dialog`, `ContextMenu` (beside a row or the pointer), `Notice` and its short form `NoticeLine`, `Toast` with one action such as undo, `KeySheet`, `Fact`, `PageStack` (screens lying on one another, with every way back), `Palette`, `FindBar`, `Stage` (one part of the app at a time, such as set-up or lock); later `Panel`, `Assistant`
 - **Touch:** `SwipeRecognizer`, `SwipeToReply`, `SwipeActions`, `KeyboardSpace` with `KeyboardHandle`, `Haptics`
 - **Window:** `WindowFrame`, `WindowColumn`, `WindowRow`, `WindowSpace`
@@ -83,6 +83,24 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - While files hang over the window, the conversation is one large target that names the chat, or the preview if it is open. The window takes them only where something can be sent.
 - Saving, sharing and opening elsewhere are the only ways out, each a choice of its own. A program is never opened, only saved, after a sentence about what it can do, also if it claims to be a picture. What claims to be a picture and is not recognised as one opens elsewhere only after a sentence. Where the system does not ask before a file is replaced, the app does. What was opened elsewhere is a copy, and that is said.
 - An arrow out of a box means that something leaves the app. Two arrows that part mean that it opens large.
+
+## Voice messages, sound and films
+
+- **A voice message** is a button, the waveform with the time below it, and one place at its end: the speed once it plays, a quiet microphone before, "Send again" if it failed. That place is always kept, so the waveform never changes its width. A red point beside the time says that it was not heard yet, and a screen reader says so in words. A line below the waveform is kept free for the text of the message.
+- The waveform is the way through it: a press goes there, a finger or the mouse drags, the arrow keys step by five seconds. While it is held it shows the place of the finger. Drags begin a little earlier than the swipe to answer, so both work.
+- 1x, 1.5x and 2x hold for all voice messages and are remembered. Music and films always play as they are.
+- One thing plays at a time. After a voice message follows the next one of the same side directly below; anything else in between ends the row.
+- What plays goes on when the chat changes. A bar with the name, the time, pause and close is there as long as the message itself is not on the screen: under the search in the list, under the title on a phone. A press on it leads back to the message.
+- A sound file keeps its quiet row and gets the button, and the line to move along once it has begun.
+- **What a stranger claims** is only a first guess: the length of the player replaces it as soon as it is known, and a waveform that is missing, flat or odd is read from the file or drawn as a calm line.
+- **Recording.** The microphone stands where the arrow stands once there is a text. A finger that stays on it speaks and sends by letting go; sliding up locks, sliding towards the start discards. The lock closes and the hint fades with the finger, and both are felt. A short touch, a click or the key locks at once: nobody has to hold anything. If the system takes the finger away, for example to ask for the microphone, the recording is locked, never sent.
+- Locked, it has discard, pause, go on and send. Paused, it can be heard and moved through before it goes out. Enter sends, Esc discards, the space bar pauses. Discarding can be undone for as long as every toast stands.
+- The limit is fifteen minutes. The last minute says so in a sentence above the field, and at the limit it can still be heard and sent.
+- **Nothing is sent by leaving, and nothing is lost in silence.** Another chat, a covered phone, a closed window and the lock end the recording and free the microphone. What was said stays with its chat like an unsent text: the list shows it as a draft with its length, and the field offers to hear, send or discard it. A call pauses it. On a computer another window or a hidden one changes nothing.
+- The system asks for the microphone at the first use and never before. A refusal is one sentence with the way to the settings, where the system has one.
+- **A film** shows its first picture and its length. It opens in large like a picture and plays there, because somebody pressed play; a film reached by turning the page waits. The controls are one bar: play, the time, the line, the length, the sound. They leave after `linger` while it plays and nobody moves, and come back with a move, a touch or a key. They stay as long as the keyboard or a screen reader is at them. With reduced motion they do not fade.
+- Closing a film ends it. A voice message goes on, a film does not: nobody wants to hear a film they cannot see.
+- What this device cannot play is one sentence with what works instead: save on a computer, share on a phone.
 
 ## People and chats
 

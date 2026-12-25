@@ -59,6 +59,13 @@ final class Recording extends Notifier<RecordingView> {
   /// Nobody means to send less.
   static const least = Duration(milliseconds: 300);
 
+  /// So long before the limit somebody is told.
+  static const warning = Duration(minutes: 1);
+
+  /// Up to the next second, so that a time that runs down ends at 0.
+  static Duration wholeSeconds(Duration time) =>
+      Duration(seconds: (time.inMilliseconds / 1000).ceil());
+
   late LocalStore _store;
   late AppPlayer _player;
 

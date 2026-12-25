@@ -12,6 +12,7 @@ import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
 import '../shared/action_button.dart';
 import 'attachment_texts.dart';
+import 'playing.dart';
 import 'recording.dart';
 import 'sound_views.dart';
 
@@ -73,8 +74,6 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
   VoiceRecorder? _heard;
   bool _isBusy = false;
 
-  /// So long before the end somebody is told.
-  static const _warning = Duration(minutes: 1);
   bool _isNearEnd = false;
 
   String get _chatId => widget.chatId;
@@ -139,7 +138,7 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
         recorder.phase == RecorderPhase.full) {
       _recording.lock();
     }
-    final isNearEnd = recorder.limit - recorder.duration <= _warning;
+    final isNearEnd = recorder.limit - recorder.duration <= Recording.warning;
     if (isNearEnd != _isNearEnd) setState(() => _isNearEnd = isNearEnd);
   }
 
@@ -300,18 +299,14 @@ class _EndNote extends StatelessWidget {
             ? left <= Duration.zero
                   ? texts.voiceFull
                   : texts.voiceCut
-            : texts.voiceLeft(
-                texts.length(
-                  Duration(seconds: (left.inMilliseconds / 1000).ceil()),
-                ),
-              );
+            : texts.voiceLeft(texts.length(Recording.wholeSeconds(left)));
         return Semantics(
           container: true,
           liveRegion: true,
           // Once, not every second.
           label: isFull
               ? text
-              : texts.voiceLeft(texts.spokenLength(const Duration(minutes: 1))),
+              : texts.voiceLeft(texts.spokenLength(Recording.warning)),
           excludeSemantics: true,
           child: AppNotice(icon: AppIcon(AppIcons.clock), text: text),
         );
@@ -367,8 +362,7 @@ class _Panel extends StatelessWidget {
         final at = preview?.position.value ?? Duration.zero;
         final isBegun =
             preview != null && !preview.hasEnded && at > Duration.zero;
-        void step(int by) =>
-            unawaited(preview?.seek(at + const Duration(seconds: 5) * by));
+        void step(int by) => unawaited(preview?.seek(at + Playing.step * by));
         return AppVoiceRecorder(
           state: state,
           focusNode: focusNode,
