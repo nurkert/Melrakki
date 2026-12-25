@@ -318,9 +318,10 @@ final class AppTester {
   final _boundary = GlobalKey();
 
   /// Writes what is on the screen to the folder in PICTURES, for looking at.
-  Future<void> picture(String name) async {
+  /// [isCut] says that a scrolled edge cuts through something to press.
+  Future<void> picture(String name, {bool isCut = false}) async {
     // A finger needs room on every screen.
-    if (isTouchPlatform) {
+    if (isTouchPlatform && !isCut) {
       await expectLater(
         tester,
         meetsGuideline(iOSTapTargetGuideline),

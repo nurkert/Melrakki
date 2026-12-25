@@ -52,7 +52,10 @@ final vaultFolder = Directory('${folder.path}/vault');
 final note = File('${folder.path}/recovery');
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // Every frame is drawn, as for people who use the app. See the same line in
+  // player_test.dart for what can happen otherwise.
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
+      LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   final isSecondRun = note.existsSync();
   setUpAll(() async {
     expect(homeserver, isNotEmpty, reason: 'use tool/test_real_app.sh');
@@ -339,7 +342,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     await app.waitFor(find.byType(AppComposer));
-    expect(find.byType(AppRequest), findsNothing);
+    // One fades into the other.
+    await app.waitFor(find.byType(AppRequest), isGone: true);
     // Back to the other chat, which is below it.
     await app.step(LogicalKeyboardKey.arrowDown);
     await app.waitFor(find.text('$marker.txt'));
