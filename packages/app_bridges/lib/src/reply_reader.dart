@@ -73,6 +73,7 @@ final class ReplyReader {
       ReplyKind.fail => FailedReply(rule.reason!, text),
       ReplyKind.retry => RetryReply(rule.reason!, text),
       ReplyKind.note => NoteReply(text),
+      ReplyKind.aside => AsideReply(text),
       ReplyKind.unsupported => UnsupportedReply(text),
     };
   }

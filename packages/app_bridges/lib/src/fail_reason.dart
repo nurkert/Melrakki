@@ -37,6 +37,9 @@ enum FailReason {
   lost(isFromBot: false),
   noAnswer(isFromBot: false),
   unreachable(isFromBot: false),
+
+  /// Somebody else is in the chat with the bot, or it is not safe otherwise.
+  chatNotSafe(isFromBot: false),
   notUnderstood(isFromBot: false);
 
   const FailReason({this.isFromBot = true});

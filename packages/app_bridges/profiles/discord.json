@@ -112,9 +112,9 @@
     { "when": "⚠️? Your message was not bridged: (?s:.*)(?:not trusted|untrusted|unverified)(?s:.*)", "then": "fail", "reason": "deviceNotTrusted" },
     { "when": "⚠️? Your message was not bridged: (?s:.*)", "then": "fail", "reason": "notReadable" },
     { "when": "(?:Error|Failed) (?s:.*)", "then": "fail", "reason": "bridgeError" },
-    { "when": "No ongoing command\\.|This bridge does not implement cancelable commands", "then": "note" },
-    { "when": "Hello, I'm a Discord bridge bot\\.|Use `[^`\\n]{0,30}help` for help(?: or `login` to log in)?\\.", "then": "note" },
-    { "when": "This (?:is (?:not )?your management room|room has been (?:registered|marked) as your)(?s:.*)", "then": "note" }
+    { "when": "No ongoing command\\.|This bridge does not implement cancelable commands", "then": "aside" },
+    { "when": "Hello, I'm a Discord bridge bot\\.|Use `[^`\\n]{0,30}help` for help(?: or `login` to log in)?\\.", "then": "aside" },
+    { "when": "This (?:is (?:not )?your management room|room has been (?:registered|marked) as your)(?s:.*)", "then": "aside" }
   ],
   "states": { "CONNECTED": "connected" },
   "web": {
