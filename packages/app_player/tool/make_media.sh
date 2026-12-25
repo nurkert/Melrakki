@@ -26,6 +26,18 @@ black='color=black:size=9600x9600:rate=10:duration=0.3'
 make -f lavfi -i "$black" -pix_fmt yuv420p -c:v libx264 -preset ultrafast -f mp4 "$work/largeMp4"
 make -f lavfi -i "$black" -pix_fmt yuv420p -c:v libvpx-vp9 -deadline realtime -cpu-used 8 \
   -f webm "$work/largeWebm"
+# Twenty of them, so that a decoder with many threads has something for each;
+# the same after ten small ones; and pictures of an allowed size, of which the
+# decoder has to keep sixteen.
+make -f lavfi -i 'color=black:size=9600x9600:rate=10:duration=2' -pix_fmt yuv420p -c:v libx264 \
+  -preset ultrafast -f mp4 "$work/manyMp4"
+make -f lavfi -i 'color=black:size=160x120:rate=10:duration=1' -pix_fmt yuv420p -c:v libx264 \
+  -preset ultrafast -bsf:v h264_mp4toannexb -f h264 "$work/small.h264"
+make -i "$work/manyMp4" -c copy -bsf:v h264_mp4toannexb -f h264 "$work/large.h264"
+cat "$work/small.h264" "$work/large.h264" > "$work/both.h264"
+make -r 10 -i "$work/both.h264" -c copy -f mp4 "$work/laterMp4"
+make -f lavfi -i 'color=black:size=6320x6320:rate=10:duration=4' -pix_fmt yuv420p -c:v libx264 \
+  -preset ultrafast -refs 16 -x264-params ref=16:scenecut=0 -f mp4 "$work/keepingMp4"
 {
   echo '// SPDX-License-Identifier: AGPL-3.0-or-later'
   echo '// Written by packages/app_player/tool/make_media.sh. All of it is generated.'
@@ -37,7 +49,7 @@ make -f lavfi -i "$black" -pix_fmt yuv420p -c:v libvpx-vp9 -deadline realtime -c
     base64 < "$work/$name" | tr -d '\n' | fold -w 74 | sed "s/.*/  '&'/"
     printf '\n);\n'
   done
-  for name in largeMp4 largeWebm; do
+  for name in largeMp4 largeWebm manyMp4 laterMp4 keepingMp4; do
     printf "\nfinal Uint8List %sFile = Uint8List.fromList(gzip.decode(base64.decode(\n" "$name"
     gzip -9nc "$work/$name" | base64 | tr -d '\n' | fold -w 74 | sed "s/.*/  '&'/"
     printf '\n)));\n'

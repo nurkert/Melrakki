@@ -1,0 +1,20 @@
+# Another framework, so another script from the start.
+invite
+> hey
+> help
+> version
+> ping
+> login
+> login-token
+> login-token user
+> login-token nonsense invented
+> logout
+> guilds
+> guilds status
+> guilds bridge 123
+> cancel
+> nonsense
+> !discord nonsense
+> !discord version
+> reconnect
+> disconnect

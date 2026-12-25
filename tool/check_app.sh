@@ -7,6 +7,7 @@
 #   sh tool/check_app.sh static app_core app  these parts; "static" is everything but the tests
 #   sh tool/check_app.sh rest                 the tests of all packages but app_matrix and app,
 #                                             which CI runs beside it because they take longest
+# TEST_JOBS is how many test files run at once; without it, Flutter and Dart choose.
 set -eu
 cd "$(dirname "$0")/.."
 all="$(ls packages) app"
@@ -24,6 +25,7 @@ echo "parts:$parts"
 
 (cd app && flutter gen-l10n)
 sh tool/fetch_vodozemac.sh
+jobs=${TEST_JOBS:+--concurrency=$TEST_JOBS}
 tested=
 for part in $parts; do
   echo "== $part"
@@ -41,10 +43,11 @@ for part in $parts; do
   [ "$part" != app ] || dir=app
   tested="$tested $part"
   find "$dir/test" -name '*_test.dart' 2>/dev/null | grep -q . || continue
+  # shellcheck disable=SC2086
   if grep -q 'sdk: flutter' "$dir/pubspec.yaml"; then
-    (cd "$dir" && flutter test --no-pub --coverage --reporter failures-only)
+    (cd "$dir" && flutter test --no-pub $jobs --coverage --reporter failures-only)
   else
-    (cd "$dir" && dart test --coverage-path=coverage/lcov.info --reporter failures-only)
+    (cd "$dir" && dart test $jobs --coverage-path=coverage/lcov.info --reporter failures-only)
   fi
 done
 # shellcheck disable=SC2086
