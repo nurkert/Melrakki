@@ -32,6 +32,9 @@ final class Storage {
   Future<Database> open(String name) =>
       EncryptedDatabase.open('${directory.path}/$name.db', key);
 
+  /// The databases of the account that was opened last, by their names.
+  final opened = <String, Database>{};
+
   Database? _index;
 
   /// The search index in the file [name].
@@ -50,23 +53,25 @@ final class Storage {
   /// Without [openSearchIndex] it has the usual one.
   Future<MatrixAccount> openAccount({
     DeviceProfile profile = const PersonalProfile(),
-    Set<String> chosenChats = const {},
+    Set<String>? chosenChats,
     http.Client? httpClient,
     OpenSearchIndex? openSearchIndex,
     PreparePicture? preparePicture,
     DateTime Function() now = DateTime.now,
+    Duration Function()? uptime,
     int fileBudget = 1000 * 1000 * 1000,
     Duration filePatience = const Duration(seconds: 60),
     Future<void> Function() load = loadLibrary,
   }) => MatrixAccount.open(
     profile: profile,
     chosenChats: chosenChats,
-    openDatabase: open,
+    openDatabase: (name) async => opened[name] = await open(name),
     openSearchIndex: openSearchIndex ?? openIndex,
     httpClient: httpClient,
     preparePicture: preparePicture,
     allowLoopbackHttp: true,
     now: now,
+    uptime: uptime ?? () => Duration.zero,
     fileBudget: fileBudget,
     filePatience: filePatience,
     loadLibrary: load,
@@ -149,7 +154,10 @@ final class Storage {
           for (final row in rows) {
             final values = [
               for (final value in row.values)
-                value is Uint8List ? latin1.decode(value) : value,
+                // One line for each row, whatever the bytes are.
+                value is Uint8List
+                    ? latin1.decode(value).replaceAll('\n', ' ')
+                    : value,
             ];
             text.writeln('${table['name']} ${values.join(' ')}');
           }

@@ -183,6 +183,10 @@ final class NoticeCenter {
     return key;
   }
 
+  /// These chats are not on this device any more. Their notices went with
+  /// them.
+  void forget(Set<String> chats) => _ids.forget(chats);
+
   void _close() {
     unawaited(_news.cancel());
     _lifecycle.dispose();
@@ -191,17 +195,19 @@ final class NoticeCenter {
   }
 }
 
+/// Where they are in the store.
+const noticeIdsName = 'notice_ids';
+
 /// Names for the system that say nothing: only when the first notice of a chat
 /// was shown, which the system knows anyway. What they stand for lies in the
 /// vault, so that a notice from before the lock still leads somewhere.
 final class _NoticeIds {
   _NoticeIds(this._store) {
-    if (_store[_name] case final text?) {
+    if (_store[noticeIdsName] case final text?) {
       _keys.addAll((jsonDecode(text) as Map).cast<String, String>());
     }
   }
 
-  static const _name = 'notice_ids';
   static const _most = 40;
 
   final LocalStore _store;
@@ -231,9 +237,12 @@ final class _NoticeIds {
       final unused = _keys.keys.where((id) => !_shown.contains(id)).firstOrNull;
       _keys.remove(unused);
     }
-    _store[_name] = jsonEncode(_keys);
+    _store[noticeIdsName] = jsonEncode(_keys);
     return id;
   }
+
+  void forget(Set<String> keys) =>
+      _keys.removeWhere((_, key) => keys.contains(key));
 
   /// The ID of a notice that is over. A click on it may still be on its way.
   String? end(String key) {

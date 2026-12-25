@@ -113,9 +113,6 @@ final class AppTester {
   /// Null is the one of the profile.
   LockPolicy? policy;
 
-  /// Whether the first page offers the workplace profile. Not in released
-  /// builds, so not here either.
-  bool offersWorkplace = false;
   ProviderContainer? container;
 
   /// What the runner says about the window. The default on a Mac has the
@@ -221,7 +218,6 @@ final class AppTester {
                 now: () => (clock ?? DateTime.now)(),
                 newStopwatch: newStopwatch,
                 policy: policy,
-                offersWorkplace: offersWorkplace,
                 computerLocks: computerLocks.stream,
                 suspendsInBackground: suspendsInBackground,
               ),

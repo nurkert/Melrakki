@@ -7,10 +7,10 @@ import 'package:sqflite_common/sqlite_api.dart';
 abstract final class ProfileStore {
   static const _personal = 'personal';
 
-  /// Not the final name: such a vault holds what a workplace device must not.
-  /// Once it is protected, this becomes `workplace`. The vaults from before
-  /// are then unknown and open nothing.
-  static const _workplace = 'workplace-unfinished';
+  /// Before such a device was protected it was called `workplace-unfinished`.
+  /// These vaults hold what they must not, so they are unknown and open
+  /// nothing.
+  static const _workplace = 'workplace';
 
   /// Only for a new vault, see `Vault.create`. A personal one gets its row as
   /// well, so that both look the same from outside.
@@ -23,6 +23,16 @@ abstract final class ProfileStore {
       WorkplaceProfile(:final days) => {'kind': _workplace, 'days': days.days},
     });
   }
+
+  /// Keeps messages for fewer days on a workplace device. Changes nothing if
+  /// [days] are not fewer than now.
+  static Future<void> shorten(Database database, KeptDays days) =>
+      database.update(
+        'profile',
+        {'days': days.days},
+        where: 'kind = ? AND days > ?',
+        whereArgs: [_workplace, days.days],
+      );
 
   /// A vault from before there were profiles is personal and stays as it is.
   /// It has the table of `LocalStore`, which every opening made. Without that

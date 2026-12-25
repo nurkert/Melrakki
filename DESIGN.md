@@ -184,8 +184,19 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 ## Set-up
 
 - The first page has one button for most people. Below it, quietly, stands the way for a device that somebody else manages; it leads to one page more, before the passphrase.
-- That page says once what holds on such a device and where its limit is, and asks for the days. Seven are chosen. That this cannot be changed later stands directly below the question. The keyboard starts on no button, so that nobody goes past what lies below the window. Afterwards nothing warns or marks it again.
-- A page never promises what is not built. Until it is, a notice says so above the choice.
+- That page says once what holds on such a device and where its limit is, and asks for the days. Seven are chosen. That the days can only be shortened later stands directly below the question. The keyboard starts on no button, so that nobody goes past what lies below the window. Afterwards nothing warns or marks it again.
+- A page never promises what is not built, and says what it cannot do in the same quiet voice as the rest.
+
+## A device that somebody else manages
+
+- Without a chosen chat the app shows one sentence and one button, "Choose chats". Nothing is chosen beforehand.
+- The choice is one list with a search field, like the list of people. A press adds a chat at once, and the row says so until it is there. The check mark is the state.
+- A press on a chosen chat never takes it out by itself. A page names the chat and what was not sent; the keyboard is on "Cancel". The dangerous button is called "Remove anyway" only if something is lost.
+- What failed stands at its row, or above the list if the names could not be read. Chats that are here can be taken out without a connection.
+- At the start of a chat, and in its search, one line says that older messages are on the other devices. Nothing else marks such a device.
+- The account page says how many chats and days are stored, and holds the ways to shorten the days and to erase everything. Choosing chats and erasing are commands, listed only there. They have no keys until the user gives them some.
+- Erasing is the usual way to leave such a device, so its dialog does not speak of a lost passphrase. It says what goes and what stays, signs out and erases in one step, and keeps the word to type. Without a server it says that the account goes on listing the device, and the next press erases.
+- When the server ends the session, every dialog and menu closes with it, on every device.
 
 ## Identity
 

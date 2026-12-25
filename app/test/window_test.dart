@@ -19,7 +19,12 @@ void main() {
     for (final action in AppAction.values) {
       final combo = action.defaultCombo(isApple: true);
       if (action == AppAction.copyMessage) continue;
-      expect(menuShortcut(combo), isNotNull, reason: action.name);
+      // Those of a workplace device have none until the user gives them some.
+      expect(
+        menuShortcut(combo),
+        action.isForWorkplace ? isNull : isNotNull,
+        reason: action.name,
+      );
     }
     final lock = menuShortcut(AppAction.lock.defaultCombo(isApple: true))!;
     expect((lock.meta, lock.shift, lock.control), (true, true, false));

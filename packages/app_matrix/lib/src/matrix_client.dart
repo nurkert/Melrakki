@@ -1,15 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpDate, HttpException;
 import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
-import 'package:http/http.dart' show BaseResponse, Request, Response;
+import 'package:http/http.dart'
+    show
+        AbortableRequest,
+        BaseResponse,
+        Request,
+        RequestAbortedException,
+        Response;
 import 'package:matrix/encryption.dart' show Encryption;
 import 'package:matrix/matrix.dart';
 
 import 'careful_encryption.dart';
+import 'chat_names.dart';
 import 'delayed_events.dart' show delayIdIn;
 import 'file_transfers.dart';
 import 'fresh_tokens.dart';
@@ -510,35 +518,234 @@ final class MatrixClient extends Client with IdentityGuard {
         : Arrival.late;
     if (!_inStep) timeout = 0;
     _inStep = false;
-    if (limits case final limits?) {
-      filter = await _limitedFilter(limits.filter(isFirst: since == null));
-    } else if (since == null) {
+    if (limits == null && since == null) {
       filter = jsonEncode(slimFilter.toJson());
     }
-    final query = {
-      'filter': ?filter,
-      'since': ?since,
-      'full_state': ?fullState?.toString(),
-      'set_presence': ?setPresence?.name,
-      'timeout': ?timeout?.toString(),
-      'use_state_after': ?useStateAfter?.toString(),
-    };
-    final path = Uri(path: '_matrix/client/v3/sync', queryParameters: query);
-    final request = Request('GET', baseUri!.resolveUri(path))
-      ..headers['authorization'] = 'Bearer ${bearerToken!}';
-    final response = await httpClient.send(request);
-    final body = await response.stream.toBytes();
-    // Not ours: the loop has to see that the session ended.
-    if (response.statusCode != 200) {
-      _filters.clear(); // the server may have forgotten them
-      super.unexpectedResponse(response, body);
-    }
+    final (List<int> body, Set<String>? chosen) = await _askSync(
+      (filter) => {
+        'filter': ?filter,
+        'since': ?since,
+        'full_state': ?fullState?.toString(),
+        'set_presence': ?setPresence?.name,
+        'timeout': ?timeout?.toString(),
+        'use_state_after': ?useStateAfter?.toString(),
+      },
+      filter: filter,
+      isFirst: since == null,
+    );
     final whole = await _decode(body, userID!);
     final update = limits?.cut(whole, isAnswer: true) ?? whole;
     await _prepare(update);
     _arrivals[update] = arrival;
     _inStep = _hasSynced = true;
+    _askedFor = chosen ?? const {};
     return update;
+  }
+
+  /// The chats that the last answer to a sync is about, on a workplace device.
+  Set<String> get askedFor => _askedFor;
+  Set<String> _askedFor = const {};
+  Completer<void>? _choice;
+
+  /// Lets a sync that waits for news ask again, for the chats that are chosen
+  /// now. Otherwise the server would answer for the others for half a minute.
+  void onChoice() {
+    final waiting = _choice;
+    _choice = null;
+    waiting?.complete();
+  }
+
+  Future<(List<int>, Set<String>?)> _askSync(
+    Map<String, String> Function(String? filter) query, {
+    required String? filter,
+    required bool isFirst,
+  }) async {
+    for (var isFirstTry = true; ; isFirstTry = false) {
+      final limits = this.limits;
+      final chosen = limits?.chosen;
+      final choice = limits == null ? null : _choice = Completer<void>();
+      if (limits != null) {
+        filter = await _limitedFilter(limits.filter(isFirst: isFirst));
+      }
+      final address = baseUri!.resolveUri(
+        Uri(
+          path: '_matrix/client/v3/sync',
+          queryParameters: {
+            ...query(filter),
+            // The SDK does not wait much longer than it wanted at first.
+            if (!isFirstTry) 'timeout': '0',
+          },
+        ),
+      );
+      final request = choice == null
+          ? Request('GET', address)
+          : AbortableRequest('GET', address, abortTrigger: choice.future);
+      request.headers['authorization'] = 'Bearer ${bearerToken!}';
+      try {
+        final response = await httpClient.send(request);
+        final body = await response.stream.toBytes();
+        // Not ours: the loop has to see that the session ended.
+        if (response.statusCode != 200) {
+          _filters.clear(); // the server may have forgotten them
+          super.unexpectedResponse(response, body);
+        }
+        if (response.headers['date'] case final date?) {
+          await _hear(date);
+        }
+        return (body, chosen);
+      } on RequestAbortedException {
+        if (!choice!.isCompleted) rethrow;
+      }
+    }
+  }
+
+  Future<void> _hear(String date) async {
+    try {
+      await limits?.clock?.hear(HttpDate.parse(date));
+    } on HttpException {
+      // No date after all.
+    }
+  }
+
+  /// Makes the server answer: it gives the same answer to the same question for
+  /// a while.
+  var _asides = 0;
+
+  /// The answer of the server to a sync of its own, which changes nothing in
+  /// that of the session. What comes in it for this device comes again there.
+  Future<List<int>> _askAside(Filter filter) => _fetch(
+    Request(
+      'GET',
+      baseUri!.resolveUri(
+        Uri(
+          path: '_matrix/client/v3/sync',
+          queryParameters: {
+            'filter': jsonEncode(filter.toJson()),
+            'timeout': '${_asides++}',
+          },
+        ),
+      ),
+    )..headers['authorization'] = 'Bearer ${bearerToken!}',
+    most: 50 * 1000 * 1000,
+    within: const Duration(minutes: 2),
+  );
+
+  /// The chats of the account by their names. They are read in a helper isolate
+  /// and nothing else of the answer gets out of it.
+  Future<List<ChatName>> chatNames() async {
+    final body = await _askAside(
+      Filter(
+        presence: EventFilter(notTypes: ['*']),
+        accountData: EventFilter(types: ['m.direct']),
+        room: RoomFilter(
+          accountData: StateFilter(notTypes: ['*']),
+          ephemeral: StateFilter(notTypes: ['*']),
+          state: StateFilter(
+            types: [
+              EventTypes.RoomCreate,
+              EventTypes.RoomName,
+              EventTypes.RoomCanonicalAlias,
+              EventTypes.RoomMember,
+            ],
+            lazyLoadMembers: true,
+          ),
+          timeline: StateFilter(limit: 0),
+        ),
+      ),
+    );
+    return readChatNames(body, userID!);
+  }
+
+  /// Fetches what the server has of a chat that was chosen a moment ago, which
+  /// the normal sync does not tell. Null if the user is not in it, false if
+  /// something else came in between every time.
+  Future<bool?> fetchChosen(String chatId) async {
+    for (var tries = 0; tries < 5; tries++) {
+      final before = _news[chatId];
+      final body = await _askAside(
+        Filter(
+          presence: EventFilter(notTypes: ['*']),
+          accountData: EventFilter(notTypes: ['*']),
+          room: RoomFilter(
+            rooms: [RoomId(chatId)],
+            timeline: StateFilter(limit: Room.defaultHistoryCount),
+          ),
+        ),
+      );
+      final whole = await _decode(body, userID!);
+      final room = whole.rooms?.join?[chatId];
+      if (room == null) return null;
+      final update = limits!.cut(
+        SyncUpdate(
+          nextBatch: '',
+          rooms: RoomsUpdate(join: {chatId: room}),
+        ),
+        isAnswer: true,
+      );
+      final cut = update.rooms!.join![chatId];
+      if (cut == null) return false; // taken out meanwhile
+      // Something newer of it can be here already, without what was before.
+      cut.timeline = TimelineUpdate(
+        events: cut.timeline?.events,
+        limited: true,
+        prevBatch: cut.timeline?.prevBatch,
+      );
+      _checkRooms(update);
+      var isStored = false;
+      await store.transaction(() async {
+        if (_stopped || !limits!.allows(chatId) || _news[chatId] != before) {
+          return;
+        }
+        isStored = true;
+        await handleSync(update);
+      });
+      if (isStored) return true;
+      if (_stopped) return false;
+    }
+    return false;
+  }
+
+  /// Takes a chat out of the memory of the SDK, and deletes most of it, while
+  /// it is still chosen. Nothing of it is sent any more.
+  Future<void> forgetChosen(String chatId) async {
+    for (final id
+        in (await store.unsentIds())[RoomId(chatId)] ?? const <EventId>[]) {
+      _cancelled.add(id);
+    }
+    _cancellations.add(null);
+    final room = getRoomById(RoomId(chatId));
+    if (room == null) return;
+    await encryption?.keyManager.clearOrUseOutboundGroupSession(
+      room.id,
+      wipe: true,
+    );
+    await applyLeave(room);
+  }
+
+  /// Takes chats that are not chosen out of the memory. News that were on their
+  /// way when the choice changed can bring one back there, but not to the disk.
+  void dropOthers() {
+    if (limits != null) rooms.removeWhere(_refusesChat);
+  }
+
+  /// Cuts the lists of the account down to the chats that are chosen now.
+  Future<void> cutLists() => store.transaction(
+    () => handleSync(
+      SyncUpdate(
+        nextBatch: '',
+        accountData: [
+          for (final type in WorkplaceLimits.listsOfChats) ?accountData[type],
+        ],
+      ),
+    ),
+  );
+
+  /// Reads them whole from the server and keeps the part for the chats that are
+  /// chosen now. The server tells them only when they change.
+  Future<void> readLists() async {
+    for (final type in WorkplaceLimits.listsOfChats) {
+      await changeAccountData(type, (_) => null);
+    }
   }
 
   // Static, so that the closure for the helper isolate captures only bytes.
@@ -587,7 +794,7 @@ final class MatrixClient extends Client with IdentityGuard {
     _clean(page.chunk, userID!);
     _clean(page.state, userID!);
     _dropUnchecked(page.chunk, getRoomById(roomId)?.roomVersion);
-    return page;
+    return limits?.cutPage(page) ?? page;
   }
 
   /// Forgets what a deletion names only in its content, unless the servers of
@@ -687,7 +894,7 @@ final class MatrixClient extends Client with IdentityGuard {
     } on TypeError {
       return null; // not an event
     }
-    if (event.eventId != id) return null;
+    if (event.eventId != id || (limits?.isOver(event) ?? false)) return null;
     _clean([event, ?edit], userID!);
     return (
       event: await _readable(Event.fromMatrixEvent(event, room)),
@@ -760,10 +967,14 @@ final class MatrixClient extends Client with IdentityGuard {
     return answer;
   }
 
-  /// A workplace device would drop the new chat with the next answer. Choosing
-  /// it has to come first, and nothing does that yet.
-  void _requireFree() {
-    if (limits != null) throw const AccountException(AccountFailure.wrongState);
+  /// Told about a chat that was created or joined from here, before the next
+  /// answer of the server: a workplace device would drop it otherwise.
+  Future<void> Function(RoomId id)? onEntered;
+
+  Future<RoomId> _entered(Future<RoomId> entry) async {
+    final id = await entry;
+    await onEntered?.call(id);
+    return id;
   }
 
   /// Never without encryption, whoever calls it. The SDK's own functions
@@ -783,27 +994,30 @@ final class MatrixClient extends Client with IdentityGuard {
     String? topic,
     Visibility? visibility,
   }) async {
-    _requireFree();
-    return super.createRoom(
-      creationContent: creationContent,
-      initialState: [
-        ...?initialState?.where((state) => state.type != EventTypes.Encryption),
-        StateEvent(
-          type: EventTypes.Encryption,
-          stateKey: '',
-          content: {'algorithm': AlgorithmTypes.megolmV1AesSha2},
-        ),
-      ],
-      invite: invite,
-      invite3pid: invite3pid,
-      isDirect: isDirect,
-      name: name,
-      powerLevelContentOverride: powerLevelContentOverride,
-      preset: preset,
-      roomAliasName: roomAliasName,
-      roomVersion: roomVersion,
-      topic: topic,
-      visibility: visibility,
+    return _entered(
+      super.createRoom(
+        creationContent: creationContent,
+        initialState: [
+          ...?initialState?.where(
+            (state) => state.type != EventTypes.Encryption,
+          ),
+          StateEvent(
+            type: EventTypes.Encryption,
+            stateKey: '',
+            content: {'algorithm': AlgorithmTypes.megolmV1AesSha2},
+          ),
+        ],
+        invite: invite,
+        invite3pid: invite3pid,
+        isDirect: isDirect,
+        name: name,
+        powerLevelContentOverride: powerLevelContentOverride,
+        preset: preset,
+        roomAliasName: roomAliasName,
+        roomVersion: roomVersion,
+        topic: topic,
+        visibility: visibility,
+      ),
     );
   }
 
@@ -815,13 +1029,14 @@ final class MatrixClient extends Client with IdentityGuard {
     String? topic,
     String? roomAliasName,
   }) async {
-    _requireFree();
-    return super.createRoom(
-      name: name,
-      preset: preset,
-      initialState: initialState,
-      topic: topic,
-      roomAliasName: roomAliasName,
+    return _entered(
+      super.createRoom(
+        name: name,
+        preset: preset,
+        initialState: initialState,
+        topic: topic,
+        roomAliasName: roomAliasName,
+      ),
     );
   }
 
@@ -832,36 +1047,25 @@ final class MatrixClient extends Client with IdentityGuard {
     String? reason,
     ThirdPartySigned? thirdPartySigned,
   }) async {
-    _requireFree();
-    return super.joinRoom(
-      roomIdOrAlias,
-      via: via,
-      reason: reason,
-      thirdPartySigned: thirdPartySigned,
+    return _entered(
+      super.joinRoom(
+        roomIdOrAlias,
+        via: via,
+        reason: reason,
+        thirdPartySigned: thirdPartySigned,
+      ),
     );
   }
 
-  @override
-  Future<RoomId> joinRoomById(
-    RoomId roomId, {
-    String? reason,
-    ThirdPartySigned? thirdPartySigned,
-  }) async {
-    _requireFree();
-    return super.joinRoomById(
-      roomId,
-      reason: reason,
-      thirdPartySigned: thirdPartySigned,
-    );
-  }
-
+  /// Not from a workplace device: the answer is an invitation, which it never
+  /// takes.
   @override
   Future<RoomId> knockRoom(
     String roomIdOrAlias, {
     List<String>? via,
     String? reason,
   }) async {
-    _requireFree();
+    if (limits != null) throw const AccountException(AccountFailure.wrongState);
     return super.knockRoom(roomIdOrAlias, via: via, reason: reason);
   }
 
@@ -888,19 +1092,23 @@ final class MatrixClient extends Client with IdentityGuard {
     throw const AccountException(AccountFailure.unexpected);
   }
 
-  Future<Uint8List> _fetch(Request request) => () async {
+  Future<Uint8List> _fetch(
+    Request request, {
+    int most = _maxAnswer,
+    Duration within = _requestTimeout,
+  }) => () async {
     final response = await httpClient.send(request);
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in response.stream) {
       bytes.add(chunk);
-      if (bytes.length > _maxAnswer) {
+      if (bytes.length > most) {
         throw const AccountException(AccountFailure.unexpected);
       }
     }
     final body = bytes.takeBytes();
     if (response.statusCode != 200) unexpectedResponse(response, body);
     return body;
-  }().timeout(_requestTimeout);
+  }().timeout(within);
 
   /// A small version of the picture [address], through the own server.
   Future<Uint8List> thumbnail(Uri address, int size) async {
@@ -1198,8 +1406,11 @@ final class MatrixClient extends Client with IdentityGuard {
     }
     // Straight from a device, a key has another format (version 2) than from a
     // backup, whose words about the sender nobody can check.
+    // A workplace device takes no others, and has shortened some itself.
     final key = session.content['session_key'];
-    if (key is! String || !key.startsWith('Ag')) return Protection.restored;
+    if (limits == null && (key is! String || !key.startsWith('Ag'))) {
+      return Protection.restored;
+    }
     final devices = userDeviceKeys[senderId]?.deviceKeys.values;
     final isOwnDevice =
         senderId == userID && session.senderKey == encryption?.identityKey;
@@ -1605,18 +1816,7 @@ final class MatrixClient extends Client with IdentityGuard {
   Future<void> _prepare(SyncUpdate sync) async {
     await roomsLoading;
     _countNews(sync);
-    sync.rooms?.join?.forEach((id, update) {
-      final events = update.timeline?.events;
-      final created = [...?update.state, ...?events]
-          .where((e) => e.type == EventTypes.RoomCreate && e.stateKey == '')
-          .firstOrNull;
-      _dropUnchecked(
-        events,
-        created == null
-            ? getRoomById(RoomId(id))?.roomVersion
-            : created.content.tryGet<String>('room_version'),
-      );
-    });
+    _checkRooms(sync);
     if (!_stopped) {
       await beforeSync(this, sync);
       await _forgetLeft(sync);
@@ -1628,6 +1828,19 @@ final class MatrixClient extends Client with IdentityGuard {
       rooms.remove(room);
     }
   }
+
+  void _checkRooms(SyncUpdate sync) => sync.rooms?.join?.forEach((id, update) {
+    final events = update.timeline?.events;
+    final created = [...?update.state, ...?events]
+        .where((e) => e.type == EventTypes.RoomCreate && e.stateKey == '')
+        .firstOrNull;
+    _dropUnchecked(
+      events,
+      created == null
+          ? getRoomById(RoomId(id))?.roomVersion
+          : created.content.tryGet<String>('room_version'),
+    );
+  });
 
   /// Shows and stores now what the next sync will say as well.
   Future<void> applyLocally(Room room, JoinedRoomUpdate update) =>

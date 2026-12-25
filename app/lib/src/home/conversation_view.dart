@@ -38,6 +38,7 @@ import '../shared/chat_texts.dart';
 import '../shared/failure_text.dart';
 import '../shared/links.dart';
 import '../shared/people_texts.dart';
+import '../workplace/kept_chats.dart';
 import 'chat_toast.dart';
 import 'composer_area.dart';
 import 'link_dialog.dart';
@@ -701,11 +702,17 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         fit: StackFit.expand,
         children: [
           Center(
-            child: Text(
-              texts.conversationEmpty,
-              style: theme.text(
-                AppTextSizes.small,
-                color: theme.colors.textMuted,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                ref.read(keptChatsProvider) == null
+                    ? texts.conversationEmpty
+                    : texts.olderElsewhere,
+                textAlign: TextAlign.center,
+                style: theme.text(
+                  AppTextSizes.small,
+                  color: theme.colors.textMuted,
+                ),
               ),
             ),
           ),
@@ -786,6 +793,16 @@ class _ConversationViewState extends ConsumerState<ConversationView>
                 ? Semantics(
                     label: texts.loadingOlder,
                     child: const AppSpinner(),
+                  )
+                // The device deletes them, and somebody may look for them.
+                : !view.hasOlder && ref.read(keptChatsProvider) != null
+                ? Text(
+                    texts.olderElsewhere,
+                    textAlign: TextAlign.center,
+                    style: theme.text(
+                      AppTextSizes.small,
+                      color: theme.colors.textMuted,
+                    ),
                   )
                 : const SizedBox(height: 20),
           ),

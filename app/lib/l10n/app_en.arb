@@ -115,7 +115,7 @@
   "failureCredentials": "User name or password is not right.",
   "failureTooMany": "The server asks for a pause. Wait a few minutes and try again.",
   "failureEncryption": "The encryption could not be loaded. Nothing is sent without it.",
-  "failureStart": "The stored messages could not be opened. They were left as they are.",
+  "failureStart": "The stored messages could not be opened. Nothing is shown until that works.",
   "failureKeys": "Some messages can be read only on this device.",
   "failureIdentity": "Somebody here has a new identity. Check it first.",
   "failureRefused": "The server refused this.",
@@ -1675,10 +1675,8 @@
     }
   },
   "workplaceBegin": "Somebody else manages this device",
-  "workplaceTitle": "A device somebody else manages",
-  "workplaceText": "For a device from work or one you borrow. {appName} locks here once you have not used it for a minute, even if you go on working in other programs.",
-  "workplaceUnfinishedTitle": "Not finished yet",
-  "workplaceUnfinishedText": "So far no conversation can be chosen here, so {appName} shows none, and it deletes nothing by itself. Your choice below does nothing yet. Once this is finished, {appName} will no longer open what you set up now; you then have to erase it and start again. Do not sign in with an account that matters to you.",
+  "workplaceTitle": "Keep little here",
+  "workplaceText": "For a computer at work or one you borrow. You choose which chats are stored here. {appName} locks after a minute without use, even while you work in other programs.",
   "workplaceDays": "How long should messages stay here?",
   "workplaceKept": "{days, plural, =1{1 day} other{{days} days}}",
   "@workplaceKept": {
@@ -1688,14 +1686,8 @@
       }
     }
   },
-  "workplaceLimit": "Somebody who controls this device while {appName} is open can read along and act as you.",
-  "workplaceFixed": "You cannot change this later. To start again, choose “{forgotten}” on the lock screen and then “{erase}”.",
-  "@workplaceFixed": {
-    "placeholders": {
-      "forgotten": {},
-      "erase": {}
-    }
-  },
+  "workplaceLimit": "Whoever controls this computer can still act as you while {appName} is open, and can make messages stay longer by changing its clock.",
+  "workplaceFixed": "Later you can only shorten this. For more days, erase everything here and start again.",
   "actionShowBars": "Show everything above the field",
   "barsMore": "+{count}",
   "@barsMore": {
@@ -1910,5 +1902,103 @@
   "pollOwnChangeLate": "Your change came too late. Your vote before it counts.",
   "pollOwnInvalid": "Your vote is not valid and does not count",
   "pollOwnUnencrypted": "Your vote was not encrypted and does not count",
-  "pollOwnUnreadable": "Your newest vote cannot be read here"
+  "pollOwnUnreadable": "Your newest vote cannot be read here",
+  "workplaceSweep": "Old messages are deleted when you open {appName}, not while it is locked or closed.",
+  "@workplaceSweep": {
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
+  "workplaceElsewhere": "Your server, your other devices and backups of this computer keep what they have.",
+  "actionOpenWorkplaceChats": "Choose chats",
+  "actionEraseDevice": "Erase everything here",
+  "keptNoneTitle": "Nothing is stored here yet",
+  "keptNoneText": "Only the chats you choose are stored. Older messages stay on your other devices.",
+  "keptHere": "Stored here: {count, plural, =1{1 chat} other{{count} chats}}, {days, plural, =1{1 day} other{{days} days}}",
+  "@keptHere": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "chooseChatsTitle": "Which chats do you need here?",
+  "chooseChatsText": "Only these are stored. Older messages stay on your other devices.",
+  "chooseChatsSeen": "Your server sees which chats you choose.",
+  "chooseChatsLocked": "In an encrypted chat, messages from before you add it stay locked here. For about a week, new ones can stay locked too.",
+  "chooseChatsSearch": "Find a chat",
+  "chooseChatsLoading": "Asking your server for your chats",
+  "chooseChatsAdding": "Adding …",
+  "chooseChatsNone": "No chat has this name.",
+  "chooseChatsEmpty": "You are not in any chat yet.",
+  "removeChatTitle": "Remove from this device?",
+  "removeChatText": "Remove “{chat}” from this device? Its messages here are deleted. You stay in the chat.",
+  "@removeChatText": {
+    "placeholders": {
+      "chat": {
+        "type": "String"
+      }
+    }
+  },
+  "removeChat": "Remove",
+  "removeChatAnyway": "Remove anyway",
+  "removeChatLost": "This is lost as well",
+  "removeChatMessages": "{count, plural, =1{1 message that was not sent} other{{count} messages that were not sent}}",
+  "@removeChatMessages": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removeChatChanges": "{count, plural, =1{1 change your server does not know yet} other{{count} changes your server does not know yet}}",
+  "@removeChatChanges": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "removeChatDraft": "The text in the field",
+  "removeChatRecording": "A recording that was not sent",
+  "olderElsewhere": "Older messages are on your other devices.",
+  "endedGone": "The server ended the session of {user}. Its messages and keys are deleted from this device.",
+  "@endedGone": {
+    "placeholders": {
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "endedAgain": "Sign in again",
+  "failureUnsent": "Something in this chat was not sent yet.",
+  "failureClock": "The clock of this computer has jumped far ahead. By that time, everything here would be too old. Nothing was deleted. Set the clock right or connect to the internet, then try again.",
+  "leaveDeviceSignOut": "This signs you out, so your account no longer lists this device.",
+  "leaveDeviceText": "The messages and keys stored here are gone for good, and so is everything you have not sent. Your account stays, with what is on your server and on your other devices.",
+  "leaveDevice": "Sign out and erase",
+  "leaveDeviceListed": "If you erase now, your account goes on listing this device until you remove it on another one.",
+  "fewerDays": "Keep messages for fewer days",
+  "fewerDaysTitle": "Keep messages for fewer days?",
+  "fewerDaysText": "{appName} locks. When you open it again, older messages and texts you left in the field that long are deleted here. You cannot choose more days later.",
+  "@fewerDaysText": {
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
+  "fewerDaysDo": "Shorten and lock",
+  "removeChatFiles": "{count, plural, =1{1 file you have chosen} other{{count} files you have chosen}}",
+  "@removeChatFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

@@ -972,6 +972,34 @@ void main() {
     timeline.polls.loadVotes('$id');
   });
 
+  test('nothing more is asked once the conversation is closed', () async {
+    final start = _poll();
+    final id = start['event_id'];
+    final timeline = await chat([start]);
+    Future<void>? closing;
+    server.overrides[_relations] = (call) {
+      final page = int.parse(call.url.queryParameters['from'] ?? '0') + 1;
+      // As when the app locks or the chat is left.
+      if (page == 3) closing = timeline.close();
+      return (
+        200,
+        {
+          'chunk': [
+            _vote(id, ['a'], sender: '@p$page:example.test'),
+          ],
+          'next_batch': '$page',
+        },
+      );
+    };
+    timeline.polls.loadVotes('$id');
+    while (closing == null) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    await closing;
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    expect(server.called(_relations), hasLength(3));
+  });
+
   group('encrypted', () {
     late FakeDevice phone;
 
