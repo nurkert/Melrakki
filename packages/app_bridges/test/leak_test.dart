@@ -324,7 +324,7 @@ void main() {
         ..answer(_phone);
       unawaited(s.talk.close());
       s.pass(const Duration(minutes: 30));
-      expect(s.bot.guards, ['guard']);
+      expect(s.bot.guards, everyElement('guard'));
     });
   });
 

@@ -122,8 +122,12 @@ final class BotSignIn implements SignIn {
   /// Whether the list shows a new account that is not connected yet.
   bool _isComing = false;
 
-  /// Whether the user has agreed for the entry that goes into the command.
-  bool _mayBeReadable = false;
+  /// Whether the user has agreed for every entry that goes into the command.
+  bool? _mayBeReadable;
+
+  /// Whether the command is away or can be, and when that is clear.
+  bool _isAway = false;
+  Future<void> _starting = Future.value();
 
   /// Whether the bot has said that it worked.
   bool _isClaimed = false;
@@ -134,6 +138,9 @@ final class BotSignIn implements SignIn {
 
   /// The message with the last entry or the command.
   String? lastEntry;
+
+  /// Whether there is one that the server has not named.
+  bool isUnnamed = false;
 
   // For the screen
 
@@ -171,7 +178,7 @@ final class BotSignIn implements SignIn {
     _note = null;
     _unknown = null;
     if (!question.isOfBot) {
-      _mayBeReadable = answer.mayBeReadable;
+      _mayBeReadable = (_mayBeReadable ?? true) && answer.mayBeReadable;
       _wait(_startLimit, at: _At.starting);
       return _start();
     }
@@ -188,7 +195,7 @@ final class BotSignIn implements SignIn {
           if (sent.isAway) {
             // Also if nobody knows whether it has arrived: sent twice, it would
             // answer another question.
-            lastEntry = sent.id;
+            _onAway(sent.id);
             if (sent.id case final id?) _onEntryId(id);
           } else if (_at == _At.answered) {
             // Nothing was sent, so the question is as open as before.
@@ -198,7 +205,10 @@ final class BotSignIn implements SignIn {
             _emit(shown);
           }
         },
-        onConfirmed: _onEntryId,
+        onConfirmed: (id) {
+          _onNamed(id);
+          _onEntryId(id);
+        },
       );
       if (!isAway) throw const EntryException(EntryProblem.questionClosed);
     } on BridgeFailure catch (failure) {
@@ -207,6 +217,16 @@ final class BotSignIn implements SignIn {
       }
       rethrow;
     }
+  }
+
+  void _onAway(String? id) {
+    lastEntry = id;
+    isUnnamed = id == null;
+  }
+
+  /// The server has named a line late. Another can have followed since.
+  void _onNamed(String id) {
+    if (isUnnamed) _onAway(id);
   }
 
   /// The message [id] holds an entry. If the bot has read it already, or if all
@@ -303,6 +323,9 @@ final class BotSignIn implements SignIn {
       }
       return;
     }
+    await _starting;
+    // It never left, so what is open there is not of this app.
+    if (!_isAway) return _finishCancel(isOver: true);
     final isOver = await _desk.cancelAtBot();
     // Only what the bot says itself; it can still come to something later.
     if (isOver) _desk.setClosed();
@@ -315,7 +338,7 @@ final class BotSignIn implements SignIn {
 
   Future<void> _prepare() async {
     try {
-      final before = await _desk.accounts();
+      final before = await _desk.accounts(isWanted: () => !isOver);
       if (_at == _At.over) return;
       // In a list with a gap, nobody can tell later what is new.
       if (!before.isComplete) return _fail(FailReason.notUnderstood);
@@ -334,8 +357,7 @@ final class BotSignIn implements SignIn {
   }
 
   Future<void> _endOldOne() async {
-    await _desk.cancelAtBot();
-    _desk.setClosed();
+    if (await _desk.cancelAtBot(isWanted: () => !isOver)) _desk.setClosed();
   }
 
   BotAction? get _command {
@@ -379,20 +401,27 @@ final class BotSignIn implements SignIn {
       if (hasEntry) _onEntryId(id);
     }
 
-    _desk.begin();
+    _isAway = false;
+    final takeBack = _desk.begin(command);
     try {
-      await _desk.send(
+      final sending = _desk.send(
         line,
         mustVanish: hasEntry,
-        mayBeReadable: _mayBeReadable,
+        mayBeReadable: _mayBeReadable ?? false,
         isWanted: ({required isQuiet}) => _at == _At.starting,
         onSettled: (sent) {
-          if (!sent.isAway) return _desk.setClosed();
-          lastEntry = sent.id;
+          _isAway = sent.isAway;
+          if (!sent.isAway) return takeBack();
+          _onAway(sent.id);
           if (sent.id case final id?) onId(id);
         },
-        onConfirmed: onId,
+        onConfirmed: (id) {
+          _onNamed(id);
+          onId(id);
+        },
       );
+      _starting = sending.then<void>((_) {}, onError: (Object _) {});
+      await sending;
     } on BridgeFailure catch (failure) {
       _fail(failure.reason, text: failure.text);
     }
@@ -464,7 +493,7 @@ final class BotSignIn implements SignIn {
 
   void onSaid(BotSaid said, BotReply reply) {
     if (_at == _At.preparing || _at == _At.over || action == null) {
-      if (reply is ShowReply) _desk.onOldCode(said.id);
+      if (reply is ShowReply) _desk.onOldCode(said);
       return;
     }
     // Then it has read the entry.
@@ -472,7 +501,7 @@ final class BotSignIn implements SignIn {
     if (isWaitedFor && reply is! AccountReply) _desk.sweep.flush();
     if (reply is ShowReply) {
       if (_desk.isOldCode(said.message.replaces ?? said.id)) {
-        return _desk.onOldCode(said.id);
+        return _desk.onOldCode(said);
       }
       _desk.sweep.add(said.id);
       _codes
@@ -487,14 +516,14 @@ final class BotSignIn implements SignIn {
       case ShowReply():
         _onCode(said, reply);
       case RetryReply(:final reason, :final text):
-        _onRefusal(SignInProblem(reason, _clean(text)));
+        _onRefusal(SignInProblem(reason, text));
       case FailedReply():
         _onFailure(reply);
       case DoneReply():
         // While it asks, this can only be about an earlier sign-in.
         if (_at != _At.asking) _onClaim();
       case NoteReply(:final text):
-        _onNote(_clean(text));
+        _onNote(text);
       case AccountReply(:final login):
         final isNews =
             login.state == LoginState.connected &&
@@ -503,7 +532,7 @@ final class BotSignIn implements SignIn {
       case UnsupportedReply(:final text):
         _fail(FailReason.notSupported, text: text, isOpenAtBot: true);
       case NotUnderstoodReply(:final text):
-        _onUnknown(text == null ? null : _clean(text));
+        _onUnknown(text);
       case AsideReply() || ItemsReply():
         break;
     }
@@ -513,13 +542,10 @@ final class BotSignIn implements SignIn {
     SignInField(
       id: 'entry',
       kind: reply.kind,
-      label: _clean(reply.name),
-      hint: reply.hint == null ? null : _clean(reply.hint!),
+      label: reply.name,
+      hint: reply.hint,
       isOptional: reply.skipWord != null,
-      options: [
-        for (final option in reply.options)
-          FieldOption(option.value, _clean(option.label)),
-      ],
+      options: reply.options,
     ),
     skipWord: reply.skipWord,
   );
@@ -620,7 +646,14 @@ final class BotSignIn implements SignIn {
         if (_at != _At.starting) return;
         if (_wasOurs) {
           _wasOurs = false;
+          _isAway = false;
           _at = _At.preparing;
+          if (_values.isNotEmpty) {
+            // An entry goes out once. The user decides about a second time.
+            _values.clear();
+            _mayBeReadable = null;
+            _problem = SignInProblem(reason, text);
+          }
           unawaited(
             _endOldOne().then((_) => _at == _At.over ? null : _start()),
           );
@@ -635,9 +668,13 @@ final class BotSignIn implements SignIn {
       case FailReason.unknownCommand when _at != _At.starting:
         return;
       default:
-        // While it asks, this can be the late end of the sign-in before, and
-        // then the bot still waits.
-        _fail(reason, text: text, isOpenAtBot: _at == _At.asking);
+        // This can be the late end of the sign-in before, and then the bot
+        // still waits.
+        final canBeOfAnother =
+            _at == _At.asking ||
+            reason == FailReason.cancelled ||
+            reason == FailReason.expired;
+        _fail(reason, text: text, isOpenAtBot: canBeOfAnother);
     }
   }
 
@@ -656,11 +693,16 @@ final class BotSignIn implements SignIn {
   Future<void> _prove() async {
     if (_isProving) return;
     _isProving = true;
-    for (final pause in _checks) {
-      await Future<void>.delayed(pause);
-      if (await _isProven()) break;
-      if (!_canCheck) break;
-    }
+    bool wasClaimed;
+    do {
+      wasClaimed = _isClaimed;
+      for (final pause in _checks) {
+        await Future<void>.delayed(pause);
+        if (await _isProven()) break;
+        if (!_canCheck) break;
+      }
+      // Its word came in between, and from then on the account has its time.
+    } while (_isClaimed && !wasClaimed && _canCheck);
     if (_isClaimed && _isComing && _canCheck && _at != _At.showing) {
       _wait(_wholeLimit);
     }
@@ -687,7 +729,7 @@ final class BotSignIn implements SignIn {
   Future<bool> _isProven() async {
     if (!_canCheck) return false;
     try {
-      final now = await _desk.accounts();
+      final now = await _desk.accounts(isWanted: () => _canCheck);
       final login = _newIn(now);
       _isComing = login == null && _isComingIn(now);
       if (login == null || !_canCheck) return false;
@@ -768,13 +810,7 @@ final class BotSignIn implements SignIn {
     _endsAtBot = isOpenAtBot && action != null;
     // What the bot calls failed is over there too.
     if (!isOpenAtBot && reason.isFromBot) _desk.setClosed();
-    _end(
-      SignInFailed(
-        id: _nextId(),
-        reason: reason,
-        text: text == null ? null : _clean(text),
-      ),
-    );
+    _end(SignInFailed(id: _nextId(), reason: reason, text: text));
   }
 
   void _end(SignInStep step) {
@@ -809,6 +845,4 @@ final class BotSignIn implements SignIn {
     _limit?.cancel();
     _limit = Timer(time, () => unawaited(_onLimit()));
   }
-
-  BridgeText _clean(BridgeText text) => _desk.sweep.clean(text);
 }

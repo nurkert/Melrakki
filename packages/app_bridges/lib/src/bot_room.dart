@@ -105,7 +105,8 @@ abstract interface class BotRoom {
   /// the app ends before [release], nobody can tell any more which messages
   /// held a secret. So the next time the chat is opened, all messages of the
   /// bot since this call are deleted, and also those that still come until
-  /// half an hour after it. Called again, the half hour starts anew.
+  /// half an hour after it. Called again, the half hour starts anew, and the
+  /// messages since the first call still count.
   void guard();
 
   /// Nothing secret can come any more.
