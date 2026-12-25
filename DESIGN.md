@@ -32,7 +32,8 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - **Surface:** `Glass` (frosted, solid; refracting follows; solid where text has to be read on it), `ScrollEdge`, `Split` (list beside or before what is open)
 - **Controls:** `Button` (primary, secondary, danger, quiet, icon), `TextLink`, `Segmented`, `SwitchRow`, `Spinner` (`LateSpinner` where it is usually fast), `Tooltip` with the shortcut, `CountButton`, `KeyRecorder` (shows the keys of a command and records other ones), `Row` (something to open or do in a dialog, with what is set now), `Choices` (a few choices with what follows from each); later `Slider`
 - **People:** `Avatar`, `ServiceBadge`, `ServiceMark`, `ConversationTile`, `SearchHit` (a found message in the list), `TitlePill` (opens everything about the chat), `ComparedPictures`, `Readers`, `PersonRow` and `SectionLabel` for dialogs, `PersonChip` (somebody who was chosen), `Request` (somebody waits for an answer); later `PinnedTile`
-- **Timeline:** `TimelineView`, `Bubble`, `Quote`, `MessageNote`, `DayLabel`, `NewLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Album`, `Poll`, `LaneGutter`, `LaneHead`, `JoiningLane`
+- **Timeline:** `TimelineView`, `Bubble`, `Quote`, `MessageNote`, `DayLabel`, `NewLabel`; later `MailCard`, `OrderCard`, `VoiceMessage`, `Poll`, `LaneGutter`, `LaneHead`, `JoiningLane`
+- **Pictures and files:** `Picture` with `PictureRoom`, `PictureTag`, `PictureButton` and `PictureProblem`, `Album`, `FileRow`, `Viewer` (one picture in large), `DropTarget`
 - **Reactions:** `Reactions`, `MessageMenu` with the row of symbols, `EmojiPicker`
 - **Connecting:** later `ScanCode`, `PairingCode`, `StepList`, `ServicePage`, `ChoiceRow`
 - **Input:** `TextField`, `SearchField`, `Composer`, `ReplyBar`, `TextMenu`; later `ChannelButton`
@@ -66,6 +67,22 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - The scroll edge is 28 px high, at the top and at the bottom. It covers no more, or it would smear dark bubbles.
 
 The draft shows call buttons in the header. Version 1.0 leaves them out; they return with calls.
+
+## Pictures and files
+
+- The room of a picture comes from the size its message names, before anything is loaded, so nothing moves later: at most 380 high, never larger than the picture, at least large enough for a finger. Until it is there its colours fill the room, then it fades in once. What is long or wide is cut in the chat and says "Long" or "Wide".
+- Pictures that somebody sent one after the other are one bubble: rows of one to three that fill the width, in the order of reading, up to ten. Each has its own menu, name and answer; the caption and the time belong to all.
+- A file is a quiet row: a symbol for its kind, the name and the size. A long name is shortened in the middle, because its end says what it is.
+- Loading and sending show a ring with a cross in it, and a percentage in words where it lasts. A ring that would show only for a moment does not appear.
+- Every problem is one sentence on a calm ground with a way on, such as "Try again", and the way does at once what it says. On a small picture it is a symbol, and the sentence is read out and shows in large. What cannot end differently is not offered again: a picture that was too large has "Send smaller", which leads back into the preview.
+- What came unencrypted in an encrypted chat says so on the picture itself and in large; a press on it explains what that means. Where a stranger wrote, a picture waits behind "Load" with its size.
+- Symbols and words on a picture stand on `mediaOverlay`, so that they can be read on any picture.
+- An animated picture plays three times in the chat, then rests with the word "Animated". In large it goes on and the space bar stops it. With reduced motion it never starts by itself.
+- **In large** a picture grows out of its place and goes back into it; if the place is gone, it fades. The ground is the colour of the window, so that opening it is not a change of world. Two fingers, the wheel, a double click and the keys zoom towards the point that is meant. A swipe to the side or an arrow key leads through all pictures of the chat, a swipe up or down puts it away. A long page begins at its top, wide enough to be read. A tap hides the controls. If only the preview is there, that is said at the lower edge and covers nothing. A finger that begins on something in the middle still turns the page, and an arrow key goes on at the edge of a zoomed picture. The lock removes it like everything else.
+- **Before sending** everything chosen, pasted or dropped is shown once more, with the message it answers, a caption, the order and the size "Small", "Normal" or "Original". The caption, what goes out unchanged with what it can tell, and every reason against sending stay above the button, however many files there are; what was left out stands above them. What the server does not take is said there too, before anything is loaded up, for pictures once they are prepared and with a smaller size to choose. Rows are dragged, or moved by the arrow. More can be added, pasted and dropped here. Closing stops everything that is not stored yet, and "Undo" brings the choice back for five seconds.
+- While files hang over the window, the conversation is one large target that names the chat, or the preview if it is open. The window takes them only where something can be sent.
+- Saving, sharing and opening elsewhere are the only ways out, each a choice of its own. A program is never opened, only saved, after a sentence about what it can do, also if it claims to be a picture. What claims to be a picture and is not recognised as one opens elsewhere only after a sentence. Where the system does not ask before a file is replaced, the app does. What was opened elsewhere is a copy, and that is said.
+- An arrow out of a box means that something leaves the app. Two arrows that part mean that it opens large.
 
 ## People and chats
 
@@ -108,6 +125,8 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - The identity of the other person is a line in the details of the chat: compared or not. A changed one is a warning there too, and is accepted before it can be compared.
 - A check mark stands only on what is confirmed: an identity that was compared, a device or a backup that is in order. Everything else gets the shield without one, and what has changed the warning sign.
 - A comparison shows every picture with its name. Requests from others are never accepted by Enter.
+- After a comparison with an own device, the side that has the secrets asks whose the other device is, and shows its name and ID above the answers. No answer is chosen, Enter takes none, and the button that goes on works only once one is chosen. Closing it means that somebody else manages it. Each answer says what the device gets, a yes also that it can confirm others.
+- The list of devices says after "Confirmed" whether a device is yours, gets only new messages from here, or was not compared here. "From here", because other devices and apps decide for themselves. The question can be asked again there, and a yes taken back, with what that cannot undo.
 
 ## Connecting a service
 

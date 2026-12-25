@@ -34,6 +34,7 @@ class AppTimelineView extends StatefulWidget {
     this.onFocus,
     this.onActivate,
     this.onLeave,
+    this.onSideways,
     this.topPadding = 0,
     this.bottomPadding = 0,
   });
@@ -71,6 +72,10 @@ class AppTimelineView extends StatefulWidget {
 
   /// Esc on an item, or a step beyond the newest one.
   final VoidCallback? onLeave;
+
+  /// The arrow to the left (-1) or right (1) on an item with parts beside each
+  /// other, such as an album. False if it has none.
+  final bool Function(String id, int by)? onSideways;
 
   /// What floating controls cover at the edges.
   final double topPadding;
@@ -781,6 +786,18 @@ class _ItemState extends State<_Item> {
         event.logicalKey == LogicalKeyboardKey.contextMenu) {
       view.widget.onActivate?.call(widget.id, context);
       return KeyEventResult.handled;
+    }
+    final by = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowLeft => -1,
+      LogicalKeyboardKey.arrowRight => 1,
+      _ => 0,
+    };
+    if (by != 0 && !HardwareKeyboard.instance.isAltPressed) {
+      final moves = view.widget.onSideways?.call(
+        widget.id,
+        Directionality.of(context) == TextDirection.ltr ? by : -by,
+      );
+      if (moves ?? false) return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }

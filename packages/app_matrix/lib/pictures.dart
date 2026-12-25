@@ -5,12 +5,14 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:app_core/app_core.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'src/blurhash.dart';
 import 'src/media_types.dart';
@@ -18,6 +20,9 @@ import 'src/picture_encoder.dart';
 
 const _refused = AccountException.refused(RefusalReason.invalidInput);
 const _maxBytes = 50 * 1000 * 1000;
+
+/// A file with more bytes is never prepared, see [preparedPicture].
+const largestPicture = _maxBytes;
 
 /// A small file can claim to be a huge picture.
 const _maxPixels = 100 * 1000 * 1000;
@@ -45,6 +50,10 @@ enum PictureSize {
 
   final int _longest;
   final int _quality;
+
+  /// Whether a still picture with so many pixels on its longer side gets
+  /// smaller.
+  bool isSmallerThan(int longest) => _longest < longest;
 }
 
 /// Draws the picture in [file] again, at most [longest] pixels on a side. The
@@ -94,6 +103,7 @@ Future<NewAttachment> preparedPicture(
     blurhash: result.blurhash,
     preview: result.preview,
     isCleaned: true,
+    size: result.bytes.length,
   );
 }
 
@@ -154,20 +164,26 @@ String _withExtension(String name, String type) {
 /// Fails if [file] is not a picture, or one that is too large to be drawn.
 ///
 /// Whatever is on the screen, only one picture is opened or decoded at a time.
-Future<Codec> openPicture(AttachmentFile file, {required int longest}) async {
+/// A still one has at most [maxPixels], which is four bytes of memory each.
+Future<Codec> openPicture(
+  AttachmentFile file, {
+  required int longest,
+  int maxPixels = _maxReceivedJpeg,
+}) async {
   if (file.kind != AttachmentKind.picture || file.size > _maxBytes) {
     throw _refused;
   }
   return _inTurn(() async {
     final bytes = await file.readAll();
     final (:type, kind: _) = typeOf(bytes, AttachmentKind.picture);
-    final maxPixels = type == 'image/jpeg' ? _maxReceivedJpeg : _maxReceived;
+    final mostClaimed = type == 'image/jpeg' ? _maxReceivedJpeg : _maxReceived;
     var pixels = 0;
     try {
       final codec = await _open(
         bytes,
         longest,
-        maxPixels: maxPixels,
+        maxPixels: mostClaimed,
+        maxDrawn: maxPixels,
         onSize: (width, height) => pixels = width * height,
       );
       if (codec.frameCount > 1 && pixels > _maxReceivedFrame) {
@@ -181,12 +197,80 @@ Future<Codec> openPicture(AttachmentFile file, {required int longest}) async {
   });
 }
 
-Future<void> _turn = Future.value();
+/// A small version of a picture that the user has chosen, at most [longest]
+/// pixels on a side, and whether it moves. It has the limits of
+/// [preparedPicture] and not those for strangers, so whatever can be sent
+/// clean can be shown before. The caller has to dispose it.
+Future<({Image image, bool isMoving})> ownPicture(
+  AttachmentFile file, {
+  required int longest,
+}) async {
+  if (file.kind != AttachmentKind.picture || file.size > _maxBytes) {
+    throw _refused;
+  }
+  return _inTurn(() async {
+    Codec? codec;
+    try {
+      codec = await _open(await file.readAll(), longest);
+      final isMoving = codec.frameCount > 1;
+      final image = (await codec.getNextFrame()).image;
+      final largest = max(image.width, image.height);
+      if (largest <= longest) return (image: image, isMoving: isMoving);
+      // Frames of an animation are never made smaller by the decoder.
+      try {
+        return (
+          image: await _smaller(image, longest / largest),
+          isMoving: isMoving,
+        );
+      } finally {
+        image.dispose();
+      }
+    } catch (_) {
+      throw _refused;
+    } finally {
+      codec?.dispose();
+    }
+  });
+}
 
-Future<T> _inTurn<T>(Future<T> Function() work) {
-  final result = _turn.then((_) => work());
-  _turn = result.then<void>((_) {}, onError: (_) {});
-  return result;
+Future<Image> _smaller(Image image, double scale) async {
+  final width = max(1, (image.width * scale).floor());
+  final height = max(1, (image.height * scale).floor());
+  final recorder = PictureRecorder();
+  Canvas(recorder).drawImageRect(
+    image,
+    Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
+    Offset.zero & Size(width.toDouble(), height.toDouble()),
+    Paint()..filterQuality = FilterQuality.medium,
+  );
+  final picture = recorder.endRecording();
+  try {
+    return await picture.toImage(width, height);
+  } finally {
+    picture.dispose();
+  }
+}
+
+bool _isBusy = false;
+final _waiting = Queue<Completer<void>>();
+
+/// Whether a picture is being opened or decoded.
+@visibleForTesting
+bool get isOpeningPicture => _isBusy;
+
+Future<T> _inTurn<T>(Future<T> Function() work) async {
+  if (_isBusy) {
+    final turn = Completer<void>();
+    _waiting.add(turn);
+    await turn.future;
+  }
+  _isBusy = true;
+  try {
+    return await work();
+  } finally {
+    // Still busy for everybody else until the next one has begun.
+    _waiting.isEmpty ? _isBusy = false : _waiting.removeFirst().complete();
+  }
 }
 
 /// Flutter decodes a picture only when its frame is asked for.

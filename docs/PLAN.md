@@ -25,6 +25,7 @@ A Dart workspace of small packages. Dependencies only point inward to `app_core`
 | `app_matrix` | Adapter around the Matrix SDK, sync, verification, rooms, attachments |
 | `app_bridges` | Finding bridges, connectors, profiles, capabilities, native sign-in |
 | `app_mail` | IMAP, SMTP, MIME, rendering, OpenPGP |
+| `app_player` | Plays video, sound and voice messages with the player of each system, records voice messages, everything in memory |
 | `app_streams` | Rules, suggestions, objects built from mails |
 | `app_ai` | Provider interface, local inference, transcription, model files. Created when stage 1b first needs it |
 | `app_ui` | Design system, own components |
@@ -33,6 +34,8 @@ A Dart workspace of small packages. Dependencies only point inward to `app_core`
 Libraries: `matrix` (Famedly) with `vodozemac`, `sqlite3` with SQLCipher, `flutter_secure_storage`, `riverpod`, `re2`, and `enough_mail` (MPL-2.0) behind our own interface, at least 3.0.0 because older versions have serious security bugs. If it fails the stage 3a check (QRESYNC, IDLE, OAuth, large mailboxes, malformed mails), a Rust IMAP and MIME library takes its place.
 
 Pictures are read by Flutter and written by `image`; `mime` names the type of a file. `blurhash_dart` has had no release since 2023. It stays because it only turns a short text into a tiny picture and back, and that text is checked for its length and its number of parts first. If it breaks, a preview without a blurhash takes its place.
+
+For video and sound: AVPlayer on Apple systems, GStreamer (LGPL-2.1, from the Linux distribution, not shipped by us), Media3 (Apache-2.0) on Android, `record` (BSD-3-Clause) for the microphone, and `libogg`, `libopus`, `libopusenc` and `opusfile` (all BSD-3-Clause) for voice messages. A build hook downloads the sources of these four, checks their SHA-256 and compiles them. No scanner watches them, so their releases are checked by hand before each of ours.
 
 **UI library:** none off the shelf. forui, shadcn_ui and Material give Melrakki the look of other apps. We build about 25 components of our own on Flutter's primitives for focus, keyboard and screen readers.
 
@@ -510,9 +513,9 @@ Tests: access refused, limited and withdrawn; one number in two entries; numbers
 
 ## 5a. Chat features from the start
 
-- **Media:** photo albums, videos, files, full-screen view, selectable compression; metadata such as location is removed before sending. Pictures are always drawn again. Videos and other files go out as they are, and the app says before sending that they can tell place, device and author.
+- **Media:** photo albums, videos, files, full-screen view, selectable compression; metadata such as location is removed before sending. Everything that is chosen, pasted or dropped is shown before it goes out, with caption, order and size. Pictures are always drawn again. Videos and other files go out as they are, and the app says before sending that they can tell place, device and author.
 - **Voice:** recording with waveform, 1x, 1.5x and 2x, playback continues after switching chats, on-device transcription.
-- **Playing and recording** never leave memory: no temporary file, no local port. No published package does that everywhere, so one small plugin of our own hands the bytes to the player of the system: AVPlayer, GStreamer, Media3 and Media Foundation. Voice messages are written and, where the system cannot read them, read with the Opus library. WebM does not play on Apple systems; Melrakki says so and offers to save the file. Results and limits are in [prototype 11](prototypes/11-playback.md); Windows is still open there.
+- **Playing and recording** never leave memory: no temporary file, no local port. No published package does that everywhere, so one small plugin of our own hands the bytes to the player of the system: AVPlayer, GStreamer, Media3 and Media Foundation. Voice messages are written and, where the system cannot read them, read with the Opus library. WebM does not play on Apple systems; Melrakki says so and offers to save the file. Results and limits are in [prototype 11](prototypes/11-playback.md). `app_player` is built from it. On Windows it reads and writes voice messages but does not play yet: the app shows that this is not available there.
 - **Conversation:** replies, threads, reactions, editing, deleting, read receipts, typing indicator, polls, location, scheduled messages, stickers, GIFs, link previews, search.
 - **Calls** come after 1.0 (see section 10). Until then the app shows no call buttons.
 
@@ -771,7 +774,8 @@ Tests check each of these defaults. If one changes, the build fails.
 
 **Nothing leaks past the vault:**
 - Attachments are stored in chunks inside an encrypted database and decrypted in memory for playback, never to a temporary file or local port.
-- Opening a file in another program is an explicit export. A picture, video or sound gets the extension of the type its first bytes say, not the one of its sender: a web page can begin like a picture. Melrakki deletes its copy on lock and on start.
+- Opening a file in another program is an explicit export. A picture, video or sound gets the extension of the type its first bytes say, not the one of its sender: a web page can begin like a picture. Melrakki deletes its copy on lock and on start. A program, by its extension or its first bytes, is never opened: the app says what it can do and only saves it. On Windows the copy carries the mark of a file from the internet.
+- Opened pictures stay in memory only while they are on the screen, and up to 64 MB of those seen last. They go with the lock and when the system needs memory.
 - One-time codes use the system's sensitive clipboard flag and expiry where offered.
 - The logger accepts event codes only. There is no automatic crash upload.
 - Swap and hibernation rely on the system's disk encryption. Melrakki says so and recommends it.
@@ -815,7 +819,7 @@ SQLCipher comes from `package:sqlite3` 3.x with `source: sqlcipher`. Before any 
 | The network sees which server you talk to | No, only the content is protected |
 
 The **workplace profile** is chosen before sign-in and limits what the computer stores:
-- It is verified from the phone and never requests, accepts or stores the key backup key, the Matrix recovery key or cross-signing keys. The user's other Melrakki devices give secrets and older room keys only to devices on a list of full devices; unknown means no. The workplace device is never on it. Older messages stay locked there. Other Matrix clients of the user do not know this mark and may answer such requests; setup says so. A test sends these requests from a manipulated workplace client.
+- It is verified from the phone, which then asks "Whose device is this?", see below. It never requests, accepts or stores the key backup key, the Matrix recovery key or cross-signing keys. The user's other Melrakki devices give secrets and older room keys only to devices on a list of full devices; unknown means no. The workplace device is never on it. Older messages stay locked there. Other Matrix clients of the user do not know this mark and may answer such requests; setup says so. A test sends these requests from a manipulated workplace client.
 - It keeps only selected chats and the chosen number of days. Message keys for other chats are discarded.
 - No mail accounts or PGP keys unless added one by one with a notice. No sync of people and rules, no cloud AI, no link previews.
 - The user can confirm a bridge there, so chats look native. It never writes to a bot and has no bridge management.
@@ -826,6 +830,21 @@ The app says: "Limits what is stored here. Someone who controls this computer wh
 Stage 0 proves that the SDK can run without requesting these secrets. A test confirms they never reach the device.
 
 Bridges inevitably decrypt on the user's server. Melrakki states this openly in the chat info.
+
+### Whose device is this?
+
+A comparison shows that nobody is between two devices. It does not show whose the other one is. So the device that has the secrets asks afterwards, and only "Mine" puts the other one on its list of full devices, by ID and key.
+
+- **Every other end is a no:** "Somebody else manages it", closing, Esc, going back, a lock, or the end of the app. The device stays signed, so new messages reach it. Nothing asks again by itself; the list of devices offers the question for every device that was compared here, without a new comparison.
+- **A comparison is about one device.** The other side may name only itself and the identity at its end. If it names anything else, the comparison ends without a result and nothing is signed. This device notes itself which one was compared, by ID and key, and takes a yes for no other. What the SDK calls verified is not enough.
+- **The question names the other device,** with its name and ID, because the person holds one of the two in their hand.
+- **A yes is answered at once.** What the other device asked for in the 15 minutes before is handed to the Matrix SDK once more, which checks it again. Later, the other device asks by itself when it is opened, and otherwise at most every 15 minutes.
+- **A device without the secrets does not ask.** Whoever sends it the right signing key of the identity goes on its list, because that device has shown that it holds the secrets, unless the user has said before that somebody else manages it. The key of the backup alone does not count.
+- **A yes can be taken back** in the list of devices. That stops only what this device would give from then on, and the app says so. What the other one has stays there; signing it out is the way to shut it out of the account.
+- **Each device keeps its own list.** It is not shared, so another device of the user asks for itself after its own comparison.
+- A new identity empties the list, and every device has to be compared again. A no survives it.
+- **Signing a device out stops it from getting anything at once.** If the person does not approve the sign-out, the server has done nothing and the yes holds again. After any other failure, also on the account page of the server, it stays off the list, and the list says so.
+- Entries from before this question existed are dropped once, when the database is brought forward: nobody was asked for them, and no release had them. Such a device is compared once more, and then the question comes.
 
 ### State across devices
 
@@ -1046,7 +1065,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - Services with a web login are connected through an in-app browser window; nobody copies cookies (decided on 2026-12-23).
 - libsodium through the Dart package `sodium` is approved for Argon2id, key wrapping, random keys and the export file (2026-12-23).
 - The passphrase slot lies in the system's key store on Apple and Android instead of a second layer of encryption (2026-12-23).
-- Devices are trusted with secrets through a list of full devices, not refused through a mark, because the mark could arrive too late (result of prototype 3).
+- Devices are trusted with secrets through a list of full devices, not refused through a mark, because the mark could arrive too late (result of prototype 3). Only the user's answer to "Whose device is this?" puts a compared device on it (2026-12-25).
 - The Matrix SDK loses a message in rare cases after a restart. It is reported as [matrix-dart-sdk #2641](https://github.com/famedly/matrix-dart-sdk/issues/2641). Until it is fixed there, a pinned, tested correction of `Box.get`, `Box.getAll` and `Box.getAllKeys` is carried (2026-12-23).
 - Flutter moves to 3.50.2 before stage 1a, because the current SQLCipher and libsodium packages need it (2026-12-23).
 - Hidden text in mail is detected as well as possible, with the source text on every mail. A 1 MB mail is parsed away from the interface; the interface isolate is blocked for at most 16 ms in 99 % of the passes, measured without a timer, and no frame takes longer than 16 ms to build (result of prototype 7, 2026-12-23).

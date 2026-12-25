@@ -125,6 +125,96 @@ void main() {
       expect(TimelineRows(const []).next(two).keys, rows.keys);
     });
 
+    test('put the pictures of an album into one row', () {
+      Message picture(int second, {String caption = '', String by = ben}) =>
+          message(
+            '',
+            sender: by,
+            time: start.add(Duration(seconds: second)),
+            content: AttachmentContent(
+              kind: AttachmentKind.picture,
+              name: 'p.jpg',
+              caption: caption,
+            ),
+          );
+      final first = picture(0, caption: 'all of them');
+      final second = picture(1);
+      final other = picture(2, by: mira);
+      final now = state([other, second, first]);
+      final rows = TimelineRows(now.messages);
+      expect([for (final row in rows.rows) row.messages.length], [1, 2]);
+      expect(rows.rows.last.album, [first, second]);
+      expect(rows.rows.last.message, first);
+      expect(rows.keys, [other.key, first.key]);
+      expect(rows.rowOf(second.key), first.key);
+      expect(rows.rowOf(other.key), other.key);
+
+      // One that has its own words begins another one.
+      expect(
+        TimelineRows([picture(3, caption: 'and this'), second, first]).rows,
+        hasLength(2),
+      );
+
+      // The eleventh begins another one, and a new one moves none.
+      final many = [for (var i = 0; i < 12; i++) picture(i)].reversed.toList();
+      final long = state(many);
+      final before = TimelineRows(long.messages);
+      expect([for (final r in before.rows) r.messages.length], [2, 10]);
+      final after = before.next(next(long, [picture(12), ...many]));
+      expect([for (final r in after.rows) r.messages.length], [3, 10]);
+      expect(after.keys, before.keys);
+      expect(after.rows.last, same(before.rows.last));
+    });
+
+    test('older pictures that are loaded move no album on the screen', () {
+      final all = [
+        for (var i = 24; i >= 0; i--)
+          message(
+            '',
+            sender: ben,
+            time: start.add(Duration(seconds: i)),
+            content: AttachmentContent(
+              kind: AttachmentKind.picture,
+              name: 'p.jpg',
+            ),
+          ),
+      ];
+      List<int> sizes(TimelineRows rows) => [
+        for (final row in rows.rows) row.messages.length,
+      ];
+      final begun = state(all.take(22).toList());
+      final before = TimelineRows(begun.messages);
+      expect(sizes(before), [2, 10, 10]);
+      final loaded = next(begun, all);
+      final after = before.next(loaded);
+      expect(sizes(after), [2, 10, 10, 3]);
+      expect(after.keys.take(3), before.keys);
+      for (var i = 0; i < 3; i++) {
+        expect(after.rows[i].album, before.rows[i].album);
+      }
+      // It stays so when something else changes.
+      final more = after.next(
+        next(loaded, [
+          message(
+            'x',
+            sender: mira,
+            time: start.add(const Duration(minutes: 1)),
+          ),
+          ...all,
+        ]),
+      );
+      expect(sizes(more), [1, 2, 10, 10, 3]);
+
+      // An album that the end of a page has cut comes together again.
+      final few = state(all.skip(19).take(4).toList());
+      expect(
+        sizes(
+          TimelineRows(few.messages).next(next(few, all.skip(19).toList())),
+        ),
+        [6],
+      );
+    });
+
     test('a block ends where something has to be said', () {
       Message by(
         String id, {

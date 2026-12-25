@@ -29,6 +29,8 @@ bool FlutterWindow::OnCreate() {
   frame_ = std::make_unique<WindowFrame>(
       GetHandle(), flutter_controller_->view()->GetNativeWindow(),
       flutter_controller_->engine()->messenger());
+  drops_ = std::make_unique<FileDrops>(
+      GetHandle(), flutter_controller_->engine()->messenger());
   notices_ = std::make_unique<SystemNotices>(
       GetHandle(), flutter_controller_->engine()->messenger());
 
@@ -45,6 +47,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  drops_ = nullptr;
   notices_ = nullptr;
   frame_ = nullptr;
   if (flutter_controller_) {

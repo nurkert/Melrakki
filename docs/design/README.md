@@ -15,6 +15,10 @@ Open it with a hash; reload after changing it:
 - Add `+bar` for a bar that jumps between states and plays the answers of the service, `+en` for English, `+dark`, `+big` for 130 % text, `+calm` for reduced motion.
 - To see refusals: the code `00000` and the password `falsch` are wrong, a password that begins with `help` or another command is not sent. The address `@steambot:heim.example` shows a service Melrakki does not know.
 
+## Pictures in large
+
+`pictures.js` opens a picture of the album in the chat "Harz im Januar". `fluss.html#gruppe` starts there. Zoom and the preview before sending are only in the app.
+
 ## Window frame
 
 The app has no title bar; `DESIGN.md` describes the frame. Its sizes are `winband`, `winmid`, `winctl`, `winicon`, `wincapw` and `wincaph` in `tokens.json`, its symbols `minimize`, `maximize`, `restore` and `leaveFullScreen` in `icons.json`. The draft does not show it yet.

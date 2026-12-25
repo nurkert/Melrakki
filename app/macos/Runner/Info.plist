@@ -43,6 +43,8 @@
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>For voice messages that you record.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

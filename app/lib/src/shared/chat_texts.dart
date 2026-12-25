@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
+import '../media/attachment_texts.dart';
 import 'chat_names.dart';
 import 'failure_text.dart';
 
@@ -65,8 +66,7 @@ extension ChatTexts on AppLocalizations {
 
   String content(MessageContent content) => switch (content) {
     TextContent(:final text) => text,
-    AttachmentContent(:final name, :final caption) =>
-      caption.isEmpty ? name : '$name\n$caption',
+    final AttachmentContent file => attachment(file),
     RedactedContent() => contentDeleted,
     UndecryptableContent() => contentLocked,
     UnsupportedContent() => contentUnsupported(Brand.shortName),

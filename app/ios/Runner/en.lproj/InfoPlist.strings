@@ -1,3 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
+"NSCameraUsageDescription" = "For a picture that you take for a chat.";
 "NSFaceIDUsageDescription" = "Unlocks your messages and mail on this device.";
+"NSMicrophoneUsageDescription" = "For voice messages that you record.";
 "NSPhotoLibraryUsageDescription" = "For a picture that you choose for a chat.";

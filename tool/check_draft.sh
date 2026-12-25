@@ -11,7 +11,7 @@ cp "$root"/docs/design/tests/*.mjs "$out"
 cd "$out"
 failed=0
 # Two at a time: fast enough without starving the timing in the tests.
-for pair in "tour keys" "lanes foot" "appearance reactions-mouse" "reactions-touch services-keys" "services services-more" "services-states"; do
+for pair in "tour keys" "lanes foot" "appearance reactions-mouse" "reactions-touch services-keys" "services services-more" "services-states pictures"; do
   for suite in $pair; do
     (ST=$suite T="${T:-55000}" node cdp.mjs >"$suite.log" 2>&1 && echo ok >"$suite.ok" || true) &
   done

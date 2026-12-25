@@ -5,7 +5,11 @@ import 'package:app_core/app_core.dart';
 import 'package:matrix/encryption.dart';
 import 'package:matrix/matrix.dart';
 
+import 'careful_encryption.dart';
 import 'quiet.dart';
+
+/// What a comparison has proven, and the device whose owner is to be asked for.
+typedef ComparisonResult = ({bool isProven, DeviceKeys? asksAbout});
 
 /// A comparison of the SDK. Its own word is not enough: it also calls one done
 /// in which it skipped the key that matters. [_check] looks at what is proven.
@@ -14,6 +18,7 @@ final class MatrixComparison implements IdentityComparison {
     this._request, {
     required this.isOwnDevice,
     required this._check,
+    required this._setOwner,
     required this._onEnded,
   }) {
     _request.onUpdate = _update;
@@ -35,11 +40,14 @@ final class MatrixComparison implements IdentityComparison {
   };
 
   final KeyVerification _request;
-  final Future<bool> Function(KeyVerification request) _check;
+  final Future<ComparisonResult> Function(KeyVerification request) _check;
+  final Future<void> Function(DeviceKeys device, {required bool isMine})
+  _setOwner;
   final void Function(MatrixComparison) _onEnded;
   final _states = StreamController<ComparisonState>.broadcast();
   late final Timer _limit;
   Timer? _start;
+  DeviceKeys? _asksAbout;
 
   @override
   final bool isOwnDevice;
@@ -58,6 +66,19 @@ final class MatrixComparison implements IdentityComparison {
 
   @override
   String? get deviceId => _request.deviceId == '*' ? null : _request.deviceId;
+
+  @override
+  String get deviceName => cleanName(
+    _request
+            .client
+            .userDeviceKeys[_request.userId]
+            ?.deviceKeys[_request.deviceId]
+            ?.deviceDisplayName ??
+        '',
+  );
+
+  @override
+  bool get asksOwner => _asksAbout != null;
 
   @override
   Stream<ComparisonState> get states => _states.stream;
@@ -113,8 +134,14 @@ final class MatrixComparison implements IdentityComparison {
     if (_isChecked) return;
     _isChecked = true;
     _show(ComparisonState.checking);
-    final isProven = await _check(_request).onError((_, _) => false);
-    _end(isProven ? ComparisonState.confirmed : ComparisonState.mismatch);
+    final result = await _check(_request)
+        .onError((_, _) => (isProven: false, asksAbout: null));
+    // Cancelled meanwhile: nobody is there to answer.
+    if (_states.isClosed) return;
+    _asksAbout = result.asksAbout;
+    _end(
+      result.isProven ? ComparisonState.confirmed : ComparisonState.mismatch,
+    );
   }
 
   void _show(ComparisonState value) {
@@ -147,7 +174,20 @@ final class MatrixComparison implements IdentityComparison {
   @override
   Future<void> answer({required bool isSame}) => quietly(() {
     _require(ComparisonState.comparing);
-    return isSame ? _request.acceptSas() : _request.rejectSas();
+    if (!isSame) return _request.rejectSas();
+    // It may have come after the other side named its keys.
+    final keys = _request.client.userDeviceKeys[_request.userId];
+    return keys == null || hasDeviceNamedAsIdentity(keys)
+        ? _request.cancel('m.key_mismatch')
+        : _request.acceptSas();
+  });
+
+  @override
+  Future<void> setOwner({required bool isMine}) => quietly(() async {
+    final device = _asksAbout;
+    if (device == null) throw const AccountException(AccountFailure.wrongState);
+    await _setOwner(device, isMine: isMine);
+    _asksAbout = null;
   });
 
   @override

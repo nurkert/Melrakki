@@ -549,7 +549,7 @@ void main() {
       ),
       ..._talk(1),
     ]);
-    const shown = 'sea.jpg\nLook';
+    const shown = 'Look';
 
     testApp('is answered and gets a reaction', (tester) async {
       final app = await open(tester, talk(sender: ben));
@@ -565,7 +565,7 @@ void main() {
       expect(timeline.calls.last, 'send nice > $id');
       expect(
         tester.widget<AppBubble>(bubble('nice')).quote!.text,
-        contains('sea.jpg'),
+        'Picture · Look',
       );
     });
 
@@ -577,7 +577,7 @@ void main() {
       await tester.enterText(composer, 'Look there');
       await keys(app, LogicalKeyboardKey.enter);
       expect(timeline.calls.last, 'edit $id Look there');
-      expect(bubble('sea.jpg\nLook there'), findsOneWidget);
+      expect(bubble('Look there'), findsOneWidget);
     });
 
     testApp('comes back with a word when it may not be deleted', (
