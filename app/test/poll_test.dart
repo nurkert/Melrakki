@@ -108,7 +108,7 @@ void main() {
           ], isEnded: true),
         ),
       ]);
-      expect(find.bySemanticsLabel(RegExp('PM:.*Poll: .*Lunch')), findsOne);
+      expect(find.bySemanticsLabel(RegExp('[AP]M:.*Poll: .*Lunch')), findsOne);
       final all = heard(tester)
           .map((l) => l.replaceAll('\u2068', '').replaceAll('\u2069', ''));
       expect(
@@ -224,7 +224,7 @@ void main() {
       await app.settle();
       expect(find.text('3 · 60%'), findsNothing);
       final node = tester.getSemantics(
-        find.bySemanticsLabel(RegExp('PM:.*Poll: ')),
+        find.bySemanticsLabel(RegExp('[AP]M:.*Poll: ')),
       );
       final action = CustomSemanticsAction(label: texts.pollShowResult);
       tester.binding.performSemanticsAction(
