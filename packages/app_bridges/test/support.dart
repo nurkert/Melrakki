@@ -67,3 +67,124 @@ extension CommandText on BotAction {
   String line([Map<String, String> values = const {}]) =>
       command(values).use((text) => text);
 }
+
+/// A sentence of a bot and what it should mean.
+final class KnownReply {
+  KnownReply(this.where, this.profile, this.action, this.content, this.meaning);
+
+  final String where;
+  final BotProfile profile;
+  final BotAction? action;
+  final Map<String, Object?> content;
+  final String meaning;
+
+  String get body => content['body']! as String;
+  ReplyReader get reader => ReplyReader(profile, server: 'matrix.test');
+
+  String read() =>
+      describe(reader.read(BotMessage.fromContent(content), action: action));
+}
+
+/// Those of a file in test/data: single ones without their dialogue.
+List<KnownReply> singleReplies(ProfileBook book, String file) => [
+  for (final entry in jsonList('test/data/$file.json'))
+    if (book[entry['profile']! as String] case final profile?)
+      KnownReply(
+        file,
+        profile,
+        entry.containsKey('login')
+            ? profile.logins
+                  .firstWhere((login) => login.flow == entry['login'])
+                  .action
+            : profile.actions[entry['action']],
+        (entry['content']! as Map).cast(),
+        entry['is']! as String,
+      ),
+];
+
+List<KnownReply> dialogueReplies(ProfileBook book) {
+  final result = <KnownReply>[];
+  dialogues().forEach((name, turns) {
+    final profile = profileOf(book, name);
+    BotAction? action;
+    for (final turn in turns) {
+      final line = turn['line']! as String;
+      action = _started(profile, line) ?? action;
+      for (final reply
+          in (turn['replies']! as List).cast<Map<String, Object?>>()) {
+        if (reply['content'] case final Map<String, Object?> content) {
+          result.add(
+            KnownReply(
+              '$name, "$line"',
+              profile,
+              action,
+              content.cast(),
+              reply['is']! as String,
+            ),
+          );
+        }
+      }
+    }
+  });
+  return result;
+}
+
+/// The dialogues that server/dialogues/record.py has with the real programs.
+/// It writes "?" where a sentence is new; then a test names what the
+/// profile makes of it, and somebody has to decide whether that is right.
+Map<String, List<Map<String, Object?>>> dialogues() => {
+  for (final file in Directory('test/data/dialogues').listSync())
+    file.uri.pathSegments.last.split('.').first: jsonList(file.path),
+};
+
+const _commands = {
+  'help': 'help',
+  'version': 'version',
+  'list-logins': 'accounts',
+  'ping': 'accounts',
+  'logout': 'logout',
+  'cancel': 'cancel',
+  'search': 'search',
+  'resolve-identifier': 'resolveIdentifier',
+  'start-chat': 'createDm',
+  'create-group': 'createGroup',
+  'relogin': 'relogin',
+  'login': 'login',
+  'join': 'joinByLink',
+};
+
+BotProfile profileOf(ProfileBook book, String dialogue) => switch (dialogue) {
+  'whatsapp' ||
+  'telegram' ||
+  'signal' ||
+  'linkedin' ||
+  'instagram' => book['mautrix-$dialogue']!,
+  'meta' => book['mautrix-messenger']!,
+  'discord' => book['mautrix-discord-legacy']!,
+  _ => book['example']!,
+};
+
+/// The action that a line of the script starts, or null.
+BotAction? _started(BotProfile profile, String line) {
+  if (!line.startsWith('> ') && !line.startsWith('>> ')) return null;
+  final words = line.split(' ').skip(1).toList();
+  if (words.first == profile.prefix) words.removeAt(0);
+  if (words case ['guilds', 'status']) return profile.actions['communities'];
+  if (words case ['guilds', 'bridge', _]) {
+    return profile.actions['addCommunity'];
+  }
+  if (profile.id == 'mautrix-discord-legacy') {
+    final flow = switch (words) {
+      ['login'] => 'qr',
+      ['login-token', ...] => 'browser',
+      _ => null,
+    };
+    if (flow != null) {
+      return profile.logins.firstWhere((login) => login.flow == flow).action;
+    }
+  }
+  final name = _commands[words.first];
+  return profile.actions[name == 'login' && words.last == 'nonsense'
+      ? 'flows'
+      : name];
+}

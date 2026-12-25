@@ -90,37 +90,40 @@ class Server:
                               env=self.environment, text=True, **options)
 
     def talk(self, name, again=False):
-        user = f"{name}-again" if again else name
         _, bot, prefix = SCRIPTS[name]
         lines = (HERE / f"scripts/{name}.txt").read_text()
         if name in REAL and name != "discord":
             lines = (HERE / "scripts/common.txt").read_text().replace("PREFIX", prefix) + lines
+        user = f"{name}-again" if again else name
         self.compose("exec", "-T", "synapse", "register_new_matrix_user", "-u", user, "-p", "invented",
                      "--no-admin", "-c", "/data/homeserver.yaml", "http://127.0.0.1:8008",
                      check=True, capture_output=True)
-        trusted = [] if name == "untrusted" else ["-trusted"]
-        done = self.compose(
-            "run", "--rm", "-T", "--no-deps", "--entrypoint", "/usr/bin/talk", "simulated",
-            "-user", user, "-password", "invented", "-bot", f"@{bot}:matrix.test", "-encrypted", *trusted,
-            input=lines, capture_output=True)
+        if again and name in INVENTED:  # an account belongs to one person only
+            self.say(name, bot, "invite\n> !ex forget-me\n")
+        done = self.say(user, bot, lines, trusted=name != "untrusted")
         if done.returncode:
             print(f"\n{name} stopped: {done.stderr[-600:]}\n{done.stdout[-1500:]}")
             return None
         return dialogue([json.loads(line) for line in done.stdout.splitlines()])
 
+    def say(self, user, bot, lines, trusted=True):
+        return self.compose(
+            "run", "--rm", "-T", "--no-deps", "--entrypoint", "/usr/bin/talk", "simulated",
+            "-user", user, "-password", "invented", "-bot", f"@{bot}:matrix.test", "-encrypted",
+            *(["-trusted"] if trusted else []), input=lines, capture_output=True)
+
 
 def dialogue(events):
     """The lines of the script, each with what the bot said after it."""
-    names, turns = {}, []
+    messages, own, turns = set(), set(), []
     for event in events:
         if "line" in event:
             turns.append({"line": event["line"], "replies": []})
             continue
         if not event["isBot"]:
-            names[event["id"]] = "$own"
+            own.add(event["id"])
             continue
-        if event["type"] != "m.room.redaction":
-            names[event["id"]] = f"${len([n for n in names.values() if n != '$own']) + 1}"
+        messages.add(event["id"])
         if event["type"] == "m.room.redaction":
             reply = {"deletes": event["redacts"] or event["content"].get("redacts")}
         elif event["type"] == "m.room.message":
@@ -135,8 +138,13 @@ def dialogue(events):
             reply = {"type": event["type"]}
         turns[-1]["replies"].append(reply)
     text = json.dumps(turns, ensure_ascii=False)
-    for event, name in names.items():
-        text = text.replace(event, name)
+    # Messages get a number when something refers to them.
+    referred = [found for found in dict.fromkeys(re.findall(r"\$[A-Za-z0-9_-]{43}", text))
+                if found in messages]
+    for event in own:
+        text = text.replace(event, "$own")
+    for number, event in enumerate(referred, 1):
+        text = text.replace(event, f"${number}")
     # What differs from run to run.
     text = re.sub(r"%21[A-Za-z0-9_-]{20,}", "%21room", text)
     text = re.sub(r"![A-Za-z0-9_-]{20,}(:matrix\.test)?", "!room", text)
@@ -145,11 +153,12 @@ def dialogue(events):
 
 
 def replies(turns):
-    # A reply can come just before or after the next line of the script, and a
-    # deletion before or after a message.
+    # A reply can come just before or after the next line of the script.
+    # Deletions and news about an account overtake the answers.
     said = [{key: value for key, value in reply.items() if key != "is"}
             for turn in turns for reply in turn["replies"]]
-    return sorted(said, key=lambda reply: "deletes" in reply)
+    return sorted(said, key=lambda reply: (
+        "deletes" in reply, "fi.mau.bridge_state" in reply.get("content", {})))
 
 
 def recorded(name):

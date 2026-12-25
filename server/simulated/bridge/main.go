@@ -44,6 +44,12 @@ func (c *connector) Init(br *bridgev2.Bridge) {
 	br.Commands.(*commands.Processor).AddHandlers(
 		&commands.FullHandler{Name: "all-commands", Func: c.listCommands},
 		&commands.FullHandler{Name: "restart", Func: func(*commands.Event) { os.Exit(0) }},
+		&commands.FullHandler{Name: "forget-me", Func: func(ce *commands.Event) {
+			for _, login := range ce.User.GetUserLogins() {
+				login.Logout(ce.Ctx)
+			}
+			ce.Reply("Forgotten")
+		}},
 	)
 }
 func (c *connector) Start(context.Context) error        { return nil }
@@ -84,7 +90,9 @@ func (c *connector) listCommands(ce *commands.Event) {
 			names = append(names, key.String())
 		}
 	}
-	names = slices.DeleteFunc(names, func(n string) bool { return n == "all-commands" || n == "restart" })
+	names = slices.DeleteFunc(names, func(name string) bool {
+		return name == "all-commands" || name == "restart" || name == "forget-me"
+	})
 	slices.Sort(names)
 	ce.Reply("All commands: %s", strings.Join(names, " "))
 }

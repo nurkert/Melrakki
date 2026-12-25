@@ -6,16 +6,6 @@ import 'package:test/test.dart';
 
 import 'support.dart';
 
-BotAction? _action(BotProfile profile, Map<String, Object?> entry) {
-  for (final login in profile.logins) {
-    if (login.flow == entry['login']) return login.action;
-  }
-  return profile.actions[entry['action']];
-}
-
-Map<String, Object?> _content(Map<String, Object?> entry) =>
-    (entry['content']! as Map).cast();
-
 BotMessage _message(String body) =>
     BotMessage.fromContent({'msgtype': 'm.notice', 'body': body});
 
@@ -28,16 +18,11 @@ void main() {
     ('recorded', 'recorded from other versions than the pinned ones'),
     ('written', 'written after the source'),
   ]) {
-    final entries = jsonList('test/data/$file.json');
     test('every reply $what means what it should', () {
-      expect(entries.length, greaterThan(25));
-      for (final entry in entries) {
-        final own = reader(entry['profile']);
-        final reply = own.read(
-          BotMessage.fromContent(_content(entry)),
-          action: _action(own.profile, entry),
-        );
-        expect(describe(reply), entry['is'], reason: '$entry');
+      final replies = singleReplies(book, file);
+      expect(replies.length, greaterThan(25));
+      for (final reply in replies) {
+        expect(reply.read(), reply.meaning, reason: '${reply.content}');
       }
     });
   }
@@ -45,16 +30,15 @@ void main() {
   test('a changed sentence is never a success', () {
     final random = Random(1);
     var tried = 0;
-    for (final entry in [
-      ...jsonList('test/data/recorded.json'),
-      ...jsonList('test/data/written.json'),
+    for (final known in [
+      ...dialogueReplies(book),
+      ...singleReplies(book, 'recorded'),
+      ...singleReplies(book, 'written'),
     ]) {
-      final own = reader(entry['profile']);
-      final action = _action(own.profile, entry);
+      final KnownReply(reader: own, :action, :body) = known;
       // Cutting a forged one can leave the true sentence it is made from.
-      if ('${entry['is']}'.startsWith('not understood')) continue;
-      final body = _content(entry)['body']! as String;
-      final wasSuccess = '${entry['is']}'.startsWith(RegExp('done|items'));
+      if (known.meaning.startsWith('not understood')) continue;
+      final wasSuccess = known.meaning.startsWith(RegExp('done|items'));
       for (var i = 0; i < 40; i++) {
         final at = random.nextInt(body.length + 1);
         final to = at + random.nextInt(body.length - at + 1);
@@ -178,11 +162,12 @@ void main() {
 
   test('the prefix is learnt from the help', () {
     final profile = book['mautrix-instagram']!;
-    final help = jsonList('test/data/recorded.json').firstWhere(
-      (entry) => entry['from'] == 'instagram' && entry['action'] == 'help',
-    );
+    final help = singleReplies(
+      book,
+      'recorded',
+    ).firstWhere((reply) => reply.body.contains('`!meta` is not required'));
     expect(profile.prefix, '!ig');
-    expect(profile.prefixIn(_content(help)['body']! as String), '!meta');
+    expect(profile.prefixIn(help.body), '!meta');
     expect(profile.prefixIn('Use `!evil`'), isNull);
     expect(
       profile.prefixIn(
