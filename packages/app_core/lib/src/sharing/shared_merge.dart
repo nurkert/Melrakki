@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import 'dart:convert';
-
 import '../chat/values.dart';
 import 'shared_record.dart';
 
@@ -11,8 +9,13 @@ const deletionsKept = Duration(days: 90);
 /// empty one if there is none yet. The later version of each record wins.
 ///
 /// Returns all rows, the unchanged ones as the same objects, and what is to be
-/// written, or null if the server has everything. Whether it arrived is told
-/// only by the next merge: another device may write over it at any time.
+/// written, or null if the server has everything.
+///
+/// The rows must be stored before anything is written. If one of them was
+/// changed in the meantime, merge again first: a version may have got a later
+/// time here, and a change made to the old row would lose against it unnoticed.
+/// Once the server took it, tell [LocalRecord.arrived]. Another device may
+/// still write over it at any time, which the next merge puts right.
 /// A state of a newer version changes nothing and is not written over.
 ///
 /// [keeps] says which values are worth being offered if they lose without
@@ -52,7 +55,11 @@ const deletionsKept = Duration(days: 90);
         }
         shared = theirs.stamp;
       }
-      if (loser != null && record.knew(loser.stamp)) loser = null;
+      if (loser != null &&
+          (record.knew(loser.stamp) ||
+              loser.stamp.time <= (row.known[loser.stamp.device] ?? 0))) {
+        loser = null;
+      }
     } else if (mine.isDeleted) {
       // Nobody needs to hear of a draft that was never shared, or of a
       // deletion that the horizon already tells.
@@ -72,7 +79,9 @@ const deletionsKept = Duration(days: 90);
     }
 
     if (writes) {
-      if (shared != mine.stamp && mine.stamp.time <= remote.horizon) {
+      if (shared != mine.stamp &&
+          mine.stamp.time <= remote.horizon &&
+          remote.horizon < Stamp.latest) {
         // Must not be taken for something that was deleted long ago.
         record = SharedRecord(
           mine.key,
@@ -91,15 +100,22 @@ const deletionsKept = Duration(days: 90);
       if (loser case SharedRecord(:final value?)
           when mine.stamp.device == device &&
               (keeps?.call(value) ?? false) &&
-              !row.others.any((other) => _same(other.value, value)))
+              !row.others.any(loser.hasValueOf))
         loser,
-    ]..removeWhere((other) => _same(other.value, record.value));
+    ]..removeWhere(record.hasValueOf);
     rows.add(
       identical(record, mine) &&
               shared == row.shared &&
               sameItems(others, row.others)
           ? row
-          : LocalRecord(record, shared: shared, others: others),
+          : LocalRecord(
+              record,
+              shared: shared,
+              others: others,
+              known: identical(record, theirs)
+                  ? latestTimes([row.known, mine.seen])
+                  : row.known,
+            ),
     );
   }
   rows.addAll([
@@ -126,7 +142,3 @@ const deletionsKept = Duration(days: 90);
     ),
   );
 }
-
-/// A false "no" only offers a text twice.
-bool _same(Map<String, Object?>? a, Map<String, Object?>? b) =>
-    jsonEncode(a) == jsonEncode(b);

@@ -73,6 +73,35 @@ void main() {
       expect(seen.toWrite, isNull);
     });
 
+    test('is not offered in a version that was edited since', () {
+      final row = LocalRecord(
+        record(6, 'A', 'edited'),
+        shared: const Stamp(5, 'A'),
+      );
+      expect(merge(row, state([record(5, 'A', 'before')])).row, same(row));
+    });
+
+    test('moves above the horizon only if the server never had it', () {
+      final older = state([record(3, 'B', 'old')], horizon: 8);
+      final moved = merge(
+        LocalRecord(
+          record(5, 'A', 'new', {'B': 3}),
+          shared: const Stamp(3, 'B'),
+        ),
+        older,
+      );
+      expect(moved.row.record.stamp, const Stamp(9, 'A'));
+      expect(moved.toWrite!.records['chat'], same(moved.row.record));
+
+      final row = LocalRecord(
+        record(5, 'A', 'new', {'B': 3}),
+        shared: const Stamp(5, 'A'),
+      );
+      final merged = merge(row, older);
+      expect(merged.row, same(row));
+      expect(merged.toWrite!.records['chat'], same(row.record));
+    });
+
     test('is decided by the device at the same time', () {
       final merged = merge(
         LocalRecord(record(5, 'A', 'a')),
@@ -119,6 +148,32 @@ void main() {
       expect(text(merged.row.record), 'ours');
       expect(others(merged.row), ['theirs']);
       expect(merge(merged.row, remote).row, same(merged.row));
+    });
+
+    test('a removed text does not come back while the server has it', () {
+      final remote = state([record(5, 'B', 'theirs')]);
+      var row = merge(LocalRecord(record(6, 'A', 'ours')), remote).row;
+      row = row.without(row.others.single);
+      expect(merge(row, remote).row, same(row));
+
+      // Neither here nor on the device that wrote it, once we go on.
+      row = row.changed({'text': 'more'}, device: 'A', now: now);
+      expect(row.record.seen, {'B': 5});
+      expect(merge(row, remote).row.others, isEmpty);
+      // But what is written there later does.
+      final later = state([record(7, 'B', 'later')]);
+      expect(others(merge(row, later).row), ['later']);
+    });
+
+    test('what was let go of here stays away after news from others', () {
+      final old = state([record(5, 'B', 'old')]);
+      var row = LocalRecord(
+        record(6, 'A', null, {'B': 5}),
+        shared: const Stamp(6, 'A'),
+      );
+      row = merge(row, state([record(7, 'C', 'c')])).row;
+      row = row.changed({'text': 'on'}, device: 'A', now: now);
+      expect(merge(row, old).row.others, isEmpty);
     });
 
     test('one after the other are all kept', () {
@@ -219,6 +274,23 @@ void main() {
       expect(merged.row.record.stamp, const Stamp(9, 'A'));
       expect(merged.toWrite!.records['chat'], same(merged.row.record));
       expect(merged.toWrite!.horizon, 8);
+    });
+
+    test('is offered, not new, if it arrived and was deleted long ago', () {
+      final row = LocalRecord(record(5, 'A', 'text'));
+      final written = merge(row, state([])).toWrite!.records['chat']!;
+      final arrived = row.arrived(written);
+      expect(arrived.arrived(written), same(arrived));
+      final merged = merge(arrived, state([], horizon: 6));
+      expect(merged.row.record.isDeleted, isTrue);
+      expect(others(merged.row), ['text']);
+      expect(merged.toWrite, isNull);
+
+      // A change made while it was written is new.
+      final typed = row.changed({'text': 'on'}, device: 'A', now: now);
+      expect(typed.arrived(written).shared, const Stamp(5, 'A'));
+      final next = merge(typed.arrived(written), state([], horizon: today + 9));
+      expect(text(next.toWrite!.records['chat']), 'on');
     });
 
     test('a deletion is written only if others need it', () {
@@ -325,6 +397,37 @@ void main() {
       expect(changed.record.value, {'text': 'new'});
       expect(others(changed), ['other', 'old']);
       expect(changed.others.last.value, {'text': 'old', 'later': 1});
+      // So that its device offers it too.
+      expect(changed.record.knew(row().record.stamp), isFalse);
+
+      final same = row().changed(
+        const {'text': 'old', 'later': 1},
+        device: 'A',
+        now: now,
+        keepsOld: true,
+      );
+      expect(others(same), ['other']);
+    });
+
+    test('that takes an offered text and sends it ends it everywhere', () {
+      final theirs = LocalRecord(record(5, 'B', 'theirs', {'C': 4}));
+      final remote = state([theirs.record]);
+      var row = merge(LocalRecord(record(6, 'A', 'ours')), remote).row;
+      row = row.swapped(row.others.single, device: 'A', now: now);
+      expect(row.record.seen, {'B': 5, 'C': 4});
+      expect(others(merge(row, remote).row), ['ours']);
+
+      row = row.changed(null, device: 'A', now: now);
+      final sent = merge(row, remote).toWrite!;
+      final there = mergeShared(
+        [theirs],
+        sent,
+        device: 'B',
+        now: now,
+        keeps: (_) => true,
+      );
+      expect(there.rows.single.record.isDeleted, isTrue);
+      expect(there.rows.single.others, isEmpty);
     });
 
     test('swapping twice gives back the first state', () {
@@ -376,6 +479,41 @@ void main() {
       expect(
         SharedState.fromJson(const SharedState().toJson()).records,
         isEmpty,
+      );
+    });
+
+    test('can be read again after the largest time', () {
+      final forged = SharedState.fromJson({
+        'v': 1,
+        'horizon': Stamp.latest,
+        'records': [record(Stamp.latest, 'B', 'forged').toJson()],
+      });
+      final rows = [
+        ...mergeShared([], forged, device: 'A', now: now).rows.map(
+          (row) => row.changed({'text': 'typed'}, device: 'A', now: now),
+        ),
+        LocalRecord.first(
+          'new',
+          const {'text': 'new'},
+          device: 'A',
+          now: DateTime.utc(1950),
+        ),
+      ];
+      final merged = mergeShared(
+        rows,
+        forged,
+        device: 'A',
+        now: now,
+        keeps: (_) => true,
+      );
+      final read = SharedState.fromJson(merged.toWrite!.toJson());
+      expect(read.records.keys, ['chat', 'new']);
+      // Only the forged record cannot be changed any more.
+      expect(text(read.records['chat']), 'forged');
+      expect(others(merged.rows.first), ['typed']);
+      expect(
+        mergeShared(merged.rows, read, device: 'A', now: now).toWrite,
+        isNull,
       );
     });
 

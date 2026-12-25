@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:convert';
+import 'dart:math' as math;
 
 /// What the devices of one account share. Each kind is an entry of its own.
 enum SharedKind { drafts, pins, shortcuts }
@@ -8,7 +10,12 @@ enum SharedKind { drafts, pins, shortcuts }
 final class Stamp implements Comparable<Stamp> {
   const Stamp(this.time, this.device);
 
-  /// In milliseconds, at least 1. Never earlier than what it follows, so it is
+  /// The largest number that JSON keeps everywhere, and later than every
+  /// [DateTime]. Only a forged or damaged record gets there. Nothing follows
+  /// it: a change to such a record gets the time of the clock and loses.
+  static const latest = 9007199254740991;
+
+  /// In milliseconds, from 1 to [latest]. Later than what it follows, so it is
   /// not always the time of a clock.
   final int time;
   final String device;
@@ -96,6 +103,10 @@ final class SharedRecord implements Comparable<SharedRecord> {
     return isDeleted ? -1 : 1;
   }
 
+  /// A false "no" only offers a text twice.
+  bool hasValueOf(SharedRecord other) =>
+      jsonEncode(value) == jsonEncode(other.value);
+
   Map<String, Object?> toJson() => {
     ...unknown,
     'k': key,
@@ -168,7 +179,12 @@ final class SharedState {
 
 /// A record on this device. Its row stays after a deletion.
 final class LocalRecord {
-  const LocalRecord(this.record, {this.shared, this.others = const []});
+  const LocalRecord(
+    this.record, {
+    this.shared,
+    this.others = const [],
+    this.known = const {},
+  });
 
   /// The first version of a record that has no row here yet.
   factory LocalRecord.first(
@@ -180,40 +196,56 @@ final class LocalRecord {
 
   final SharedRecord record;
 
-  /// The stamp [record] had when it was last seen in the shared state. An
-  /// older one if it was changed since, null if it was never there.
+  /// The stamp [record] had when it was last known to be in the shared state.
+  /// An older one if it was changed since, null if it was never there.
   final Stamp? shared;
 
   /// Versions that lost against [record] although nobody who made it knew
   /// them, the latest loser last. Never shared. Only the user removes them.
   final List<SharedRecord> others;
 
+  /// The latest version of each device that the user knew here and that
+  /// [record] does not name: what was removed from [others], and what our
+  /// version knew that lost against [record]. The server does not bring it back
+  /// into [others]. Never shared itself: the next change takes it into
+  /// [SharedRecord.seen].
+  final Map<String, int> known;
+
+  /// After the server took [written], a record of what was to be written. By
+  /// now [record] may be a later version. Without this, a draft that was
+  /// deleted elsewhere long ago would count as a new one.
+  LocalRecord arrived(SharedRecord written) => shared == written.stamp
+      ? this
+      : LocalRecord(
+          record,
+          shared: written.stamp,
+          others: others,
+          known: known,
+        );
+
   /// After the user changed it, or deleted it with null. Fields that [value]
   /// does not name stay as they are, because a newer version of the app may
-  /// have written them: to empty a field, name it with null.
+  /// have written them: to empty a field, name it with null. A draft without
+  /// any content is deleted, or it would be offered as an empty one.
   ///
   /// [keepsOld] is for a value that was written without having seen [record],
   /// such as when news arrive while somebody types: [record] is then one of
-  /// the [others], and none of its fields are taken over.
+  /// the [others], and none of its fields are taken over. It does not count as
+  /// seen, so the device that wrote it offers it too.
   LocalRecord changed(
     Map<String, Object?>? value, {
     required String device,
     required DateTime now,
     bool keepsOld = false,
   }) => keepsOld
-      ? _next(
-          value,
-          const {},
-          [...others, if (!record.isDeleted) record],
-          device,
-          now,
-        )
+      ? _next(value, const {}, others, device, now, old: record)
       : _next(
           value == null ? null : {...?record.value, ...value},
           record.unknown,
           others,
           device,
           now,
+          from: [record],
         );
 
   /// After the user took [other], one of [others], in place of [record].
@@ -224,52 +256,86 @@ final class LocalRecord {
   }) => _next(
     other.value,
     other.unknown,
-    [..._othersBut(other), if (!record.isDeleted) record],
+    _othersBut(other),
     device,
     now,
+    old: record,
+    from: [record, other],
   );
 
   /// After the user deleted [other], one of [others].
-  LocalRecord without(SharedRecord other) =>
-      LocalRecord(record, shared: shared, others: [..._othersBut(other)]);
+  LocalRecord without(SharedRecord other) => LocalRecord(
+    record,
+    shared: shared,
+    others: _othersBut(other),
+    known: latestTimes([known, _seenWith(other)]),
+  );
 
   /// By the stamp, because [other] may have been read from the disk again.
-  Iterable<SharedRecord> _othersBut(SharedRecord other) =>
-      others.where((one) => one.stamp != other.stamp);
+  List<SharedRecord> _othersBut(SharedRecord other) => [
+    for (final one in others)
+      if (one.stamp != other.stamp) one,
+  ];
 
+  static Map<String, int> _seenWith(SharedRecord record) => {
+    ...record.seen,
+    record.stamp.device: record.stamp.time,
+  };
+
+  /// Offers [old] from now on. The user made the change knowing the versions
+  /// [from].
   LocalRecord _next(
     Map<String, Object?>? value,
     Map<String, Object?> unknown,
     List<SharedRecord> others,
     String device,
-    DateTime now,
-  ) => LocalRecord(
-    SharedRecord(
+    DateTime now, {
+    SharedRecord? old,
+    List<SharedRecord> from = const [],
+  }) {
+    final next = SharedRecord(
       record.key,
       _stamp(device, now, record.stamp.time),
       value,
-      seen: {...record.seen, record.stamp.device: record.stamp.time}
+      seen: latestTimes([record.seen, known, ...from.map(_seenWith)])
         ..remove(device),
       unknown: unknown,
-    ),
-    shared: shared,
-    others: others,
-  );
+    );
+    return LocalRecord(
+      next,
+      shared: shared,
+      others: [
+        ...others,
+        if (old != null && !old.isDeleted && !old.hasValueOf(next)) old,
+      ],
+    );
+  }
 
   /// Later than what it follows, also where the clock is wrong. Otherwise the
   /// change would lose against what it changed.
   static Stamp _stamp(String device, DateTime now, int after) {
     final time = now.millisecondsSinceEpoch;
-    return Stamp(time > after ? time : after + 1, device);
+    return Stamp(
+      time > after || after == Stamp.latest ? math.max(time, 1) : after + 1,
+      device,
+    );
   }
 }
 
-/// The largest number that JSON keeps everywhere. Later than every [DateTime],
-/// so there is always a later time.
-bool _isTime(Object? time) =>
-    time is int && time > 0 && time <= 9007199254740991;
+bool _isTime(Object? time) => time is int && time > 0 && time <= Stamp.latest;
 
 Map<String, Object?> _without(Map<String, Object?> json, Set<String> known) => {
   for (final MapEntry(:key, :value) in json.entries)
     if (!known.contains(key)) key: value,
 };
+
+/// For each device the latest of all the times.
+Map<String, int> latestTimes(Iterable<Map<String, int>> all) {
+  final times = <String, int>{};
+  for (final one in all) {
+    for (final MapEntry(key: device, value: time) in one.entries) {
+      times[device] = math.max(time, times[device] ?? 0);
+    }
+  }
+  return times;
+}

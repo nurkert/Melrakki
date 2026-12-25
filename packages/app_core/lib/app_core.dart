@@ -32,4 +32,4 @@ export 'src/search/search_index.dart';
 export 'src/search/search_query.dart';
 export 'src/search/search_text.dart' show SearchText;
 export 'src/sharing/shared_merge.dart';
-export 'src/sharing/shared_record.dart';
+export 'src/sharing/shared_record.dart' hide latestTimes;

@@ -8,7 +8,8 @@ import 'package:test/test.dart';
 /// Random histories of several devices that share drafts through a server which
 /// loses writes and brings back old states. What must hold is noted down apart
 /// from the code: which texts a person has let go of, and which fields of a
-/// newer version belong to which text.
+/// newer version belong to which text. No version comes back to a device on
+/// which it was let go of.
 void main() {
   const count = 10000;
   const parts = 10;
@@ -38,6 +39,7 @@ void main() {
       'other taken',
       'other deleted',
       'typed over news',
+      'arrived',
       'edit by an older version',
     ]) {
       expect(_happened[name] ?? 0, greaterThan(1000), reason: name);
@@ -58,6 +60,10 @@ final class _Device {
   /// How wrong its clock is.
   int skew;
   final rows = <String, LocalRecord>{};
+
+  /// The versions a person let go of here, by sending, editing, taking or
+  /// deleting them.
+  final gone = <(String, Stamp)>{};
 
   /// Read and merged, but not written yet. Others may write in between.
   ({String text, int basedOn})? pending;
@@ -137,17 +143,22 @@ final class _History {
         ? null
         : row.others[_random.nextInt(row.others.length)];
 
+    void letGo(SharedRecord record) => device.gone.add((chat, record.stamp));
+
     if (other != null && _chance(20)) {
+      letGo(other);
       _count('other deleted');
       wanted.remove(other.value!['text']);
       device.rows[chat] = row!.without(other);
     } else if (other != null && _chance(30)) {
       _count('other taken');
+      letGo(other);
       device.rows[chat] = row!.swapped(other, device: device.name, now: now);
     } else if (field != null && _chance(35)) {
       // Sent or deleted: the same for the record.
       wanted.remove(field);
-      device.rows[chat] = row!.changed(null, device: device.name, now: now);
+      letGo(row!.record);
+      device.rows[chat] = row.changed(null, device: device.name, now: now);
     } else {
       final text = 'text ${_texts++}';
       final isOverNews = field != null && _chance(15);
@@ -164,6 +175,7 @@ final class _History {
         _count('typed over news');
       } else {
         wanted.remove(field);
+        if (field != null) letGo(row!.record);
       }
       final value = {'text': text, if (device.isNewer) 'later': later};
       final changed = row == null
@@ -208,9 +220,16 @@ final class _History {
     }
 
     final offered = _offered(device);
+    final shown = _shown(device);
     final merged = merge();
     store(merged.rows);
     if (_offered(device) > offered) _count('text offered');
+
+    expect(
+      _shown(device).difference(shown).intersection(device.gone),
+      isEmpty,
+      reason: 'let go of and back, $seed',
+    );
 
     final rows = {...device.rows};
     final again = merge();
@@ -228,6 +247,12 @@ final class _History {
     }
     return merged.toWrite;
   }
+
+  Set<(String, Stamp)> _shown(_Device device) => {
+    for (final row in device.rows.values)
+      for (final record in [row.record, ...row.others])
+        if (!record.isDeleted) (record.key, record.stamp),
+  };
 
   int _offered(_Device device) =>
       device.rows.values.fold(0, (n, row) => n + row.others.length);
@@ -256,7 +281,19 @@ final class _History {
     if (pending.basedOn != server.length - 1) _count('write over a write');
     server.add(pending.text);
     // Hears of its own write only sometimes.
-    if (_chance(50)) _merge(device, pending.text);
+    switch (_random.nextInt(3)) {
+      case 0:
+        _merge(device, pending.text);
+      case 1:
+        _count('arrived');
+        final written = SharedState.fromJson(jsonDecode(pending.text)).records;
+        device.rows.updateAll(
+          (key, row) => switch (written[key]) {
+            final record? => row.arrived(record),
+            null => row,
+          },
+        );
+    }
   }
 
   /// The server and the network are well again, only the clocks stay wrong.
