@@ -1567,6 +1567,69 @@
   "ownerTakeBack": "Not mine any more",
   "ownerTakeBackTitle": "Not yours any more?",
   "ownerTakeBackText": "From now on it gets no older messages and no keys from here. What it already has cannot be taken back: with that it can go on reading older messages and confirm devices in your name. Your other devices may still count it as yours. If you no longer trust it, sign it out.",
+  "momentDay": "Day",
+  "momentTime": "Time",
+  "momentEarlierMonth": "Previous month",
+  "momentLaterMonth": "Next month",
+  "momentToday": "{day}, today",
+  "@momentToday": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "momentImpossible": "{day}, not possible",
+  "@momentImpossible": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "momentUnreadable": "Enter a time, such as {example}.",
+  "@momentUnreadable": {
+    "placeholders": {
+      "example": {
+        "type": "String"
+      }
+    }
+  },
+  "momentTooEarly": "The earliest possible time is {when}.",
+  "@momentTooEarly": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "momentTooLate": "The latest possible time is {when}.",
+  "@momentTooLate": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "momentSkipped": "{time} does not exist on this day, because the clocks change. It becomes {becomes}.",
+  "@momentSkipped": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "becomes": {
+        "type": "String"
+      }
+    }
+  },
+  "momentTwice": "{time} comes twice on this day, because the clocks change. The first one counts.",
+  "@momentTwice": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "workplaceBegin": "Somebody else manages this device",
   "workplaceTitle": "A device somebody else manages",
   "workplaceText": "For a device from work or one you borrow. {appName} locks here once you have not used it for a minute, even if you go on working in other programs.",
