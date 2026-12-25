@@ -251,7 +251,7 @@ em{font-size:var(--t-caption);line-height:20px;min-width:20px;border-radius:var(
 .vo{display:grid;gap:6px 14px;align-items:center;max-width:none}
 .pl{border-radius:50%;display:grid;place-items:center;background:var(--n)}
 .wv{height:40px;display:flex;align-items:center;gap:3px}
-.wv u{flex:1;border-radius:var(--r-full);background:currentColor;opacity:.3}
+.wv u{flex:1;border-radius:var(--r-full);background:currentColor;opacity:.5}
 .wv .d{background:var(--n);opacity:1}
 .du{font-variant-numeric:tabular-nums;font-size:var(--t-body)}
 .sp{height:34px;text-align:center;border-radius:var(--r-full);font-weight:700;font-size:var(--t-small);background:var(--tint)}

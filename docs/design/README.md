@@ -21,7 +21,7 @@ Open it with a hash; reload after changing it:
 
 ## Voice messages
 
-`voice.js` and `voice.css`: `fluss.html` starts in a chat with one. It plays silently, goes on with a bar in the list when another chat is opened, and the microphone in the field shows a simulated recording. Holding, sliding, the limit in time and films are only in the app.
+`voice.js` and `voice.css`: `fluss.html` starts in a chat with one. It plays silently, goes on with a bar below the list when another chat is opened, and the microphone in the field shows a simulated recording. One that was left waits above the field. Holding, sliding, the limit in time and films are only in the app.
 
 ## Window frame
 
