@@ -937,10 +937,10 @@ void main() {
           if (random.nextBool() && tabs.isNotEmpty) {
             to = tabs[random.nextInt(tabs.length)].threadId;
           } else {
-            final all = line.state.messages
-                .where((m) => m.threadId == null)
-                .toList();
-            to = all[random.nextInt(all.length)].id;
+            final any =
+                line.state.messages[random.nextInt(line.state.messages.length)];
+            // Also of a thread whose first message is not loaded.
+            to = any.threadId ?? any.id;
           }
           lanes.choose(to);
           wanted = keyOf(to);
