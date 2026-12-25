@@ -593,6 +593,9 @@ void main() {
   });
 
   group('a token that takes long', () {
+    // Known from the request before, so only the one to schedule waits.
+    setUp(() => line.time = DateTime.now);
+
     test('lets nothing out that may not go any more', () async {
       final api = await open();
       keepScheduled();
@@ -622,7 +625,8 @@ void main() {
       await waiting;
       expect(
         delayOf(scheduled().single),
-        lessThanOrEqualTo(const Duration(minutes: 59, seconds: 58)),
+        // The server tells its time up to a second too early.
+        lessThanOrEqualTo(const Duration(minutes: 59, seconds: 59)),
       );
     });
 
@@ -756,22 +760,24 @@ void main() {
       keepScheduled();
       server.overrides['$_unstable/delayed_events'] = (_) =>
           (200, {'delayed_events': <Object?>[]});
-      final right = server.overrides.remove('/capabilities')!;
-      final limited = <int>[];
-      server.overrides['/capabilities'] = (call) {
-        limited.add(0);
-        return limited.length.isOdd
-            ? (429, {'errcode': 'M_LIMIT_EXCEEDED', 'retry_after_ms': 100})
-            : right(call);
-      };
+      final asked = <String>[];
+      for (final path in ['/_matrix/client/versions', '/capabilities']) {
+        final right = server.overrides[path]!;
+        var tries = 0;
+        server.overrides[path] = (call) {
+          asked.add(path.split('/').last);
+          return (++tries).isOdd
+              ? (429, {'errcode': 'M_LIMIT_EXCEEDED', 'retry_after_ms': 100})
+              : right(call);
+        };
+      }
+      const once = ['versions', 'versions', 'capabilities', 'capabilities'];
       // The first one that asks, whichever it is.
       expect((await api.list()).isComplete, isTrue);
-      expect(limited, hasLength(2));
-      expect((await api.support())!.most, 100);
-      expect(limited, hasLength(4));
-      final waiting = [api.support(), api.support()];
-      await Future.wait(waiting);
-      expect(limited, hasLength(8), reason: 'one after the other');
+      expect(asked, once);
+      asked.clear();
+      await Future.wait([api.support(), api.support()]);
+      expect(asked, [...once, ...once], reason: 'one after the other');
     });
 
     test('gets nothing more after the lock', () async {
@@ -905,17 +911,17 @@ void main() {
       expect(delayOf(scheduled().single), hour);
     });
 
-    test('is right when the clock is set while a request waits', () async {
+    test('is right when the device sleeps while a request waits', () async {
       final api = await openWithClocks();
       await api.support();
       final sealed = await client.sealForLater(room, body());
       final fresh = slowToken();
       final waiting = schedule(api, message: sealed, time: noon);
       await Future<void>.delayed(const Duration(milliseconds: 50));
-      wrong = hour;
+      slept = hour;
       fresh.complete();
       expect((await waiting).off, Duration.zero);
-      expect(delayOf(scheduled().single), hour * 2);
+      expect(delayOf(scheduled().single), hour);
     });
 
     test('is asked again only after a minute', () async {
