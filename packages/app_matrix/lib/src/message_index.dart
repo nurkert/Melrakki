@@ -128,6 +128,20 @@ String? _endedBy(Event event) =>
       }
     : null;
 
+/// The poll to which [event] adds a vote or an end. What cannot be opened may be
+/// either of them: the relation is not encrypted.
+String? _polledBy(Event event) =>
+    event.stateKey == null &&
+        !event.redacted &&
+        (voteTypes.contains(event.type) ||
+            pollEndTypes.contains(event.type) ||
+            event.type == EventTypes.Encrypted)
+    ? switch (relatedTo(event, RelationshipTypes.reference)) {
+        final id? when id.length <= 255 && id != event.eventId => id,
+        _ => null,
+      }
+    : null;
+
 /// Whether [event] gives another message a new text.
 bool isEdit(Event event) => _kindOf(event) == _Kind.edit;
 
@@ -156,6 +170,7 @@ final class _Entry {
           relatedTo(event, RelationshipTypes.reaction),
       answers = answeredBy(event),
       ends = _endedBy(event),
+      poll = _polledBy(event),
       thread = threadOf(event) ?? wasIn,
       about = aboutWhat(event),
       symbol = event.type == EventTypes.Reaction ? symbolOf(event) : null;
@@ -171,6 +186,12 @@ final class _Entry {
 
   /// The poll that it ends.
   final String? ends;
+
+  /// The poll that it is a vote for, or an end, or perhaps one of them.
+  final String? poll;
+  late final List<String>? choice = event.type == EventTypes.Encrypted
+      ? null
+      : voteIn(event.content);
 
   /// The first message of its thread. Edits and reactions name none that
   /// counts: they are where their message is.
@@ -201,6 +222,14 @@ typedef _Shown = ({
   Protection protection,
   MessageEdit? edit,
   bool mentionsMe,
+});
+
+/// What is known of the votes for a poll. After [closedAt] its author cannot
+/// change it any more.
+typedef _Ballot = ({
+  List<PollVote> votes,
+  List<PollEnd> ends,
+  DateTime? closedAt,
 });
 
 /// A lane of a chat, by the first message of its thread. Null in the main lane.
@@ -257,7 +286,12 @@ final class MessageIndex {
     this._room, [
     this._queue,
     this._withIgnored = false,
-  ]);
+  ]) : _countsVotes = false;
+
+  /// For an open conversation: its polls come with their result.
+  MessageIndex.counting(this._client, this._room, this._queue)
+    : _withIgnored = false,
+      _countsVotes = true;
 
   final MatrixClient _client;
   final Room _room;
@@ -265,6 +299,7 @@ final class MessageIndex {
 
   /// Also what people wrote who are ignored. Never for something to be shown.
   final bool _withIgnored;
+  final bool _countsVotes;
 
   final _entries = <String, _Entry>{};
   final _edits = <String, Set<String>>{};
@@ -273,6 +308,16 @@ final class MessageIndex {
   /// What shows something of a message: its answers, and the ends of a poll.
   final _answers = <String, Set<String>>{};
   final _threads = <String, Set<String>>{};
+
+  /// The votes for each poll among the events, with its ends.
+  final _polled = <String, Set<String>>{};
+
+  /// The same from [addVotes], which are not among the events or were not.
+  final _fetchedVotes = <String, Map<String, _Entry>>{};
+  final _pollOfFetched = <String, String>{};
+  final _voteStates = <String, PollVotesState>{};
+  final _dirtyPolls = <String>{};
+  final _ballots = <String, _Ballot>{};
 
   /// The symbols of each message in the order they are shown.
   final _symbols = <String, List<String>>{};
@@ -336,6 +381,8 @@ final class MessageIndex {
     final old = _names;
     _names = RoomNames(_room);
     _memberCount = _membersHere;
+    // Somebody ignored may be known to be here now.
+    if (_client.ignored.isNotEmpty) _dirtyPolls.addAll(_polled.keys);
     if (old.isSameIn(_names)) return;
     _dirty.addAll(_entries.keys);
     _hasNewReceipts = true;
@@ -345,6 +392,9 @@ final class MessageIndex {
   void refreshRights() {
     for (final MapEntry(key: id, value: entry) in _entries.entries) {
       if (entry.ends != null) _touch(id, entry);
+    }
+    for (final MapEntry(key: poll, value: votes) in _fetchedVotes.entries) {
+      if (votes.values.any((e) => e.ends != null)) _dirtyPolls.add(poll);
     }
     for (final MapEntry(key: id, value: fetched) in _fetched.entries) {
       if (fetched != null && _endedBy(fetched.event) != null) _touchShowing(id);
@@ -356,7 +406,10 @@ final class MessageIndex {
   void refreshProtection() {
     const open = {Protection.unconfirmed, Protection.restored};
     final seen = <(Object?, String), Protection>{};
-    for (final MapEntry(key: id, value: entry) in _entries.entries) {
+    for (final MapEntry(key: id, value: entry) in <MapEntry<String, _Entry>>[
+      ..._entries.entries,
+      for (final votes in _fetchedVotes.values) ...votes.entries,
+    ]) {
       final source = entry.event.originalSource;
       if (!open.contains(entry.protection) || source == null) {
         continue;
@@ -364,6 +417,7 @@ final class MessageIndex {
       final key = (source.content['session_id'], entry.event.senderId);
       if ((seen[key] ??= _client.protectionOf(entry.event)) !=
           entry.protection) {
+        entry.protection = null;
         _touch(id, entry);
       }
     }
@@ -389,6 +443,47 @@ final class MessageIndex {
     _touchShowing(id);
   }
 
+  /// Takes in votes and ends of the poll [id] that the server has named.
+  void addVotes(String id, Iterable<Event> events) {
+    final votes = _fetchedVotes[id] ??= {};
+    for (final event in events) {
+      final entry = _Entry(event);
+      if (entry.poll != id) continue;
+      votes[event.eventId] = entry;
+      _pollOfFetched[event.eventId] = id;
+    }
+    _dirtyPolls.add(id);
+  }
+
+  /// Fetched votes that the key [sessionId] may open, by their poll.
+  Map<String, List<Event>> unreadableVotes(String sessionId) => {
+    for (final MapEntry(key: poll, value: votes) in _fetchedVotes.entries)
+      poll: [
+        for (final entry in votes.values)
+          if (entry.event.type == EventTypes.Encrypted &&
+              entry.event.content['session_id'] == sessionId)
+            entry.event,
+      ],
+  };
+
+  /// Whether all votes for the poll [id] are here. One that is not sent has
+  /// none.
+  PollVotesState votesOf(String id) =>
+      _voteStates[_now(id)] ??
+      (isEventId(_now(id)) ? PollVotesState.waiting : PollVotesState.complete);
+
+  void setVotes(String id, PollVotesState state) {
+    if (votesOf(id) == state) return;
+    _voteStates[id] = state;
+    _dirtyPolls.add(id);
+  }
+
+  /// Votes may have been left out since they were asked for.
+  void doubtVotes() {
+    _dirtyPolls.addAll(_voteStates.keys);
+    _voteStates.clear();
+  }
+
   /// Keys have arrived that may open fetched messages.
   void forgetUnreadable() {
     _fetched.removeWhere((id, message) {
@@ -407,7 +502,14 @@ final class MessageIndex {
     final hasNewOrder = _read(events);
     if (hasNewOrder || _hasNewReceipts) _readReceipts();
     _readActions();
+    // Once for all votes that came together.
+    for (final poll in _dirtyPolls) {
+      _dirty.add(poll);
+      _touchShowing(poll);
+    }
+    _dirtyPolls.clear();
     if (_dirty.isEmpty && !hasNewOrder) return;
+    _ballots.clear();
     // Both steps for all of them, because messages show each other.
     for (final id in _dirty) {
       _entries[id]?.shown = null;
@@ -504,7 +606,13 @@ final class MessageIndex {
             !_entries.containsKey(_sentIds[transaction]))) {
       _sentIds[transaction] = id;
       _firstIds[id] = transaction;
-      for (final relations in [_edits, _reactions, _answers, _threads]) {
+      for (final relations in [
+        _edits,
+        _reactions,
+        _answers,
+        _threads,
+        _polled,
+      ]) {
         final early = relations.remove(transaction);
         if (early != null) (relations[id] ??= {}).addAll(early);
       }
@@ -517,8 +625,10 @@ final class MessageIndex {
     if (event.type == EventTypes.Redaction && event.redacts != null) {
       _deleted[event.redacts!] = event;
       _touchShowing(event.redacts!);
+      if (_pollOfFetched[event.redacts] case final poll?) _dirtyPolls.add(poll);
     }
     _relations(entry)?.add(id);
+    if (entry.poll case final poll?) (_polled[_now(poll)] ??= {}).add(id);
     for (final other in _shownIn(entry)) {
       (_answers[_now(other)] ??= {}).add(id);
     }
@@ -529,6 +639,7 @@ final class MessageIndex {
   void _unlink(_Entry entry) {
     final id = entry.event.eventId as String;
     _relations(entry)?.remove(id);
+    if (entry.poll case final poll?) _polled[_now(poll)]?.remove(id);
     for (final other in _shownIn(entry)) {
       _answers[_now(other)]?.remove(id);
     }
@@ -586,6 +697,7 @@ final class MessageIndex {
 
   /// Everything that shows [entry] has to be built again.
   void _touch(String id, _Entry entry) {
+    if (entry.poll case final poll?) _dirtyPolls.add(_now(poll));
     final shownBy = switch (entry.kind) {
       _Kind.edit || _Kind.reaction => _now(entry.target ?? id),
       _ => id,
@@ -627,6 +739,96 @@ final class MessageIndex {
           ]);
   }
 
+  /// The votes for the poll [event], from the events and from the server.
+  _Ballot _ballotOf(Event event, Protection ofPoll) =>
+      _ballots[event.eventId] ??= () {
+        final id = event.eventId as String;
+        final entries = {
+          ...?_fetchedVotes[id],
+          for (final vote in _polled[id] ?? const <String>{})
+            vote: ?_entries[vote],
+        };
+        final votes = <PollVote>[];
+        final ends = <PollEnd>[];
+        for (final MapEntry(key: id, value: entry) in entries.entries) {
+          final vote = entry.event;
+          if (_isDeleted(id) || entry.status.isError || _isIgnored(vote)) {
+            continue;
+          }
+          final protection = entry.protection ??= _client.protectionOf(vote);
+          if (!pollEndTypes.contains(vote.type)) {
+            votes.add(
+              PollVote(
+                id: id,
+                senderId: vote.senderId,
+                time: vote.originServerTs,
+                optionIds: entry.choice,
+                protection: protection,
+                isSent: entry.status.isSent,
+              ),
+            );
+          } else if (entry.status.isSent) {
+            ends.add(
+              PollEnd(
+                id: id,
+                time: vote.originServerTs,
+                isAllowed: _mayEnd(vote.senderId, event.senderId),
+                protection: protection,
+              ),
+            );
+          }
+        }
+        return (
+          votes: votes,
+          ends: ends,
+          closedAt: lastChangeOfPoll(ofPoll: ofPoll, votes: votes, ends: ends),
+        );
+      }();
+
+  /// Whether the author may still have changed the [poll] with [edit]. Null if
+  /// that is not known, because votes can be missing: then the first version
+  /// stays.
+  bool? _isInTime(Event edit, Event poll, Protection ofPoll) {
+    final closedAt = _ballotOf(poll, ofPoll).closedAt;
+    if (closedAt != null && !edit.originServerTs.isBefore(closedAt)) {
+      return false;
+    }
+    return votesOf(poll.eventId) == PollVotesState.complete ? true : null;
+  }
+
+  /// Somebody ignored was here and may have voted. Their membership is asked
+  /// for if it is not loaded.
+  bool get _hasIgnored {
+    var result = false;
+    for (final id in _client.ignored) {
+      final member = _room.getState(EventTypes.RoomMember, id);
+      if (member == null) {
+        unknownPeople.add(id);
+      } else if (member.content['membership'] != 'invite') {
+        result = true;
+      }
+    }
+    return result;
+  }
+
+  MessageContent _withResult(Event event, _Shown shown) {
+    final poll = shown.content;
+    if (!_countsVotes || poll is! PollContent) return poll;
+    final (:votes, :ends, closedAt: _) = _ballotOf(event, shown.protection);
+    return poll.withVotes(
+      countPoll(
+        poll,
+        ownId: _me,
+        ofPoll: shown.protection,
+        votes: votes,
+        ends: ends,
+        leavesOutIgnored: _hasIgnored,
+        state: votesOf(event.eventId),
+      ),
+      wasChangedLate: poll.wasChangedLate,
+    );
+  }
+
   _Shown _deletedBy(String userId, Object? reason) => (
     content: _redacted({
       'sender': userId,
@@ -651,6 +853,8 @@ final class MessageIndex {
     }
     _Entry? newest;
     _Entry? hidden;
+    var wasChangedLate = false;
+    final isPoll = pollTypes.contains(event.type);
     if (shownTypes.contains(event.type) && event.type != EventTypes.Encrypted) {
       for (final edit in edits) {
         final isReadable = edit.event.type != EventTypes.Encrypted;
@@ -664,7 +868,12 @@ final class MessageIndex {
             isReadable &&
             _protectionOf(edit).index >= protection.index &&
             _keepsKind(edit.event, event);
-        if (isAllowed) {
+        final isInTime = isPoll && isAllowed
+            ? _isInTime(edit.event, event, protection)
+            : isAllowed;
+        if (isAllowed && isInTime == false) {
+          wasChangedLate = true;
+        } else if (isInTime ?? false) {
           if (newest == null || _isNewer(edit, newest)) newest = edit;
         } else if (hidden == null || _isNewer(edit, hidden)) {
           hidden = edit;
@@ -679,11 +888,17 @@ final class MessageIndex {
     return (
       content: event.type == EventTypes.Encrypted
           ? const UndecryptableContent()
-          : _contentOf(
+          : switch (_contentOf(
               event,
               isAnswer: isAnswer,
               edited: newest == null ? null : content,
-            ),
+            )) {
+              final PollContent poll when wasChangedLate => poll.withVotes(
+                null,
+                wasChangedLate: true,
+              ),
+              final other => other,
+            },
       protection: protection,
       edit: last == null
           ? null
@@ -848,7 +1063,7 @@ final class MessageIndex {
       senderName: _name(event.senderId),
       isNameShared: _isNameShared(event.senderId),
       time: event.originServerTs,
-      content: shown.content,
+      content: _withResult(event, shown),
       protection: shown.protection,
       delivery: event.senderId != _me ? null : _deliveryOf(entry.status),
       edit: shown.edit,
@@ -1462,11 +1677,13 @@ final class MessageIndex {
       for (final edit in _edits[now] ?? const <String>{})
         if (_entries[edit] case final edit?
             when _counts(
-              edit.event,
-              entry.event,
-              () => _protectionOf(edit),
-              protection,
-            ))
+                  edit.event,
+                  entry.event,
+                  () => _protectionOf(edit),
+                  protection,
+                ) &&
+                (!pollTypes.contains(entry.event.type) ||
+                    (_isInTime(edit.event, entry.event, protection) ?? false)))
           edit,
     ]..sort((a, b) => _isNewer(a, b) ? 1 : -1);
     return [
@@ -1493,13 +1710,16 @@ final class MessageIndex {
 Message? messageOf(MatrixClient client, Event event) =>
     (MessageIndex(client, event.room)..update([event])).messages.firstOrNull;
 
-/// Whether [edit] gives the message [event] a new text. Both are opened.
-bool isEditOf(MatrixClient client, Edited pair) => MessageIndex._counts(
-  pair.edit,
-  pair.message,
-  () => client.protectionOf(pair.edit),
-  client.protectionOf(pair.message),
-);
+/// Whether [edit] gives the message [event] a new text. Both are opened. Of a
+/// poll it cannot be told here, as only its votes say until when it can change.
+bool isEditOf(MatrixClient client, Edited pair) =>
+    !pollTypes.contains(pair.message.type) &&
+    MessageIndex._counts(
+      pair.edit,
+      pair.message,
+      () => client.protectionOf(pair.edit),
+      client.protectionOf(pair.message),
+    );
 
 typedef Edited = ({Event edit, Event message});
 
