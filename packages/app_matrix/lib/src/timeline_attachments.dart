@@ -46,7 +46,7 @@ final class TimelineAttachments implements ChatAttachments {
   final MessageIndex _index;
 
   /// What a new message says besides its content. Fails if none can be sent.
-  final Map<String, Object?> Function(SendTarget target) _prepare;
+  final Future<Map<String, Object?>> Function(SendTarget target) _prepare;
 
   final _watchers = <MultiStreamController<AttachmentStatus>>{};
   var _isClosed = false;
@@ -210,10 +210,10 @@ final class TimelineAttachments implements ChatAttachments {
     SendTarget target = SendTarget.main,
   }) => quietly(() async {
     if (files.isEmpty) return;
-    final first = _prepare(target);
+    final first = await _prepare(target);
     final further = target.replyTo == null
         ? first
-        : _prepare(target.withoutAnswer);
+        : await _prepare(target.withoutAnswer);
     final waiting = <String, Map<String, Object?>>{};
     try {
       for (final file in files) {

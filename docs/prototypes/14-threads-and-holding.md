@@ -41,7 +41,7 @@ Sent in two ways: with the SDK's `sendTextEvent(threadRootEventId:, threadLastEv
 - The messages: 495 written on this device, 495 by somebody else, 10 unreadable.
 - The deletions: 60 seen live (25 own, 25 by their writer, 10 by us as moderator), 40 while this device was off, followed by 120 messages, so that the next sync left a gap.
 
-**The trigger** is in `packages/app_matrix/test/support/thread_notes.dart`:
+**The trigger** is in `packages/app_matrix/lib/src/thread_notes.dart` since piece 10:
 
 - After insert and update on `box_events` it notes the thread if the row names one. A row without a relation changes nothing. After a delete it removes the note.
 - The SDK writes with `INSERT OR REPLACE`. SQLite calls the delete trigger for a replaced row only while `recursive_triggers` is on. It is off, and the test checks that. Switching it on would lose the notes.
@@ -51,7 +51,7 @@ Sent in two ways: with the SDK's `sendTextEvent(threadRootEventId:, threadLastEv
 
 **A late key:** the note exists before the message can be opened, and stays afterwards.
 
-**A relation only inside the encryption** is noted as soon as the message is opened. The server never saw it, counts the message for the main lane and refuses a receipt for the thread with 400. **Rule: for an encrypted message only the relation outside counts.** The trigger alone cannot tell the difference, so piece 10 takes the inner one away before the message is stored.
+**A relation only inside the encryption** is noted as soon as the message is opened. The server never saw it, counts the message for the main lane and refuses a receipt for the thread with 400. **Rule: for an encrypted message only the relation outside counts.** The trigger alone cannot tell the difference, so piece 10 takes the inner one away before the message is stored. In a row that an earlier version stored with it, the relation in `original_source` decides.
 
 ## T3: receipts for a thread and for all
 
@@ -188,7 +188,7 @@ What we saw, judged by a program and not yet by a person:
 **Tabs and answering (16)**
 
 1. A held message keeps the keyboard, so hiding lanes by keys works. A focus inside a message, such as on a link, is not kept.
-2. The rows of T1 with an edited, deleted or not loaded first message are still to be run.
+2. The rows of T1 with an edited, deleted or not loaded first message have run with piece 10, see below.
 
 **The lines (19)**
 
@@ -203,14 +203,27 @@ What we saw, judged by a program and not yet by a person:
 
 ## Not tested
 
-- T1: a first message that is edited, deleted or not loaded; answers of apps that send no automatic reference; edit, reaction and deletion between us and Element.
 - Whether Element's marks follow our receipts for each lane. Only the direction from Element to us ran.
 - Element X, other clients, other servers than Synapse, threads through a bridge, two real devices of one person reading at the same time.
-- The time of the pass over 100,000 stored rows, and what the triggers cost for each write.
-- The notes together with a wipe or an ended session. An update of the SDK that empties its tables would empty them too; the threads of deleted messages do not come back.
+- An update of the SDK that empties its tables would empty the notes too; the threads of deleted messages do not come back.
 - T4 on a real device or in a release build, its frame time, lists beyond 600 messages, a gutter whose width changes over time, rows that close up over time.
 - A fault that a hold makes more frequent: if the fixed point is one of the oldest messages, one can scroll past the oldest one into empty space. `show` does the same.
 - T5: a real ordinary screen, a real phone, Impeller, the distance of 24, letters in the start symbols, the curves into the tabs, "+N", a third colour.
+
+## Added with piece 10
+
+| Checked with Element, encrypted | Result |
+|---|---|
+| Edit, reaction and deletion in a thread, from here and from there | Right in both; the message stays in its thread here, also after a restart |
+| First message edited, then deleted | The thread goes on in both |
+| First message far above, not loaded here | The thread is known, answers from both sides arrive in it |
+| Answers of an app that sends no automatic reference (open chat) | In the thread in both; with a reference but without `is_falling_back` it is a real answer |
+
+- **After a deletion, only our own note tells the thread.** In Element the deleted message turned up in the main lane.
+- **A fault of Element 1.12.36:** if a message of the open thread is deleted, its next edit or deletion often is not sent ("Cannot read properties of undefined (reading 'isState')" in its log). The test loads the page anew there.
+- **The pass over 100,000 stored rows** takes 9.4 s on the Mac, in about 1,000 steps. The interface was never held up for more than 2.8 ms, the database for at most 14.7 ms, with every 500th message near the size limit. Measured as a test, not in a release build and not on a phone.
+- **These times depend on the computer and on the messages.** Measured again on the same Mac while other programs used it, also with 1,000 messages near the limit in a row: 18 to 21 s in all, the interface held up for at most 15.2 ms, one database step for at most 24.6 ms. The older code needed up to 35.1 ms for a step in the same run. So the 16 ms hold for the interface, but not for every step in the database, for which other messages wait.
+- **The triggers:** 20 messages are written in 1.2 ms instead of 0.7 ms (median).
 
 ## What keeps guarding this
 
@@ -218,5 +231,8 @@ What we saw, judged by a program and not yet by a person:
 |---|---|
 | `packages/app_matrix/test/element/threads_test.dart` | with `tool/with_element.sh`, on `main` and by hand |
 | `packages/app_matrix/test/integration/thread_notes_test.dart`, `thread_receipts_test.dart` | with `tool/with_homeserver.sh`, on every pull request |
+| `packages/app_matrix/test/threads_test.dart` | on every pull request |
+| `packages/app_matrix/test/integration/threads_test.dart` | with `tool/with_homeserver.sh`, on every pull request |
+| `packages/app_matrix/benchmark/thread_notes_test.dart` | by hand, alone on the computer |
 | `packages/app_ui/test/timeline_view_test.dart` | on every pull request |
 | `prototypes/holding/test/` | by hand |

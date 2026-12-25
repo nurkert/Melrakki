@@ -9,6 +9,7 @@ import 'package:sqflite_common/sqlite_api.dart';
 import 'file_transfers.dart';
 import 'message_index.dart';
 import 'search_notes.dart';
+import 'thread_notes.dart';
 import 'trust_store.dart';
 import 'untrusted.dart';
 
@@ -33,6 +34,9 @@ final class MatrixStore extends MatrixSdkDatabase {
   final FileTransfers _files;
   final _Access _access;
 
+  /// Which thread each message is in, also a deleted one.
+  late final threads = ThreadNotes(_access.require);
+
   static Future<MatrixStore> init(
     Database db,
     TrustStore trust,
@@ -52,6 +56,7 @@ final class MatrixStore extends MatrixSdkDatabase {
     }
     final store = MatrixStore._(db, trust, files, _Access(db));
     await store.open();
+    await store.threads.install();
     return store;
   }
 
@@ -137,10 +142,24 @@ final class MatrixStore extends MatrixSdkDatabase {
         : null;
     final room = deleted == null ? null : client.getRoomById(roomId);
     final before = room == null ? null : await getEventById(deleted!, room);
-    await super.storeEventUpdate(roomId, event, type, client);
     // It can also come deleted already.
     final isDeleted =
         event is MatrixEvent && event.unsigned?['redacted_because'] != null;
+    await _keepThread(
+      isDeleted
+          ? await getEventById(
+              event.eventId,
+              client.getRoomById(roomId) ?? Room(id: roomId, client: client),
+            )
+          : before,
+    );
+    if (event is MatrixEvent) {
+      final root = threadOf(event);
+      if (isEventId(root)) {
+        threads.remember(rowKey(roomId, event.eventId), root!);
+      }
+    }
+    await super.storeEventUpdate(roomId, event, type, client);
     for (final id in [?deleted, if (isDeleted) event.eventId]) {
       await _files.forget(roomId, id);
     }
@@ -167,6 +186,42 @@ final class MatrixStore extends MatrixSdkDatabase {
     }
   }
 
+  /// Before [event] is deleted. The database has noted its thread by itself,
+  /// unless it was stored before there were notes, or a moment ago.
+  Future<void> _keepThread(Event? event) async {
+    if (event == null) return;
+    final key = rowKey(event.room.id, event.eventId);
+    final root = threadOf(event) ?? threads.justStored(key);
+    if (isEventId(root)) await threads.add(key, root!);
+    await threads.recall([key]);
+  }
+
+  /// With the thread of a deleted one, see [ThreadNotes.ofDeleted].
+  @override
+  Future<Event?> getEventById(EventId eventId, Room room) async {
+    final event = await super.getEventById(eventId, room);
+    if (event?.redacted ?? false) {
+      await threads.recall([rowKey(room.id, eventId)]);
+    }
+    return event;
+  }
+
+  /// The message that was written last in the thread [root] of [room], as far
+  /// as they are here in one piece with now. Null if there is none that is not
+  /// deleted.
+  Future<String?> newestInThread(Room room, String root) async {
+    // Writes of the SDK that are not finished.
+    await transaction(() async {});
+    final all = await threads.messagesIn(room.id, root);
+    if (all.isEmpty) return null;
+    for (final id in await eventIds(room)) {
+      if (!all.contains(id)) continue;
+      final event = await getEventById(EventId(id), room);
+      if (event != null && !needsOthers(event)) return id;
+    }
+    return null;
+  }
+
   @override
   Future<void> forgetRoom(RoomId roomId) async {
     _access.require();
@@ -174,7 +229,8 @@ final class MatrixStore extends MatrixSdkDatabase {
     await _files.forgetChat(roomId);
   }
 
-  /// With the keys, which tell who wrote a message.
+  /// With the keys, which tell who wrote a message, and the threads of deleted
+  /// ones.
   @override
   Future<List<Event>> getEventList(
     Room room, {
@@ -188,6 +244,10 @@ final class MatrixStore extends MatrixSdkDatabase {
       onlySending: onlySending,
       limit: limit,
     );
+    await threads.recall([
+      for (final event in events)
+        if (event.redacted) rowKey(room.id, event.eventId),
+    ]);
     for (final event in events) {
       if (event.originalSource?.content['session_id'] case final String id) {
         await room.client.encryption?.keyManager.loadInboundGroupSession(
@@ -314,6 +374,8 @@ final class MatrixStore extends MatrixSdkDatabase {
     await db.transaction((t) async {
       // First, or every message that goes would be noted for the search.
       await SearchNotes.remove(t);
+      // What is kept keeps its threads, which nothing could tell again.
+      if (!keepMessages) await ThreadNotes.remove(t);
       for (final table in tables) {
         if (!keepMessages || !_messageTables.contains(table)) {
           await t.delete(table);

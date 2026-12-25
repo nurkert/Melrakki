@@ -973,6 +973,9 @@ void main() {
         'search_update',
         'search_delete',
         'search_key',
+        'thread_insert',
+        'thread_update',
+        'thread_delete',
       });
       Future<List<Object?>> noted(Future<void> Function() change) async {
         await db.delete('search_changes');

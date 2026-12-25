@@ -500,7 +500,7 @@ void main() {
 
     test('with the ID that the server gave to what it answers', () async {
       await open(state: [encryption()]);
-      Future<Object?> answered(String id) async {
+      Future<(Object?, Object?)> answered(String id) async {
         final sealed = await quietly(
           () => client.sealForLater(room, {
             ...body(),
@@ -511,18 +511,20 @@ void main() {
             },
           }),
         );
-        return (sealed.content['m.relates_to']! as Map)['m.in_reply_to'];
+        final relation = sealed.content['m.relates_to']! as Map;
+        return (relation['m.in_reply_to'], relation['is_falling_back']);
       }
 
       await client.post(room, body('one'), id: 'sent');
       while (await client.sentIdOf(room, 'sent') == null) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
-      expect(await answered('sent'), {'event_id': r'$sent'});
+      expect('${await answered('sent')}', r'({event_id: $sent}, null)');
       server.overrides['/rooms/'] = (_) => (502, 'no');
       await client.post(room, body('two'), id: 'unsent');
       await expectLater(answered('unsent'), failsWith(AccountFailure.refused));
-      expect(await answered('taken back'), isNull);
+      // As every message of a thread that answers nothing.
+      expect('${await answered('taken back')}', r'({event_id: $root}, true)');
     });
 
     test('with its file, in a chat without encryption', () async {
