@@ -289,7 +289,7 @@ void main() {
       expect(card.found.single.textInside(card.name!), 'gate');
     }, variant: _onMac);
 
-    test('says when somebody was there only if that is not now', () {
+    test('says when somebody was there only if that was before', () {
       PlaceContent at(Duration before, {bool isOwn = true}) => PlaceContent(
         point: _gate,
         isOwnPlace: isOwn,
@@ -299,7 +299,7 @@ void main() {
         (at(const Duration(minutes: 4)), false),
         (at(const Duration(minutes: 5)), true),
         // From a clock that is wrong, or invented.
-        (at(const Duration(days: -2)), true),
+        (at(const Duration(days: -2)), false),
         (at(const Duration(days: 2), isOwn: false), false),
         (const PlaceContent(point: _gate, isOwnPlace: true), false),
       ]) {

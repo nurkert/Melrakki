@@ -76,7 +76,7 @@ void main() {
           point: const GeoPoint(52.51628, 13.3777, accuracy: 35),
           description: 'The gate',
           isOwnPlace: asset == 'm.self',
-          time: DateTime.fromMillisecondsSinceEpoch(1766000000000),
+          time: DateTime.fromMillisecondsSinceEpoch(1766000000000, isUtc: true),
         ),
       );
     }
