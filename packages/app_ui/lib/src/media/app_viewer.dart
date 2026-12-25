@@ -145,6 +145,9 @@ class AppViewer extends StatefulWidget {
     this.olderLabel = '',
     this.newerLabel = '',
     this.onSpace,
+    this.keys = const {},
+    this.track,
+    this.hidesControls = false,
   });
 
   final AppViewerPicture current;
@@ -178,6 +181,15 @@ class AppViewer extends StatefulWidget {
 
   /// The space bar, for something that moves.
   final VoidCallback? onSpace;
+
+  /// More fixed keys for what is shown, before those of every picture.
+  final Map<LogicalKeyboardKey, VoidCallback> keys;
+
+  /// Below the picture, such as an [AppPlayerBar].
+  final Widget? track;
+
+  /// Whether the controls go by themselves while nobody moves, as over a film.
+  final bool hidesControls;
 
   @override
   State<AppViewer> createState() => _AppViewerState();
@@ -217,6 +229,9 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
   Offset _doubleTap = Offset.zero;
   bool _isMarked = false;
   bool _showsControls = true;
+
+  /// Runs while the controls wait to go.
+  Timer? _lingering;
 
   Size _screen = Size.zero;
   EdgeInsets _margin = EdgeInsets.zero;
@@ -258,6 +273,7 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(AppViewer old) {
     super.didUpdateWidget(old);
+    if (old.hidesControls != widget.hidesControls) _wake();
     if (old.controller != widget.controller) {
       widget.controller._view = this;
     }
@@ -271,10 +287,32 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
   @override
   void dispose() {
     if (widget.controller._view == this) widget.controller._view = null;
+    _lingering?.cancel();
     _flight?.removeStatusListener(_onFlight);
     _moving.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  /// Somebody is there: the controls come back, and wait again.
+  void _wake() {
+    _lingering?.cancel();
+    if (!_showsControls) {
+      // Also called while the viewer is built anew.
+      scheduleMicrotask(() {
+        if (mounted) setState(() => _showsControls = true);
+      });
+    }
+    if (!widget.hidesControls) return;
+    _lingering = Timer(AppDurations.linger, () {
+      if (!mounted) return;
+      // Nobody loses what the keyboard or a screen reader is at.
+      final isAtControls = _focus.hasFocus && !_focus.hasPrimaryFocus;
+      if (isAtControls || MediaQuery.accessibleNavigationOf(context)) {
+        return _wake();
+      }
+      setState(() => _showsControls = false);
+    });
   }
 
   bool get _isReduced => AppTheme.of(context).reduceMotion;
@@ -607,7 +645,9 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
 
   void _onTap(TapUpDetails details) {
     if (details.kind != PointerDeviceKind.mouse) {
-      return setState(() => _showsControls = !_showsControls);
+      if (!_showsControls) return _wake();
+      _lingering?.cancel();
+      return setState(() => _showsControls = false);
     }
     // As beside a dialog.
     if (!_rectOf(widget.current).contains(details.localPosition)) _close();
@@ -622,6 +662,7 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
   /// same commands with modifiers.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (widget.hidesControls) _wake();
     final keys = HardwareKeyboard.instance;
     if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
       return KeyEventResult.ignored;
@@ -633,6 +674,10 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
     void pan(double dx, double dy) => _moveTo(
       offset: _clamp(widget.current, _offset + Offset(dx, dy), _scale),
     );
+    if (widget.keys[event.logicalKey] case final action?) {
+      action();
+      return KeyEventResult.handled;
+    }
     final action = switch (event.logicalKey) {
       LogicalKeyboardKey.escape => _close,
       // At its edge the next one comes, as for a finger.
@@ -674,7 +719,14 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
         onKeyEvent: _onKey,
         child: AnimatedBuilder(
           animation: flight,
-          builder: (context, _) => _stage(context, flight),
+          builder: (context, _) => MouseRegion(
+            opaque: false,
+            cursor: _showsControls
+                ? MouseCursor.defer
+                : SystemMouseCursors.none,
+            onHover: widget.hidesControls ? (_) => _wake() : null,
+            child: _stage(context, flight),
+          ),
         ),
       ),
     );
@@ -696,6 +748,9 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
         ),
         Listener(
           onPointerSignal: _onSignal,
+          onPointerDown: widget.hidesControls && _showsControls
+              ? (_) => _wake()
+              : null,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             excludeFromSemantics: true,
@@ -740,7 +795,12 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
             child: AnimatedOpacity(
               opacity: shows ? 1 : 0,
               duration: theme.duration(AppDurations.fast),
-              child: Opacity(opacity: t, child: _controls(theme)),
+              child: Listener(
+                // Whoever holds something there is not done.
+                onPointerDown: widget.hidesControls ? (_) => _wake() : null,
+                onPointerMove: widget.hidesControls ? (_) => _wake() : null,
+                child: Opacity(opacity: t, child: _controls(theme)),
+              ),
             ),
           ),
         ),
@@ -978,6 +1038,10 @@ class _AppViewerState extends State<AppViewer> with TickerProviderStateMixin {
                     ),
                   ),
                 ),
+              if (widget.track case final track?) ...[
+                const SizedBox(height: 10),
+                track,
+              ],
               if (isTouch && widget.actions.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 // Below the thumb.

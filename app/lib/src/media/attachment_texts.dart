@@ -57,8 +57,13 @@ extension AttachmentTexts on AppLocalizations {
         : '${length.inHours}:${two(minutes % 60)}:$seconds';
   }
 
-  /// Below the name of a file: what kind it is, how long and how large.
-  String fileFacts(AttachmentContent content, {int? size}) {
+  /// Below the name of a file: what kind it is, how long and how large. Without
+  /// [hasLength] something else says how long it is.
+  String fileFacts(
+    AttachmentContent content, {
+    int? size,
+    bool hasLength = true,
+  }) {
     final dot = content.name.lastIndexOf('.');
     final ending = dot < 0 ? '' : content.name.substring(dot + 1);
     return [
@@ -68,7 +73,7 @@ extension AttachmentTexts on AppLocalizations {
         ending.toUpperCase()
       else
         attachmentFile,
-      if (content.duration case final time?) length(time),
+      if (content.duration case final time? when hasLength) length(time),
       if (size ?? content.size case final size?) fileSize(size),
     ].join(' · ');
   }

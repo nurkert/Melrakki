@@ -6,10 +6,18 @@ import 'package:app_player/src/voice/sample_source.dart';
 
 /// Gives generated samples.
 final class FakeMicrophone implements SampleSource {
-  FakeMicrophone({this.isAllowed = true, this.isThere = true, this.starting});
+  FakeMicrophone({
+    this.isAllowed = true,
+    this.isThere = true,
+    this.asking,
+    this.starting,
+  });
 
   final bool isAllowed;
   final bool isThere;
+
+  /// The system still asks for the permission.
+  final Future<void>? asking;
 
   /// Holds [start] back.
   final Future<void>? starting;
@@ -35,7 +43,10 @@ final class FakeMicrophone implements SampleSource {
   Stream<void> get interruptions => _interruptions.stream;
 
   @override
-  Future<bool> requestPermission() async => isAllowed;
+  Future<bool> requestPermission() async {
+    await asking;
+    return isAllowed;
+  }
 
   @override
   Future<Stream<Uint8List>> start() async {

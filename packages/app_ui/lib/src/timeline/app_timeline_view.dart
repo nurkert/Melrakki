@@ -164,6 +164,37 @@ class _AppTimelineViewState extends State<AppTimelineView> {
   String? _glowing;
   int _shows = 0;
 
+  /// Who wants to know whether it can be seen.
+  final _sights = <_AppSightState>{};
+  bool _willLook = false;
+
+  void _lookLater() {
+    if (_willLook || _sights.isEmpty) return;
+    _willLook = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _willLook = false;
+      if (!mounted) return;
+      for (final sight in [..._sights]) {
+        sight._look();
+      }
+    });
+  }
+
+  /// Whether at least half of [box] is neither outside nor below what floats at
+  /// the edges.
+  bool _sees(RenderBox box) {
+    final view = context.findRenderObject();
+    if (view is! RenderBox || !box.hasSize) return false;
+    final top = box.localToGlobal(Offset.zero, ancestor: view).dy;
+    final seen =
+        math.min(
+          top + box.size.height,
+          view.size.height - widget.bottomPadding,
+        ) -
+        math.max(top, widget.topPadding);
+    return seen >= box.size.height / 2;
+  }
+
   /// False for the one frame that is needed to measure the first place.
   bool _isPlaced = true;
   bool _isPlacing = false;
@@ -555,6 +586,7 @@ class _AppTimelineViewState extends State<AppTimelineView> {
   }
 
   bool _onMetrics(ScrollMetrics metrics) {
+    _lookLater();
     if (metrics.maxScrollExtent - metrics.pixels < _near) {
       widget.onNearTop?.call();
     }
@@ -608,6 +640,7 @@ class _AppTimelineViewState extends State<AppTimelineView> {
   }
 
   Widget _build(BuildContext context, double height, double room) {
+    _lookLater();
     final theme = AppTheme.of(context);
     final bottom = widget.bottomPadding + room;
     return Stack(
@@ -707,6 +740,50 @@ class _AppTimelineViewState extends State<AppTimelineView> {
       ],
     );
   }
+}
+
+/// Says whether [child] can be seen in the [AppTimelineView] around it. The view
+/// keeps items somewhat beyond its edges, so being built says nothing. Outside of
+/// one, such as in a menu, it always counts as seen.
+class AppSight extends StatefulWidget {
+  const AppSight({super.key, required this.onChanged, required this.child});
+
+  /// Called after a frame, at first only if it is seen.
+  final ValueChanged<bool> onChanged;
+  final Widget child;
+
+  @override
+  State<AppSight> createState() => _AppSightState();
+}
+
+class _AppSightState extends State<AppSight> {
+  late final _view = context.findAncestorStateOfType<_AppTimelineViewState>();
+  bool _isSeen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _view?._sights.add(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _look());
+  }
+
+  void _look() {
+    if (!mounted) return;
+    final isSeen =
+        _view?._sees(context.findRenderObject()! as RenderBox) ?? true;
+    if (isSeen == _isSeen) return;
+    _isSeen = isSeen;
+    widget.onChanged(isSeen);
+  }
+
+  @override
+  void dispose() {
+    _view?._sights.remove(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Says what arrived below, and leads there.

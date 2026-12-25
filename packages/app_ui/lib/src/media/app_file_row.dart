@@ -6,8 +6,8 @@ import 'package:flutter/widgets.dart';
 import '../controls/app_pressable.dart';
 import '../icons/app_icon.dart';
 import '../icons/icon_data.dart';
-import '../icons/icons.g.dart';
 import '../theme/app_theme.dart';
+import '../timeline/app_voice_message.dart';
 import '../tokens.g.dart';
 import 'app_picture.dart';
 
@@ -25,6 +25,8 @@ class AppFileRow extends StatelessWidget {
     this.isRunning = false,
     this.progress,
     this.action,
+    this.play,
+    this.track,
   });
 
   final AppIconData icon;
@@ -47,6 +49,12 @@ class AppFileRow extends StatelessWidget {
   final double? progress;
   final AppFileAction? action;
 
+  /// Takes the place of the symbol, for a sound that can be heard here.
+  final AppPlayButton? play;
+
+  /// Below everything, over the whole width: how far the sound is.
+  final Widget? track;
+
   @override
   Widget build(BuildContext context) {
     final theme = AppTheme.of(context);
@@ -55,33 +63,37 @@ class AppFileRow extends StatelessWidget {
     final muted = onAccent ? color.withValues(alpha: 0.78) : colors.textMuted;
     final action = this.action;
     const side = AppControlSizes.touch;
-    return Row(
+    final row = Row(
       children: [
-        Container(
-          width: side,
-          height: side,
-          alignment: Alignment.center,
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: onAccent ? colors.quoteOnAccent : colors.quoteTheirs,
-            borderRadius: theme.radius(isRunning ? AppRadii.full : AppRadii.m),
+        ?play,
+        if (play == null)
+          Container(
+            width: side,
+            height: side,
+            alignment: Alignment.center,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: onAccent ? colors.quoteOnAccent : colors.quoteTheirs,
+              borderRadius: theme.radius(
+                isRunning ? AppRadii.full : AppRadii.m,
+              ),
+            ),
+            child: isRunning
+                ? Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      AppProgressRing(
+                        value: progress,
+                        size: side - 4,
+                        color: color,
+                      ),
+                      AppIcon(icon, size: AppTextSizes.title, color: color),
+                    ],
+                  )
+                : image != null
+                ? AppPicture(image: image)
+                : AppIcon(icon, color: color),
           ),
-          child: isRunning
-              ? Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    AppProgressRing(
-                      value: progress,
-                      size: side - 4,
-                      color: color,
-                    ),
-                    AppIcon(icon, size: AppTextSizes.title, color: color),
-                  ],
-                )
-              : image != null
-              ? AppPicture(image: image)
-              : AppIcon(icon, color: color),
-        ),
         const SizedBox(width: 11),
         Expanded(
           child: Column(
@@ -98,35 +110,10 @@ class AppFileRow extends StatelessWidget {
                 ),
               ),
               Text(text, style: theme.text(AppTextSizes.small, color: muted)),
-              if (warning case final warning?)
+              if (warning case final warning? when play == null)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: AppIcon(
-                          AppIcons.warning,
-                          size: AppTextSizes.body,
-                          // On the dark bubble the warning colour is hard to
-                          // read; the symbol and the words say it.
-                          color: onAccent ? color : colors.warning,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          warning,
-                          style: theme.text(
-                            AppTextSizes.small,
-                            weight: FontWeight.w600,
-                            color: onAccent ? color : colors.warning,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                  child: AppWarningLine(warning, onAccent: onAccent),
                 ),
             ],
           ),
@@ -140,6 +127,20 @@ class AppFileRow extends StatelessWidget {
             builder: (context, state) => AppIcon(action.icon, color: color),
           ),
         ],
+      ],
+    );
+    if (track == null && play == null) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        row,
+        if (warning case final warning? when play != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: AppWarningLine(warning, onAccent: onAccent),
+          ),
+        ?track,
       ],
     );
   }
