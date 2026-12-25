@@ -40,6 +40,7 @@ final class TrustStore {
     this._db,
     this._identities,
     this._fullDevices,
+    this._refusedDevices,
     this._encryptedRooms,
     this._confirmedSenders,
     this._ownIdentity,
@@ -47,11 +48,12 @@ final class TrustStore {
     this._attempt,
   );
 
-  static const _version = 3;
+  static const _version = 4;
 
   final Database _db;
   final Map<String, String> _identities;
   final Set<(String, String)> _fullDevices;
+  final Set<(String, String)> _refusedDevices;
   final Set<String> _encryptedRooms;
   final Map<(String, String), String> _confirmedSenders;
   final Map<OwnNote, String> _ownIdentity;
@@ -72,7 +74,12 @@ final class TrustStore {
             'CREATE TABLE own_identity (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
           );
         }
-        await t.execute('CREATE TABLE browser_sign_in (content TEXT NOT NULL)');
+        if (version < 3) {
+          await t.execute(
+            'CREATE TABLE browser_sign_in (content TEXT NOT NULL)',
+          );
+        }
+        if (version < 4) await _askForOwners(t);
         await t.execute('PRAGMA user_version = $_version');
       });
     }
@@ -86,6 +93,10 @@ final class TrustStore {
       },
       {
         for (final row in await db.query('full_devices'))
+          (row['device_id']! as String, row['ed25519_key']! as String),
+      },
+      {
+        for (final row in await db.query('refused_devices'))
           (row['device_id']! as String, row['ed25519_key']! as String),
       },
       {
@@ -137,6 +148,16 @@ final class TrustStore {
     );
   }
 
+  /// Before, a comparison put a device on the list. Nobody was asked, so
+  /// nothing on it is known to be the user's.
+  static Future<void> _askForOwners(Transaction t) async {
+    await t.delete('full_devices');
+    await t.execute(
+      'CREATE TABLE refused_devices (device_id TEXT, ed25519_key TEXT, '
+      'PRIMARY KEY (device_id, ed25519_key))',
+    );
+  }
+
   EndedSession? get ended => _ended;
 
   String? identityOf(String userId) => _identities[userId];
@@ -159,13 +180,38 @@ final class TrustStore {
   bool isFullDevice(String? deviceId, String? ed25519Key) =>
       _fullDevices.contains((deviceId, ed25519Key));
 
+  /// Whether the user said that somebody else manages it. Then it does not get
+  /// onto the list by itself.
+  bool isRefusedDevice(String? deviceId, String? ed25519Key) =>
+      _refusedDevices.contains((deviceId, ed25519Key));
+
   Future<void> addFullDevice(String deviceId, String ed25519Key) async {
-    await _db.insert('full_devices', {
-      'device_id': deviceId,
-      'ed25519_key': ed25519Key,
-    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    await _moveDevice(deviceId, ed25519Key, to: 'full_devices');
+    _refusedDevices.remove((deviceId, ed25519Key));
     _fullDevices.add((deviceId, ed25519Key));
   }
+
+  Future<void> refuseDevice(String deviceId, String ed25519Key) async {
+    // First here: it counts even if it cannot be written down.
+    _fullDevices.remove((deviceId, ed25519Key));
+    _refusedDevices.add((deviceId, ed25519Key));
+    await _moveDevice(deviceId, ed25519Key, to: 'refused_devices');
+  }
+
+  Future<void> _moveDevice(
+    String deviceId,
+    String ed25519Key, {
+    required String to,
+  }) => _db.transaction((t) async {
+    for (final table in const ['full_devices', 'refused_devices']) {
+      await t.delete(
+        table,
+        where: 'device_id = ? AND ed25519_key = ?',
+        whereArgs: [deviceId, ed25519Key],
+      );
+    }
+    await t.insert(to, {'device_id': deviceId, 'ed25519_key': ed25519Key});
+  });
 
   Future<void> removeFullDevice(String deviceId) async {
     _fullDevices.removeWhere((device) => device.$1 == deviceId);
@@ -176,6 +222,18 @@ final class TrustStore {
     );
   }
 
+  /// It is signed out.
+  Future<void> forgetDevice(String deviceId) async {
+    await removeFullDevice(deviceId);
+    _refusedDevices.removeWhere((device) => device.$1 == deviceId);
+    await _db.delete(
+      'refused_devices',
+      where: 'device_id = ?',
+      whereArgs: [deviceId],
+    );
+  }
+
+  /// What was refused stays refused.
   Future<void> clearFullDevices() async {
     _fullDevices.clear();
     await _db.delete('full_devices');
@@ -259,6 +317,7 @@ final class TrustStore {
     await _db.transaction((t) async {
       await t.delete('identities');
       await t.delete('full_devices');
+      await t.delete('refused_devices');
       await t.delete('encrypted_rooms');
       await t.delete('confirmed_senders');
       await t.delete('own_identity');
@@ -267,6 +326,7 @@ final class TrustStore {
     });
     _identities.clear();
     _fullDevices.clear();
+    _refusedDevices.clear();
     _encryptedRooms.clear();
     _confirmedSenders.clear();
     _ownIdentity.clear();

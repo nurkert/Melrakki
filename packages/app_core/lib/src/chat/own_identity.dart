@@ -226,6 +226,15 @@ abstract interface class IdentityComparison {
   List<ComparisonPicture> get pictures;
   List<int> get numbers;
 
+  /// Whether the user has to say whose device it is. Only after
+  /// [ComparisonState.confirmed], and only where the secrets are.
+  bool get asksOwner;
+
+  /// Answers it once. Without an answer the device gets nothing but new
+  /// messages, as with `isMine: false`. Fails with `wrongState` after a lock;
+  /// from then on [OwnIdentity.setOwner] answers.
+  Future<void> setOwner({required bool isMine});
+
   Future<void> accept();
 
   /// The user says whether both sides show the same.
@@ -261,6 +270,8 @@ final class OwnDevice {
     required this.isThis,
     required this.isConfirmed,
     required this.canCompare,
+    this.isFull = false,
+    this.asksOwner = false,
   });
 
   final String id;
@@ -273,6 +284,15 @@ final class OwnDevice {
 
   /// Whether it has keys to compare.
   final bool canCompare;
+
+  /// Whether this device gives it secrets and older messages. A comparison is
+  /// not enough: the user has said that it is theirs, or it has shown that it
+  /// has the secrets already.
+  final bool isFull;
+
+  /// Whether it was compared here without being [isFull], so that
+  /// [OwnIdentity.setOwner] can still make it so.
+  final bool asksOwner;
 }
 
 /// The Matrix identity of the user, which signs their devices. An existing one
@@ -315,6 +335,11 @@ abstract interface class OwnIdentity {
 
   /// This one first, then by last use.
   Future<List<OwnDevice>> devices();
+
+  /// The user says whose device [id] is. With [isMine] it gets the secrets and
+  /// older messages whenever it asks; it has to be compared here for that.
+  /// Without, it gets none of them from now on, but keeps what it has.
+  Future<void> setOwner(String id, {required bool isMine});
 
   Future<void> signOutDevice(String id, {required Approve approve});
 }

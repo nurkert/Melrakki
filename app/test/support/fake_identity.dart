@@ -110,6 +110,26 @@ final class FakeIdentity implements OwnIdentity {
   }
 
   @override
+  Future<void> setOwner(String id, {required bool isMine}) async {
+    _call('setOwner $id $isMine');
+    known = [
+      for (final device in known)
+        device.id != id
+            ? device
+            : OwnDevice(
+                id: id,
+                name: device.name,
+                lastUse: device.lastUse,
+                isThis: device.isThis,
+                isConfirmed: device.isConfirmed,
+                canCompare: device.canCompare,
+                isFull: isMine,
+                asksOwner: !isMine,
+              ),
+    ];
+  }
+
+  @override
   Future<void> signOutDevice(String id, {required Approve approve}) async {
     _call('signOutDevice $id');
     await _approve(approve);
@@ -171,6 +191,7 @@ final class FakeComparison implements IdentityComparison {
   FakeComparison({
     this.userId = '@anna:example.org',
     this.isOwnDevice = true,
+    this.asksOwner = false,
     this._state = ComparisonState.waiting,
     this.numbers = const [],
     this.pictures = const [
@@ -195,6 +216,22 @@ final class FakeComparison implements IdentityComparison {
   ComparisonState _state;
   final _states = StreamController<ComparisonState>.broadcast();
   final calls = <String>[];
+
+  @override
+  bool asksOwner;
+
+  /// What the next answer about the owner fails with.
+  AccountFailure? failure;
+
+  @override
+  Future<void> setOwner({required bool isMine}) async {
+    if (failure case final now?) {
+      failure = null;
+      throw AccountException(now);
+    }
+    calls.add('setOwner $isMine');
+    asksOwner = false;
+  }
 
   @override
   String? get deviceId => 'OTHER';

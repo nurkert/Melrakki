@@ -308,12 +308,13 @@ void main() {
     expect(await readable(work, chat), isNot(contains('old')));
 
     // Control: the same requests work once the device is listed.
-    await alice.addFullDevice(work.deviceID!, work.fingerprintKey);
+    await alice.ownIdentity.setOwner(work.deviceID!, isMine: true);
     await askForAll();
     await eventually(
       'the answers',
       () async =>
-          received.where((t) => t == EventTypes.SecretSend).length == 3 &&
+          // More if those from before were not dropped yet.
+          received.where((t) => t == EventTypes.SecretSend).length >= 3 &&
               received.contains(EventTypes.ForwardedRoomKey)
           ? true
           : null,
@@ -321,7 +322,7 @@ void main() {
 
     // And stop when it is taken off the list.
     received.clear();
-    await alice.removeFullDevice(work.deviceID!);
+    await alice.ownIdentity.setOwner(work.deviceID!, isMine: false);
     await askForAll();
     await atAlice.send('last');
     await eventually(
