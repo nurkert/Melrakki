@@ -278,8 +278,17 @@ void main() {
       // Some only by the sync, some only when asked, some both ways.
       final cut = random.nextInt(mixed.length + 1);
       serve(mixed.skip(max(0, cut - 2)).toList(), page: 1 + random.nextInt(4));
-      server.pushRoom(timeline: [start, ...mixed.take(cut)], gapFrom: 'gap');
-      await timeline.shows((s) => tally(timeline, id).votes.index == 0);
+      server.pushRoom(
+        timeline: [
+          start,
+          ...mixed.take(cut),
+          text('$round', sender: bob),
+        ],
+        gapFrom: 'gap',
+      );
+      // The last one of the sync, so all before it are read.
+      await timeline.message('$round');
+      await timeline.shows((_) => tally(timeline, id).votes.index == 0);
       final result = await loaded(timeline, id);
       first ??= result;
       expect(result, first);
