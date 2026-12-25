@@ -30,6 +30,7 @@ final class ChatMessage {
   final String body;
   final bool isMine;
   bool isDeleted = false;
+  bool isDelivered = false;
   bool mustVanish = false;
 }
 
@@ -68,19 +69,29 @@ final class InventedBot implements BotRoom {
   final meantFor = <String, String>{};
   int _ids = 0;
 
+  /// The place of the last message of the bot that was handed out.
+  int _last = 0;
+
   /// Set to make the next sending fail.
   BridgeFailure? refusal;
   Duration sendTime = const Duration(milliseconds: 80);
 
-  /// Runs while a message is on its way.
-  void Function()? whileSending;
   bool isSilent = false;
 
   /// The account that the next sign-in leads to.
   String nextAccount = '15550100';
 
-  /// The questions that the client has seen but the bot never asked.
+  /// Whether something asked for an entry that the bot did not want.
   bool hasForgedQuestion = false;
+
+  /// How often an entry was asked for, and how many came.
+  int asked = 0;
+  int entries = 0;
+
+  /// A question, or a refusal, which asks the same again.
+  static final _asks = RegExp(
+    'Please enter your|Login URL|Inc|Inv.* value|Input is not',
+  );
   bool worksAtOnce = true;
   bool hasSentence = true;
 
@@ -128,7 +139,6 @@ final class InventedBot implements BotRoom {
     required bool Function() isWanted,
   }) async {
     await Future<void>.delayed(sendTime);
-    whileSending?.call();
     final refusal = this.refusal;
     if (refusal != null) {
       this.refusal = null;
@@ -167,7 +177,7 @@ final class InventedBot implements BotRoom {
     if (_happens(weather.lost)) return message.id;
     final delay = _happens(weather.late)
         ? Duration(milliseconds: random.nextInt(90000))
-        : Duration(milliseconds: 5 + random.nextInt(20));
+        : const Duration(milliseconds: 10);
     Timer(delay, () => _deliver(said));
     if (_happens(weather.twice)) {
       if (random.nextBool()) {
@@ -190,12 +200,13 @@ final class InventedBot implements BotRoom {
   void forge(String text, {Duration after = Duration.zero}) {
     final message = _add(text, isMine: false);
     Timer(after, () {
-      if (text.startsWith('Please') || text.startsWith('Login URL')) {
-        hasForgedQuestion = true;
-      }
+      if (_asks.hasMatch(text)) hasForgedQuestion = true;
       _deliver(_said(message));
     });
   }
+
+  /// The same person writes from another device.
+  void forgeCommand(String text) => _read(_add('$prefix $text', isMine: true));
 
   BotSaid _said(ChatMessage message, {bool isImage = false, String? replaces}) {
     final shown = {
@@ -214,8 +225,18 @@ final class InventedBot implements BotRoom {
     );
   }
 
-  void _deliver(BotRoomEvent event) {
-    if (!_events.isClosed) _events.add(event);
+  void _deliver(BotRoomEvent arrived) {
+    var event = arrived;
+    if (_events.isClosed) return;
+    final message = messages[event.id]!;
+    if (!message.isDelivered && _asks.hasMatch(message.body)) asked++;
+    message.isDelivered = true;
+    if (event case BotSaid(:final id, message: final said)) {
+      final place = int.parse(id.substring(1));
+      event = BotSaid(id, said, isOutOfOrder: place < _last);
+      _last = max(_last, place);
+    }
+    _events.add(event);
   }
 
   bool _happens(double share) => share > 0 && random.nextDouble() < share;
@@ -283,6 +304,7 @@ final class InventedBot implements BotRoom {
       case 'login' || 'relogin':
         _login(words.last);
       default:
+        entries++;
         final next = _next;
         if (next == null) {
           say('Unknown command, use the `help` command for help.');

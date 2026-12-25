@@ -11,6 +11,9 @@ import 'support.dart';
 
 const _flows = ['qr', 'phone', 'code', 'cookies', 'select', 'approve', 'late'];
 
+final _named = RegExp(r'\* `|Successfully logged in as');
+final _code = RegExp(r'^`ABCD|/link#');
+
 /// Somebody who signs in: answers right, wrong, twice, too late, or gives up.
 final class _Person {
   _Person(this.bot, this.random, this.signIn) {
@@ -74,6 +77,7 @@ final class _Person {
 List<String> play(int seed, ProfileBook book) {
   final random = Random(seed);
   final ends = <String>[];
+  var isForged = false;
   fakeAsync((async) {
     double share(double most) =>
         random.nextBool() ? 0 : random.nextDouble() * most;
@@ -144,19 +148,32 @@ List<String> play(int seed, ProfileBook book) {
       });
       if (random.nextBool()) pass(Duration(seconds: random.nextInt(300)));
     }
+    expect(bot.entries, lessThanOrEqualTo(bot.asked), reason: 'seed $seed');
+    // Without a forged question, each entry is what the bot waited for.
     if (!bot.hasForgedQuestion) {
       expect(bot.misplaced, isEmpty, reason: 'seed $seed');
     }
+    isForged = bot.hasForgedQuestion;
     // Nothing that was entered or shown stays.
     pass(const Duration(minutes: 8));
     for (final MapEntry(key: entry, value: field) in bot.meantFor.entries) {
       if (field == 'Verification method') continue;
-      final left = bot.messages.values.where(
-        (message) => message.isMine && message.body.contains(entry),
+      final sinceThen = bot.messages.values.skipWhile(
+        (message) => !(message.isMine && message.body.contains(entry)),
       );
-      for (final message in left) {
-        expect(message.isDeleted, isTrue, reason: 'seed $seed: $entry');
+      for (final message in sinceThen) {
+        // These name an account whether its number was entered or not.
+        if (!message.body.contains(entry) || message.body.startsWith(_named)) {
+          continue;
+        }
+        final isGone =
+            message.isDeleted || !message.isMine && !message.isDelivered;
+        expect(isGone, isTrue, reason: 'seed $seed: ${message.body}');
       }
+    }
+    for (final message in bot.messages.values) {
+      if (!message.isDelivered || !message.body.contains(_code)) continue;
+      expect(message.isDeleted, isTrue, reason: 'seed $seed: ${message.body}');
     }
     // And the talk goes on when the weather is good again.
     bot.weather = Weather.calm;
@@ -171,6 +188,7 @@ List<String> play(int seed, ProfileBook book) {
     unawaited(talk.close());
     async.flushMicrotasks();
   });
+  if (!isForged) ends.add('without a forged question');
   return ends;
 }
 
@@ -178,7 +196,8 @@ void main() {
   final book = testBook();
 
   // A tenth of it for each test, so that a failure names its part.
-  for (var part = 0; part < 10; part++) {
+  const parts = int.fromEnvironment('parts', defaultValue: 10);
+  for (var part = 0; part < parts; part++) {
     test('500 orders of events, part ${part + 1}', () {
       final ends = <String, int>{};
       for (var seed = part * 500; seed < (part + 1) * 500; seed++) {
@@ -189,6 +208,7 @@ void main() {
       printOnFailure('$ends');
       // Otherwise the test would prove nothing.
       expect(ends['done'], greaterThan(100), reason: '$ends');
+      expect(ends['without a forged question'], greaterThan(200));
       expect(ends.length, greaterThan(4), reason: '$ends');
     });
   }

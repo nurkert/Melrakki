@@ -13,9 +13,13 @@ sealed class BotRoomEvent {
 
 /// The confirmed bot said something. What anybody else says never gets here.
 final class BotSaid extends BotRoomEvent {
-  const BotSaid(super.id, this.message);
+  const BotSaid(super.id, this.message, {this.isOutOfOrder = false});
 
   final BotMessage message;
+
+  /// Whether it stands above a message of the bot that was handed out before,
+  /// for example because its key came late. It is about something that is over.
+  final bool isOutOfOrder;
 }
 
 /// The bot deleted the message [id].
@@ -26,8 +30,9 @@ final class BotDeleted extends BotRoomEvent {
 /// The chat with one confirmed bot. Whoever implements it knows Matrix; what
 /// uses it does not.
 abstract interface class BotRoom {
-  /// In the order of the chat, from the moment somebody listens. Ends when the
-  /// chat cannot be used any more.
+  /// What happens from the moment somebody listens, in the order of the chat.
+  /// Whatever comes too late for that is marked, see [BotSaid.isOutOfOrder].
+  /// Ends when the chat cannot be used any more.
   Stream<BotRoomEvent> get events;
   SecretTrail get secretTrail;
 

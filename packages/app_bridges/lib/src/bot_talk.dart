@@ -248,7 +248,7 @@ final class BotTalk {
     _isClosed = true;
     _exchange?.fail(const BridgeFailure(FailReason.unreachable));
     _signIn?.onUnreachable();
-    for (final late in _late.values) {
+    for (final late in [..._late.values]) {
       late.end();
     }
     _forget?.cancel();
@@ -397,6 +397,10 @@ final class BotTalk {
     _sweep.check(id, message.body);
     if (!_isSigningIn) _prefix = profile.prefixIn(body) ?? _prefix;
 
+    if (said.isOutOfOrder) {
+      _onOutOfOrder(said);
+      return;
+    }
     final exchange = _exchange;
     final signIn = _signIn;
     final answers = message.answers;
@@ -427,12 +431,26 @@ final class BotTalk {
       return;
     }
     if (reply is DoneReply) _hint(null);
-    // A code that nobody waits for any more.
-    if (reply is ShowReply && _mayBeOpen) {
-      room
-        ..noteForDeletion(id)
-        ..delete(id);
-    }
+    if (reply is ShowReply) _onOldCode(id);
+  }
+
+  /// No question to answer, no code to show and no result: whatever it was
+  /// about has gone on since.
+  void _onOutOfOrder(BotSaid said) {
+    final reply = _reader.read(said.message, action: _signIn?.action);
+    if (reply is ShowReply) _onOldCode(said.id);
+    if (reply is DoneReply || reply is AccountReply) _hint(null);
+  }
+
+  /// A code of the last sign-in, for which nobody waits any more. Others stay:
+  /// another device of the user can be signing in.
+  void _onOldCode(String id) {
+    final isOurs =
+        _signIn != null || _mayBeOpen || (_forget?.isActive ?? false);
+    if (!isOurs) return;
+    room
+      ..noteForDeletion(id)
+      ..delete(id);
   }
 
   void _hint(BridgeLogin? login) {
