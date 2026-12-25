@@ -80,23 +80,30 @@ void main() {
       // From here to Element.
       await timeline.send('our root');
       final root = await idOf('our root');
-      final first = await answer('first', root: root, last: root);
-      final second = await answer('second', root: root, last: first);
-      final real = await answer('real', root: root, last: first, isReal: true);
-      await element.shows(
-        'the summary',
-        (m) => m.id == root && (m.summary?.contains('3 replies') ?? false),
+      // Element can show two messages that come at once in the wrong order, and
+      // it stays so. So each one is there before the next one is sent.
+      Future<void> counts(String answers) => element.shows(
+        'the summary with $answers',
+        (m) => m.id == root && (m.summary?.contains(answers) ?? false),
       );
+      final first = await answer('first', root: root, last: root);
+      await counts('1 reply');
+      final second = await answer('second', root: root, last: first);
+      await counts('2 replies');
+      final real = await answer('real', root: root, last: first, isReal: true);
+      await counts('3 replies');
       // Only below its first message, not between the others.
       expect(
         (await element.readTimeline()).map((m) => m.id),
         isNot(anyOf(contains(first), contains(second), contains(real))),
       );
       await element.openThread(root);
-      final thread = await eventually('the thread', () async {
-        final thread = await element.readThread();
-        return thread.length == 4 && thread.last.quote != null ? thread : null;
-      });
+      // The quote comes a little later than its message.
+      await element.showsInThread(
+        'the quote',
+        (m) => m.id == real && m.quote != null,
+      );
+      final thread = await element.readThread();
       expect([for (final m in thread) m.id], [root, first, second, real]);
       expect(
         [for (final m in thread) m.quote],
