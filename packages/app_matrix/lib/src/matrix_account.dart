@@ -955,13 +955,18 @@ final class MatrixAccount implements ChatAccount {
       onClosed: _timelines.remove,
     );
     _timelines.add(timeline);
+    if (timeline.canHaveOlderUnread) {
+      try {
+        await _overviews?.refresh([room], open: {chatId});
+      } catch (_) {
+        // Closed meanwhile, or the database failed. It shows what it has.
+      }
+      timeline.showUnread(_overviews?.unreadIn(chatId) ?? const []);
+    }
     if (_client != client) {
       await timeline.close();
       throw const AccountException(AccountFailure.wrongState);
     }
-    // What is unread further up than it has loaded.
-    timeline.showUnread(_overviews!.unreadIn(chatId));
-    _look([room]);
     return timeline;
   });
 

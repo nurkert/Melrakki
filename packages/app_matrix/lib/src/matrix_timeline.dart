@@ -161,6 +161,9 @@ final class MatrixTimeline implements ChatTimeline {
     _publish();
   }
 
+  /// Whether what is loaded ends before what is read.
+  bool get canHaveOlderUnread => !_index.reading.isAll;
+
   /// Takes over what the list of chats has found: it looks further up, where a
   /// thread can have unread messages of its own.
   void showUnread(List<Message> messages) {
