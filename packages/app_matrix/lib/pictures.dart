@@ -35,6 +35,11 @@ const _maxReceived = 25 * 1000 * 1000;
 /// Flutter keeps a whole frame of an animation, and never makes it smaller.
 const _maxReceivedFrame = 4 * 1000 * 1000;
 
+/// All frames together of an animation that others sent and the user forwards:
+/// 76 of 512 by 512. No other picture opens meanwhile, and nobody knows how
+/// long a stranger's file takes.
+const _maxReceivedAnimation = 20 * 1000 * 1000;
+
 /// Four bytes for each are in memory while one is prepared.
 const _maxDrawnPixels = 50 * 1000 * 1000;
 
@@ -143,6 +148,7 @@ Future<NewSticker> preparedSticker(
       isDrawn: true,
       maxPixels: _maxReceived,
       maxFrame: _maxReceivedFrame,
+      maxAnimation: _maxReceivedAnimation,
     );
     return NewSticker(
       name: name,
@@ -195,6 +201,7 @@ Future<EncodedPicture> _encode(
   required bool isDrawn,
   int maxPixels = _maxPixels,
   int maxFrame = _maxPixels,
+  int maxAnimation = maxAnimationPixels,
 }) async {
   Codec? codec;
   Image? image;
@@ -212,7 +219,9 @@ Future<EncodedPicture> _encode(
         throw const AccountException.refused(RefusalReason.tooLong);
       }
       final sent = TransferableTypedData.fromList([file]);
-      final encoded = await Isolate.run(() => encodeAnimation(sent, type));
+      final encoded = await Isolate.run(
+        () => encodeAnimation(sent, type, mostPixels: maxAnimation),
+      );
       return encoded ?? (throw const FormatException());
     }
     image = (await codec.getNextFrame()).image;

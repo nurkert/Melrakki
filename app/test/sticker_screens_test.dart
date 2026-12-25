@@ -179,7 +179,11 @@ void _stickers(Look look) {
           ),
         ];
       });
-      await app.until(() => find.byType(AppPictureTag).evaluate().isNotEmpty);
+      await app.until(
+        () => tester
+            .widgetList<AppSticker>(find.byType(AppSticker))
+            .any((s) => s.isResting && s.corner != null),
+      );
       await app.picture('stickers-1-chat-${look.name}');
       await openMenu(tester);
       await app.settle();

@@ -338,7 +338,7 @@ void main() {
         (emptyFilm(2001, 2000), RefusalReason.tooLong),
         (emptyFilm(10000, 10000), RefusalReason.tooLong),
         // More frames than fit into memory together.
-        (emptyFilm(2000, 2000, frames: 16), RefusalReason.notSupported),
+        (emptyFilm(2000, 2000, frames: 6), RefusalReason.notSupported),
       ]) {
         await expectLater(prepared(file), failsBecause(reason));
       }
