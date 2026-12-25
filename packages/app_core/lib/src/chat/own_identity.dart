@@ -64,6 +64,7 @@ final class IdentityStatus {
     this.restoredChats = 0,
     this.chatsToRestore = 0,
     this.takesKey = false,
+    this.keepsSecrets = true,
     this.hasSecrets = false,
     this.hasOtherDevices = false,
     this.shownKey = ShownKey.none,
@@ -79,6 +80,10 @@ final class IdentityStatus {
   /// Whether [OwnIdentity.confirmWithKey] can work.
   final bool takesKey;
 
+  /// Whether this device is one that has the secrets of the identity. A
+  /// workplace device never gets them, and misses nothing.
+  final bool keepsSecrets;
+
   /// Whether this device can confirm others. Without the secrets it needs the
   /// recovery key once more, or another device that sends them.
   final bool hasSecrets;
@@ -90,13 +95,22 @@ final class IdentityStatus {
 
   final ShownKey shownKey;
 
-  /// Nothing is left to do.
+  /// This device is confirmed and can confirm others.
   bool get isComplete => state == IdentityState.confirmed && hasSecrets;
+
+  /// Whether this device is confirmed and still waits for the secrets.
+  bool get lacksSecrets =>
+      keepsSecrets &&
+      state == IdentityState.confirmed &&
+      (!hasSecrets || backup == BackupState.locked);
 
   /// Whether the account keeps no secrets for a recovery key. This device then
   /// cannot get them, until another app sets that up.
   bool get lacksRecovery =>
-      state == IdentityState.confirmed && !hasSecrets && !takesKey;
+      keepsSecrets &&
+      state == IdentityState.confirmed &&
+      !hasSecrets &&
+      !takesKey;
 
   IdentityStatus copyWith({
     BackupState? backup,
@@ -109,6 +123,7 @@ final class IdentityStatus {
     restoredChats: restoredChats,
     chatsToRestore: chatsToRestore,
     takesKey: takesKey,
+    keepsSecrets: keepsSecrets,
     hasSecrets: hasSecrets,
     hasOtherDevices: hasOtherDevices,
     shownKey: shownKey ?? this.shownKey,
@@ -122,6 +137,7 @@ final class IdentityStatus {
       other.restoredChats == restoredChats &&
       other.chatsToRestore == chatsToRestore &&
       other.takesKey == takesKey &&
+      other.keepsSecrets == keepsSecrets &&
       other.hasSecrets == hasSecrets &&
       other.hasOtherDevices == hasOtherDevices &&
       other.shownKey == shownKey;
@@ -133,6 +149,7 @@ final class IdentityStatus {
     restoredChats,
     chatsToRestore,
     takesKey,
+    keepsSecrets,
     hasSecrets,
     hasOtherDevices,
     shownKey,

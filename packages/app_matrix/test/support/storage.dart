@@ -49,6 +49,8 @@ final class Storage {
 
   /// Without [openSearchIndex] it has the usual one.
   Future<MatrixAccount> openAccount({
+    DeviceProfile profile = const PersonalProfile(),
+    Set<String> chosenChats = const {},
     http.Client? httpClient,
     OpenSearchIndex? openSearchIndex,
     PreparePicture? preparePicture,
@@ -57,6 +59,8 @@ final class Storage {
     Duration filePatience = const Duration(seconds: 60),
     Future<void> Function() load = loadLibrary,
   }) => MatrixAccount.open(
+    profile: profile,
+    chosenChats: chosenChats,
     openDatabase: open,
     openSearchIndex: openSearchIndex ?? openIndex,
     httpClient: httpClient,

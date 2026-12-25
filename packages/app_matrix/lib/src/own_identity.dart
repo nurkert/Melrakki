@@ -25,6 +25,10 @@ const _secrets = {
 
 /// The identity of the signed-in account. It says "missing" only when nothing
 /// at all speaks for one, and it believes an identity only once it is proven.
+///
+/// On a workplace device it does one thing: it has this device confirmed by
+/// comparing it. The secrets of the identity never come here, so there is no
+/// recovery key, no backup and nobody to confirm.
 final class MatrixIdentity implements OwnIdentity {
   MatrixIdentity(this._trust, {required this._accepts});
 
@@ -117,13 +121,24 @@ final class MatrixIdentity implements OwnIdentity {
               (event) =>
                   unawaited(_onMessageKey(client, event).onError((_, _) {})),
             ),
-      )
-      ..add(
+      );
+    if (!_hasLimits(client)) {
+      _subscriptions.add(
         client.onToDeviceEvent.stream
             .where((event) => event.sender == client.userID)
             .listen((event) => _onSecret(client, event)),
       );
+    }
     unawaited(_inTurn(() => _look(client)).onError((_, _) {}));
+  }
+
+  static bool _hasLimits(MatrixClient client) => client.limits != null;
+
+  /// For what needs the secrets of the identity.
+  static void _requireFree(MatrixClient client) {
+    if (_hasLimits(client)) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
   }
 
   static bool _isAboutIdentity(BasicEvent data) =>
@@ -221,6 +236,10 @@ final class MatrixIdentity implements OwnIdentity {
       }
       if (_client != client) return;
       await _settle(client, answer);
+      if (_hasLimits(client)) {
+        _publish(await _statusOf(client, answer));
+        return;
+      }
       if (client.isOwnProven &&
           !_isConfirmed(client) &&
           !_hasSignedItself &&
@@ -275,6 +294,14 @@ final class MatrixIdentity implements OwnIdentity {
     final user = client.userID!;
     final master = await client.identityOnServer();
     await client.updateUserDeviceKeys(additionalUsers: {user});
+    if (_hasLimits(client)) {
+      // What else there is belongs to the secrets. It is not even fetched.
+      return _Answer(
+        master: master,
+        backup: null,
+        isNothing: master == null && _trust.identityOf(user) == null,
+      );
+    }
     // Some servers leave account data out of the sync.
     final keyIds = <String>{};
     var hasTraces = false;
@@ -349,7 +376,10 @@ final class MatrixIdentity implements OwnIdentity {
             _ => IdentityState.incomplete,
           }
         : IdentityState.unconfirmed;
-    final backup = await _backupOf(client, answer);
+    final hasLimits = _hasLimits(client);
+    final backup = hasLimits
+        ? BackupState.unknown
+        : await _backupOf(client, answer);
     final isRestoring = backup == BackupState.restoring;
     return IdentityStatus(
       state: state,
@@ -357,6 +387,7 @@ final class MatrixIdentity implements OwnIdentity {
       restoredChats: isRestoring ? status.restoredChats : 0,
       chatsToRestore: isRestoring ? status.chatsToRestore : 0,
       takesKey: takesKey,
+      keepsSecrets: !hasLimits,
       hasSecrets: await client.encryption!.crossSigning.isCached(),
       hasOtherDevices:
           client.userDeviceKeys[client.userID]?.deviceKeys.values.any(
@@ -485,6 +516,7 @@ final class MatrixIdentity implements OwnIdentity {
   @override
   Future<IdentitySetup> begin({bool replace = false}) => quietly(() async {
     final client = _signedIn;
+    _requireFree(client);
     if (_setup?.isRunning ?? false) {
       throw const AccountException(AccountFailure.wrongState);
     }
@@ -564,6 +596,7 @@ final class MatrixIdentity implements OwnIdentity {
   @override
   Future<void> confirmWithKey(String keyOrPassphrase) => quietly(() async {
     final client = _signedIn;
+    _requireFree(client);
     await _refresh(client);
     if (!status.takesKey) {
       throw const AccountException(AccountFailure.wrongState);
@@ -610,6 +643,7 @@ final class MatrixIdentity implements OwnIdentity {
   @override
   Future<void> renewBackup(String keyOrPassphrase) => quietly(() async {
     final client = _signedIn;
+    _requireFree(client);
     await _refresh(client);
     if (status.state != IdentityState.confirmed ||
         !const {
@@ -661,6 +695,7 @@ final class MatrixIdentity implements OwnIdentity {
   /// The SDK drops a key it has from the backup already. That the sender's own
   /// device gave it as well is what shows whose it is.
   Future<void> _onMessageKey(MatrixClient client, ToDeviceEvent event) async {
+    if (!(client.limits?.takes(event) ?? true)) return;
     final senderKey = event.encryptedContent?['sender_key'];
     final device = client.userDeviceKeys[event.sender]?.deviceKeys.values
         .where((device) => device.curve25519Key == senderKey)
@@ -763,6 +798,7 @@ final class MatrixIdentity implements OwnIdentity {
   @override
   Future<void> setOwner(String id, {required bool isMine}) => quietly(() {
     final client = _signedIn;
+    _requireFree(client);
     final device = client.userDeviceKeys[client.userID]?.deviceKeys[id];
     if (device == null || id == client.deviceID) {
       throw const AccountException(AccountFailure.wrongState);
@@ -895,6 +931,7 @@ final class MatrixIdentity implements OwnIdentity {
     }
     await _trust.noteCompared(device.deviceId!, device.ed25519Key!);
     _lookAgain();
+    if (_hasLimits(client)) return true;
     unawaited(_askForSecrets(client, device).onError((_, _) {}));
     return true;
   }
@@ -936,6 +973,7 @@ final class MatrixIdentity implements OwnIdentity {
       await _refresh(client);
       final device = client.userDeviceKeys[client.userID]?.deviceKeys[deviceId];
       if (status.lacksRecovery ||
+          _hasLimits(client) && status.state == IdentityState.confirmed ||
           (deviceId == null
               ? !status.hasOtherDevices
               : device == null || deviceId == client.deviceID)) {
@@ -974,6 +1012,7 @@ final class MatrixIdentity implements OwnIdentity {
   @override
   Future<IdentityComparison> comparePerson(String chatId) => quietly(() async {
     final client = _signedIn;
+    _requireFree(client);
     final user = personIn(chatId)?.userId;
     if (user == null || !status.isComplete) {
       throw const AccountException(AccountFailure.wrongState);

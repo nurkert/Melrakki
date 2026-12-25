@@ -28,9 +28,7 @@ class IdentityNote extends ConsumerWidget {
       IdentityState.incomplete => texts.identityNoteIncomplete,
       IdentityState.unconfirmed => texts.identityNoteUnconfirmed,
       IdentityState.changed => texts.identityOwnTitle,
-      IdentityState.confirmed when !status.hasSecrets =>
-        texts.identityNoteSecrets,
-      IdentityState.confirmed when status.backup == BackupState.locked =>
+      IdentityState.confirmed when status.lacksSecrets =>
         texts.identityNoteSecrets,
       IdentityState.confirmed =>
         lacksBackup(status) ? texts.identityNoteBackup : null,

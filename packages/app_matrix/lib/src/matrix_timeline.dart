@@ -10,6 +10,7 @@ import 'attachment_event.dart';
 import 'matrix_client.dart';
 import 'message_index.dart';
 import 'new_content.dart';
+import 'place_event.dart';
 import 'quiet.dart';
 import 'room_threads.dart';
 import 'timeline_attachments.dart';
@@ -181,6 +182,9 @@ final class MatrixTimeline implements ChatTimeline {
     final events = [...?update.state, ...?update.timeline?.events];
     if (events.any((e) => e.type == EventTypes.RoomMember)) {
       _index.refreshNames();
+    }
+    if (events.any((e) => e.type == EventTypes.RoomPowerLevels)) {
+      _index.refreshRights();
     }
     for (final ephemeral in update.ephemeral ?? const <BasicEvent>[]) {
       if (ephemeral.type == 'm.receipt') _index.refreshReceipts();
@@ -680,7 +684,7 @@ final class MatrixTimeline implements ChatTimeline {
     if (event == null ||
         event.redacted ||
         !event.status.isSent ||
-        !shownTypes.contains(event.type) ||
+        !shownTypes.contains(event.type) && !isLivePlace(event) ||
         !isAllowed) {
       throw _refused;
     }

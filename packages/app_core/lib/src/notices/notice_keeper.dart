@@ -283,6 +283,12 @@ final class NoticeKeeper {
   /// In an encrypted chat a message that nobody has proven to be from its
   /// sender carries a warning, for which a notice has no room.
   static bool _canBeQuoted(Chat chat, Message message) =>
-      message.content is TextContent &&
+      switch (message.content) {
+        TextContent() ||
+        PollContent() ||
+        StickerContent() ||
+        PlaceContent() => true,
+        _ => false,
+      } &&
       (!chat.isEncrypted || message.protection == Protection.confirmed);
 }

@@ -90,7 +90,9 @@ void main() {
   Future<VoiceRecording> recorded() async {
     final recorder = AppPlayer(microphone: GeneratedVoice.new).record();
     await recorder.start();
-    await Future<void>.delayed(const Duration(milliseconds: 600));
+    // By what was recorded, because a busy computer lets the voice stumble.
+    const piece = Duration(milliseconds: 500);
+    await until(() => recorder.duration >= piece, reason: 'the first half');
     await recorder.pause();
     final soFar = await recorder.soFar();
     final player = await ready(source('audio/ogg', soFar!.bytes));
@@ -98,7 +100,10 @@ void main() {
     await until(() => player.hasEnded);
     await player.close();
     await recorder.resume();
-    await Future<void>.delayed(const Duration(milliseconds: 600));
+    await until(
+      () => recorder.duration >= soFar.duration + piece,
+      reason: 'the second half',
+    );
     final result = (await recorder.stop())!;
     expect(result.duration, greaterThan(soFar.duration));
     return result;
