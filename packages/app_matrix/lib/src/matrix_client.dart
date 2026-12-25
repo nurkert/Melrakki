@@ -10,6 +10,7 @@ import 'package:matrix/encryption.dart' show Encryption;
 import 'package:matrix/matrix.dart';
 
 import 'careful_encryption.dart';
+import 'delayed_events.dart' show delayIdIn;
 import 'file_transfers.dart';
 import 'fresh_tokens.dart';
 import 'identity_guard.dart';
@@ -48,6 +49,8 @@ void _clean(Iterable<MatrixEvent>? events, String ownId) {
           transaction is String &&
           !isEventId(transaction))
         'transaction_id': transaction,
+      // Tells which scheduled message it was, under one name.
+      if (event.senderId == ownId) 'delay_id': ?delayIdIn(unsigned),
       'prev_content': ?unsigned['prev_content'],
       // An event as well, of which only this is shown.
       if (unsigned.containsKey('redacted_because'))
@@ -98,6 +101,10 @@ const maxReason = 500;
 
 /// A message that is not in the open timeline, with later versions of it.
 typedef FetchedMessage = ({Event event, List<Event> edits});
+
+/// A message as the server keeps it until its time, with the type it is sent
+/// as. Made by [MatrixClient.sealForLater].
+typedef SealedMessage = ({String type, Map<String, Object?> content});
 
 /// The SDK's client with our defaults. All ways of the SDK to create a room,
 /// to send a message and to give away a key end in a method overridden here.
@@ -173,7 +180,7 @@ final class MatrixClient extends Client with IdentityGuard {
 
   /// The SDK has no way to be given another one, and makes its own in `init`.
   @override
-  Encryption? get encryption {
+  CarefulEncryption? get encryption {
     final made = super.encryption;
     if (!identical(made, _replaced)) {
       _replaced = made;
@@ -1060,15 +1067,22 @@ final class MatrixClient extends Client with IdentityGuard {
       return event.redacted ? Protection.unconfirmed : Protection.none;
     }
     final sessionId = originalSource.content['session_id'];
-    if (_stopped || sessionId is! String) return Protection.unconfirmed;
-    if (trust.isConfirmedSender(room.id, sessionId, senderId)) {
+    if (sessionId is! String) return Protection.unconfirmed;
+    return protectionBy(room.id, sessionId, senderId);
+  }
+
+  /// How sure it is that [senderId] wrote what the key [sessionId] opens. The
+  /// key has to be loaded.
+  Protection protectionBy(RoomId roomId, String sessionId, String senderId) {
+    if (_stopped) return Protection.unconfirmed;
+    if (trust.isConfirmedSender(roomId, sessionId, senderId)) {
       return Protection.confirmed;
     }
     final session = encryption?.keyManager.getInboundGroupSession(
-      room.id,
+      roomId,
       sessionId,
     );
-    if (session == null || session.roomId != room.id) {
+    if (session == null || session.roomId != roomId) {
       return Protection.unconfirmed;
     }
     // Straight from a device, a key has another format (version 2) than from a
@@ -1084,7 +1098,7 @@ final class MatrixClient extends Client with IdentityGuard {
         )) {
       return Protection.unconfirmed;
     }
-    unawaited(trust.confirmSender(room.id, sessionId, senderId));
+    unawaited(trust.confirmSender(roomId, sessionId, senderId));
     return Protection.confirmed;
   }
 
@@ -1196,6 +1210,69 @@ final class MatrixClient extends Client with IdentityGuard {
   /// Before the files of a message are sent, as [sendMessage] does it after.
   void requireSendable(Room room) {
     if (hasChangedIdentity(room)) throw _refused;
+  }
+
+  /// [content] of a new message as the server may have it before its time:
+  /// encrypted where the chat is, with its files sent. It uses up a number of
+  /// the message key, so the result is kept and handed over as it is.
+  ///
+  /// Not for edits and reactions.
+  Future<SealedMessage> sealForLater(
+    Room room,
+    Map<String, Object?> content,
+  ) async {
+    // What it says about another message is completed in place.
+    final whole = await _withSentIds(room, content.copy());
+    final isEncrypted = this.isEncrypted(room);
+    if (hasChangedIdentity(room)) {
+      throw const AccountException(AccountFailure.identityChanged);
+    }
+    final message = (
+      type: isEncrypted ? EventTypes.Encrypted : EventTypes.Message,
+      content: isEncrypted
+          ? await encryption!.encryptGroupMessagePayload(room.id, whole)
+          : await files.complete(room, whole, isEncrypted: false),
+    );
+    requireSealed(room, message);
+    return message;
+  }
+
+  static const _sealed = {
+    'algorithm',
+    'ciphertext',
+    'device_id',
+    'sender_key',
+    'session_id',
+    'm.relates_to',
+  };
+
+  /// Whether [message] may go to the server now. The SDK gives a text back as
+  /// it is when it takes the chat for one without encryption.
+  void requireSealed(Room room, SealedMessage message) {
+    if (_stopped) throw const AccountException(AccountFailure.wrongState);
+    final (:type, :content) = message;
+    final isSealed =
+        type == EventTypes.Encrypted &&
+        content['algorithm'] == AlgorithmTypes.megolmV1AesSha2 &&
+        content['ciphertext'] is String &&
+        content.keys.every(_sealed.contains);
+    final isPlain = type == EventTypes.Message && !isEncrypted(room);
+    final relation = content.tryGetMap<String, Object?>('m.relates_to');
+    if (!isSealed && !isPlain ||
+        !const {
+          null,
+          RelationshipTypes.thread,
+        }.contains(relation?['rel_type'])) {
+      throw const AccountException(AccountFailure.refused);
+    }
+    // As the SDK refuses it for a message that goes out at once. Synapse takes
+    // it for later and drops it at its time without a word.
+    if (utf8.encode(jsonEncode(content)).length > maxPDUSize) {
+      throw const AccountException.refused(RefusalReason.tooLong);
+    }
+    if (hasChangedIdentity(room)) {
+      throw const AccountException(AccountFailure.identityChanged);
+    }
   }
 
   static MatrixException get _refused =>

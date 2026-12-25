@@ -17,7 +17,15 @@ final class FreshTokens extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     if (token != null && request.headers.containsKey('authorization')) {
-      request.headers['authorization'] = 'Bearer ${await token!()}';
+      final ended = switch (request) {
+        http.Abortable(:final abortTrigger?) => abortTrigger.then<Never>(
+          (_) => throw http.RequestAbortedException(request.url),
+        ),
+        _ => null,
+      };
+      // One that was given up meanwhile does not go out.
+      final fresh = await Future.any([token!(), ?ended]);
+      request.headers['authorization'] = 'Bearer $fresh';
     }
     return _network.send(request);
   }
