@@ -955,7 +955,7 @@
   "barChangeNotSaved": "Änderung nicht gespeichert",
   "barNotSaved": "Nicht gespeichert",
   "barEnded": "Die Aufnahme ist zu Ende",
-  "actionShareLocation": "Standort senden",
+  "actionShareLocation": "Ort senden",
   "placeOther": "Ort",
   "placeWithin": "auf {distance} genau",
   "placeAsOf": "Stand {time}",
@@ -980,5 +980,6 @@
   "placeDirections": "Die Richtungen passen nicht zusammen. Schreib N oder S hinter die eine Zahl und O oder W hinter die andere, ohne Minuszeichen.",
   "placeLetterO": "O kann Osten oder Westen heißen. Schreib E oder W.",
   "placeLink": "Links werden hier nicht geöffnet. Gib die beiden Zahlen des Ortes ein.",
-  "placeUnclear": "Das ist nicht eindeutig ein Ort. Schreib ihn wie {example} oder {other}."
+  "placeUnclear": "Das ist nicht eindeutig ein Ort. Schreib ihn wie {example} oder {other}.",
+  "placeOtherAt": "Ort: {place}"
 }

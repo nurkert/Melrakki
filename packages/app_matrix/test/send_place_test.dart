@@ -109,6 +109,8 @@ void main() {
     expect(waiting.replyTo!.id, questionId);
     server.isOnline = true;
     await timeline.shows((s) => s.messages.first.delivery == Delivery.sent);
+    // Nor does the waiting one know more than an area.
+    expect(jsonEncode(sent()), isNot(anyOf(contains('.51'), contains('.37'))));
     expect(sent().single['m.relates_to'], {
       'm.in_reply_to': {'event_id': questionId},
     });

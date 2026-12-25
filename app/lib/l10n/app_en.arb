@@ -1725,7 +1725,7 @@
   "barChangeNotSaved": "Change not saved",
   "barNotSaved": "Not saved",
   "barEnded": "The recording has ended",
-  "actionShareLocation": "Send a location",
+  "actionShareLocation": "Send a place",
   "placeOther": "Place",
   "placeWithin": "within {distance}",
   "@placeWithin": {
@@ -1781,6 +1781,14 @@
         "type": "String"
       },
       "other": {
+        "type": "String"
+      }
+    }
+  },
+  "placeOtherAt": "Place: {place}",
+  "@placeOtherAt": {
+    "placeholders": {
+      "place": {
         "type": "String"
       }
     }

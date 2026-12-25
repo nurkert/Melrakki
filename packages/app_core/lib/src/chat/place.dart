@@ -20,7 +20,7 @@ final class PlaceContent extends MessageContent {
   /// When somebody was there, as they say.
   final DateTime? time;
 
-  /// Whether it is where the sender was. Otherwise any place.
+  /// Whether the sender says that they were there. Otherwise any place.
   final bool isOwnPlace;
 
   @override

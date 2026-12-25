@@ -45,7 +45,9 @@ PlaceContent? placeIn(Map<String, Object?> content) {
     time: time is int && time > 0 && time < _latest
         ? DateTime.fromMillisecondsSinceEpoch(time, isUtc: true)
         : null,
-    isOwnPlace: const {null, 'm.self'}.contains(asset['type']),
+    // MSC3488 takes a missing one for the sender's own place. Bridges leave it
+    // out for both, and that somebody is there must not be claimed for them.
+    isOwnPlace: asset['type'] == 'm.self',
   );
 }
 

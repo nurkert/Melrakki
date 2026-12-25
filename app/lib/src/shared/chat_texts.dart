@@ -91,7 +91,7 @@ extension ChatTexts on AppLocalizations {
     PollEndedContent() => contentPollEnded,
     StickerContent(:final name) =>
       name.isEmpty ? contentSticker : contentStickerNamed(_oneLine(name)),
-    PlaceContent() => contentPlace,
+    PlaceContent(:final isOwnPlace) => isOwnPlace ? contentPlace : placeOther,
     LivePlaceContent() => contentPlaceLive(Brand.shortName),
     RedactedContent() => contentDeleted,
     UndecryptableContent() => contentLocked,
@@ -101,15 +101,20 @@ extension ChatTexts on AppLocalizations {
   /// The same in the conversation, with the coordinates of a place and how exact
   /// they are. What its sender calls it stands after them and can be false.
   String contentInFull(MessageContent content) => switch (content) {
-    PlaceContent(:final point, :final description) => contentPlaceAt(
+    final PlaceContent place => _placeAt(
+      place,
       [
-        placeCoordinates(point),
-        ?placeAccuracy(point),
-        if (description != null) _oneLine(description),
+        placeCoordinates(place.point),
+        ?placeAccuracy(place.point),
+        if (place.description case final name?) _oneLine(name),
       ].join(' · '),
     ),
     _ => this.content(content),
   };
+
+  /// "Location" only for where somebody says they are, "Place" for any other.
+  String _placeAt(PlaceContent place, String words) =>
+      place.isOwnPlace ? contentPlaceAt(words) : placeOtherAt(words);
 
   /// The words of the sender that stand somewhere in [contentInFull]. Null if
   /// all of it is from this app.
@@ -130,7 +135,7 @@ extension ChatTexts on AppLocalizations {
     final line = switch (content) {
       PollContent() => contentPoll(own),
       StickerContent() => contentStickerNamed(own),
-      PlaceContent() => contentPlaceAt(own),
+      final PlaceContent place => _placeAt(place, own),
       _ => text,
     };
     return (line, line.lastIndexOf(text));

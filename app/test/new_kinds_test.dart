@@ -174,7 +174,7 @@ void main() {
       // High enough for all of it, as the list builds only what shows.
       await app.start(size: Size(desktop.width, 1500));
       await app.unlock();
-      expect(find.bySemanticsLabel(RegExp('Jonas.*Location')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Jonas.*Place')), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('Mira.*Poll: .*Lunch')), findsOne);
       expect(find.bySemanticsLabel(_numbers), findsNothing);
       await app.tap(find.text('Ben Brandt'));
@@ -186,17 +186,17 @@ void main() {
       expect(
         place.semanticLabel,
         contains(
-          'Location: \u206612.34560, -98.76540\u2069 · '
+          'Place: \u206612.34560, -98.76540\u2069 · '
           '\u2068The old pier\u2069',
         ),
       );
       expect(place.isQuiet, isFalse);
       expect(place.media, isNotNull);
       final answer = bubbles.singleWhere((b) => b.quote != null);
-      expect(answer.quote!.text, 'Location');
+      expect(answer.quote!.text, 'Place');
       // Two places: this one and the one without encryption.
       expect(
-        find.bySemanticsLabel(RegExp('Location:.*12.34560')),
+        find.bySemanticsLabel(RegExp('Place:.*12.34560')),
         findsAtLeast(2),
       );
       for (final (words, isQuiet) in [
@@ -366,7 +366,30 @@ void main() {
         ),
         const <String, String>{},
       );
-      expect(words.text, texts.contentPlace);
+      expect(words.text, texts.placeOther);
+    });
+
+    test('only an own place is called a location in $locale', () {
+      const own = PlaceContent(point: _point, isOwnPlace: true);
+      expect(texts.content(own), texts.contentPlace);
+      expect(texts.content(_place), texts.placeOther);
+      expect(texts.contentPlace, isNot(texts.placeOther));
+      for (final (place, word) in [
+        (own, texts.contentPlace),
+        (_place, texts.placeOther),
+      ]) {
+        expect(texts.contentInFull(place), startsWith('$word: \u2066'));
+        expect(texts.hit(place, 'pier').$1, startsWith('$word: '));
+      }
+      // What is sent here is never said to be where somebody is.
+      final sending = [
+        texts.actionShareLocation,
+        texts.placeOther,
+        texts.placeUnencrypted,
+        texts.placeArea,
+        texts.placeExact,
+      ].join(' ');
+      expect(sending, isNot(matches(RegExp('Standort|[Ll]ocation'))));
     });
   }
 
