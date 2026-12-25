@@ -82,6 +82,18 @@ void main() {
       await isUntouched();
     }
 
+    /// Everything that it would say at this step. Of its hints it shows only
+    /// one at a time, in an order that is chance.
+    Future<void> noteAll(String step) async {
+      shown['hints, $step'] = [
+        ...{...await element.putAwayHints()},
+      ]..sort();
+      shown['settings, $step'] = const LineSplitter().convert(
+        await element.encryptionPage(),
+      );
+      await isUntouched();
+    }
+
     expect(await element.signIn(name), isTrue);
     await element.confirmWithKey(recovery);
     await note('signed in');
@@ -90,6 +102,7 @@ void main() {
 
     final newKey = await element.changeRecoveryKey();
     await note('new recovery key');
+    await noteAll('new recovery key');
     if (shares) {
       // A new device cannot open our key with it, until one that has it stores
       // it again.
@@ -122,6 +135,7 @@ void main() {
     // Else it is chance whether it calls the tablet new after the reset.
     await element.reload();
     await note('key stored again');
+    await noteAll('key stored again');
 
     await element.resetIdentity();
     await note('reset');
@@ -130,10 +144,8 @@ void main() {
     shown['reset']!.removeWhere(
       (line) => line.startsWith(RegExp('alert: |heading: ')),
     );
-    shown['hints after the reset'] = [
-      ...{...await element.putAwayHints()},
-    ]..sort();
-    expect(shown['hints after the reset'], isNotEmpty);
+    await noteAll('reset');
+    expect(shown['hints, reset'], isNotEmpty);
     await note('hints put away');
     if (shares) await alice.ownIdentity.reaches(IdentityState.changed);
     return shown;

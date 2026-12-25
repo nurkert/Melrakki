@@ -34,11 +34,22 @@ void main() {
       '/rooms/invite/*/invite_state/events/sender': {'person host'},
       '/rooms/invite/*/invite_state/events/state_key': {'person host'},
       '/rooms/invite/*/invite_state/events/content/name': {'name host'},
+      '/rooms/invite/*/invite_state/events/content/topic': {'about host'},
+      '/rooms/invite/*/invite_state/events/content/url': {'about host'},
+      '/rooms/invite/*/invite_state/events/content/displayname': {'face host'},
+      '/rooms/invite/*/invite_state/events/content/avatar_url': {'face host'},
     };
     const requests = {
       '/rooms/knock/*': {'room owner'},
       '/rooms/knock/*/knock_state/events/sender': {'person owner'},
       '/rooms/knock/*/knock_state/events/content/name': {'name owner'},
+      '/rooms/knock/*/knock_state/events/content/topic': {'about owner'},
+      '/rooms/knock/*/knock_state/events/content/url': {'about owner'},
+    };
+    // A chosen chat says to which space it belongs, and who may join.
+    const spaces = {
+      '/rooms/join/*/state/events/state_key': {'room space'},
+      '/rooms/join/*/state/events/content/allow/room_id': {'room space'},
     };
     const lists = {
       '/account_data/events/content/*': {'person direct', 'room direct'},
@@ -55,12 +66,13 @@ void main() {
       // Left before the first request.
       {...world.others.keys}
         ..removeAll({'person gone', 'room gone', 'name gone'})
-        ..removeAll({'person late', 'name direct'}),
+        ..removeAll({'person late', 'face late', 'name direct'}),
     );
 
     expect(await told(chosenFilter([world.chosen], isFirst: true)), {
       ...invitations,
       ...requests,
+      ...spaces,
       ...lists,
       ...devices,
     });
@@ -73,12 +85,15 @@ void main() {
       {
         ...invitations,
         ...requests,
+        ...spaces,
         ...lists,
         ...devices,
         '/rooms/join/*': {'room direct'},
         '/rooms/join/*/summary/m.heroes': {'person direct'},
         '/rooms/join/*/state/events/sender': {'person direct'},
-        '/rooms/join/*/state/events/state_key': {'person direct'},
+        '/rooms/join/*/state/events/state_key': {'person direct', 'room space'},
+        '/rooms/join/*/state/events/content/displayname': {'face direct'},
+        '/rooms/join/*/state/events/content/avatar_url': {'face direct'},
       },
     );
     // As long as none is chosen.
@@ -202,6 +217,35 @@ void main() {
       await account.signInAs(world.me.name);
       await account.reaches(AccountState.online);
       await world.goOn();
+      // Somebody writes with an app in a chat that was not chosen, so its key
+      // comes here.
+      final group = world.rooms['group']!;
+      final writer = await otherDevice(world.people['group']!.name);
+      addTearDown(writer.dispose);
+      final there = await eventually(
+        'the chat there',
+        () async => writer.getRoomById(RoomId(group)),
+      );
+      await eventually(
+        'this device there',
+        () async => writer
+            .userDeviceKeys[UserId(world.me.id)]
+            ?.deviceKeys[account.sdkClient!.deviceID],
+      );
+      await there.sendTextEvent('real');
+      final key = writer.encryption!.keyManager
+          .getOutboundGroupSession(RoomId(group))!
+          .outboundGroupSession!
+          .sessionId;
+      final stored = await eventually(
+        'the key',
+        () => account.sdkClient!.database.getInboundGroupSession(
+          RoomId(group),
+          key,
+        ),
+      );
+      // It is whole and opens everything written there.
+      expect((jsonDecode(stored.content) as Map)['session_key'], isA<String>());
       await eventually(
         'the later message',
         () async => line.answers.any((a) => a.body.contains('wanted later'))
@@ -263,6 +307,7 @@ void main() {
       // What the second barrier has to keep out.
       const hosts = {'room host', 'room host again', 'room late'};
       const people = {'person host', 'person late'};
+      const abouts = {'about host', 'about late'};
       expect(left, {
         'box_account_data': {'person direct', 'room direct', 'room group'},
         'box_rooms': {
@@ -272,16 +317,29 @@ void main() {
         'box_preload_room_states': {
           ...hosts,
           ...people,
+          ...abouts,
           'name host',
           'name late',
+          'room space',
         },
-        'box_non_preload_room_states': {...hosts, ...people},
+        'box_non_preload_room_states': {
+          ...hosts,
+          ...people,
+          ...abouts,
+          'room space',
+        },
         'box_room_members': {
           ...hosts,
           ...people,
-          if (late) ...{'person direct', 'room direct'},
+          'face host',
+          'face late',
+          if (late) ...{'person direct', 'face direct', 'room direct'},
         },
-        'box_device_keys_list': {'person late'},
+        // A whole key, also for a chat that the SDK does not know.
+        'box_inbound_group_session': {'room group'},
+        'box_inbound_group_sessions_upload_queue': {'room group'},
+        'box_seen_device_ids': {'person group'},
+        'box_device_keys_list': {'person late', 'person group'},
         'asked_chats': {'room owner', 'name owner'},
       });
 
@@ -330,7 +388,7 @@ void main() {
       );
       expect(
         [for (final m in state.messages) textOf(m).split(' ').last],
-        ['last', 'later', 'first'],
+        ['last', 'real', 'later', 'first'],
       );
       final members = await client.store.getUsers(
         client.getRoomById(RoomId(added))!,
@@ -419,10 +477,35 @@ final class World {
     return world;
   }
 
+  /// A topic and a picture.
+  static List<Map<String, Object?>> _about(String name) => [
+    {
+      'type': 'm.room.topic',
+      'content': {'topic': 'about-of-$name'},
+    },
+    {
+      'type': 'm.room.avatar',
+      'content': {'url': 'mxc://localhost/about-of-$name'},
+    },
+  ];
+
+  /// A name to show and a picture.
+  Future<void> _addFace(String name) async {
+    final person = people[name]!;
+    final profile = '/profile/${path(person.id)}';
+    final face = 'face-of-$name';
+    await person.call('PUT', '$profile/displayname', {'displayname': face});
+    await person.call('PUT', '$profile/avatar_url', {
+      'avatar_url': 'mxc://localhost/$face',
+    });
+    others['face $name'] = face;
+  }
+
   Future<String> _room(
     String name, {
     bool isEncrypted = true,
     bool isDirect = false,
+    List<Map<String, Object?>> state = const [],
   }) async {
     final owner = people[name]!;
     final id = await owner.createRoom(
@@ -430,13 +513,49 @@ final class World {
       invite: [me.id],
       isEncrypted: isEncrypted,
       isDirect: isDirect,
+      state: [if (!isDirect) ..._about(name), ...state],
     );
     rooms[name] = id;
     return id;
   }
 
   Future<void> _fill() async {
-    chosen = await _room('friend');
+    // The chosen chat belongs to a space that was not chosen.
+    final space = await people['friend']!.call('POST', '/createRoom', {
+      'preset': 'private_chat',
+      'name': 'name-of-space',
+      'creation_content': {'type': 'm.space'},
+      'invite': [me.id],
+    });
+    rooms['space'] = space['room_id']! as String;
+    await me.join(rooms['space']!);
+    others['room space'] = rooms['space']!;
+    others['name space'] = 'name-of-space';
+    for (final name in ['group', 'direct', 'host', 'late']) {
+      await _addFace(name);
+    }
+    chosen = await _room(
+      'friend',
+      state: [
+        {
+          'type': 'm.space.parent',
+          'state_key': rooms['space'],
+          'content': {
+            'via': ['localhost'],
+            'canonical': true,
+          },
+        },
+        {
+          'type': 'm.room.join_rules',
+          'content': {
+            'join_rule': 'restricted',
+            'allow': [
+              {'type': 'm.room_membership', 'room_id': rooms['space']},
+            ],
+          },
+        },
+      ],
+    );
     await me.join(chosen);
     await people['friend']!.send(chosen, 'm.room.message', {
       'msgtype': 'm.text',
@@ -462,6 +581,7 @@ final class World {
           'state_key': '',
           'content': {'join_rule': 'knock'},
         },
+        ..._about('owner'),
       ],
     });
     rooms['owner'] = knocked['room_id']! as String;
@@ -469,6 +589,9 @@ final class World {
     for (final name in ['group', 'direct', 'host', 'owner', 'gone']) {
       others['room $name'] = rooms[name]!;
       others['name $name'] = 'name-of-$name';
+    }
+    for (final name in ['group', 'host', 'owner']) {
+      others['about $name'] = 'about-of-$name';
     }
     for (final name in ['group', 'direct']) {
       await talk(name, 'first');
@@ -551,10 +674,12 @@ final class World {
     await me.call('POST', '/rooms/${path(rooms['direct']!)}/leave', {});
     others['room late'] = await _room('late');
     others['name late'] = 'name-of-late';
+    others['about late'] = 'about-of-late';
     await me.join(rooms['late']!);
     final again = await people['host']!.createRoom(
       name: 'name-of-host',
       invite: [me.id],
+      state: _about('host'),
     );
     others['room host again'] = again;
     await me.call(

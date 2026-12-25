@@ -60,4 +60,37 @@ void main() {
     );
     await expectLater(SSSS.decryptAes(changed, key, 'a'), throwsException);
   });
+
+  test('only our reader refuses an entry with a changed IV', () async {
+    const state = SharedState(
+      records: {
+        '!a:example.org': SharedRecord('!a:example.org', Stamp(5, 'A'), {
+          'text': _text,
+        }),
+      },
+    );
+    for (final text in [packState(state), fill(state)]) {
+      final sealed = await SSSS.encryptAes(text, key, 'a');
+      for (var bit = 0; bit < 128; bit++) {
+        final iv = base64.decode(sealed.iv)..[bit ~/ 8] ^= 1 << bit % 8;
+        // The check value of the SDK covers the ciphertext alone. If this fails
+        // after an update, it covers the IV too.
+        final opened = await SSSS.decryptAes(
+          EncryptedContent(
+            iv: base64.encode(iv),
+            ciphertext: sealed.ciphertext,
+            mac: sealed.mac,
+          ),
+          key,
+          'a',
+        );
+        expect(opened, isNot(text), reason: 'bit $bit');
+        expect(
+          () => unpackState(opened),
+          throwsFormatException,
+          reason: 'bit $bit',
+        );
+      }
+    }
+  });
 }

@@ -128,6 +128,10 @@ final class ElementWeb {
   Future<List<String>> putAwayHints() async =>
       ((await _do('putAwayHints'))! as List<Object?>).cast();
 
+  /// What the settings say about encryption.
+  Future<String> encryptionPage() async =>
+      (await _do('encryptionPage'))! as String;
+
   /// Makes a new recovery key in the settings, and returns it.
   Future<String> changeRecoveryKey() async =>
       (await _do('changeRecoveryKey'))! as String;

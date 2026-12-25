@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
+import 'package:app_matrix/src/identity_guard.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/encryption.dart';
 import 'package:matrix/matrix.dart';
@@ -143,6 +144,78 @@ void main() {
       ).readServer()).records[_chat]!.value,
       {'text': '$_text!'},
     );
+  });
+
+  test('an old sharing key that the server brings back', () async {
+    final name = await register('alice');
+    final alice = await signedIn(name);
+    final recovery = await alice.createIdentity();
+    final client = alice.sdkClient!;
+    final entry =
+        '/user/${Uri.encodeComponent(client.userID!)}/account_data/'
+        '$sharedKeyType';
+    final server = RawUser.of(client);
+
+    /// The entry as it was before another one replaced it.
+    Future<void> bringBack(Object old) => server.call('PUT', entry, old);
+
+    final unlocked = await unlock(client, recovery);
+    final lost = await SharingKey.create(client, unlocked);
+    final old = await server.call('GET', entry);
+
+    // A new sharing key for the same recovery key.
+    final next = await SharingKey.create(client, unlocked);
+    expect(next.id, isNot(lost.id));
+    expect((await SharingKey.kept(client))!.id, next.id);
+    await bringBack(old);
+    // The SDK drops what it kept as soon as the entry is another one.
+    await eventually(
+      'the end of the kept key',
+      () async => await SharingKey.kept(client) == null ? true : null,
+    );
+    // A new device takes the old key and writes with it, and nothing tells it.
+    // So this protects nobody; docs/prototypes/12 says what does.
+    final tablet = (await signedIn(name)).sdkClient!;
+    final taken = await readKey(tablet, recovery);
+    expect(taken.bytes, lost.bytes);
+    final device = sharing(tablet, taken)..change(_chat, _text);
+    await device.exchange();
+    expect(device.fault, isNull);
+    final written = await client.getAccountData(client.userID!, device.type);
+    expect((await lost.open(device.type, written)).records[_chat]!.value, {
+      'text': _text,
+    });
+
+    // With a new recovery key too, the old entry opens for nobody who has only
+    // the new one.
+    final permit = IdentityPermit.identity(replaces: null, mayReplace: false);
+    final newRecovery = await permit.run(
+      () => client.encryption!.ssss.createKey(),
+    );
+    permit.end();
+    final last = await SharingKey.create(client, newRecovery);
+    final phone = (await signedIn(name)).sdkClient!;
+    final opened = await eventually(
+      'the new recovery key',
+      () async => phone.encryption!.ssss.isKeyValid(newRecovery.keyId)
+          ? phone.encryption!.ssss.open(newRecovery.keyId)
+          : null,
+    );
+    await opened.unlock(
+      recoveryKey: newRecovery.recoveryKey,
+      postUnlock: false,
+    );
+    expect((await SharingKey.read(phone, opened))!.bytes, last.bytes);
+    await bringBack(old);
+    await eventually(
+      'the old entry',
+      () async =>
+          jsonEncode(phone.accountData[sharedKeyType]?.content) ==
+              jsonEncode(old)
+          ? true
+          : null,
+    );
+    expect(await SharingKey.read(phone, opened), isNull);
   });
 
   test('the key reaches a full device and never another', () async {
@@ -397,17 +470,23 @@ void main() {
         client,
         await unlock(client, recovery),
       );
+      // Both clocks go on by three minutes with every round. That of the second
+      // device is a minute behind for eight rounds, and then a minute ahead.
+      final start = DateTime.now();
+      var round = 0;
       final a = sharing(
         client,
         key,
+        now: () => start.add(Duration(minutes: 3 * round)),
         readsFirst: readsFirst,
         isLean: !readsFirst,
       );
-      // Its clock is an hour behind.
       final b = sharing(
         tablet.sdkClient!,
         await readKey(tablet.sdkClient!, recovery),
-        now: () => DateTime.now().subtract(const Duration(hours: 1)),
+        now: () => start.add(
+          Duration(minutes: 3 * round + ((round ~/ 8).isEven ? -1 : 1)),
+        ),
         readsFirst: readsFirst,
         isLean: !readsFirst,
       );
@@ -431,8 +510,9 @@ void main() {
 
       final counts = <int, int>{};
       var kept = 0;
+      final winners = <String, int>{};
       final watch = Stopwatch()..start();
-      for (var round = 0; round < _rounds; round++) {
+      for (; round < _rounds; round++) {
         final before = a.writes + b.writes;
         final isForced = round.isEven;
         final chat = '!chat${round ~/ 8 % 10}:example.org';
@@ -490,7 +570,16 @@ void main() {
                 for (final other in device.rows[chat]?.others ?? const [])
                   other.value!['text'],
             };
-            expect([textA, textB, if (kind == 2) null], contains(winner));
+            // The later clock wins, also over a deletion.
+            final isFirst = (round ~/ 8).isEven;
+            expect(winner, isFirst ? (kind == 1 ? textA : null) : textB);
+            winners.update(
+              kind == 1
+                  ? 'the ${isFirst ? 'first' : 'second'} device'
+                  : (isFirst ? 'the deletion' : 'the text'),
+              (n) => n + 1,
+              ifAbsent: () => 1,
+            );
             for (final text in [if (kind == 1) textA, textB]) {
               if (text == winner) continue;
               expect(lost, contains(text), reason: 'round $round');
@@ -527,8 +616,9 @@ void main() {
       print(
         '$_rounds rounds in ${watch.elapsed.inSeconds} s, writes: '
         '${[for (final n in sorted) '$n in ${counts[n]}'].join(', ')}, '
-        'losing drafts kept: $kept',
+        'losing drafts kept: $kept, won: $winners',
       );
+      expect(winners.length, 4);
       // Both write once; in a collision whoever was written over writes again.
       expect(sorted.last, lessThanOrEqualTo(6));
     });
@@ -597,7 +687,7 @@ void main() {
           'there ${used[1]}, state '
           '${utf8.encode(fill(await a.readServer())).length}',
         );
-        if (first == 100 && isLean && !readsFirst) {
+        if (first < 200 && isLean && !readsFirst) {
           expect(used, everyElement(lessThan(5000000)));
         }
       }
@@ -607,9 +697,43 @@ void main() {
       }
       await a.exchange();
       await day('ordinary day', 100, 40);
+
+      int size() => utf8
+          .encode(
+            jsonEncode(
+              SharedState(
+                records: {
+                  for (final row in a.rows.values) row.record.key: row.record,
+                },
+              ).toJson(),
+            ),
+          )
+          .length;
+      if (isLean && !readsFirst) {
+        // Sent drafts are listed for 90 days, so that other devices hear of
+        // them. With so many the state has 12 KiB for the whole day.
+        var next = 600;
+        Future<void> sendUntil(int bytes) async {
+          for (; size() < bytes; next++) {
+            for (final value in [text, null]) {
+              a.change(chat(next), value);
+              await a.exchange();
+            }
+          }
+        }
+
+        await sendUntil(8300);
+        expect(utf8.encode(fill(await a.readServer())).length, 12288);
+        await day('ordinary day with a state of 12 KiB', 140, 40);
+        expect(utf8.encode(fill(await a.readServer())).length, 12288);
+        await sendUntil(12288);
+        // What docs/prototypes/12 says.
+        // ignore: avoid_print
+        print('12 KiB hold 10 drafts and ${a.rows.length - 11} sent ones');
+        return;
+      }
       if (_rounds < 1000) return;
       await day('heaviest day', 200, 80);
-      // Sent drafts are listed for 90 days, so that other devices hear of them.
       for (var i = 300; i < 420; i++) {
         a.change(chat(i), text);
       }

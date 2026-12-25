@@ -160,6 +160,7 @@ final class RawUser {
     String? name,
     bool isEncrypted = false,
     bool isDirect = false,
+    List<Map<String, Object?>> state = const [],
   }) async {
     final room = await call('POST', '/createRoom', {
       'preset': 'private_chat',
@@ -172,6 +173,7 @@ final class RawUser {
             'type': 'm.room.encryption',
             'content': {'algorithm': 'm.megolm.v1.aes-sha2'},
           },
+        ...state,
       ],
     });
     return room['room_id']! as String;

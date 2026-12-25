@@ -434,6 +434,22 @@ const steps = {
     return titles;
   },
 
+  /** What the settings say about encryption, where it tells of trouble with its stored keys. */
+  async encryptionPage() {
+    await openEncryption();
+    // Its parts come one after the other.
+    let text = '';
+    await until('the page', async () => {
+      const before = text;
+      const [page] = await look('tabpanel', /^/);
+      text = page ? await on(page, function () { return this.innerText.trim(); }) : '';
+      await sleep(1000);
+      return text && text === before;
+    });
+    await closeSettings();
+    return text;
+  },
+
   /** Makes a new recovery key as a person does, and returns it. */
   async changeRecoveryKey() {
     await openEncryption();
