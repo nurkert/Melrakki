@@ -4,7 +4,10 @@
 #   sh tool/with_homeserver.sh sh tool/check_app.sh
 # The command finds its address in HOMESERVER. Synapse comes from Docker or,
 # with SYNAPSE_PYTHON, from the environment made by prototypes/server/native/install.sh.
+# With LIMITS=real it slows its users down as it does by default; that is only for
+# tool/check_limits.sh, because everything else would wait.
 set -eu
+case "${LIMITS:-}" in '' | real) ;; *) echo "LIMITS is \"real\" or not set" >&2; exit 64 ;; esac
 # v1.167.1
 IMAGE=ghcr.io/element-hq/synapse@sha256:7349ce7195d8154b9aa1ba683cbae695d94b8eae172819bd3b372b94f2eb0550
 PORT="${HOMESERVER_PORT:-28118}"
@@ -12,9 +15,14 @@ name="homeserver-$$"
 folder="$(mktemp -d)"
 server=
 
-# Local only: open registration and no limits, because tests sign in often.
+# Local only: open registration, and signing in is free, because tests do it often.
 config() {
   limit='{per_second: 1000, burst_count: 1000}'
+  messages=$limit delayed=$limit
+  if [ "${LIMITS:-}" = real ]; then
+    # The standard values of the version above.
+    messages='{per_second: 0.2, burst_count: 10}' delayed='{per_second: 1, burst_count: 5}'
+  fi
   cat <<YAML
 server_name: localhost
 report_stats: false
@@ -29,7 +37,10 @@ enable_registration: true
 enable_registration_without_verification: true
 rc_login: {address: $limit, account: $limit}
 rc_registration: $limit
-rc_message: $limit
+rc_message: $messages
+rc_delayed_event_mgmt: $delayed
+# Without it there are no scheduled messages.
+max_event_delay_duration: 90d
 YAML
 }
 # shellcheck disable=SC2016

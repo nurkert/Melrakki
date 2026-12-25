@@ -98,3 +98,94 @@ Future<T> eventually<T extends Object>(
   }
   throw StateError('Timed out waiting for $what');
 }
+
+/// Somebody who talks to the server without any app, to send what no app would.
+final class RawUser {
+  RawUser._(this.name, this.id, this._token);
+
+  static Future<RawUser> signUp(String prefix) async {
+    final name = await register(prefix);
+    final response = await http.post(
+      Uri.parse('$homeserver/_matrix/client/v3/login'),
+      body: jsonEncode({
+        'type': 'm.login.password',
+        'identifier': {'type': 'm.id.user', 'user': name},
+        'password': testPassword,
+      }),
+    );
+    final json = _read(response);
+    return RawUser._(
+      name,
+      json['user_id']! as String,
+      json['access_token']! as String,
+    );
+  }
+
+  final String name;
+  final String id;
+  final String _token;
+  var _sent = 0;
+
+  static Map<String, Object?> _read(http.Response response) {
+    if (response.statusCode != 200) throw StateError(response.body);
+    return jsonDecode(response.body) as Map<String, Object?>;
+  }
+
+  Future<http.Response> request(
+    String method,
+    String path, [
+    Object? body,
+  ]) async {
+    final request = http.Request(method, Uri.parse('$homeserver$path'))
+      ..headers['authorization'] = 'Bearer $_token';
+    if (body != null) request.body = jsonEncode(body);
+    return http.Response.fromStream(await request.send());
+  }
+
+  Future<Map<String, Object?>> call(
+    String method,
+    String path, [
+    Object? body,
+  ]) async => _read(await request(method, '/_matrix/client/v3$path', body));
+
+  Future<String> createRoom({
+    List<String> invite = const [],
+    String? name,
+    bool isEncrypted = false,
+    bool isDirect = false,
+  }) async {
+    final room = await call('POST', '/createRoom', {
+      'preset': 'private_chat',
+      'name': ?name,
+      'invite': invite,
+      'is_direct': isDirect,
+      'initial_state': [
+        if (isEncrypted)
+          {
+            'type': 'm.room.encryption',
+            'content': {'algorithm': 'm.megolm.v1.aes-sha2'},
+          },
+      ],
+    });
+    return room['room_id']! as String;
+  }
+
+  Future<void> join(String room) =>
+      call('POST', '/join/${Uri.encodeComponent(room)}', {});
+
+  /// Returns the ID of the event.
+  Future<String> send(String room, String type, Object content) async {
+    final event = await call(
+      'PUT',
+      '/rooms/${Uri.encodeComponent(room)}/send/$type/${_sent++}',
+      content,
+    );
+    return event['event_id']! as String;
+  }
+
+  Future<void> redact(String room, String event) => call(
+    'PUT',
+    '/rooms/${Uri.encodeComponent(room)}/redact/${Uri.encodeComponent(event)}/${_sent++}',
+    {},
+  );
+}
