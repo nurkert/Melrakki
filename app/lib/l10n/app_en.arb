@@ -1617,5 +1617,11 @@
   "barAnswerNotSent": "Answer not sent",
   "barChangeNotSaved": "Change not saved",
   "barNotSaved": "Not saved",
-  "barEnded": "The recording has ended"
+  "barEnded": "The recording has ended",
+  "identityNoneTitle": "Your account has no identity yet",
+  "identityElsewhere": "Set it up on a device of your own. Then compare that device with this one.",
+  "identityLimitedText": "Others can see that it is yours. It reads new messages only and confirms no other devices.",
+  "identityLimitedLater": "Until then others may not be able to write to this device, your other devices cannot read what you write here, and what you write is marked as unconfirmed.",
+  "identityLimitedChanged": "If you have just reset your account in another app, confirm this device by comparing it with that app. If not, somebody else may be using your account. Then change the account password first.",
+  "personElsewhere": "This device cannot confirm others. Compare on a device of your own."
 }

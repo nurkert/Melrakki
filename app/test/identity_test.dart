@@ -446,6 +446,7 @@ void main() {
       identity.status = confirmed;
       await app.settle();
       expect(find.text('This device is confirmed'), findsOneWidget);
+      expect(find.textContaining('share the keys'), findsNothing);
       // It knows nothing about the backup, and nobody waits for one.
       expect(find.byType(AppNotice), findsNothing);
       expect(find.text('Enter recovery key'), findsNothing);
@@ -453,6 +454,19 @@ void main() {
       expect(page, findsNothing);
       // Nor does the note above the chats ask for anything.
       expect(find.text('See what to do'), findsNothing);
+    });
+
+    testWidgets('hears of no key after a reset', (tester) async {
+      await open(
+        tester,
+        const IdentityStatus(
+          state: IdentityState.changed,
+          keepsSecrets: false,
+          hasOtherDevices: true,
+        ),
+      );
+      expect(find.text('Your own identity has changed'), findsOneWidget);
+      expect(find.textContaining('recovery key'), findsNothing);
     });
 
     testWidgets('is confirmed by another one and by no key', (tester) async {
@@ -472,6 +486,10 @@ void main() {
         );
         expect(find.text('Set up'), findsNothing);
         expect(find.text('Start again'), findsNothing);
+        // It says where it can be done instead.
+        expect(find.text('Set up your identity'), findsNothing);
+        expect(find.textContaining('on a device of your own'), findsOneWidget);
+        expect(find.textContaining('older messages'), findsNothing);
         await app.press('Check again');
         expect(identity.calls, ['refresh']);
       });
@@ -913,6 +931,15 @@ void main() {
     );
     await app.settle();
     expect(find.textContaining('Finish your own identity'), findsOneWidget);
+    // A workplace device never can, so it promises nothing.
+    identity.status = const IdentityStatus(
+      state: IdentityState.confirmed,
+      keepsSecrets: false,
+    );
+    await app.settle();
+    expect(find.textContaining('Finish your own identity'), findsNothing);
+    expect(find.textContaining('on a device of your own'), findsOneWidget);
+    expect(find.text('Compare with pictures'), findsNothing);
     // Back in the details, which know it too.
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await app.settle();

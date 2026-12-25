@@ -213,7 +213,9 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
         texts.identityUnknownText,
       ),
       IdentityState.missing => (
-        texts.identityMissingTitle,
+        status.keepsSecrets
+            ? texts.identityMissingTitle
+            : texts.identityNoneTitle,
         texts.identityMissingText,
       ),
       IdentityState.incomplete => (
@@ -226,7 +228,9 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
       ),
       IdentityState.changed => (
         texts.identityOwnTitle,
-        texts.identityChangedText,
+        status.keepsSecrets
+            ? texts.identityChangedText
+            : texts.identityLimitedChanged,
       ),
       IdentityState.confirmed when lacksRecovery => (
         texts.identityRecoveryTitle,
@@ -238,7 +242,9 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
       ),
       IdentityState.confirmed => (
         texts.identityReadyTitle,
-        texts.identityReadyText,
+        status.keepsSecrets
+            ? texts.identityReadyText
+            : texts.identityLimitedText,
       ),
     };
     void useKey() => _go(_Step.key);
@@ -256,9 +262,13 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
           _hint(texts.failure(failure), warns: true),
         if (shownKey != null)
           _hint(shownKey, warns: status.shownKey == ShownKey.worthless),
-        if (state == IdentityState.missing)
-          _hint(texts.identityMissingElsewhere),
-        if (state == IdentityState.incomplete)
+        if (!status.keepsSecrets &&
+            (state == IdentityState.missing ||
+                state == IdentityState.incomplete))
+          _hint(texts.identityElsewhere)
+        else if (state == IdentityState.missing)
+          _hint(texts.identityMissingElsewhere)
+        else if (state == IdentityState.incomplete)
           _hint(texts.identityIncompleteElsewhere, warns: true),
         if (canConfirm && !status.takesKey && !canCompare)
           _hint(texts.identityNoWay),
@@ -309,7 +319,12 @@ class _IdentityScreenState extends ConsumerState<IdentityScreen> {
             _button(texts.identityStartAgain, () => _go(_Step.reset)),
           _button(texts.identityLater, _page.close, kind: AppButtonKind.quiet),
           const SizedBox(height: 14),
-          if (!lacksSecrets) _small(texts.identityLaterText),
+          if (!lacksSecrets)
+            _small(
+              status.keepsSecrets
+                  ? texts.identityLaterText
+                  : texts.identityLimitedLater,
+            ),
           // As long as another device has it, nothing is lost.
           if (status.keepsSecrets &&
               (canConfirm || lacksRecovery && !status.hasOtherDevices)) ...[
