@@ -42,7 +42,7 @@
     "is": "done mautrix-facebook 26.11",
     "content": {
      "msgtype": "m.notice",
-     "body": "[mautrix-facebook](https://github.com/mautrix/meta) [v26.11](https://github.com/mautrix/meta/releases/v0.2611.0) (built at Mon, 16 Nov 2026 20:08:26 UTC with go1.27.4)"
+     "body": "[mautrix-facebook](https://github.com/mautrix/meta) [v26.11](https://github.com/mautrix/meta/releases/v0.2611.0) (built at Mon, 16 Nov 2026 12:00:00 UTC with go1.27.4)"
     }
    }
   ]
@@ -138,7 +138,7 @@
     "is": "done mautrix-facebook 26.11",
     "content": {
      "msgtype": "m.notice",
-     "body": "[mautrix-facebook](https://github.com/mautrix/meta) [v26.11](https://github.com/mautrix/meta/releases/v0.2611.0) (built at Mon, 16 Nov 2026 20:08:26 UTC with go1.27.4)"
+     "body": "[mautrix-facebook](https://github.com/mautrix/meta) [v26.11](https://github.com/mautrix/meta/releases/v0.2611.0) (built at Mon, 16 Nov 2026 12:00:00 UTC with go1.27.4)"
     }
    }
   ]

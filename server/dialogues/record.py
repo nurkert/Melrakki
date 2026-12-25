@@ -37,6 +37,8 @@ INVENTED = ("sign-in", "chats", "rooms", "untrusted", "unencrypted", "restart")
 SCRIPTS = {**REAL, **{name: ("simulated", "examplebot", "!ex") for name in INVENTED}}
 # What the app reads of a message.
 KEPT = ("msgtype", "body", "m.relates_to", "m.new_content", "fi.mau.bridge_state")
+# Discord's bot says these two from different threads, in any order.
+RACING = ("Error connecting to login websocket", "Failed to encode QR code")
 ACCOUNTS = re.compile(r"(\* `[^`\n]+` \([^\n]*\) - `[A-Z_]+`\n?)+")
 
 # The scripts write faster than Synapse lets people write by default.
@@ -140,6 +142,11 @@ def dialogue(events):
         else:
             reply = {"type": event["type"]}
         turns[-1]["replies"].append(reply)
+    for turn in turns:
+        said = turn["replies"]
+        for i in range(1, len(said)):
+            if all(body(reply).startswith(RACING) for reply in said[i - 1:i + 1]):
+                said[i - 1:i + 1] = sorted(said[i - 1:i + 1], key=body)
     text = json.dumps(turns, ensure_ascii=False)
     # Messages get a number when something refers to them.
     referred = [found for found in dict.fromkeys(re.findall(r"\$[A-Za-z0-9_-]{43}", text))
@@ -152,7 +159,13 @@ def dialogue(events):
     text = re.sub(r"%21[A-Za-z0-9_-]{20,}", "%21room", text)
     text = re.sub(r"![A-Za-z0-9_-]{20,}(:matrix\.test)?", "!room", text)
     text = re.sub(r"\b\d+\.\d+\.\d+\.\d+:\d+", "192.0.2.1:53", text)
+    # The same version is built at another time for each kind of processor.
+    text = re.sub(r"\b\d\d:\d\d:\d\d(?= UTC with |\))", "12:00:00", text)
     return json.loads(text)
+
+
+def body(reply):
+    return reply.get("content", {}).get("body", "")
 
 
 def replies(turns):
