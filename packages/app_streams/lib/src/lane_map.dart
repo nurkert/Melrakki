@@ -13,6 +13,9 @@ final class _Row {
   /// Whether that lane was over just before this message, as it was drawn when
   /// this was its oldest one here. Null if the rules decide.
   bool? isApart;
+
+  /// Used while the shown rows are chosen.
+  bool isShownAlone = false;
 }
 
 final class _Lane {

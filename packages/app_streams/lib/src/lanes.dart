@@ -384,7 +384,7 @@ final class Lanes {
   bool _isKnown(_Lane lane, int unread) =>
       lane.rows.length >= source.least ||
       !_byId.containsKey(lane.rootId) &&
-          (lane.note?.column != null || unread >= source.least) &&
+          (lane.note != null || unread >= source.least) &&
           (lane.rows.isNotEmpty || unread > 0 || _held.contains(lane.id));
 
   void _become(_Lane lane) {
@@ -510,13 +510,20 @@ final class Lanes {
       _shownRows = _rows;
       _shown = state.messages;
     } else {
-      final roots = _main.isShown ? const <_Row>{} : _rootsShownAlone();
+      final roots = _main.isShown ? const <_Row>[] : _rootsShownAlone();
+      for (final row in roots) {
+        row.isShownAlone = true;
+      }
       _shownRows = [
         for (final row in _rows)
-          if (_standing(row).isShown || roots.contains(row)) row,
+          if (row.isShownAlone || _standing(row).isShown) row,
       ];
-      final shown = [for (final row in _shownRows) row.message];
-      if (!sameItems(shown, _shown)) _shown = List.unmodifiable(shown);
+      for (final row in roots) {
+        row.isShownAlone = false;
+      }
+      if (!_isShown(_shownRows)) {
+        _shown = List.unmodifiable(_shownRows.map((r) => r.message));
+      }
     }
     final notes = [
       for (final lane in _noted)
@@ -533,13 +540,22 @@ final class Lanes {
     );
   }
 
+  /// Whether [rows] are the messages of the state before.
+  bool _isShown(List<_Row> rows) {
+    if (rows.length != _shown.length) return false;
+    for (var i = 0; i < rows.length; i++) {
+      if (!identical(rows[i].message, _shown[i])) return false;
+    }
+    return true;
+  }
+
   /// First messages of shown lanes. They are there also if their own lane is
   /// hidden.
-  Set<_Row> _rootsShownAlone() => {
+  List<_Row> _rootsShownAlone() => [
     for (final lane in _lanes.values)
       if (lane.isShown && lane.stretches.any((s) => s.isFork))
         _byId[lane.rootId]!,
-  };
+  ];
 
   List<OpenLane> _tabs(Map<String?, int> unread) {
     final open = [

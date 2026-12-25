@@ -223,7 +223,7 @@ final class SlowLanes {
     final own = _all(lane).length;
     if (own >= source.least) return true;
     if (_root(lane) != null) return false;
-    final wasOne = _of(lane).note?.column != null;
+    final wasOne = _of(lane).note != null;
     return (wasOne || unread >= source.least) &&
         (own > 0 || unread > 0 || _held.contains(lane));
   }
