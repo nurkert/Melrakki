@@ -95,7 +95,14 @@ final class CarefulEncryption extends Encryption {
       return event; // not an event inside
     }
     // It stays what it was: an event that cannot be read.
-    return _isForServers(opened) ? event : opened;
+    if (_isForServers(opened)) return event;
+    // A relation counts only outside the encryption. The server knows no other
+    // one: it would count the message in another lane than we do, and refuse
+    // that it is read there.
+    if (event.content['m.relates_to'] == null) {
+      opened.content.remove('m.relates_to');
+    }
+    return opened;
   }
 
   /// Whether servers have to check it, so that it is never encrypted.

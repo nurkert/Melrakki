@@ -62,6 +62,17 @@ String? relatedTo(MatrixEvent event, String type) {
       : null;
 }
 
+/// The first message of the thread that [event] says it is in. Null in the main
+/// lane, where everything odd stands too. No chain is followed: the thread is
+/// the one it names, whatever that message says about itself.
+String? threadOf(MatrixEvent event) {
+  final root = relatedTo(event, RelationshipTypes.thread);
+  if (root == null || root == event.eventId || root.length > 255) return null;
+  // Until it is sent, an own message can name another one that is not.
+  final isOnlyHere = event is Event && !event.status.isSynced;
+  return isEventId(root) || isOnlyHere ? root : null;
+}
+
 /// The message that [event] answers.
 String? answeredBy(MatrixEvent event) {
   final relation = _relationOf(event.content);

@@ -121,7 +121,7 @@ const deletedEdit = 'deleted_edit';
 /// An event as it was when it was looked at last. The SDK changes some in
 /// place.
 final class _Entry {
-  _Entry(this.event, {_Kind? kind})
+  _Entry(this.event, {_Kind? kind, String? wasIn})
     : status = event.status,
       isRedacted = event.redacted,
       kind = kind ?? _kindOf(event),
@@ -129,6 +129,7 @@ final class _Entry {
           relatedTo(event, RelationshipTypes.edit) ??
           relatedTo(event, RelationshipTypes.reaction),
       answers = answeredBy(event),
+      thread = threadOf(event) ?? wasIn,
       symbol = event.type == EventTypes.Reaction ? symbolOf(event) : null;
 
   final Event event;
@@ -139,6 +140,10 @@ final class _Entry {
   /// The message an edit or a reaction belongs to.
   final String? target;
   final String? answers;
+
+  /// The first message of its thread. Edits and reactions name none that
+  /// counts: they are where their message is.
+  final String? thread;
   final String? symbol;
 
   int position = 0;
@@ -184,6 +189,7 @@ final class MessageIndex {
   final _edits = <String, Set<String>>{};
   final _reactions = <String, Set<String>>{};
   final _answers = <String, Set<String>>{};
+  final _threads = <String, Set<String>>{};
 
   /// The symbols of each message in the order they are shown.
   final _symbols = <String, List<String>>{};
@@ -348,6 +354,7 @@ final class MessageIndex {
         entry = _entries[event.eventId] = _Entry(
           event,
           kind: _deletedEdits.contains(event.eventId) ? _Kind.other : null,
+          wasIn: event.redacted ? old?.thread ?? _threadOfDeleted(event) : null,
         );
         if (old != null) {
           entry
@@ -385,10 +392,11 @@ final class MessageIndex {
             !_entries.containsKey(_sentIds[transaction]))) {
       _sentIds[transaction] = id;
       _firstIds[id] = transaction;
-      for (final relations in [_edits, _reactions, _answers]) {
+      for (final relations in [_edits, _reactions, _answers, _threads]) {
         final early = relations.remove(transaction);
         if (early != null) (relations[id] ??= {}).addAll(early);
       }
+      _dirty.addAll(_threads[id] ?? const {});
       if (_symbols.remove(transaction) case final order?) _symbols[id] = order;
     }
     if (event.type == EventTypes.Redaction && event.redacts != null) {
@@ -399,6 +407,7 @@ final class MessageIndex {
     if (entry.answers case final answered?) {
       (_answers[_now(answered)] ??= {}).add(id);
     }
+    if (entry.thread case final root?) (_threads[_now(root)] ??= {}).add(id);
     _touch(id, entry);
   }
 
@@ -408,6 +417,7 @@ final class MessageIndex {
     if (entry.answers case final answered?) {
       _answers[_now(answered)]?.remove(id);
     }
+    if (entry.thread case final root?) _threads[_now(root)]?.remove(id);
     _touch(id, entry);
   }
 
@@ -429,6 +439,9 @@ final class MessageIndex {
       ..add(shownBy)
       ..addAll(_answers[shownBy] ?? const {});
   }
+
+  String? _threadOfDeleted(Event event) =>
+      _client.store.threads.ofDeleted(_room.id, event.eventId);
 
   bool _isDeleted(String id) => _deleted.containsKey(id);
 
@@ -618,11 +631,14 @@ final class MessageIndex {
       replyTo: isDeleted || answered == null || _now(answered) == id
           ? null
           : reference(answered),
+      threadId: _nowThread(entry.thread),
       reactions: isDeleted ? const [] : _reactionsOn(id),
       readBy: entry.readBy,
       pending: isDeleted ? entry.actions : _pendingOn(id, entry),
     );
   }
+
+  String? _nowThread(String? root) => root == null ? null : _now(root);
 
   /// The first ID of an own message, unless another one has it.
   String _keyOf(Event event) => _firstIds[event.eventId] ?? event.eventId;
@@ -642,7 +658,7 @@ final class MessageIndex {
     if (entry != null) {
       return entry.kind != _Kind.message
           ? MessageReference(now, ReferenceState.missing)
-          : _found(now, entry.event, _shownOf(now, entry));
+          : _found(now, entry.event, _shownOf(now, entry), entry.thread);
     }
     if (!isEventId(now)) return MessageReference(now, ReferenceState.missing);
     if (!_fetched.containsKey(now)) {
@@ -672,35 +688,41 @@ final class MessageIndex {
               for (final edit in _edits[now] ?? const <String>{})
                 ?_entries[edit],
             ]),
+      threadOf(event) ?? (event.redacted ? _threadOfDeleted(event) : null),
     );
   }
 
-  MessageReference _found(String id, Event event, _Shown shown) =>
-      MessageReference(
-        id,
-        ReferenceState.found,
-        Message(
-          id: id,
-          key: _keyOf(event),
-          senderId: event.senderId,
-          senderName: _name(event.senderId),
-          isNameShared: _isNameShared(event.senderId),
-          time: event.originServerTs,
-          content: switch (shown.content) {
-            TextContent(:final text) => TextContent(
-              cleanText(text, _maxReferenceText),
-            ),
-            final AttachmentContent file => file.withCaption(
-              cleanText(file.caption, _maxReferenceText),
-            ),
-            final other => other,
-          },
-          protection: shown.protection,
-          delivery: event.senderId != _me ? null : _deliveryOf(event.status),
-          edit: shown.edit,
-          mentionsMe: shown.mentionsMe,
+  MessageReference _found(
+    String id,
+    Event event,
+    _Shown shown,
+    String? thread,
+  ) => MessageReference(
+    id,
+    ReferenceState.found,
+    Message(
+      id: id,
+      key: _keyOf(event),
+      senderId: event.senderId,
+      senderName: _name(event.senderId),
+      isNameShared: _isNameShared(event.senderId),
+      time: event.originServerTs,
+      content: switch (shown.content) {
+        TextContent(:final text) => TextContent(
+          cleanText(text, _maxReferenceText),
         ),
-      );
+        final AttachmentContent file => file.withCaption(
+          cleanText(file.caption, _maxReferenceText),
+        ),
+        final other => other,
+      },
+      protection: shown.protection,
+      delivery: event.senderId != _me ? null : _deliveryOf(event.status),
+      edit: shown.edit,
+      mentionsMe: shown.mentionsMe,
+      threadId: _nowThread(thread),
+    ),
+  );
 
   List<Reaction> _reactionsOn(String id) {
     final entries = [
@@ -955,6 +977,21 @@ final class MessageIndex {
     final now = _now(id);
     final event = messageEvent(now) ?? _fetched[now]?.event;
     return event == null || event.redacted || _isDeleted(now) ? null : event;
+  }
+
+  /// Whether [event], which can be answered, stands in the thread [root] or
+  /// begins it.
+  bool isInThread(Event event, String root) =>
+      event.eventId == root || _nowThread(threadOf(event)) == root;
+
+  /// The ID that a new message in the thread of [id] names. Null if no thread
+  /// can begin there: the server refuses one below an edit, a reaction or a
+  /// message that is in a thread itself. One that is not here can be right.
+  String? threadRoot(String id) {
+    final now = _now(id);
+    final entry = _entries[now];
+    if (entry == null) return isEventId(now) ? now : null;
+    return entry.kind == _Kind.message && entry.thread == null ? now : null;
   }
 
   /// Own reactions with [symbol] on a message, sent or not. Those that are
