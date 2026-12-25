@@ -457,9 +457,10 @@ struct Player : std::enable_shared_from_this<Player> {
   }
 
   // On GStreamer's threads. A file can name any rate and any number of channels.
-  // What keeps the pitch gets only usual ones, and no sound before the segment,
-  // which says the speed.
+  // What keeps the pitch gets only usual ones, and no sound before the format
+  // and the segment, which says the speed. After a refusal it gets nothing.
   static GstPadProbeReturn check_sound(GstPad* pad, GstPadProbeInfo* info, gpointer data) {
+    auto* self = static_cast<Player*>(data);
     const char* reason = nullptr;
     if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM) {
       GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
@@ -472,11 +473,12 @@ struct Player : std::enable_shared_from_this<Player> {
       gst_structure_get_int(format, "channels", &channels);
       if (rate < 4000 || rate > 384000 || channels < 1 || channels > 8) reason = "unsupported";
     } else {
+      if (self->odd_sound) return GST_PAD_PROBE_DROP;
+      g_autoptr(GstEvent) caps = gst_pad_get_sticky_event(pad, GST_EVENT_CAPS, 0);
       g_autoptr(GstEvent) segment = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0);
-      if (!segment) reason = "damaged";
+      if (!caps || !segment) reason = "damaged";
     }
     if (!reason) return GST_PAD_PROBE_OK;
-    auto* self = static_cast<Player*>(data);
     if (!self->odd_sound.exchange(true)) {
       std::weak_ptr<Player> weak = self->weak_from_this();
       on_main([weak, reason] {
