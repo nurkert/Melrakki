@@ -490,18 +490,23 @@ class _SendDialogState extends ConsumerState<SendDialog> {
         final target = drafts.targetOf(widget.chatId);
         if (target?.use != DraftUse.reply) return const SizedBox();
         final message = view.find(target!.messageId);
-        return AppReplyBar(
-          icon: AppIcons.reply,
-          title: message == null
-              ? texts.actionReply
-              : message.isMine
-              ? texts.replyTitleOwn
-              : texts.replyTitle(texts.sender(message)),
-          text: message == null
-              ? texts.quoteLoading
-              : texts.content(message.content).replaceAll(RegExp(r'\s+'), ' '),
-          closeLabel: texts.replyCancel,
-          onClose: () => drafts.clearTarget(widget.chatId),
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: AppReplyBar(
+            icon: AppIcons.reply,
+            title: message == null
+                ? texts.actionReply
+                : message.isMine
+                ? texts.replyTitleOwn
+                : texts.replyTitle(texts.sender(message)),
+            text: message == null
+                ? texts.quoteLoading
+                : texts
+                      .content(message.content)
+                      .replaceAll(RegExp(r'\s+'), ' '),
+            closeLabel: texts.replyCancel,
+            onClose: () => drafts.clearTarget(widget.chatId),
+          ),
         );
       },
     );

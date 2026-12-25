@@ -49,7 +49,8 @@ void main() {
     try {
       final session = await unlock(vault);
       final db = await session.openDatabase(VaultSession.mainDatabase);
-      await db.rawQuery('SELECT count(*) FROM sqlite_master');
+      // What a vault must never be without.
+      expect((await db.query('filled')).single['kind'], 'invented');
       await session.lock();
       return true;
     } on SlotNotOpened {
@@ -107,7 +108,7 @@ void main() {
         expectNoRemains();
         step++;
       }
-      expect(step, greaterThan(10));
+      expect(step, greaterThan(13));
       await expectNothingOrWholeVault();
       expect(await opensWithRecovery(oldRecoveryKey), isTrue);
     },

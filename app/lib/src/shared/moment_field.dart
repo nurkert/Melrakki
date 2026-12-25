@@ -92,18 +92,34 @@ class MomentField extends StatelessWidget {
 }
 
 /// The day on which a week begins, from 1, a Monday, to 7. The app knows its
-/// [language] only, so the region comes from the first of the [device]'s
-/// locales in that language: in London a week begins on Monday, in New York on
-/// Sunday. English in a region without a usual form of it, such as Germany,
-/// means Monday, as ISO 8601 has it.
+/// [language] only, so the region comes from the [device]: from its first
+/// locale in that language, or from its first one, because somebody in Paris
+/// who reads English still lives in Paris.
 @visibleForTesting
 int firstWeekday(String language, List<Locale> device) {
   final code = Locale(language.split('_').first).languageCode;
-  final region = device
-      .where((locale) => locale.languageCode == code)
-      .firstOrNull
-      ?.countryCode;
-  final whole = region == null || region.isEmpty ? code : '${code}_$region';
-  if (!DateFormat.localeExists(whole)) return DateTime.monday;
-  return DateFormat.EEEE(whole).dateSymbols.FIRSTDAYOFWEEK + 1;
+  final region =
+      (device.where((locale) => locale.languageCode == code).firstOrNull ??
+              device.firstOrNull)
+          ?.countryCode;
+  if (region == null || region.isEmpty) {
+    return DateFormat.EEEE(language).dateSymbols.FIRSTDAYOFWEEK + 1;
+  }
+  return _sunday.contains(region)
+      ? DateTime.sunday
+      : _saturday.contains(region)
+      ? DateTime.saturday
+      : region == 'MV'
+      ? DateTime.friday
+      : DateTime.monday;
 }
+
+/// From the week data of the Unicode CLDR, as macOS 27 has it. intl knows only
+/// some regions, and not those where a language is foreign.
+final _sunday =
+    'AG AS BD BR BS BT BW BZ CA CN CO DM DO ET GT GU HK HN ID IL IN IS JM JO '
+            'JP KE KH KR LA MH MM MO MT MX MZ NI NP PA PE PH PK PR PT PY SA SG '
+            'SV TH TT TW UM US VE VI WS YE ZA ZW'
+        .split(' ')
+        .toSet();
+final _saturday = 'AF BH DJ EG IQ IR KW LY OM QA SD SY'.split(' ').toSet();

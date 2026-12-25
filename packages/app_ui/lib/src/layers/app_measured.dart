@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:flutter/widgets.dart';
 
-/// Reports the height of [child] when it changes.
+/// Reports the height of [child] when it changes, or when [of] does.
 class AppMeasured extends StatefulWidget {
-  const AppMeasured({super.key, required this.onHeight, required this.child});
+  const AppMeasured({
+    super.key,
+    required this.onHeight,
+    this.of,
+    required this.child,
+  });
 
+  /// What is measured. Something else is reported even if it is as high.
+  final Object? of;
   final ValueChanged<double> onHeight;
   final Widget child;
 
@@ -26,6 +33,14 @@ class _AppMeasuredState extends State<AppMeasured> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  @override
+  void didUpdateWidget(AppMeasured old) {
+    super.didUpdateWidget(old);
+    if (old.of == widget.of) return;
+    _height = 0;
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
   }
 

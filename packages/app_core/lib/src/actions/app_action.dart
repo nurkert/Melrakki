@@ -42,6 +42,11 @@ enum AppAction {
   markUnread(ActionGroup.conversation, 'alt+U', apple: 'primary+alt+U'),
   muteChat(ActionGroup.conversation, 'alt+N', apple: 'primary+alt+N'),
   chatDetails(ActionGroup.conversation, 'primary+shift+I'),
+  showBars(
+    ActionGroup.conversation,
+    'alt+shift+H',
+    apple: 'primary+alt+shift+H',
+  ),
   attachFiles(ActionGroup.conversation, 'primary+O'),
   recordVoiceMessage(ActionGroup.conversation, 'primary+shift+R'),
   searchChat(ActionGroup.conversation, 'primary+F'),

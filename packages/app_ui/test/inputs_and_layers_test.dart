@@ -1093,6 +1093,70 @@ void main() {
         closeLabel: 'Schließen',
         onClose: () {},
       ),
+      'reply bar on one line': (_) => AppReplyBar(
+        icon: AppIcons.reply,
+        title: 'Antwort an jemanden mit einem sehr langen Namen',
+        text: 'Und ein Text, der ebenfalls viel länger ist als der Platz',
+        closeLabel: 'Schließen',
+        isTight: true,
+        onPressed: () {},
+        onClose: () {},
+      ),
+      'notice on one line': (_) => AppNoticeLine(
+        icon: AppIcon(AppIcons.warning),
+        tone: AppNoticeTone.warning,
+        isTight: true,
+        text: 'Nicht alle können mitlesen, und das ist ein langer Text',
+        onPressed: () {},
+      ),
+      'composer area': (_) => AppComposerArea(
+        maxHeight: 300,
+        isOpen: true,
+        onToggle: (_) {},
+        more: 'Noch 12',
+        moreLabel: 'Noch 12',
+        less: 'Weniger',
+        bars: [
+          for (final id in ['a', 'b', 'c'])
+            AppComposerBar(
+              id: id,
+              name: id,
+              build: (_, {required isTight}) => AppNoticeLine(
+                icon: AppIcon(AppIcons.info),
+                isTight: isTight,
+                text: 'Nicht alle können mitlesen, und das ist lang',
+                onPressed: () {},
+              ),
+            ),
+        ],
+        composer: AppNotice(icon: AppIcon(AppIcons.info), text: 'Text'),
+      ),
+      'day and time': (_) => AppDateTimeField(
+        value: DateTime.utc(2027, 1, 15, 20),
+        onChanged: (_) {},
+        now: () => DateTime.utc(2027, 1, 15, 21),
+        least: const Duration(minutes: 1),
+        most: const Duration(days: 9),
+        firstWeekday: DateTime.monday,
+        limit: 'Später nimmt der Server nichts an, und das ist ein langer Text',
+        zone: LocalZone((_) => Duration.zero),
+        texts: (
+          day: 'Tag',
+          time: 'Uhrzeit',
+          earlierMonth: 'Voriger Monat',
+          laterMonth: 'Nächster Monat',
+          month: (_) => 'Ein Monat mit einem sehr langen Namen 2027',
+          weekday: (_) => 'Wochentag',
+          spokenDay: (day, {required isPossible, required isToday}) => '$day',
+          clock: (_) => '12:00',
+          halves: (morning: 'vorm.', afternoon: 'nachm.'),
+          unreadable: 'Gib eine Uhrzeit ein',
+          tooEarly: (_) => 'Der früheste mögliche Zeitpunkt ist später',
+          tooLate: (_) => '',
+          skipped: (_, _) => '',
+          twice: (_) => '',
+        ),
+      ),
       'reply bar with trouble': (_) => AppReplyBar(
         icon: AppIcons.reply,
         title: 'Antwort an jemanden mit einem sehr langen Namen',
@@ -1170,7 +1234,7 @@ void main() {
             await tester.sendKeyEvent(LogicalKeyboardKey.tab);
             await tester.pump();
             final press = await tester.startGesture(
-              tester.getCenter(find.byType(SingleChildScrollView)),
+              tester.getCenter(find.byType(SingleChildScrollView).first),
             );
             await tester.pump(const Duration(milliseconds: 200));
             await press.up();

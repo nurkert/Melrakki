@@ -56,11 +56,11 @@ final class CalendarDay implements Comparable<CalendarDay> {
 typedef ClockTime = ({int hour, int minute});
 
 final _half = RegExp(r'\s*([ap])\.?\s*(?:m\.?)?$');
-final _apart = RegExp(r'^(\d{1,2})(?:\s*[:.,h]\s*|\s+)(\d{2})$');
-final _together = RegExp(r'^(\d{1,2}?)(\d{2})?$');
+final _apart = RegExp(r'^(\d{1,2})(?:\s*[:.,h]\s*|\s+)(\d{2})\s*h?$');
+final _together = RegExp(r'^(\d{1,2}?)(\d{2})?\s*h?$');
 
 /// Reads a time as people type it: "9", "9:30", "21.15", "0930", "9 Uhr 30",
-/// "9 pm". Null if it is none, or not finished.
+/// "9 h", "9 pm". Null if it is none, or not finished.
 ///
 /// [isAfternoon] says what an hour up to 12 means where that is open. Null
 /// takes it as it stands, on a clock with 24 hours.

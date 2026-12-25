@@ -21,6 +21,7 @@ export 'src/icons/app_icon.dart';
 export 'src/icons/icon_data.dart';
 export 'src/icons/icons.g.dart';
 export 'src/input/app_composer.dart';
+export 'src/input/app_composer_area.dart';
 export 'src/input/app_date_time_field.dart';
 export 'src/input/app_reply_bar.dart';
 export 'src/input/app_text_field.dart';

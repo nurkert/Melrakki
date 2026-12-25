@@ -17,6 +17,10 @@ final _berlin = LocalZone(
   ),
 );
 
+/// Where the device is. Like the one of the system, it changes by itself.
+late LocalZone _here;
+final _zone = LocalZone((time) => _here.offsetAt(time));
+
 String _two(int number) => '$number'.padLeft(2, '0');
 
 AppDateTimeTexts _texts({bool hasHalves = false}) => (
@@ -106,6 +110,8 @@ class _Below extends StatefulWidget {
 }
 
 class _BelowState extends State<_Below> {
+  void refresh() => setState(() {});
+
   @override
   Widget build(BuildContext context) {
     final holder = widget.holder;
@@ -123,7 +129,7 @@ class _BelowState extends State<_Below> {
       texts: _texts(hasHalves: settings.hasHalves),
       limit: 'Ends here',
       onSubmitted: holder.submitted.add,
-      zone: _berlin,
+      zone: _zone,
     );
   }
 }
@@ -132,7 +138,10 @@ void main() {
   // Friday, 25 December 2026, 14:31:20 in Berlin.
   final start = DateTime.utc(2026, 12, 25, 13, 31, 20);
   late DateTime now;
-  setUp(() => now = start);
+  setUp(() {
+    now = start;
+    _here = _berlin;
+  });
 
   DateTime berlin(int year, int month, int day, int hour, [int minute = 0]) =>
       _berlin.find(CalendarDay(year, month, day), (
@@ -169,6 +178,8 @@ void main() {
   Finder dayOf(String name) => find.bySemanticsLabel(RegExp('^$name'));
   String field(WidgetTester tester) =>
       tester.widget<EditableText>(find.byType(EditableText)).controller.text;
+  String? warning(WidgetTester tester) =>
+      tester.widget<AppTextField>(find.byType(AppTextField)).error;
   Future<void> type(WidgetTester tester, String text) async {
     await tester.enterText(find.byType(EditableText), text);
     await tester.pump(AppDurations.hint);
@@ -356,7 +367,7 @@ void main() {
     await tester.enterText(find.byType(EditableText), '9:');
     await tester.pump();
     expect(holder.value, isNull);
-    expect(find.text('Not a time'), findsNothing);
+    expect(warning(tester), isNull);
     await tester.pump(AppDurations.hint);
     await tester.pumpAndSettle();
     expect(
@@ -381,8 +392,6 @@ void main() {
     await type(tester, '14:33');
     expect(holder.value, berlin(2026, 12, 25, 14, 33));
     expect(find.text('Too early'), findsNothing);
-    // 90 days later.
-    await show(tester, value: berlin(2026, 12, 28, 9));
   });
 
   testWidgets('the last minute counts, the one after it does not', (
@@ -423,6 +432,145 @@ void main() {
     expect(holder.value, berlin(2026, 12, 30, 9));
   });
 
+  testWidgets('sleep, or a clock that is set, is noticed on the way back', (
+    tester,
+  ) async {
+    final holder = await show(tester, value: berlin(2026, 12, 25, 18));
+    now = DateTime.utc(2026, 12, 25, 20);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    // Not by the timer, for which no time has passed.
+    await tester.pump();
+    expect(holder.value, isNull);
+    expect(find.text('Too early'), findsOneWidget);
+    now = start;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(holder.value, berlin(2026, 12, 25, 18));
+    expect(find.text('Too early'), findsNothing);
+  });
+
+  testWidgets('in another zone a moment stays and a typed time does not', (
+    tester,
+  ) async {
+    final tokyo = LocalZone((_) => const Duration(hours: 9));
+    final value = berlin(2026, 12, 28, 20);
+    final holder = await show(tester, value: value);
+    _here = tokyo;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(holder.said, isEmpty);
+    expect(field(tester), '04:00');
+    expect(
+      tester.getSemantics(dayOf('2026-12-29')),
+      isSemantics(isSelected: true),
+    );
+    await type(tester, '10:00');
+    expect(holder.value!.toUtc(), DateTime.utc(2026, 12, 29, 1));
+    _here = _berlin;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(field(tester), '10:00');
+    expect(holder.value, berlin(2026, 12, 29, 10));
+  });
+
+  testWidgets('a month that ends while it is open gives way to the next', (
+    tester,
+  ) async {
+    now = DateTime.utc(2026, 12, 31, 22, 57, 30);
+    final holder = await show(tester);
+    await type(tester, '23:59');
+    expect(holder.value, berlin(2026, 12, 31, 23, 59));
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.tab);
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(hasKeys(tester, '2026-12-31'), isTrue);
+    now = DateTime.utc(2026, 12, 31, 23, 0, 1);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('2027-1'), findsOneWidget);
+    expect(hasKeys(tester, '2027-01-01'), isTrue);
+    // No other day is chosen in silence: the time would then be a day later.
+    expect(holder.value, isNull);
+    expect(find.text('Too early'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(holder.value, berlin(2027, 1, 1, 23, 59));
+  });
+
+  testWidgets('the system goes from halves to 24 hours while it is open', (
+    tester,
+  ) async {
+    final holder = await show(
+      tester,
+      value: berlin(2026, 12, 28, 21),
+      hasHalves: true,
+    );
+    expect(field(tester), '9:00');
+    await show(tester, value: berlin(2026, 12, 28, 21));
+    tester.state<_BelowState>(find.byType(_Below)).refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('PM'), findsNothing);
+    expect(field(tester), '21:00');
+    expect(holder.said, isEmpty);
+  });
+
+  testWidgets(
+    'what is typed takes the place of what is there',
+    variant: TargetPlatformVariant.all(),
+    (tester) async {
+      await show(tester, value: berlin(2026, 12, 28, 9));
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      final text = tester
+          .widget<EditableText>(find.byType(EditableText))
+          .controller;
+      expect(text.selection.textInside(text.text), '09:00');
+    },
+  );
+
+  testWidgets('an empty field asks and does not warn until Enter', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final holder = await show(tester);
+    Future<void> check({required bool isWarning}) async {
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(find.text('Not a time')),
+        isSemantics(label: 'Not a time', isLiveRegion: isWarning),
+      );
+    }
+
+    await check(isWarning: false);
+    await tester.tap(find.byType(EditableText));
+    await check(isWarning: false);
+    FocusManager.instance.primaryFocus!.unfocus();
+    await check(isWarning: false);
+    await tester.tap(find.byType(EditableText));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await check(isWarning: true);
+    expect(holder.submitted, isEmpty);
+    await type(tester, '16');
+    expect(warning(tester), isNull);
+    semantics.dispose();
+  });
+
+  testWidgets('a leap day and the turn of the year are days like others', (
+    tester,
+  ) async {
+    now = DateTime.utc(2027, 12, 30, 10);
+    final holder = await show(tester, value: berlin(2027, 12, 31, 23, 59));
+    await tester.tap(dayOf('2028-01-01'));
+    await tester.pumpAndSettle();
+    expect(holder.value, berlin(2028, 1, 1, 23, 59));
+    await tester.tap(find.bySemanticsLabel('Later'));
+    await tester.pumpAndSettle();
+    await tester.tap(dayOf('2028-02-29'));
+    await tester.pumpAndSettle();
+    await type(tester, '0');
+    expect(holder.value!.toUtc(), DateTime.utc(2028, 2, 28, 23));
+  });
+
   testWidgets('a missing time says what it becomes and stays the wish', (
     tester,
   ) async {
@@ -451,6 +599,9 @@ void main() {
   ) async {
     now = DateTime.utc(2027, 10, 30, 10);
     final holder = await show(tester, value: berlin(2027, 10, 31, 9));
+    await tester.enterText(find.byType(EditableText), '2');
+    await tester.pump();
+    expect(find.textContaining('twice'), findsNothing, reason: 'may be 21');
     await type(tester, '2:30');
     expect(find.text('2:30 is there twice'), findsOneWidget);
     expect(holder.value!.toUtc(), DateTime.utc(2027, 10, 31, 0, 30));
@@ -467,14 +618,14 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(holder.said, isEmpty);
-    expect(holder.submitted, isEmpty);
+    expect(holder.submitted, [second]);
     expect(holder.value, second);
   });
 
   testWidgets('takes another moment from outside', (tester) async {
     final holder = await show(tester, value: berlin(2026, 12, 28, 9));
     holder.value = berlin(2027, 1, 4, 9, 1);
-    tester.state<_BelowState>(find.byType(_Below)).setState(() {});
+    tester.state<_BelowState>(find.byType(_Below)).refresh();
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(field(tester), '09:01');
@@ -508,6 +659,36 @@ void main() {
     expect(holder.value, berlin(2026, 12, 28, 21, 15));
   });
 
+  testWidgets('the days stay in their place when a warning comes', (
+    tester,
+  ) async {
+    await show(tester);
+    final before = tester.getCenter(dayOf('2026-12-28'));
+    await type(tester, '9:');
+    expect(warning(tester), 'Not a time');
+    expect(tester.getCenter(dayOf('2026-12-28')), before);
+    await type(tester, '16');
+    expect(warning(tester), isNull);
+    expect(tester.getCenter(dayOf('2026-12-28')), before);
+  });
+
+  testWidgets(
+    'above the keyboard what is said about a time can be read',
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(346, 300);
+      addTearDown(tester.view.reset);
+      await show(tester);
+      await tester.ensureVisible(find.byType(EditableText));
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      await type(tester, '9:');
+      expect(tester.getRect(find.text('Not a time')).bottom, lessThan(301));
+    },
+  );
+
   testWidgets('the week begins where it should', (tester) async {
     Future<void> check(int first, String head, String day) async {
       await tester.pumpWidget(const SizedBox());
@@ -529,7 +710,10 @@ void main() {
 
   testWidgets(
     'days are large enough for fingers',
-    variant: TargetPlatformVariant.mobile,
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
     (tester) async {
       final semantics = tester.ensureSemantics();
       for (final hasHalves in [true, false]) {
@@ -538,7 +722,7 @@ void main() {
           value: berlin(2026, 12, 28, 9),
           hasHalves: hasHalves,
         );
-        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
         final size = tester.getSize(dayOf('2026-12-29'));
         expect(size.width, greaterThanOrEqualTo(AppControlSizes.touch));
         expect(size.height, greaterThanOrEqualTo(AppControlSizes.touch));

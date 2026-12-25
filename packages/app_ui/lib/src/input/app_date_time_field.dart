@@ -44,6 +44,9 @@ typedef AppDateTimeTexts = ({
 
   /// The names of the two halves of a day. Null where people count to 24.
   ({String morning, String afternoon})? halves,
+
+  /// Asks for a time and shows one. It stands quietly below the field, and is
+  /// a warning below what cannot be read.
   String unreadable,
   String Function(DateTime earliest) tooEarly,
   String Function(DateTime latest) tooLate,
@@ -57,9 +60,13 @@ typedef AppDateTimeTexts = ({
 
 /// A moment ahead: a month to choose the day from, and the time as text.
 ///
-/// The arrow keys, Page Up and Page Down, Home and End move through the days,
-/// and the day under the keyboard is the chosen one, so that nobody confirms
-/// another day than the one with the ring.
+/// The arrow keys, Page Up and Page Down, Home and End move through the days
+/// and choose the one they reach, so that nobody confirms another day than the
+/// one with the ring.
+///
+/// What stands there and what [onChanged] said last are the same within a
+/// second, also when time passes, the clock is set or the zone changes. Whoever
+/// acts on the value still compares it with the clock at that moment.
 class AppDateTimeField extends StatefulWidget {
   const AppDateTimeField({
     super.key,
@@ -106,11 +113,14 @@ class AppDateTimeField extends StatefulWidget {
 }
 
 class _AppDateTimeFieldState extends State<AppDateTimeField>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _cells = 6 * DateTime.daysPerWeek;
+
+  static double get _rowHeight => isTouchPlatform ? AppControlSizes.touch : 38;
 
   final _text = TextEditingController();
   final _time = FocusNode();
+  final _block = GlobalKey();
   final _days = [for (var i = 0; i < _cells; i++) FocusNode()];
   final _earlier = FocusNode(canRequestFocus: false, skipTraversal: true);
   final _later = FocusNode(canRequestFocus: false, skipTraversal: true);
@@ -139,7 +149,10 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
   /// Where the keyboard is going, until the next frame.
   CalendarDay? _cursor;
   Timer? _pause;
-  Timer? _minute;
+  Timer? _second;
+
+  /// What depends on the clock and the zone, as it was drawn last.
+  late Object _drawn;
 
   @override
   void initState() {
@@ -152,7 +165,9 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
       _month = _day.monthStart;
     }
     _time.addListener(_onFocus);
-    _waitForMinute();
+    WidgetsBinding.instance.addObserver(this);
+    _drawn = _surroundings;
+    _second = Timer.periodic(const Duration(seconds: 1), (_) => _look());
     // It may have passed before this was opened.
     _afterFrame(_report);
   }
@@ -164,14 +179,21 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
         when value != old.value && value != _reported) {
       _reported = value;
       _take(value);
+    } else if ((widget.texts.halves == null) != (old.texts.halves == null)) {
+      // "9:00" in the afternoon would now read as the morning.
+      _write();
     }
-    _afterFrame(_report);
+    _afterFrame(() {
+      _look();
+      _report();
+    });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pause?.cancel();
-    _minute?.cancel();
+    _second?.cancel();
     _turn.dispose();
     _text.dispose();
     for (final node in [_time, _earlier, _later, ..._days]) {
@@ -251,34 +273,105 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
     widget.onChanged(time);
   }
 
-  /// Time passes while somebody thinks.
-  void _waitForMinute() {
+  Object get _surroundings {
     final now = widget.now();
-    _minute = Timer(
-      Duration(milliseconds: _step - now.millisecondsSinceEpoch % _step),
-      () {
-        setState(() {});
-        _report();
-        _waitForMinute();
+    return (
+      _earliest,
+      _latest,
+      widget.zone.read(now).$1,
+      widget.zone.offsetAt(now),
+      switch (_moment) {
+        (:final time, kind: _) => widget.zone.read(time),
+        null => null,
       },
     );
   }
 
-  void _onFocus() {
-    if (!_time.hasFocus) _finish();
+  /// Time passes while somebody thinks, a clock is set, or the device comes to
+  /// another zone.
+  void _look() {
+    if (_given case final given?
+        when widget.zone.read(given) != (_day, _wish)) {
+      // The moment stays, and the clocks there show another time for it. What
+      // was typed is the other way around: the text stays and means the time
+      // of the new zone.
+      _take(given);
+    }
+    final surroundings = _surroundings;
+    if (surroundings == _drawn) return;
+    _drawn = surroundings;
+    final cell = _days.indexWhere((node) => node.hasFocus);
+    final keys = cell < 0 ? null : _firstCell.addDays(cell);
+    final month = _month;
+    setState(() {
+      // A month that is over cannot be left by its arrows.
+      final (first, last) = (_firstDay.monthStart, _lastDay.monthStart);
+      if (_month < first) _month = first;
+      if (_month > last) _month = last;
+    });
+    _report();
+    // A day that is over gives the keyboard to the first one that is left.
+    if (keys != null && (month != _month || !_isPossible(keys))) {
+      _moveKeys(_stop);
+    }
   }
 
-  void _finish() {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The timer stood still while the device slept.
+    if (state == AppLifecycleState.resumed) _look();
+  }
+
+  @override
+  void didChangeMetrics() => _reveal();
+
+  /// Above the keyboard of a phone, what is said about the time counts as much
+  /// as the time.
+  void _reveal() => _afterFrame(() {
+    final block = _block.currentContext;
+    if (!_time.hasFocus || block == null) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        block,
+        duration: AppTheme.of(context).duration(AppDurations.fast),
+        curve: Curves.easeOutCubic,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ),
+    );
+  });
+
+  void _onFocus() {
+    if (!_time.hasFocus) return _finish(isLeft: true);
+    // On a phone too, what is typed takes the place of what is there. A second
+    // tap sets the mark within it.
+    _afterFrame(() {
+      if (!_time.hasFocus) return;
+      _text.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _text.text.length,
+      );
+    });
+    _reveal();
+  }
+
+  void _finish({bool isLeft = false}) {
     _pause?.cancel();
     setState(() {
-      _isChecked = true;
+      // Whoever only passes by has done nothing wrong.
+      _isChecked = !isLeft || _text.text.isNotEmpty;
       _write();
     });
+    _reveal();
   }
 
   void _onTyped(String text) {
     _pause?.cancel();
-    _pause = Timer(AppDurations.hint, () => setState(() => _isChecked = true));
+    if (text.isNotEmpty) {
+      _pause = Timer(AppDurations.hint, () {
+        setState(() => _isChecked = true);
+        _reveal();
+      });
+    }
     setState(() {
       _isChecked = false;
       _given = null;
@@ -370,14 +463,10 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
 
   bool _isPossible(CalendarDay day) => !(day < _firstDay) && !(day > _lastDay);
 
-  bool _isShown(CalendarDay day) {
-    final cell = day.daysSince(_firstCell);
-    return cell >= 0 && cell < _cells;
-  }
-
-  /// The one day at which the Tab key stops.
+  /// The one day at which the Tab key stops. Of the month that is shown, or
+  /// the next arrow key would lead out of it again.
   CalendarDay get _stop {
-    if (_isPossible(_day) && _isShown(_day)) return _day;
+    if (_isPossible(_day) && _day.monthStart == _month) return _day;
     return _month < _firstDay ? _firstDay : _month;
   }
 
@@ -475,6 +564,7 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
         isToday: isToday,
       ),
       selected: isChosen,
+      minSize: _rowHeight,
       onPressed: isPossible ? () => _choose(day) : null,
       builder: (context, state) => Container(
         width: isTouchPlatform ? 40 : 34,
@@ -577,7 +667,7 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
             children: [
               for (var week = 0; week < _cells ~/ DateTime.daysPerWeek; week++)
                 SizedBox(
-                  height: isTouchPlatform ? AppControlSizes.touch : 38,
+                  height: _rowHeight,
                   child: row(
                     (column) => _cell(
                       theme,
@@ -600,7 +690,8 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
     final moment = _moment;
     final problem = _isChecked ? _problem : null;
     final note = switch ((moment?.kind, _wish)) {
-      _ when problem != null => null,
+      // "2" may still become "21".
+      _ when !_isChecked || problem != null => null,
       (WallCase.skipped, final wish?) => texts.skipped(
         wish,
         widget.zone.read(moment!.time).$2,
@@ -646,49 +737,61 @@ class _AppDateTimeFieldState extends State<AppDateTimeField>
           ),
         ),
         SizedBox(height: theme.space(16)),
-        AppTextField(
-          label: texts.time,
-          controller: _text,
-          focusNode: _time,
-          keyboardType: TextInputType.datetime,
-          action: TextInputAction.done,
-          error: problem,
-          onChanged: _onTyped,
-          onSubmitted: _onSubmitted,
-          beside: switch (texts.halves) {
-            (:final morning, :final afternoon) => AppSegmented(
-              options: {false: morning, true: afternoon},
-              value: (_wish?.hour ?? (_isAfternoon ? 12 : 0)) >= 12,
-              touch: isTouchPlatform,
-              onChanged: _onHalf,
+        Column(
+          key: _block,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppTextField(
+              label: texts.time,
+              controller: _text,
+              focusNode: _time,
+              keyboardType: TextInputType.datetime,
+              action: TextInputAction.done,
+              error: problem,
+              // Always there, or the days would move when it goes.
+              hint: note == null ? texts.unreadable : null,
+              onChanged: _onTyped,
+              onSubmitted: _onSubmitted,
+              beside: switch (texts.halves) {
+                (:final morning, :final afternoon) => AppSegmented(
+                  options: {false: morning, true: afternoon},
+                  value: (_wish?.hour ?? (_isAfternoon ? 12 : 0)) >= 12,
+                  touch: isTouchPlatform,
+                  onChanged: _onHalf,
+                ),
+                null => null,
+              },
             ),
-            null => null,
-          },
-        ),
-        if (note != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 7, 18, 0),
-            child: Semantics(
-              liveRegion: true,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 1),
-                    child: AppIcon(
-                      AppIcons.info,
-                      size: AppTextSizes.title,
-                      color: theme.colors.text,
-                    ),
+            if (note != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 7, 18, 0),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: AppIcon(
+                          AppIcons.info,
+                          size: AppTextSizes.title,
+                          color: theme.colors.text,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          note,
+                          style: theme.text(AppTextSizes.small),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(note, style: theme.text(AppTextSizes.small)),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ),
+          ],
+        ),
       ],
     );
   }

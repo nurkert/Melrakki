@@ -64,6 +64,9 @@ void main() {
         '00:00': '0:00',
         '23:59': '23:59',
         ' 9 : 30 ': '9:30',
+        '9 h': '9:00',
+        '9:30 h': '9:30',
+        '9.30\u00a0Uhr\n': '9:30',
         '9 Uhr': '9:00',
         '21 Uhr 15': '21:15',
         '21.15 Uhr': '21:15',
@@ -209,5 +212,33 @@ void main() {
         ],
       );
     });
+
+    test(
+      'is right on the other half of the earth and beside whole hours',
+      testOn: '!windows',
+      () async {
+        Future<void> check(String zone, Map<String, String> all) async =>
+            expect(await inZone(zone, [...all.keys]), [
+              for (final MapEntry(:key, :value) in all.entries) '$key $value',
+            ], reason: zone);
+        // Half an hour comes twice in April and is missing in October.
+        await check('Australia/Lord_Howe', {
+          '2027-04-04T01:45': 'twice 2027-04-03T14:45 2027-04-04 1:45',
+          '2027-10-03T02:15': 'skipped 2027-10-02T15:45 2027-10-03 2:45',
+          '2027-10-03T02:30': 'once 2027-10-02T15:30 2027-10-03 2:30',
+        });
+        await check('Pacific/Chatham', {
+          '2027-04-04T03:00': 'twice 2027-04-03T13:15 2027-04-04 3:00',
+          '2027-09-26T03:00': 'skipped 2027-09-25T14:15 2027-09-26 4:00',
+        });
+        await check('Asia/Kathmandu', {
+          '2026-12-31T23:59': 'once 2026-12-31T18:14 2026-12-31 23:59',
+          '2028-02-29T00:00': 'once 2028-02-28T18:15 2028-02-29 0:00',
+        });
+        await check('Asia/Kolkata', {
+          '2027-01-01T00:00': 'once 2026-12-31T18:30 2027-01-01 0:00',
+        });
+      },
+    );
   });
 }
