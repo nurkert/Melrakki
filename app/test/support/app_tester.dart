@@ -8,6 +8,7 @@ import 'package:app/src/app.dart';
 import 'package:app/src/media/file_drops.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
+import 'package:app/src/start/local_store.dart';
 import 'package:app/src/start/system_links.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/pictures.dart' show isOpeningPicture;
@@ -104,6 +105,7 @@ final class AppTester {
   /// Null is the real one.
   Duration Function()? uptime;
   DateTime Function()? clock;
+  Stopwatch Function() newStopwatch = Stopwatch.new;
 
   /// Null is the one of the profile.
   LockPolicy? policy;
@@ -137,7 +139,7 @@ final class AppTester {
       testVault(vaultFolder, deviceKeys: deviceKeys, now: () => now());
 
   /// Creates a vault without the screens and returns its recovery key.
-  /// Without [fill] it is like one from before there were profiles.
+  /// Without [fill] it is like one that was used before there were profiles.
   Future<String> createVault({
     bool deviceSlot = false,
     Future<void> Function(Database main)? fill,
@@ -148,7 +150,7 @@ final class AppTester {
       recoveryKey: key.confirm(key.text)!,
       passphrase: testPassphrase,
       deviceSlot: deviceSlot,
-      fill: fill,
+      fill: fill ?? LocalStore.open,
     );
     await session.lock();
     await vault.release();
@@ -213,6 +215,7 @@ final class AppTester {
                 openPlayer: sound?.open ?? AppPlayer.new,
                 uptime: () => (uptime ?? timeSinceBoot)(),
                 now: () => (clock ?? DateTime.now)(),
+                newStopwatch: newStopwatch,
                 policy: policy,
                 offersWorkplace: offersWorkplace,
                 computerLocks: computerLocks.stream,

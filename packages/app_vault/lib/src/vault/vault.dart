@@ -141,6 +141,9 @@ final class Vault {
       // Fails here, before any key is stored, if SQLite cannot encrypt.
       final main = await session.openDatabase(VaultSession.mainDatabase);
       await fill?.call(main);
+      // Into the file itself, so that it is not lost with the log beside it.
+      final [log] = await main.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+      if (log['busy'] != 0) throw StateError('the log was not written back');
       await _slots.writeRecoverySlot(key, recoveryKey.text);
       if (passphrase != null) await session.changePassphrase(passphrase);
       if (deviceSlot) await session.renewDeviceSlot();

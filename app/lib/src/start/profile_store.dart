@@ -6,7 +6,11 @@ import 'package:sqflite_common/sqlite_api.dart';
 /// that creates it. Nothing outside the vault tells which one it is.
 abstract final class ProfileStore {
   static const _personal = 'personal';
-  static const _workplace = 'workplace';
+
+  /// Not the final name: such a vault holds what a workplace device must not.
+  /// Once it is protected, this becomes `workplace`. The vaults from before
+  /// are then unknown and open nothing.
+  static const _workplace = 'workplace-unfinished';
 
   /// Only for a new vault, see `Vault.create`. A personal one gets its row as
   /// well, so that both look the same from outside.
@@ -20,15 +24,21 @@ abstract final class ProfileStore {
     });
   }
 
-  /// A vault from before there were profiles has none and is personal. It stays
-  /// as it is. Anything unknown throws: it must never be taken for personal.
+  /// A vault from before there were profiles is personal and stays as it is.
+  /// It has the table of `LocalStore`, which every opening made. Without that
+  /// one the file is lost or damaged. That and anything unknown throws: it must
+  /// never be taken for personal.
   static Future<DeviceProfile> read(Database database) async {
     final tables = await database.query(
       'sqlite_master',
       columns: ['name'],
-      where: "type = 'table' AND name = 'profile'",
+      where: "type = 'table' AND name IN ('profile', 'local')",
     );
-    if (tables.isEmpty) return const PersonalProfile();
+    final names = {for (final table in tables) table['name']};
+    if (!names.contains('profile')) {
+      if (names.contains('local')) return const PersonalProfile();
+      throw const FormatException('no profile');
+    }
     final rows = await database.query('profile', columns: ['kind', 'days']);
     if (rows case [{'kind': _personal, 'days': null}]) {
       return const PersonalProfile();

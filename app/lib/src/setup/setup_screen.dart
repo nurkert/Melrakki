@@ -137,6 +137,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
             style: theme.text(AppTextSizes.body, weight: FontWeight.w600),
           ),
         ),
+        const SizedBox(height: 4),
+        note(texts.workplaceFixed(texts.lockUseKey, texts.lockErase)),
         const SizedBox(height: 8),
         AppChoices<KeptDays>(
           label: texts.workplaceDays,
@@ -149,14 +151,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
         ),
         const SizedBox(height: 14),
         note(texts.workplaceLimit(Brand.shortName)),
-        const SizedBox(height: 10),
-        note(texts.workplaceFixed(Brand.shortName)),
         const SizedBox(height: 26),
         Center(
           child: AppButton(
+            // Without the keyboard: in a small window it lies below, and Enter
+            // would go past what nobody has seen.
             label: texts.next,
             kind: AppButtonKind.primary,
-            autofocus: true,
             onPressed: _setup.daysChosen,
           ),
         ),

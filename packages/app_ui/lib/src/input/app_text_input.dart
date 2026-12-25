@@ -7,6 +7,12 @@ import '../theme/app_theme.dart';
 import '../tokens.g.dart';
 import 'app_text_menu.dart';
 
+/// The person changed the text of a field below, by any keyboard, by pasting or
+/// by dictating. Not sent for what the app writes there.
+final class AppTextTyped extends Notification {
+  const AppTextTyped();
+}
+
 /// Editable text without a frame: the base of every field. Selecting, copying
 /// and the menu behave as people know them from their system.
 class AppTextInput extends StatefulWidget {
@@ -97,6 +103,11 @@ class _AppTextInputState extends State<AppTextInput>
     if (shows != _showsHandles) setState(() => _showsHandles = shows);
   }
 
+  void _onChanged(String text) {
+    const AppTextTyped().dispatch(context);
+    widget.onChanged?.call(text);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = AppTheme.of(context);
@@ -135,7 +146,7 @@ class _AppTextInputState extends State<AppTextInput>
       showSelectionHandles: _showsHandles,
       rendererIgnoresPointer: true,
       onSelectionChanged: _onSelection,
-      onChanged: widget.onChanged,
+      onChanged: _onChanged,
       onSubmitted: widget.onSubmitted,
       // Keeps the focus: whether a field is done is up to the screen.
       onEditingComplete: () {},

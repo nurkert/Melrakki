@@ -235,8 +235,7 @@ final class AppController extends Notifier<AppPhase> {
     final environment = ref.read(environmentProvider);
     final signals = _signals;
     final since = environment.uptime();
-    // Stands still while the computer sleeps, unlike the time since its start.
-    final awake = Stopwatch()..start();
+    final awake = environment.newStopwatch()..start();
     final session = await open();
     final profile = await _profileIn(session);
     final policy = environment.policy ?? _policyFor(profile);

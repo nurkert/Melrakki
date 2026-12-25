@@ -251,7 +251,7 @@ void main() {
         await app.picture('work-1-${look.name}');
         await app.press(
           t(
-            'Someone else manages this device',
+            'Somebody else manages this device',
             'Dieses Gerät verwaltet jemand anderes',
           ),
         );

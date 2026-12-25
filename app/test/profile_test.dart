@@ -7,12 +7,15 @@ import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/setup/setup_screen.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
+import 'package:app/src/start/local_store.dart';
 import 'package:app/src/start/profile_store.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:app_vault/testing_vault.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,7 +24,7 @@ import 'package:sqflite_common/sqlite_api.dart';
 import 'support/app_tester.dart';
 import 'support/fake_account.dart';
 
-const _manager = 'Someone else manages this device';
+const _manager = 'Somebody else manages this device';
 
 DeviceProfile profileOf(AppTester app) =>
     (app.phase as Unlocked).content.read(deviceProfileProvider);
@@ -139,19 +142,69 @@ void main() {
       KeptDays? chosen() => tester
           .widget<AppChoices<KeptDays>>(find.byType(AppChoices<KeptDays>))
           .value;
-      // Enter goes on. The choices come before it, the last one next to it.
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-      await key(LogicalKeyboardKey.tab);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      // A second Enter does not go past what nobody has read.
+      await key(LogicalKeyboardKey.enter);
+      expect(find.byType(AppChoices<KeptDays>), findsOneWidget);
+      // The way back, then the three choices.
+      for (var i = 0; i < 4; i++) {
+        await key(LogicalKeyboardKey.tab);
+      }
       await key(LogicalKeyboardKey.space);
       expect(chosen(), KeptDays.thirty);
       await key(LogicalKeyboardKey.escape);
       expect(find.byType(AppChoices<KeptDays>), findsNothing);
       await key(LogicalKeyboardKey.enter);
       expect(find.byType(AppChoices<KeptDays>), findsOneWidget);
+      expect(chosen(), KeptDays.thirty);
+      for (var i = 0; i < 5; i++) {
+        await key(LogicalKeyboardKey.tab);
+      }
       await key(LogicalKeyboardKey.enter);
       expect(find.byType(EditableText), findsNWidgets(2));
     });
+
+    for (final (size, scale) in [
+      (desktop, 1.3),
+      (const Size(900, 600), 1.0),
+      (const Size(360, 640), 1.3),
+    ]) {
+      testWidgets(
+        'shows where the keyboard is at ${size.width}, $scale',
+        variant: onMac,
+        (tester) async {
+          final app = await AppTester.create(tester);
+          app.offersWorkplace = true;
+          await app.start(
+            size: size,
+            textScale: scale,
+            locale: const Locale('de'),
+          );
+          await app.press('Dieses Gerät verwaltet jemand anderes');
+          Rect placeOf(Finder finder) => tester.getRect(finder);
+          // Places are not whole numbers.
+          final window = (Offset.zero & size).inflate(0.5);
+          final next = find.widgetWithText(AppButton, 'Weiter');
+          for (var i = 0; ; i++) {
+            expect(i, lessThan(6), reason: 'the button is never reached');
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await app.settle();
+            final focus = primaryFocus!;
+            final place = focus.rect;
+            expect(
+              window.expandToInclude(place),
+              window,
+              reason: '$i $place is outside',
+            );
+            if (placeOf(next).overlaps(place)) break;
+          }
+          await app.picture('work-keyboard-${size.width.round()}');
+          // What limits the profile was on the way.
+          final limit = find.textContaining('kann mitlesen');
+          expect(placeOf(limit).top, greaterThanOrEqualTo(0));
+          expect(placeOf(limit).bottom, lessThan(placeOf(next).top));
+        },
+      );
+    }
 
     testWidgets('is read aloud with its question and its state', (
       tester,
@@ -206,9 +259,12 @@ void main() {
 
   group('locking', () {
     /// Moves every clock on, in steps in which the app looks at them.
-    Future<AppTester> open(WidgetTester tester, DeviceProfile profile) async {
+    Future<AppTester> openFilled(
+      WidgetTester tester,
+      Future<void> Function(Database main) fill,
+    ) async {
       final app = await AppTester.create(tester);
-      await app.createVault(fill: (main) => ProfileStore.write(main, profile));
+      await app.createVault(fill: fill);
       app.newAccount = () =>
           FakeAccount(chats: [chat('a', name: 'Ben Brandt')]);
       var passed = Duration.zero;
@@ -226,6 +282,9 @@ void main() {
       return app;
     }
 
+    Future<AppTester> open(WidgetTester tester, DeviceProfile profile) =>
+        openFilled(tester, (main) => ProfileStore.write(main, profile));
+
     testWidgets('a workplace device after a minute without use', (
       tester,
     ) async {
@@ -239,6 +298,112 @@ void main() {
       await app.until(() => app.phase is Locked);
       expect(find.text('Ben Brandt'), findsNothing);
     });
+
+    testWidgets('one that is not known just as soon', (tester) async {
+      final app = await openFilled(tester, (main) => store(main, 'new', null));
+      expect(app.phase, isA<AccountNotOpened>());
+      await _pass(const Duration(seconds: 59));
+      expect(app.phase, isA<AccountNotOpened>());
+      await _pass(const Duration(seconds: 1));
+      await app.until(() => app.phase is Locked);
+    });
+
+    for (final (profile, opens) in [
+      (const WorkplaceProfile(KeptDays.seven), false),
+      (const PersonalProfile(), true),
+    ]) {
+      testWidgets('if opening takes over a minute, opens: $opens', (
+        tester,
+      ) async {
+        final app = await AppTester.create(tester);
+        await app.createVault(
+          fill: (main) => ProfileStore.write(main, profile),
+        );
+        const long = Duration(seconds: 61);
+        final start = DateTime.utc(2030);
+        var hasBegun = false;
+        app
+          ..uptime = () {
+            if (hasBegun) return long;
+            hasBegun = true;
+            return Duration.zero;
+          }
+          ..clock = (() => start)
+          // The computer was awake all the time.
+          ..newStopwatch = (() => _Stopwatch(long));
+        await app.start();
+        final before = app.phase;
+        await tester.enterText(find.byType(EditableText), testPassphrase);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await app.until(() => !identical(app.phase, before));
+        expect(app.phase, opens ? isA<Unlocked>() : isA<Locked>());
+      });
+    }
+
+    // Every way to use the app, once in each second for more than a minute.
+    final uses = <String, Future<void> Function(WidgetTester tester, int i)>{
+      'the wheel': (tester, i) => tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: const Offset(640, 400),
+          scrollDelta: Offset(0, i.isEven ? 5 : -5),
+        ),
+      ),
+      'two fingers on a trackpad': (tester, i) async {
+        final pointer = TestPointer(i + 100, PointerDeviceKind.trackpad);
+        const at = Offset(640, 400);
+        await tester.sendEventToBinding(pointer.panZoomStart(at));
+        await tester.sendEventToBinding(
+          pointer.panZoomUpdate(at, pan: const Offset(0, 5)),
+        );
+        await tester.sendEventToBinding(pointer.panZoomEnd());
+      },
+      'a keyboard on the screen': (tester, i) async {
+        if (i == 0) await tester.showKeyboard(find.byType(EditableText).last);
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: 'a' * (i + 1),
+            selection: TextSelection.collapsed(offset: i + 1),
+          ),
+        );
+      },
+      'a screen reader': (tester, i) async =>
+          tester.platformDispatcher.onSemanticsActionEvent!(
+            SemanticsActionEvent(
+              type: SemanticsAction.didGainAccessibilityFocus,
+              viewId: tester.view.viewId,
+              nodeId: tester.getSemantics(find.text('Ben Brandt').first).id,
+            ),
+          ),
+    };
+    for (final MapEntry(key: name, value: use) in uses.entries) {
+      testWidgets('not while somebody uses $name', (tester) async {
+        final app = await open(tester, const WorkplaceProfile(KeptDays.seven));
+        await app.tap(find.text('Ben Brandt'));
+        for (var i = 0; i < 75; i++) {
+          await use(tester, i);
+          await _pass(const Duration(seconds: 1));
+        }
+        expect(app.phase, isA<Unlocked>());
+        await _pass(const Duration(seconds: 59));
+        await app.until(() => app.phase is Locked);
+      });
+    }
+
+    for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.mouse]) {
+      testWidgets('not while somebody drags with ${kind.name}', (tester) async {
+        final app = await open(tester, const WorkplaceProfile(KeptDays.seven));
+        final drag = await tester.startGesture(
+          const Offset(900, 400),
+          kind: kind,
+        );
+        for (var i = 0; i < 75; i++) {
+          await drag.moveBy(Offset(0, i.isEven ? 5 : -5));
+          await _pass(const Duration(seconds: 1));
+        }
+        expect(app.phase, isA<Unlocked>());
+        await drag.up();
+      });
+    }
 
     testWidgets('a personal one does not yet', (tester) async {
       final app = await open(tester, const PersonalProfile());
@@ -256,10 +421,6 @@ void main() {
       final app = await AppTester.create(tester);
       await app.createVault();
       await inVault(app, (main) async {
-        await main.execute(
-          'CREATE TABLE local (name TEXT PRIMARY KEY NOT NULL, '
-          'value TEXT NOT NULL) WITHOUT ROWID',
-        );
         await main.insert('local', {'name': 'account', 'value': anna});
         await main.insert('local', {'name': 'invented', 'value': 'kept'});
       });
@@ -278,11 +439,81 @@ void main() {
       expect(kept.single['value'], 'kept');
     });
 
+    testWidgets('one that lost its main database opens nothing', (
+      tester,
+    ) async {
+      for (final damage in <void Function(File main)>[
+        (main) => main.deleteSync(),
+        (main) => main.writeAsBytesSync([]),
+        (main) => main.writeAsBytesSync(main.readAsBytesSync()..[60] ^= 1),
+      ]) {
+        final app = await AppTester.create(tester);
+        await app.createVault(
+          fill: (main) =>
+              ProfileStore.write(main, const WorkplaceProfile(KeptDays.seven)),
+        );
+        damage(File('${app.vaultFolder.path}/app.db'));
+        await app.start();
+        for (var i = 0; i < 2; i++) {
+          await app.unlock();
+          expect(app.phase, isA<AccountNotOpened>());
+          await app.press('Try again');
+          await app.until(() => app.phase is! Covered);
+          expect(app.phase, isA<AccountNotOpened>());
+          await app.lock();
+        }
+        await endApp(app);
+      }
+    });
+
+    testWidgets('one stays what it is without the log of its first use', (
+      tester,
+    ) async {
+      for (final damage in <Uint8List? Function(Uint8List log)>[
+        (log) => log,
+        (_) => null,
+        (log) => Uint8List.sublistView(log, 0, 132),
+        (log) => log..[60] ^= 1,
+      ]) {
+        final app = await AppTester.create(tester);
+        final main = File('${app.vaultFolder.path}/app.db');
+        final log = File('${main.path}-wal');
+        // As if the program were killed in its first use.
+        await tester.runAsync(() async {
+          final vault = await testVault(app.vaultFolder);
+          final key = vault.newRecoveryKey();
+          final session = await vault.create(
+            recoveryKey: key.confirm(key.text)!,
+            passphrase: testPassphrase,
+            fill: (main) =>
+                ProfileStore.write(main, const WorkplaceProfile(KeptDays.one)),
+          );
+          await LocalStore.open(
+            await session.openDatabase(VaultSession.mainDatabase),
+          );
+          final [left, leftLog] = [
+            for (final file in [main, log]) file.readAsBytesSync(),
+          ];
+          expect(leftLog.length, greaterThan(132));
+          await session.lock();
+          await vault.release();
+          main.writeAsBytesSync(left);
+          if (damage(leftLog) case final bytes?) log.writeAsBytesSync(bytes);
+        });
+        await app.start();
+        await app.unlock();
+        expect(profileOf(app), keepsFor(KeptDays.one));
+        await endApp(app);
+      }
+    });
+
     testWidgets('one that is not known opens nothing', (tester) async {
       for (final (kind, days) in [
-        ('workplace', null),
-        ('workplace', 2),
-        ('workplace', 'seven'),
+        // The final name: until then nothing says that a vault is protected.
+        ('workplace', 7),
+        ('workplace-unfinished', null),
+        ('workplace-unfinished', 2),
+        ('workplace-unfinished', 'seven'),
         ('personal', 7),
         ('of a newer version', null),
       ]) {
@@ -355,3 +586,14 @@ void main() {
 }
 
 late Future<void> Function(Duration time) _pass;
+
+/// Says that this much time has passed.
+class _Stopwatch extends Fake implements Stopwatch {
+  _Stopwatch(this.elapsed);
+
+  @override
+  final Duration elapsed;
+
+  @override
+  void start() {}
+}

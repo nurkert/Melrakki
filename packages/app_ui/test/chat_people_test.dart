@@ -277,6 +277,34 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('the mark of a choice stands in the middle of its first line', (
+    tester,
+  ) async {
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final scale in [1.0, 1.3, 2.0]) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      await show(
+        tester,
+        AppChoices<int>(
+          label: 'How long?',
+          value: 1,
+          choices: const [
+            (value: 1, title: 'One', text: null),
+            (value: 2, title: 'Two', text: 'with an explanation'),
+          ],
+          onChanged: (_) {},
+        ),
+      );
+      for (final (i, title) in ['One', 'Two'].indexed) {
+        expect(
+          tester.getCenter(find.byType(AppCheckMark).at(i)).dy,
+          moreOrLessEquals(tester.getCenter(find.text(title)).dy, epsilon: 1),
+          reason: '$title at $scale',
+        );
+      }
+    }
+  });
+
   testWidgets('an ID is never cut, whoever chose it', (tester) async {
     final id = '@${'a' * 200}:evil.example';
     await show(

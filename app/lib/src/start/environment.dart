@@ -38,6 +38,7 @@ final class AppEnvironment {
     this.drops,
     this.notices,
     this.uptime = timeSinceBoot,
+    this.newStopwatch = Stopwatch.new,
     this.now = DateTime.now,
     this.policy,
     this.offersWorkplace = kDebugMode,
@@ -70,6 +71,9 @@ final class AppEnvironment {
   /// Null is the way of the system.
   final BrowserGate? browserGate;
   final Duration Function() uptime;
+
+  /// Stands still while the computer sleeps, unlike [uptime].
+  final Stopwatch Function() newStopwatch;
   final DateTime Function() now;
 
   /// Null takes the one that belongs to the profile of the vault.

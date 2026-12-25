@@ -236,6 +236,26 @@ void main() {
       await again.lock();
     });
 
+    test('has what it is filled with in the file itself', () async {
+      final session = await open().create(
+        recoveryKey: confirmed(oldRecoveryKey),
+        passphrase: oldPassphrase,
+        fill: (main) async {
+          await main.execute('CREATE TABLE notes (text TEXT)');
+          await main.insert('notes', {'text': 'from the start'});
+        },
+      );
+      // As if the program were killed now and the log beside it lost.
+      final file = File('${root.path}/vault/${VaultSession.mainDatabase}');
+      final left = file.readAsBytesSync();
+      await session.lock();
+      file.writeAsBytesSync(left);
+      expect(File('${file.path}-wal').existsSync(), isFalse);
+      final again = await open().unlockWithPassphrase(oldPassphrase);
+      expect(await noteOf(again), 'from the start');
+      await again.lock();
+    });
+
     test('does not exist if it cannot be filled', () async {
       final vault = open();
       await expectLater(
