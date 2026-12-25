@@ -199,6 +199,9 @@ const thread = () => look('complementary', '').then((found) => found[0] ?? Promi
 
 const signedIn = () => look('navigation', 'Room list').then((found) => found[0]);
 
+/** Chats of the list. In a list without sections they are options. */
+const listed = async (name) => [...(await look('button', name)), ...(await look('option', name))];
+
 /** The messages on the screen, the oldest first, of the chat or of the open thread. */
 const read = (isThread) =>
   evaluate((isThread) => {
@@ -420,11 +423,43 @@ const steps = {
   /** The number beside each chat in the list, by its name. */
   unread: async () =>
     Object.fromEntries(
-      (await look('button', /^Open room /)).map((node) => {
+      (await listed(/^Open room /)).map((node) => {
         const [, name, count] = /^Open room (.*?)(?: with (\d+) unread messages?.*?)?\.?$/.exec(nameOf(node));
         return [name, Number(count ?? 0)];
       }),
     ),
+
+  /** The chats with unread threads, which the list does not count. */
+  async unreadThreads() {
+    // Beside the list, not the button of the open chat.
+    const beside = async () => (await look('navigation', 'Spaces'))[0];
+    await click('button', /^Threads\b/, beside);
+    const names = [];
+    for (const part of ['My threads', 'Other threads']) {
+      await click('tab', part);
+      await sleep(300);
+      const menu = (await look('menu', /./))[0];
+      names.push(...(await look('menuitem', /./, menu)).map(nameOf));
+    }
+    const key = {key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27};
+    await call('Input.dispatchKeyEvent', {type: 'keyDown', ...key});
+    await call('Input.dispatchKeyEvent', {type: 'keyUp', ...key});
+    await until('the end of the overview', async () => !(await look('menu', /./)).length);
+    return names;
+  },
+
+  /** Reads a chat from the menu of the list, without opening it. */
+  async markAsRead({name}) {
+    const [row] = await listed(new RegExp(`^Open room ${name}\\b`));
+    const spot = await on(row, function () {
+      const {left, top, width, height} = this.getBoundingClientRect();
+      return {x: left + width / 2, y: top + height / 2};
+    });
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await call('Input.dispatchMouseEvent', {type, ...spot, button: 'right', clickCount: 1});
+    }
+    await click('menuitem', 'Mark as read');
+  },
 
   /** What it tells without being asked: titles, dialogs, hints and the chats, and [part] if it shows it. */
   async notices({part}) {
@@ -437,7 +472,7 @@ const steps = {
         if (text) said.push(`${role}: ${text}`);
       }
     }
-    for (const node of await look('button', /^Open room /)) said.push(`chat: ${nameOf(node)}`);
+    for (const node of await listed(/^Open room /)) said.push(`chat: ${nameOf(node)}`);
     if (await evaluate((part) => document.body.innerText.includes(part), part)) said.push(`shows ${part}`);
     return said;
   },

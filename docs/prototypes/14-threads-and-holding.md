@@ -178,7 +178,7 @@ What we saw, judged by a program and not yet by a person:
 
 **Reading for each thread (13)**
 
-1. Wait for the decision on T3. Its counting rule holds either way: read at or before the position for all or that of the own lane; `m.fully_read` counts for the main lane; an own message ends the unread ones of its lane.
+1. Until the maintainer decides on T3, receipts for each lane are the default, with the count worked out here. Its counting rule holds either way: read at or before the position for all or that of the own lane; `m.fully_read` counts for the main lane; an own message ends the unread ones of its lane.
 2. The server goes on counting after an own message, so send a receipt for the lane then, or other apps keep their number.
 3. Count here. Use the server's number only where the events here do not reach back far enough, and treat it as approximate.
 4. Read `byThread` with own public and own private receipts.

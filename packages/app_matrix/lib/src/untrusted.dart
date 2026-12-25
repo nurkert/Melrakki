@@ -69,6 +69,23 @@ String? relatedTo(MatrixEvent event, String type) {
       : null;
 }
 
+/// The event that [event] says something about, with any relation but a thread
+/// or a plain answer. It stands in the same thread as that one.
+String? aboutWhat(MatrixEvent event) {
+  if (event.type == EventTypes.Redaction) return event.redacts;
+  final relation = _relationOf(event);
+  final type = relation?['rel_type'];
+  final id = relation?['event_id'];
+  return type is String &&
+          type != RelationshipTypes.thread &&
+          id is String &&
+          id.isNotEmpty &&
+          id.length <= 255 &&
+          id != event.eventId
+      ? id
+      : null;
+}
+
 /// The first message of the thread that [event] says it is in. Null in the main
 /// lane, where everything odd stands too. No chain is followed: the thread is
 /// the one it names, whatever that message says about itself.

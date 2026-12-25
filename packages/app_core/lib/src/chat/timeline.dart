@@ -211,16 +211,20 @@ final class TimelineState {
   final List<Pin> pins;
   final ChatRights rights;
 
-  /// The newest message the user has read on any device. Null if it is not
-  /// among [messages].
+  /// The newest message up to which none of [messages] is unread in any lane,
+  /// on any device. Null if it is not among them. Further up a thread can still
+  /// have some: only [unreadOf] tells.
   final String? readUpTo;
 
-  /// The same for each lane that was read on its own, by [Message.threadId].
-  /// Null is the main lane.
+  /// The last read message of each lane that was read on its own, by
+  /// [Message.threadId]. Null is the main lane. So a message is read if it lies
+  /// at or before [readUpTo] or the one of its lane.
   final Map<String?, String> readUpToOf;
 
-  /// Unread messages by [Message.threadId], only where there are some. Null is
-  /// the main lane.
+  /// Unread messages of others by [Message.threadId], only where there are
+  /// some. Null is the main lane. Also of those that are not among [messages]
+  /// yet, as far as they were looked for on this device: some can be missing in
+  /// a chat with very many.
   final Map<String?, int> unreadOf;
 
   /// Threads that were loaded on their own, by their first message. Theirs are

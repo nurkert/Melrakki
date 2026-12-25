@@ -61,6 +61,9 @@ final class MatrixTimeline implements ChatTimeline {
   var _isOffline = false;
   final _askedPeople = <String>{};
 
+  /// Unread messages that may be further up than the timeline has loaded.
+  List<Message> _unread = const [];
+
   /// Whether the database can have older messages than the timeline.
   var _hasStored = true;
   final _states = StreamController<TimelineState>.broadcast();
@@ -158,6 +161,32 @@ final class MatrixTimeline implements ChatTimeline {
     _publish();
   }
 
+  /// Whether what is loaded ends before what is read.
+  bool get canHaveOlderUnread => !_index.reading.isAll;
+
+  /// Takes over what the list of chats has found: it looks further up, where a
+  /// thread can have unread messages of its own.
+  void showUnread(List<Message> messages) {
+    if (identical(messages, _unread)) return;
+    _unread = messages;
+    _publish();
+  }
+
+  Map<String?, int> _unreadOf(Reading reading) {
+    final result = <String?, int>{};
+    for (final message in [
+      ...reading.unread,
+      if (!reading.isAll)
+        for (final other in _unread)
+          if (!_index.has(other.id) &&
+              !reading.ended.containsKey(other.threadId))
+            other,
+    ]) {
+      result.update(message.threadId, (n) => n + 1, ifAbsent: () => 1);
+    }
+    return result;
+  }
+
   void _onInStep() {
     _issues = _findIssues();
     _index.refreshProtection();
@@ -226,6 +255,7 @@ final class MatrixTimeline implements ChatTimeline {
     attachments.refresh();
     final hasNewMessages = !identical(_published, _index.messages);
     _published = _index.messages;
+    final reading = _index.reading;
     final next = before.next(
       messages: hasNewMessages ? _index.messages : null,
       hasOlder:
@@ -235,7 +265,9 @@ final class MatrixTimeline implements ChatTimeline {
       typing: [for (final id in _typing) _index.person(id)],
       pins: _pins(),
       rights: _rights,
-      readUpTo: _index.readUpTo,
+      readUpTo: reading.upTo,
+      readUpToOf: reading.upToOf,
+      unreadOf: _unreadOf(reading),
       isMember: _isMember,
     );
     unawaited(_fetchWanted());
@@ -247,7 +279,9 @@ final class MatrixTimeline implements ChatTimeline {
         sameItems(next.pins, before.pins) &&
         next.rights == before.rights &&
         next.isMember == before.isMember &&
-        next.readUpTo == before.readUpTo) {
+        next.readUpTo == before.readUpTo &&
+        sameEntries(next.readUpToOf, before.readUpToOf) &&
+        sameEntries(next.unreadOf, before.unreadOf)) {
       return;
     }
     state = next;
