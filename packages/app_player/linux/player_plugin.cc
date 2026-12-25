@@ -78,6 +78,29 @@ static void player_texture_init(PlayerTexture* self) {
   self->shown = new std::vector<uint8_t>;
 }
 
+// Memory of GStreamer's usual kind, but no more than a limit in one piece, nor
+// in all pieces together. A decoder asks for the memory of a picture once it
+// knows its size and before anything is written, so a film that lies about its
+// size, or changes it, is stopped here before it costs anything.
+G_DECLARE_FINAL_TYPE(PictureMemory, picture_memory, PICTURE, MEMORY, GstAllocator)
+
+struct _PictureMemory {
+  GstAllocator parent;
+};
+
+G_DEFINE_TYPE(PictureMemory, picture_memory, GST_TYPE_ALLOCATOR)
+
+static GstMemory* picture_memory_alloc(GstAllocator* base, gsize size,
+                                       GstAllocationParams* params);
+
+static void picture_memory_class_init(PictureMemoryClass* type) {
+  GST_ALLOCATOR_CLASS(type)->alloc = picture_memory_alloc;
+}
+
+static void picture_memory_init(PictureMemory* self) {
+  GST_ALLOCATOR(self)->mem_type = GST_ALLOCATOR_SYSMEM;
+}
+
 namespace {
 
 FlMethodChannel* channel;
@@ -109,29 +132,81 @@ bool leads_away(GstPluginFeature* feature) {
   return kind && (strstr(kind, "Adaptive") || strstr(kind, "Network"));
 }
 
+// libvpx takes the memory for VP8 itself, where nobody can limit it, so
+// FFmpeg's decoder is used. For VP9 it asks for ours.
+bool has_other_vp8 = false;
+bool is_unlimited(GstPluginFeature* feature) {
+  return has_other_vp8 && g_str_equal(gst_plugin_feature_get_name(feature), "vp8dec");
+}
+
+bool is_unwanted(GstPluginFeature* feature) { return leads_away(feature) || is_unlimited(feature); }
+
 // For this process only; the list on the disk stays as it is.
-void stay_in_memory() {
+void choose_parts() {
   GstRegistry* parts = gst_registry_get();
+  g_autoptr(GstPluginFeature) other = gst_registry_lookup_feature(parts, "avdec_vp8");
+  has_other_vp8 = other != nullptr;
   // A part comes back when the library it is in is loaded for another one.
   g_signal_connect(parts, "feature-added",
                    G_CALLBACK(+[](GstRegistry* all, GstPluginFeature* feature, gpointer) {
-                     if (leads_away(feature)) gst_registry_remove_feature(all, feature);
+                     if (is_unwanted(feature)) gst_registry_remove_feature(all, feature);
                    }),
                    nullptr);
   GList* found = gst_registry_feature_filter(
-      parts, [](GstPluginFeature* feature, gpointer) -> gboolean { return leads_away(feature); },
+      parts, [](GstPluginFeature* feature, gpointer) -> gboolean { return is_unwanted(feature); },
       FALSE, nullptr);
   for (GList* item = found; item; item = item->next)
     gst_registry_remove_feature(parts, GST_PLUGIN_FEATURE(item->data));
   gst_plugin_feature_list_free(found);
 }
 
+// One picture of 40 million pixels, the most that lib/src/media_player.dart
+// allows: with 10 bits a colour as decoders make it, and in the four bytes a
+// pixel that are shown.
+constexpr gsize kLargestDecoded = 122 * 1000 * 1000;
+constexpr gsize kLargestShown = 162 * 1000 * 1000;
+// All pictures of a film of which only the first one is wanted, which happens
+// without anybody asking for it, and those of all films together. Enough for
+// 8K. Smaller pieces do not count.
+constexpr gsize kMostForOne = 512 * 1000 * 1000;
+constexpr gsize kMostTogether = 1200 * 1000 * 1000;
+constexpr gsize kSmall = 256 * 1024;
+std::atomic<gsize> memory_in_use{0};
+
 int64_t number(FlValue* map, const char* key) {
   FlValue* value = fl_value_lookup_string(map, key);
   return value && fl_value_get_type(value) == FL_VALUE_TYPE_INT ? fl_value_get_int(value) : 0;
 }
 
+struct Player;
+
+// How much a film has taken, for the threads of GStreamer. They must not hold
+// the player, which ends on the main thread.
+struct Appetite {
+  std::weak_ptr<Player> player;
+  // Only its first picture is wanted.
+  bool is_preview = false;
+  std::atomic<bool> too_large{false};
+  // The memory of its pictures, as far as `current` was known.
+  std::atomic<gsize> memory{0};
+
+  // Nothing goes on after this, and the error that follows is told as this one.
+  void refuse();
+};
+
+// For which film this thread of GStreamer works, and whether it makes a picture
+// ready to be shown instead of decoding it. FFmpeg's own threads have none.
+struct Work {
+  std::shared_ptr<Appetite> film;
+  bool shows = false;
+};
+thread_local Work current;
+
 struct Player : std::enable_shared_from_this<Player> {
+  static constexpr int kMostThreads = 4;
+  // 4K, also the wider one of the cinema.
+  static constexpr int64_t kMostWithThreads = 4096 * 2304;
+
   // The least that is asked for at a time.
   static constexpr guint64 kPiece = 256 * 1024;
 
@@ -139,7 +214,7 @@ struct Player : std::enable_shared_from_this<Player> {
   guint64 length = 0;
   // How large a picture may be, and the longest side of a small one or 0.
   int64_t largest_side = 0, most_pixels = 0, longest = 0;
-  std::atomic<bool> too_large{false}, odd_sound{false};
+  std::atomic<bool> odd_sound{false}, ending{false};
   GstElement* playbin = nullptr;
   PlayerTexture* texture = nullptr;
   guint watch = 0;
@@ -150,6 +225,8 @@ struct Player : std::enable_shared_from_this<Player> {
   double speed = 1;
   GThreadPool* worker = nullptr;
 
+  const std::shared_ptr<Appetite> appetite = std::make_shared<Appetite>();
+
   // Under the lock: the source is set by GStreamer's threads, `offset` is
   // where it reads on, and `turn` changes with every jump, so late answers are
   // dropped. `piece` is the part of the file read last: the MP4 reader asks
@@ -159,6 +236,8 @@ struct Player : std::enable_shared_from_this<Player> {
   guint64 offset = 0, piece_at = 0;
   guint wanted = 0;
   std::vector<uint8_t> piece;
+  // The way into FFmpeg's decoders of pictures.
+  std::vector<GstPad*> threaded;
   int turn = 0;
   bool asked = false, over = false;
 
@@ -189,7 +268,9 @@ struct Player : std::enable_shared_from_this<Player> {
     fl_method_channel_invoke_method(channel, method, arguments, nullptr, nullptr, nullptr);
   }
 
-  void fail(const char* reason) { send("failed", {}, too_large ? "unsupported" : reason); }
+  void fail(const char* reason) {
+    send("failed", {}, appetite->too_large ? "unsupported" : reason);
+  }
 
   // On GStreamer's threads.
   void need(guint size) {
@@ -376,8 +457,20 @@ struct Player : std::enable_shared_from_this<Player> {
       }
     }
     g_signal_connect(playbin, "source-setup", G_CALLBACK(set_up_source), this);
-    g_signal_connect(playbin, "deep-element-added", G_CALLBACK(watch_decoder), this);
+    g_signal_connect(playbin, "deep-element-added", G_CALLBACK(watch_part), this);
     g_autoptr(GstBus) bus = gst_element_get_bus(playbin);
+    // On the thread that has the error: FFmpeg's own ones have no `current`.
+    gst_bus_set_sync_handler(
+        bus,
+        [](GstBus*, GstMessage* message, gpointer self) {
+          if (GST_MESSAGE_TYPE(message) == GST_MESSAGE_ERROR) {
+            g_autoptr(GError) error = nullptr;
+            gst_message_parse_error(message, &error, nullptr);
+            if (error->domain == GST_RESOURCE_ERROR) static_cast<Player*>(self)->appetite->refuse();
+          }
+          return GST_BUS_PASS;
+        },
+        this, nullptr);
     watch = gst_bus_add_watch(
         bus,
         [](GstBus*, GstMessage* message, gpointer self) {
@@ -420,20 +513,57 @@ struct Player : std::enable_shared_from_this<Player> {
     gst_app_src_set_callbacks(GST_APP_SRC(source), &calls, self, nullptr);
   }
 
-  // On GStreamer's threads. Looks at the size of a picture before the decoder
-  // does, and once more behind it, because a file can say one and hold another.
-  static void watch_decoder(GstBin*, GstBin*, GstElement* element, gpointer data) {
+  // On GStreamer's threads, for each part that joins.
+  static void watch_part(GstBin*, GstBin*, GstElement* element, gpointer data) {
     GstElementFactory* factory = gst_element_get_factory(element);
-    if (!factory || !gst_element_factory_list_is_type(factory, GST_ELEMENT_FACTORY_TYPE_DECODER))
-      return;
-    for (const char* name : {"sink", "src"}) {
-      g_autoptr(GstPad) pad = gst_element_get_static_pad(element, name);
-      if (pad)
-        gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM, check_size, data, nullptr);
-    }
+    if (!factory) return;
+    auto* self = static_cast<Player*>(data);
+    bool decodes = gst_element_factory_list_is_type(factory, GST_ELEMENT_FACTORY_TYPE_DECODER);
+    const gchar* kind = gst_element_factory_get_metadata(factory, GST_ELEMENT_METADATA_KLASS);
+    if (!decodes && !(kind && strstr(kind, "Filter") && strstr(kind, "Video"))) return;
+    g_autoptr(GstPad) input = gst_element_get_static_pad(element, "sink");
+    g_autoptr(GstPad) output = gst_element_get_static_pad(element, "src");
+    auto type = static_cast<GstPadProbeType>(GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM |
+                                             GST_PAD_PROBE_TYPE_BUFFER);
+    if (input)
+      gst_pad_add_probe(input, type, decodes ? begin_decoding : begin_showing, data, nullptr);
+    if (!decodes) return;
+    if (output) gst_pad_add_probe(output, type, check_size, data, nullptr);
+    std::lock_guard<std::mutex> guard(self->lock);
+    if (input && g_object_class_find_property(G_OBJECT_GET_CLASS(element), "max-threads"))
+      self->threaded.push_back(GST_PAD(gst_object_ref(input)));
   }
 
-  static GstPadProbeReturn check_size(GstPad*, GstPadProbeInfo* info, gpointer data) {
+  static GstPadProbeReturn begin_decoding(GstPad* pad, GstPadProbeInfo* info, gpointer data) {
+    auto* self = static_cast<Player*>(data);
+    current = {self->appetite, false};
+    return check_size(pad, info, data);
+  }
+
+  static GstPadProbeReturn begin_showing(GstPad*, GstPadProbeInfo*, gpointer data) {
+    current = {static_cast<Player*>(data)->appetite, true};
+    return GST_PAD_PROBE_OK;
+  }
+
+  // Left alone, a decoder takes a thread for each processor, and each of
+  // FFmpeg's holds a picture. Before it learns the size, and so in time.
+  void limit_threads(GstElement* decoder, int64_t pixels) {
+    // Of a large film each picture counts, and for one a second thread is idle.
+    bool one = longest > 0 || pixels > kMostWithThreads;
+    int threads = one ? 1 : MIN(static_cast<int>(g_get_num_processors()), kMostThreads);
+    for (const char* name : {"max-threads", "threads", "n-threads"})
+      if (g_object_class_find_property(G_OBJECT_GET_CLASS(decoder), name))
+        gst_util_set_object_arg(G_OBJECT(decoder), name, std::to_string(threads).c_str());
+  }
+
+  // Looks at the size of a picture before the decoder does, and once more behind
+  // it, because a file can say one and hold another.
+  static GstPadProbeReturn check_size(GstPad* pad, GstPadProbeInfo* info, gpointer data) {
+    auto* self = static_cast<Player*>(data);
+    // Not only the format: GStreamer keeps it on the pad, and whoever is linked
+    // to that a moment later finds it there. The pictures would go on.
+    if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER)
+      return self->appetite->too_large || self->ending ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
     GstEvent* event = GST_PAD_PROBE_INFO_EVENT(info);
     if (GST_EVENT_TYPE(event) != GST_EVENT_CAPS) return GST_PAD_PROBE_OK;
     GstCaps* caps = nullptr;
@@ -442,17 +572,15 @@ struct Player : std::enable_shared_from_this<Player> {
     int width = 0, height = 0;
     gst_structure_get_int(format, "width", &width);
     gst_structure_get_int(format, "height", &height);
-    auto* self = static_cast<Player*>(data);
+    int64_t pixels = static_cast<int64_t>(width) * height;
     if (width <= self->largest_side && height <= self->largest_side &&
-        static_cast<int64_t>(width) * height <= self->most_pixels)
+        pixels <= self->most_pixels) {
+      g_autoptr(GstElement) decoder =
+          GST_PAD_IS_SINK(pad) ? gst_pad_get_parent_element(pad) : nullptr;
+      if (decoder) self->limit_threads(decoder, pixels);
       return GST_PAD_PROBE_OK;
-    // Without a format nothing goes on, and the error that follows is told as
-    // this one.
-    self->too_large = true;
-    std::weak_ptr<Player> weak = self->weak_from_this();
-    on_main([weak] {
-      if (auto player = weak.lock()) player->fail("unsupported");
-    });
+    }
+    self->appetite->refuse();
     return GST_PAD_PROBE_DROP;
   }
 
@@ -623,12 +751,31 @@ struct Player : std::enable_shared_from_this<Player> {
       gst_object_unref(target);
     }
     work([this, done] {
+      settle();
       if (playbin) gst_element_set_state(playbin, GST_STATE_NULL);
       on_main(done);
     });
   }
 
+  // On the worker. When it stops, FFmpeg's plugin waits for its threads while it
+  // holds a lock that they need to say that they got no memory: for ever. So
+  // they come to rest first, as before a jump.
+  void settle() {
+    ending = true;
+    std::vector<GstPad*> pads;
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      pads.swap(threaded);
+    }
+    for (GstPad* pad : pads) {
+      gst_pad_send_event(pad, gst_event_new_flush_start());
+      gst_pad_send_event(pad, gst_event_new_flush_stop(TRUE));
+      gst_object_unref(pad);
+    }
+  }
+
   ~Player() {
+    for (GstPad* pad : threaded) gst_object_unref(pad);
     gst_clear_object(&source);
     gst_clear_object(&playbin);
     if (worker) g_thread_pool_free(worker, FALSE, FALSE);
@@ -637,7 +784,20 @@ struct Player : std::enable_shared_from_this<Player> {
   }
 };
 
+void Appetite::refuse() {
+  if (too_large.exchange(true)) return;
+  on_main([weak = player] {
+    if (auto found = weak.lock()) found->fail("unsupported");
+  });
+}
+
 std::map<int64_t, std::shared_ptr<Player>> players;
+
+// GStreamer's memory in this process comes from PictureMemory from here on.
+void limit_memory() {
+  auto* limited = g_object_new(picture_memory_get_type(), nullptr);
+  gst_allocator_set_default(GST_ALLOCATOR(gst_object_ref_sink(limited)));
+}
 
 void respond(FlMethodCall* call, FlValue* result) {
   fl_method_call_respond_success(call, result, nullptr);
@@ -657,6 +817,8 @@ void open(FlMethodCall* call, FlValue* arguments, int64_t id) {
   player->largest_side = number(arguments, "largestSide");
   player->most_pixels = number(arguments, "mostPixels");
   player->longest = number(arguments, "longest");
+  player->appetite->player = player;
+  player->appetite->is_preview = player->longest > 0;
   FlValue* muted = fl_value_lookup_string(arguments, "muted");
   if (!player->open(muted && fl_value_get_bool(muted))) return respond(call, nullptr);
   players[id] = player;
@@ -737,7 +899,8 @@ void on_call(FlMethodChannel*, FlMethodCall* call, gpointer) {
       "player-start",
       [](gpointer) -> gpointer {
         gst_init_check(nullptr, nullptr, nullptr);
-        stay_in_memory();
+        choose_parts();
+        limit_memory();
         // Its messages can say something about a file.
         gst_debug_remove_log_function(gst_debug_log_default);
         for (const char* part : {"GStreamer", "GStreamer-App", "GStreamer-Audio", "GStreamer-Base",
@@ -766,6 +929,38 @@ void on_call(FlMethodChannel*, FlMethodCall* call, gpointer) {
 }
 
 }  // namespace
+
+// On any thread. Whoever asks for too much gets nothing, as if there were no
+// memory left.
+static GstMemory* picture_memory_alloc(GstAllocator*, gsize size, GstAllocationParams* params) {
+  static GstAllocator* usual = gst_allocator_find(GST_ALLOCATOR_SYSMEM);
+  if (size < kSmall) return gst_allocator_alloc(usual, size, params);
+  struct Share {
+    gsize size;
+    std::shared_ptr<Appetite> film;
+    ~Share() {
+      memory_in_use -= size;
+      if (film) film->memory -= size;
+    }
+  };
+  std::unique_ptr<Share> share(new Share{size, current.film});
+  Appetite* film = share->film.get();
+  gsize together = memory_in_use += size;
+  gsize of_film = film ? film->memory += size : 0;
+  GstMemory* memory = nullptr;
+  if (size <= (current.shows ? kLargestShown : kLargestDecoded) && together <= kMostTogether &&
+      !(film && film->is_preview && of_film > kMostForOne))
+    memory = gst_allocator_alloc(usual, size, params);
+  if (!memory) {
+    if (film) film->refuse();
+    return nullptr;
+  }
+  // Told once the memory is free.
+  gst_mini_object_weak_ref(
+      GST_MINI_OBJECT(memory),
+      [](gpointer share, GstMiniObject*) { delete static_cast<Share*>(share); }, share.release());
+  return memory;
+}
 
 void player_plugin_register_with_registrar(FlPluginRegistrar* registrar) {
   textures = fl_plugin_registrar_get_texture_registrar(registrar);
