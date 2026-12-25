@@ -366,6 +366,10 @@ final class MatrixStore extends MatrixSdkDatabase {
   @override
   Future<void> storeRoomAccountData(RoomId roomId, BasicEvent event) async {
     if (_refusesChat(roomId)) return;
+    if (_limits != null &&
+        !WorkplaceLimits.chatAccountData.contains(event.type)) {
+      return;
+    }
     await super.storeRoomAccountData(roomId, event);
   }
 

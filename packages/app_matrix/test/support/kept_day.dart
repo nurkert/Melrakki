@@ -242,7 +242,23 @@ final class KeptDay {
 
   late final Map<String, Object?> _outChat;
   late final Map<String, Object?> _neverChat;
-  late final Map<String, Object?> _stayingChat = _staying();
+  late final Map<String, Object?> _stayingChat = {
+    ..._staying(),
+    'account_data': {
+      'events': [
+        {
+          'type': 'm.tag',
+          'content': {'tags': <String, Object?>{}},
+        },
+        // Other apps note anything there, also about other chats.
+        if (saysAll)
+          {
+            'type': 'org.example.foreign',
+            'content': {'text': '${Word.never.plain}aside'},
+          },
+      ],
+    },
+  };
   late final Map<Word, SharedSession> _sessions = {
     for (final word in [Word.never, Word.out])
       word: _devices[word]!.newSession(),
@@ -283,6 +299,7 @@ final class KeptDay {
     final Word(:plain, :other) = word;
     for (final what in const [
       'invited', 'inviter', 'status', 'foreign', 'pattern', 'asked', //
+      'aside',
     ]) {
       _say(word, what);
     }

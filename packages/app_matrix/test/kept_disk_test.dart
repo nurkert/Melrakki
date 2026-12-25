@@ -304,4 +304,6 @@ void main() {
 }
 
 /// The last words of the names of what is not a message or a chat.
-const _ofSession = {'receipt', 'tag', 'status', 'foreign', 'pattern'};
+const _ofSession = {
+  'receipt', 'tag', 'status', 'foreign', 'pattern', 'aside', //
+};

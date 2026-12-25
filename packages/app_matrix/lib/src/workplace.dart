@@ -102,7 +102,16 @@ final class WorkplaceLimits {
     'm.media_preview_config',
   };
 
-  /// Those of them that name chats and people.
+  /// The same for what belongs to one chat. Other apps of the user note
+  /// anything there, also about other chats.
+  static const chatAccountData = {
+    'm.fully_read',
+    'm.tag',
+    'm.marked_unread',
+    'com.famedly.marked_unread',
+  };
+
+  /// Those of [accountData] that name chats and people.
   static const listsOfChats = ['m.direct', EventTypes.PushRules];
 
   /// For the first request of a session it asks for one message of each chat,
@@ -135,7 +144,7 @@ final class WorkplaceLimits {
       leave[id] = LeftRoomUpdate(
         state: _withoutSpaces(room.state),
         timeline: _timeline(room.timeline, oldest),
-        accountData: room.accountData,
+        accountData: _ofChat(room.accountData),
       );
     });
     // Those of this answer are stored only after it.
@@ -183,7 +192,7 @@ final class WorkplaceLimits {
       ),
       timeline: _timeline(room.timeline, oldest),
       ephemeral: room.ephemeral,
-      accountData: room.accountData,
+      accountData: _ofChat(room.accountData),
       unreadNotifications: room.unreadNotifications,
     );
   }
@@ -269,6 +278,9 @@ final class WorkplaceLimits {
       'm.invited_member_count': invited.length,
     });
   }
+
+  static List<BasicEvent>? _ofChat(List<BasicEvent>? data) =>
+      data?.where((d) => chatAccountData.contains(d.type)).toList();
 
   /// What may be stored of [data], or null if nothing of its kind may be.
   BasicEvent? cutAccountData(
