@@ -76,9 +76,9 @@ The product name may have to change, for example after a trademark objection. So
 ### Stored data
 
 - Melrakki and the Matrix SDK use separate database files in the same vault, each with its own schema version.
-- Every Melrakki record has a random stable ID, account ID, version, change time, device and deletion marker from the first schema. Tables for mail locations and queued mail changes are part of the first schema draft.
+- Every Melrakki record that is or may be shared between devices has a random stable ID, account ID, version, change time, device and deletion marker from the first schema. Left out are tables that can be made again from the messages or belong to one device for good: transcripts, the note of which thread a message is in, and the columns of the lanes. Tables for mail locations and queued mail changes are part of the first schema draft.
 - All queries, searches, rules, notices and consents go through an account scope enforced in `app_vault`. Tests with two accounts check that nothing crosses. Version 1 shows one Matrix account and any number of mail accounts; the schema allows more.
-- Migrations are numbered, forward only and transactional. An encrypted copy is kept until the first successful start. A build that meets a newer schema refuses to open it and changes nothing.
+- Migrations are numbered, forward only and transactional. The number is given when a branch is merged, so that two branches never use the same one. An encrypted copy is kept until the first successful start. A build that meets a newer schema refuses to open it and changes nothing.
 - CI migrates an encrypted sample database from every released version. The search index may be rebuilt; drafts, rules, people and keys may not be lost.
 
 ### Languages
@@ -879,6 +879,7 @@ Merges only with green CI. Minimum coverage 90 % in `core`, `vault`, `bridges`, 
 
 - **Pull request:** format, analysis, unit, property and golden tests, Docker integration tests on Linux, a debug build per platform. macOS and iOS jobs run only when app or native code changed; newer pushes cancel older runs.
 - **Merge to main:** end-to-end tests on Linux with Docker, and the Android emulator on the same runner. On macOS and the iOS simulator the homeserver runs as a normal process, because hosted Apple runners cannot run Docker. Stage 0 proves this setup. Windows does the same if it proves stable. Fake servers cover error cases, never encryption.
+- **Against Element Web:** a pinned Element Web with invented accounts beside the throwaway homeserver, driven by a script, on every merge to main and by hand on a branch. Element X is checked on a phone by a person.
 - **Before each release, on real devices with a checklist in the repository:** biometric unlock and changed enrolment, push while locked, frame times at 120 Hz, VoiceOver and Orca.
 - **Performance:** CI compares with the previous main build on the same runner type. The budgets of 100 ms and 8.3 ms are checked on the reference devices named in `docs/PERFORMANCE.md`.
 - **Golden tests** use fixed component renderings on one Linux image with bundled fonts. Website pictures come from a separate job and are checked for presence and size.
