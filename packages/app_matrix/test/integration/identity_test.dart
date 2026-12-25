@@ -12,6 +12,7 @@ import 'package:matrix/matrix.dart';
 
 import '../support/homeserver.dart';
 import '../support/matchers.dart';
+import '../support/meddler.dart';
 import '../support/storage.dart';
 
 /// Against a real server: sh tool/with_homeserver.sh sh tool/check_app.sh
@@ -41,12 +42,16 @@ void main() {
     storages.clear();
   });
 
-  Future<MatrixAccount> signIn(String user, {Storage? storage}) async {
+  Future<MatrixAccount> signIn(
+    String user, {
+    Storage? storage,
+    Meddler? line,
+  }) async {
     if (storage == null) {
       storage = await Storage.temporary();
       storages.add(storage);
     }
-    final account = await storage.openAccount();
+    final account = await storage.openAccount(httpClient: line);
     accounts.add(account);
     await account.signInAs(user);
     await account.reaches(AccountState.online);
@@ -596,6 +601,41 @@ void main() {
     await compare(started, request);
     await alice.ownIdentity.shows((s) => s.isComplete);
     expect(alice.identityKey, tablet.identityKey);
+  });
+
+  test('an account can close while a comparison asks for secrets', () async {
+    final name = await register('alice');
+    final other = await otherOf(name);
+    final key = await other.initCryptoIdentity();
+    final line = Meddler();
+    final alice = await signIn(name, line: line);
+    await alice.ownIdentity.reaches(IdentityState.unconfirmed);
+    await alice.ownIdentity.confirmWithKey(key);
+    await alice.ownIdentity.shows((s) => s.isComplete);
+    final client = alice.sdkClient!;
+    final encryption = client.encryption!;
+    await encryption.ssss.periodicallyRequestMissingCache();
+    await encryption.ssss.clearCache();
+
+    final isAsking = Completer<void>();
+    final isClosed = Completer<void>();
+    line.holds = (request) {
+      if (!request.path.startsWith('/sendToDevice/')) return null;
+      if (!isAsking.isCompleted) isAsking.complete();
+      return isClosed.future;
+    };
+    // What the SDK does after a comparison. An error that nobody catches fails
+    // this test.
+    unawaited(
+      KeyVerification(
+        encryption: encryption,
+        userId: client.userID!,
+      ).maybeRequestSSSSSecrets(),
+    );
+    await isAsking.future;
+    await alice.close();
+    isClosed.complete();
+    await Future<void>.delayed(const Duration(seconds: 1));
   });
 
   test('missing secrets come with another comparison', () async {
