@@ -109,7 +109,10 @@ final class Keymap {
 
   /// Gives [action] what it had at first. Swaps like [assign].
   KeymapChange restore(AppAction action, {KeySystem? system}) =>
-      assign(action, action.defaultCombo(isApple: isApple), system: system);
+      switch (action.defaultCombo(isApple: isApple)) {
+        null => KeymapChange(clear(action)),
+        final combo => assign(action, combo, system: system),
+      };
 
   Keymap clear(AppAction action) => _normalized({..._overrides, action: null});
 

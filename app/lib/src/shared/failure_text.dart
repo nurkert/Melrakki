@@ -13,6 +13,7 @@ extension FailureTexts on AppLocalizations {
     AccountFailure.tooManyAttempts => failureTooMany,
     AccountFailure.encryptionUnavailable => failureEncryption,
     AccountFailure.startFailed => failureStart,
+    AccountFailure.clockDoubtful => failureClock,
     AccountFailure.keysNotBackedUp => failureKeys,
     AccountFailure.identityChanged => failureIdentity,
     AccountFailure.refused => failureRefused,
@@ -20,6 +21,7 @@ extension FailureTexts on AppLocalizations {
     AccountFailure.identityMismatch => failureMismatch,
     AccountFailure.identityExists => failureExists,
     AccountFailure.cancelled => failureCancelled,
+    AccountFailure.unsentMessages => failureUnsent,
     AccountFailure.signInExpired => failureSignInExpired,
     AccountFailure.wrongState || AccountFailure.unexpected => failureUnexpected,
   };

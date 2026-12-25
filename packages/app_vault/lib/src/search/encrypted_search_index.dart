@@ -334,6 +334,57 @@ final class EncryptedSearchIndex implements SearchIndex {
   );
 
   @override
+  Future<void> tidy(
+    List<SearchItem> removed,
+    bool Function(String place) knows,
+  ) => _guarded(() async {
+    final gone = <String>[];
+    await _db.transaction((t) async {
+      // All at once, because somebody waits for it.
+      final rows = await t.rawQuery(
+        'SELECT items.id FROM json_each(?) AS gone '
+        "CROSS JOIN places ON places.place = gone.value ->> '\$[0]' "
+        'CROSS JOIN items ON items.place = places.id '
+        "AND items.item = gone.value ->> '\$[1]' ORDER BY items.id",
+        [
+          jsonEncode([
+            for (final (:place, :item) in removed) [place, item],
+          ]),
+        ],
+      );
+      final ids = jsonEncode([for (final row in rows) row['id']]);
+      for (final (table, id) in [('texts', 'rowid'), ('items', 'id')]) {
+        await t.rawDelete(
+          'DELETE FROM $table WHERE $id IN (SELECT value FROM json_each(?))',
+          [ids],
+        );
+      }
+      for (final row in await t.query('places')) {
+        final name = row['place']! as String;
+        if (knows(name)) continue;
+        final id = row['id']! as int;
+        // Another place can get its number, and must not get what is left.
+        final used = await t.rawQuery(
+          'SELECT 1 FROM items WHERE place = ?1 UNION ALL '
+          'SELECT 1 FROM texts WHERE texts MATCH ?2 LIMIT 1',
+          [id, 'scope : "s$id"'],
+        );
+        if (used.isNotEmpty) continue;
+        await t.delete('places', where: 'id = ?', whereArgs: [id]);
+        gone.add(name);
+      }
+    });
+    gone.forEach(_places.remove);
+    // SQLite leaves copies in a page when rows move to the next one. Whoever
+    // was interrupted before this comes with the same [removed] again.
+    if (removed.isNotEmpty || gone.isNotEmpty) await _db.execute('VACUUM');
+    final journal = await _db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    if (journal.firstOrNull?['busy'] != 0) {
+      throw const SearchIndexException(SearchIndexFailure.failed);
+    }
+  });
+
+  @override
   Future<List<SearchMatch>> find(
     SearchQuery query, {
     String? place,

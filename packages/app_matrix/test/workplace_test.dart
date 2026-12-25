@@ -14,6 +14,7 @@ import 'package:vodozemac/vodozemac.dart' show PkSigning;
 import 'support/fake_device.dart';
 import 'support/fake_server.dart';
 import 'support/kept_tables.dart';
+import 'support/kept_vault.dart';
 import 'support/matchers.dart';
 import 'support/storage.dart';
 
@@ -73,6 +74,8 @@ const refusing = {
   'storePresence',
   'storeLatestReceiptState',
   'storeDeviceKeysList',
+  'updateInboundGroupSessionIndexes',
+  'updateInboundGroupSessionAllowedAtIndex',
 };
 
 /// These name no chat and nobody, or change only what is stored already.
@@ -88,9 +91,7 @@ const harmless = {
   'storeFile', // off, see supportsFileStoring
   'deleteFile',
   'storeSyncFilterId', // never called there
-  'updateInboundGroupSessionIndexes',
   'markInboundGroupSessionAsUploaded',
-  'updateInboundGroupSessionAllowedAtIndex',
   'removeOutboundGroupSession',
   'updateClientKeys',
   'storeOlmSession', // the key of a device, without its owner
@@ -430,7 +431,7 @@ void main() {
 
   Future<MatrixAccount> open({
     DeviceProfile profile = workplace,
-    Set<String> chosen = const {roomId},
+    Set<String>? chosen = const {roomId},
     FakeServer? at,
     Storage? on,
   }) async {
@@ -452,20 +453,8 @@ void main() {
       account.sdkClient! as MatrixClient;
 
   /// Everything that was pushed so far has been handled.
-  Future<void> settled(MatrixAccount account, [FakeServer? at]) async {
-    final client = clientOf(account);
-    final last = client.onSync.stream.firstWhere(
-      (s) => s.deviceOneTimeKeysCount?['signed_curve25519'] == 77,
-    );
-    (at ?? server).push({
-      'device_one_time_keys_count': {'signed_curve25519': 77},
-    });
-    await last;
-    await client.onSyncStatus.stream.firstWhere(
-      (s) => s.status == SyncStatus.finished,
-    );
-    await client.store.transaction(() async {});
-  }
+  Future<void> settled(MatrixAccount account, [FakeServer? at]) =>
+      settle(at ?? server, clientOf(account));
 
   group('the list of', () {
     test('parts of an answer is complete', () {
@@ -1050,7 +1039,7 @@ void main() {
   });
 
   group('what was stored before', () {
-    test('of a chat that is not chosen any more stays shut', () async {
+    test('of a chat that is not chosen any more is deleted', () async {
       server.push(fullAnswer());
       final account = await open();
       await account.signInTo(server);
@@ -1059,6 +1048,11 @@ void main() {
       await account.reaches(AccountState.offline);
       await (await account.openTimeline(roomId)).send('waits');
       await close(account);
+
+      expect(await marked(storage, 'waits'), isNotEmpty);
+      expect(await marked(storage, 'wanted'), isNotEmpty);
+      final before = storage.snapshot();
+      storages.add(before);
 
       // As if the program ended before the chat was deleted here.
       server.isOnline = true;
@@ -1070,11 +1064,13 @@ void main() {
       expect(client.rooms, isEmpty);
       expect(client.accountData['m.direct']!.content, isEmpty);
       expect(server.calls.where((c) => c.path.contains('/send/')), isEmpty);
-      // Not deleted either: what is not sent is for the user to decide.
-      expect(await marked(storage, 'waits'), isNotEmpty);
+      // Also what was not sent: the user was asked before the choice changed.
+      expect(await marked(storage, 'waits'), isEmpty);
+      expect(await marked(storage, 'wanted'), isEmpty);
       await close(again);
 
       // Control: chosen, it goes on.
+      storage = before;
       final chosen = await open();
       await chosen.reaches(AccountState.online);
       await eventuallyTrue(
@@ -1162,7 +1158,8 @@ void main() {
     server.overrides.remove('/sync');
     expect(account.chats, isEmpty);
     expect(await marked(storage), isEmpty);
-    expect(await marked(storage, roomId), isEmpty);
+    // Only what was written down as chosen, which this does not change.
+    expect(await marked(storage, roomId), {'kept_chats': 1});
   });
 
   group('asks and says nothing about other chats', () {
@@ -1539,10 +1536,17 @@ void main() {
     expect(await marked(storage), isEmpty);
   });
 
-  test('begins no chat that it would drop', () async {
+  test('chooses a chat that is created or joined there', () async {
     final account = await open();
     await account.signInTo(server);
     final client = clientOf(account);
+    var next = 0;
+    server.overrides['/createRoom'] = (_) =>
+        (200, {'room_id': '!new${next++}:example.test'});
+    server.overrides['/join/'] = (_) =>
+        (200, {'room_id': '!new${next++}:example.test'});
+    server.overrides['/rooms/${Uri.encodeComponent(otherRoom)}/join'] = (_) =>
+        (200, {'room_id': '!new${next++}:example.test'});
     for (final attempt in <Future<Object?> Function()>[
       () => client.createRoom(),
       () => client.createUnencryptedRoom(
@@ -1551,20 +1555,19 @@ void main() {
         initialState: const [],
       ),
       () => client.joinRoom(otherRoom),
-      () => client.joinRoomById(const RoomId(otherRoom)),
-      () => client.knockRoom(otherRoom),
     ]) {
-      await expectLater(attempt(), failsWith(AccountFailure.wrongState));
+      final id = '!new$next:example.test';
+      expect(client.limits!.allows(id), isFalse);
+      await attempt();
+      expect(client.limits!.allows(id), isTrue);
     }
-    expect(
-      server.calls.where(
-        (c) =>
-            c.path.contains('createRoom') ||
-            c.path.contains('join') ||
-            c.path.contains('knock'),
-      ),
-      isEmpty,
+    expect(next, 3);
+    // The answer to this one would be an invitation, which is never seen here.
+    await expectLater(
+      client.knockRoom(otherRoom),
+      failsWith(AccountFailure.wrongState),
     );
+    expect(server.calls.where((c) => c.path.contains('knock')), isEmpty);
   });
 
   test('the next session begins without a choice', () async {

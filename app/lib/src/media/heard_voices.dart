@@ -43,6 +43,27 @@ final class HeardVoices extends Notifier<HeardView> {
 
   LocalStore get _store => ref.read(localStoreProvider);
 
+  /// Takes the marks of messages from before [oldest] out of [store].
+  static void forgetBefore(LocalStore store, DateTime oldest) {
+    if (store[_name] case final heard?) {
+      final limit = oldest.millisecondsSinceEpoch;
+      store[_name] = [
+        for (final line in heard.split('\n'))
+          if ((int.tryParse(line.split(' ').first) ?? 0) >= limit) line,
+      ].join('\n');
+    }
+  }
+
+  /// What was heard so far loses its mark. The marks do not say to which chat
+  /// they belong.
+  void forgetAll() {
+    if (state._heard.isEmpty) return;
+    final now = DateTime.now();
+    state = HeardView(now, const {});
+    _store[_name] = null;
+    _store[_sinceName] = '${now.millisecondsSinceEpoch}';
+  }
+
   @override
   HeardView build() {
     final isSignedIn = ref.watch(userIdProvider) != null;

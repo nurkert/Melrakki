@@ -2,8 +2,21 @@
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/src/trust_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common/sqlite_api.dart';
 
 import 'support/storage.dart';
+
+/// The tables of the last step, which the former versions do not have.
+Future<void> dropKept(Database db) async {
+  for (final table in [
+    'kept_chats',
+    'kept_keys',
+    'kept_events',
+    'kept_clock',
+  ]) {
+    await db.execute('DROP TABLE $table');
+  }
+}
 
 void main() {
   test('keeps the first identity and the listed devices', () async {
@@ -63,6 +76,7 @@ void main() {
       await db.execute('DROP TABLE browser_sign_in');
       await db.execute('DROP TABLE refused_devices');
       await db.execute('DROP TABLE compared_devices');
+      await dropKept(db);
       await db.execute('PRAGMA user_version = 1');
     });
     await storage.inspect('matrix_trust', (db) async {
@@ -80,7 +94,7 @@ void main() {
       await trust.clear();
       expect(trust.own(OwnNote.proven), isNull);
       // A newer app may have noted what this one does not understand.
-      await db.execute('PRAGMA user_version = 5');
+      await db.execute('PRAGMA user_version = 6');
       await expectLater(TrustStore.open(db), throwsA(isA<AccountException>()));
     });
   });
@@ -94,6 +108,7 @@ void main() {
       await db.execute('DROP TABLE browser_sign_in');
       await db.execute('DROP TABLE refused_devices');
       await db.execute('DROP TABLE compared_devices');
+      await dropKept(db);
       await db.execute('PRAGMA user_version = 2');
     });
     await storage.inspect('matrix_trust', (db) async {
@@ -113,6 +128,7 @@ void main() {
       // As a comparison alone left it.
       await db.execute('DROP TABLE refused_devices');
       await db.execute('DROP TABLE compared_devices');
+      await dropKept(db);
       await db.execute('PRAGMA user_version = 3');
     });
     await storage.inspect('matrix_trust', (db) async {

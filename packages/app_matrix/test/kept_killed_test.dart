@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Kills a real process while a workplace device deletes, and starts again.
+@Timeout(Duration(minutes: 5))
+library;
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:app_core/app_core.dart';
+import 'package:app_matrix/app_matrix.dart';
+import 'package:app_matrix/src/file_store.dart';
+import 'package:app_matrix/src/matrix_client.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/fake_device.dart';
+import 'support/fake_server.dart';
+import 'support/kept_vault.dart';
+import 'support/storage.dart';
+
+const _bob = '@bob:example.test';
+const _dan = '@dan-marmot:example.test';
+const _other = '!marmot:example.test';
+
+/// In everything that has to go, and in what stays.
+const _gone = 'marmot';
+const _left = 'badger';
+
+void main() {
+  late final Directory build;
+  late FakeServer server;
+  late Storage storage;
+  late DateTime now;
+  MatrixAccount? account;
+
+  setUpAll(() async {
+    await loadLibrary();
+    build = Directory.systemTemp.createTempSync('killed-sweep-');
+    final dart = '${Platform.environment['FLUTTER_ROOT']}/bin/dart';
+    final result = await Process.run(dart, [
+      'build', 'cli', '-t', 'test/support/killed_sweep.dart', //
+      '-o', build.path,
+    ]);
+    expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+  });
+  tearDownAll(() => build.deleteSync(recursive: true));
+
+  Future<void> open(Storage at, {Set<String>? chosen}) async =>
+      account = await at.openAccount(
+        profile: const WorkplaceProfile(KeptDays.seven),
+        chosenChats: chosen,
+        httpClient: server,
+        now: () => now,
+      );
+  Future<void> close() async {
+    await account?.close();
+    account = null;
+  }
+
+  /// Two chats. In both somebody has written five days ago and today, with
+  /// files and a draft.
+  setUp(() async {
+    server = FakeServer();
+    storage = await Storage.temporary();
+    now = DateTime.now();
+    await open(storage, chosen: {roomId, _other});
+    await account!.signInTo(server);
+    Map<String, Object?> sent(Map<String, Object?> event, int days) => {
+      ...event,
+      'origin_server_ts': now
+          .subtract(Duration(days: days))
+          .millisecondsSinceEpoch,
+    };
+    final files = <(String, String), String>{};
+    for (final (chat, word, people) in [
+      (roomId, _left, [_bob]),
+      (_other, _gone, [_bob, _dan]),
+    ]) {
+      final session = FakeDevice(
+        people.last,
+        'PHONE',
+      ).shareSession(server, chat: chat);
+      final events = [
+        for (var i = 0; i < 20; i++)
+          sent(session.message('$_gone old $i', sender: people.last), 5),
+        for (var i = 0; i < 20; i++)
+          sent(session.message('$word new $i', sender: people.last), 0),
+      ];
+      files[(chat, '${events.first['event_id']}')] = '$_gone picture';
+      files[(chat, '${events.last['event_id']}')] = '$word picture';
+      server.pushOther('join', chat, {
+        'state': {
+          'events': [
+            event('m.room.create', {}, stateKey: ''),
+            for (final id in [userId, ...people]) member(id),
+            encryption(),
+          ],
+        },
+        'timeline': {
+          'events': events,
+          'limited': false,
+          'prev_batch': 'before',
+        },
+      });
+      await account!.saveDraft(chat, Draft('$word draft'));
+    }
+    await settle(server, account!.sdkClient! as MatrixClient);
+    final store = await FileStore.open(
+      await storage.open('matrix_files'),
+      budget: FileStore.smallBudget,
+    );
+    store.accountOf = () => userId;
+    for (final MapEntry(key: (chat, id), value: text) in files.entries) {
+      await store.add((
+        chatId: chat,
+        messageId: id,
+        part: AttachmentPart.full,
+      ), Stream.value(utf8.encode(text * 1000)));
+    }
+    await store.close();
+    await storage.isIndexed(account!);
+    await close();
+  });
+  tearDown(() async {
+    await close();
+    storage.delete();
+  });
+
+  Future<Process> start(Storage at, String task, int point) =>
+      Process.start('${build.path}/bundle/bin/killed_sweep', [
+        Directory.current.path,
+        at.directory.path,
+        base64Encode(at.key.extractBytes()),
+        task,
+        '${now.millisecondsSinceEpoch}',
+        '$point',
+      ]);
+
+  /// Kills [task] at many points, and at some moments that are no point, and
+  /// has [check] look at what is left each time.
+  Future<void> kill(
+    String task,
+    Future<void> Function(Storage left, String when) check,
+  ) async {
+    final whole = storage.snapshot();
+    final process = await start(whole, task, 1 << 30);
+    final errors = process.stderr.transform(utf8.decoder).join();
+    final watch = Stopwatch()..start();
+    final said = await process.stdout.transform(utf8.decoder).join();
+    expect(await process.exitCode, 0, reason: await errors);
+    final time = watch.elapsedMilliseconds;
+    final points = int.parse(said);
+    await check(whole, 'not killed');
+    whole.delete();
+    expect(points, greaterThan(15));
+
+    final random = Random(1);
+    final step = max(1, points ~/ 40);
+    for (final (point, moment) in [
+      for (var i = 0; i < points; i += step) (i, null),
+      for (var i = 0; i < 15; i++)
+        (1 << 30, time ~/ 4 + random.nextInt(time * 3 ~/ 4)),
+    ]) {
+      final copy = storage.snapshot();
+      final process = await start(copy, task, point);
+      process.stderr.drain<void>().ignore();
+      process.stdout.drain<void>().ignore();
+      if (moment != null) {
+        await Future<void>.delayed(Duration(milliseconds: moment));
+        process.kill(ProcessSignal.sigkill);
+      }
+      final code = await process.exitCode;
+      expect(code, moment == null ? -9 : anyOf(0, -9), reason: '$point');
+      await check(copy, moment == null ? 'point $point' : '$moment ms');
+      await close();
+      copy.delete();
+    }
+  }
+
+  test('in the middle of what is too old', () async {
+    now = now.add(const Duration(days: 3));
+    server.isOnline = false;
+    Map<String, int>? expected;
+    await kill('sweep', (left, when) async {
+      await open(left);
+      expect(await left.traces('$_gone old'), isEmpty, reason: when);
+      expect(await left.traces(_left), expected ??= await left.traces(_left));
+      expect({for (final chat in account!.chats) chat.id}, {roomId, _other});
+      expect(account!.draftOf(roomId)!.text, '$_left draft', reason: when);
+      await account!.close();
+    });
+    expect(expected!.keys, containsAll(['box_events', 'pieces', 'shared']));
+  });
+
+  test('in the middle of taking a chat out', () async {
+    // Without notes about states, which every start clears away.
+    Future<Map<String, int>> all(Storage left) async =>
+        (await left.traces(_gone))..remove('kept_events');
+    final before = await all(storage);
+    final stays = await storage.traces(_left);
+    server.isOnline = false;
+    var gone = 0;
+    await kill(_other, (left, when) async {
+      await open(left);
+      if (account!.keptChats!.chosen.contains(_other)) {
+        // Nothing of it goes before it is written down that it has to.
+        expect(await all(left), before, reason: when);
+      } else {
+        gone++;
+        expect(account!.keptChats!.chosen, {roomId});
+        expect(await left.traces(_other), isEmpty, reason: when);
+        expect(await left.traces(_dan), isEmpty, reason: when);
+        expect(await left.traces('$_gone new'), isEmpty, reason: when);
+        expect(await left.traces('$_gone draft'), isEmpty, reason: when);
+      }
+      expect(await left.traces(_left), stays, reason: when);
+      expect(account!.draftOf(roomId)!.text, '$_left draft', reason: when);
+      await account!.close();
+    });
+    expect(gone, greaterThan(20));
+  });
+
+  test('in the middle of the end of a session', () async {
+    var ended = 0;
+    await kill('end', (left, when) async {
+      server.isOnline = false;
+      await open(left);
+      if (account!.state == AccountState.signedOut) {
+        ended++;
+        for (final word in [_gone, _left, roomId, userId]) {
+          expect(await left.traces(word), isEmpty, reason: '$when: $word');
+        }
+      } else {
+        // The server had not said it yet. It says it again.
+        expect(await left.traces(_left), isNotEmpty, reason: when);
+        server.isOnline = true;
+        server.validToken = null;
+        await account!.reaches(AccountState.ended);
+        expect(await left.traces(_left), isEmpty, reason: when);
+      }
+      await account!.close();
+    });
+    expect(ended, greaterThan(10));
+  });
+}

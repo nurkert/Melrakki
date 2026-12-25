@@ -25,3 +25,34 @@ Future<void> takeSteps(Database db, List<SchemaStep> steps) async {
     await t.execute('PRAGMA user_version = ${steps.length}');
   });
 }
+
+/// Moves the journal of [db] into its file and empties it. Otherwise the old
+/// pages, with what was deleted, stay there for a while. Fails if something
+/// else keeps the database from that.
+Future<void> emptyJournal(Database db) async {
+  final result = await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+  if (result.firstOrNull?['busy'] != 0) {
+    throw const AccountException(AccountFailure.unexpected);
+  }
+}
+
+/// Runs [work], which deletes for good, and then writes [db] anew if anything
+/// was changed. SQLite overwrites a row that is deleted, but not the copies
+/// that stay in a page when its other rows move to the next one.
+///
+/// The mark lies in the head of the file. So the next time makes good what was
+/// interrupted, although nothing is left to delete.
+Future<void> deleteForGood(Database db, Future<void> Function() work) async {
+  Future<Object?> number(String sql) async =>
+      (await db.rawQuery(sql)).single.values.single;
+  const changes = 'SELECT total_changes()';
+  final wasInterrupted = await number('PRAGMA application_id') != 0;
+  await db.execute('PRAGMA application_id = 1');
+  final before = await number(changes);
+  await work();
+  if (wasInterrupted || await number(changes) != before) {
+    await db.execute('VACUUM');
+  }
+  await db.execute('PRAGMA application_id = 0');
+  await emptyJournal(db);
+}

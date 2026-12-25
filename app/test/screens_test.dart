@@ -4,7 +4,10 @@
 // computer and a phone. A layout that does not fit throws, which fails here.
 //
 // To look at them: PICTURES=<folder> PICTURE_FONT=<ttf> flutter test ...
+import 'dart:async';
+
 import 'package:app/src/start/app_controller.dart';
+import 'package:app/src/workplace/kept_chats_dialog.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
@@ -243,11 +246,7 @@ void main() {
       });
 
       testWidgets('first start at work', variant: platform, (tester) async {
-        final app = await open(
-          tester,
-          withVault: false,
-          prepare: (app) => app.offersWorkplace = true,
-        );
+        final app = await open(tester, withVault: false);
         await app.picture('work-1-${look.name}');
         await app.press(
           t(
@@ -261,6 +260,112 @@ void main() {
         );
         await app.settle();
         await app.picture('work-3-${look.name}');
+      });
+
+      testWidgets('chats at work', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          prepare: (app) {
+            final account = app.account = FakeAccount();
+            account.keptChats = FakeKeptChats(
+              account,
+              names: [
+                ChatName(
+                  '!ben:example.org',
+                  name: 'Ben Brandt',
+                  isDirect: true,
+                ),
+                ChatName('!hut:example.org', name: 'Harz im Januar'),
+                ChatName(
+                  '!mira:example.org',
+                  name: 'Mira Falk',
+                  isDirect: true,
+                ),
+                ChatName('!one:example.org', name: 'Projekt Nordlicht'),
+                ChatName('!two:example.org', name: 'Projekt Nordlicht'),
+                ChatName('!team:example.org', people: ['Lena', 'Tom', 'Jo']),
+              ],
+            );
+          },
+        );
+        await app.unlock();
+        final kept = app.account.keptChats!;
+        final onPhone = look.size != desktop;
+        await app.picture('kept-1-empty-${look.name}');
+        final choose = t('Choose chats', 'Unterhaltungen auswählen');
+        await app.tap(find.widgetWithText(AppButton, choose).last);
+        // The list builds only what is near.
+        Future<void> tapChat(String name) async {
+          final list = find.byType(KeptChatsDialog);
+          final row = find.descendant(of: list, matching: find.text(name));
+          await tester.scrollUntilVisible(
+            row,
+            row.evaluate().isEmpty ? -80 : 80,
+            scrollable: find
+                .descendant(of: list, matching: find.byType(Scrollable))
+                .last,
+          );
+          await app.settle();
+          await app.tap(row);
+        }
+
+        await tapChat('Ben Brandt');
+        final wait = Completer<void>();
+        kept.delay = wait.future;
+        await tapChat('Mira Falk');
+        await app.picture('kept-2-choice-${look.name}', isCut: true);
+        kept.failure = AccountFailure.unreachable;
+        wait.complete();
+        await app.settle();
+        await app.picture('kept-3-failed-${look.name}', isCut: true);
+        kept.unsent['!ben:example.org'] = const UnsentWork(
+          messages: 2,
+          changes: 1,
+          hasDraft: true,
+        );
+        await tapChat('Ben Brandt');
+        await app.picture('kept-4-question-${look.name}');
+        await app.press(t('Cancel', 'Abbrechen'));
+        await app.tap(find.bySemanticsLabel(t('Close', 'Schließen')).last);
+        await app.tap(find.text('Ben Brandt').last);
+        await app.picture('kept-5-chat-${look.name}');
+        if (onPhone) {
+          await app.tap(find.bySemanticsLabel(t('Back', 'Zurück')).first);
+        }
+        ActionScope.registryOf(tester.element(find.byType(AppSplit)))
+            .run(AppAction.openAccount);
+        await app.settle();
+        final erase = find.text(
+          t('Erase everything here', 'Hier alles löschen'),
+        );
+        await tester.ensureVisible(erase);
+        await app.settle();
+        await app.picture('kept-6-account-${look.name}', isCut: true);
+        await app.tap(
+          find.text(
+            t('Keep messages for fewer days', 'Nachrichten kürzer behalten'),
+          ),
+        );
+        await app.picture('kept-6-days-${look.name}');
+        await app.tap(
+          find.widgetWithText(AppButton, t('Cancel', 'Abbrechen')).last,
+        );
+        await app.tap(erase);
+        await app.picture('kept-7-erase-${look.name}');
+        await tester.enterText(
+          find.byType(EditableText).last,
+          t('ERASE', 'LÖSCHEN'),
+        );
+        await app.settle();
+        app.account.failure = AccountFailure.unreachable;
+        await app.press(t('Sign out and erase', 'Abmelden und löschen'));
+        await app.picture('kept-7-offline-${look.name}');
+        for (var i = 0; i < 2; i++) {
+          await app.tap(find.bySemanticsLabel(t('Close', 'Schließen')).last);
+        }
+        app.account.state = AccountState.ended;
+        await app.settle();
+        await app.picture('kept-8-ended-${look.name}', isCut: true);
       });
 
       testWidgets('locked', variant: platform, (tester) async {

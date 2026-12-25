@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:convert';
+
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
 
+import 'kept_clock.dart';
 import 'links.dart' show isUserId;
+import 'untrusted.dart' show isEventId;
 
 /// What a workplace device may take from the server: the chats that the user
 /// has chosen there and nothing else. Until one is chosen that is no chat.
@@ -14,6 +18,9 @@ import 'links.dart' show isUserId;
 /// before. What does not come with a sync has to be asked for, and [refuses]
 /// lets no request about another chat out.
 ///
+/// The same holds for messages that are older than the days: [cut] drops them,
+/// and what has grown old goes before the account opens, see `kept_days.dart`.
+///
 /// What is not known here is not kept: a new part of an answer has to be added
 /// before it gets through.
 final class WorkplaceLimits {
@@ -21,6 +28,7 @@ final class WorkplaceLimits {
     this.profile, {
     Iterable<String> chosen = const [],
     this.hidesSpaces = false,
+    this.clock,
   }) : _chosen = Set.unmodifiable(chosen);
 
   final WorkplaceProfile profile;
@@ -29,6 +37,8 @@ final class WorkplaceLimits {
   /// Off until the maintainer has decided it. [_withoutSpaces] is the one place
   /// that does it.
   final bool hidesSpaces;
+
+  final KeptClock? clock;
 
   Set<String> _chosen;
 
@@ -39,6 +49,16 @@ final class WorkplaceLimits {
   String? Function() owner = () => null;
 
   KeptDays get days => profile.days;
+
+  /// The time that counts for the days.
+  DateTime now() => clock?.now() ?? DateTime.now();
+
+  /// Nothing that was sent before may stay.
+  DateTime get oldest => now().subtract(Duration(days: days.days));
+
+  /// One that waits here to be sent is never old.
+  bool _isOld(MatrixEvent event, DateTime oldest) =>
+      isEventId(event.eventId) && event.originServerTs.isBefore(oldest);
 
   Set<String> get chosen => _chosen;
 
@@ -61,6 +81,17 @@ final class WorkplaceLimits {
     (_members[chatId] ??= {})[userId] = '${content['membership']}';
   }
 
+  /// Notes a member as the SDK has stored it, under [key]. The IDs of people
+  /// can have the sign that divides the two.
+  void recall(String key, String event) {
+    final chat = _chosen.where((chat) => key.startsWith('$chat|')).firstOrNull;
+    if (chat == null) return;
+    final stored = jsonDecode(event) as Map<String, Object?>;
+    if (stored['content'] case final Map<String, Object?> content) {
+      noteMember(chat, key.substring(chat.length + 1), content);
+    }
+  }
+
   void forget(String chatId) => _members.remove(chatId);
 
   /// The first two are cut down to the chosen chats.
@@ -70,6 +101,9 @@ final class WorkplaceLimits {
     'm.ignored_user_list',
     'm.media_preview_config',
   };
+
+  /// Those of them that name chats and people.
+  static const listsOfChats = ['m.direct', EventTypes.PushRules];
 
   /// For the first request of a session it asks for one message of each chat,
   /// as elsewhere.
@@ -100,7 +134,7 @@ final class WorkplaceLimits {
       if (!allows(id)) return;
       leave[id] = LeftRoomUpdate(
         state: _withoutSpaces(room.state),
-        timeline: _timeline(room.timeline),
+        timeline: _timeline(room.timeline, oldest),
         accountData: room.accountData,
       );
     });
@@ -134,23 +168,52 @@ final class WorkplaceLimits {
     );
   }
 
-  JoinedRoomUpdate _joined(String id, JoinedRoomUpdate room, bool isAnswer) =>
-      JoinedRoomUpdate(
-        summary: isAnswer ? _summary(id, room) : room.summary,
-        state: _withoutSpaces(room.state),
-        timeline: _timeline(room.timeline),
-        ephemeral: room.ephemeral,
-        accountData: room.accountData,
-        unreadNotifications: room.unreadNotifications,
-      );
+  JoinedRoomUpdate _joined(String id, JoinedRoomUpdate room, bool isAnswer) {
+    final oldest = this.oldest;
+    // What was set long ago still holds, but it is no message that stays.
+    final set = [
+      if (isAnswer)
+        for (final event in room.timeline?.events ?? const <MatrixEvent>[])
+          if (event.stateKey != null && _isOld(event, oldest)) event,
+    ];
+    return JoinedRoomUpdate(
+      summary: isAnswer ? _summary(id, room) : room.summary,
+      state: _withoutSpaces(
+        set.isEmpty ? room.state : [...?room.state, ...set],
+      ),
+      timeline: _timeline(room.timeline, oldest),
+      ephemeral: room.ephemeral,
+      accountData: room.accountData,
+      unreadNotifications: room.unreadNotifications,
+    );
+  }
 
-  TimelineUpdate? _timeline(TimelineUpdate? timeline) => timeline == null
+  TimelineUpdate? _timeline(TimelineUpdate? timeline, DateTime oldest) =>
+      timeline == null
       ? null
       : TimelineUpdate(
-          events: _withoutSpaces(timeline.events),
+          events: _withoutSpaces(
+            timeline.events?.where((e) => !_isOld(e, oldest)).toList(),
+          ),
           limited: timeline.limited,
           prevBatch: timeline.prevBatch,
         );
+
+  /// A page of older messages without those that may not stay. It says that
+  /// there is nothing further back once it has come to them.
+  GetRoomEventsResponse cutPage(GetRoomEventsResponse page) {
+    final oldest = this.oldest;
+    final isAtEnd = page.chunk.isNotEmpty && _isOld(page.chunk.last, oldest);
+    return GetRoomEventsResponse(
+      chunk: page.chunk.where((e) => !_isOld(e, oldest)).toList(),
+      start: page.start,
+      end: isAtEnd ? null : page.end,
+      state: page.state,
+    );
+  }
+
+  /// Whether [event] is gone here, although the server still has it.
+  bool isOver(MatrixEvent event) => _isOld(event, oldest);
 
   List<MatrixEvent>? _withoutSpaces(List<MatrixEvent>? events) {
     if (!hidesSpaces || events == null) return events;
