@@ -1085,14 +1085,6 @@ final class MatrixAccount implements ChatAccount {
         await _trust.confirm(userId, identity);
       });
 
-  /// Lets an own device receive secrets and old room keys. The verification
-  /// calls this with the key that was compared.
-  Future<void> addFullDevice(String deviceId, String ed25519Key) =>
-      quietly(() => _trust.addFullDevice(deviceId, ed25519Key));
-
-  Future<void> removeFullDevice(String deviceId) =>
-      quietly(() => _trust.removeFullDevice(deviceId));
-
   /// For tests that act as the server or another device.
   @visibleForTesting
   Client? get sdkClient => _client;

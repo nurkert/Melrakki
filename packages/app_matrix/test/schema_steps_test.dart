@@ -25,6 +25,9 @@ typedef _Store = ({
   List<SchemaStep> steps,
   Future<Object> Function(Database db) open,
   void Function(Object store, int version) check,
+
+  /// Tables that a step empties on purpose, with the version it makes.
+  Map<String, int> emptied,
 });
 
 /// Whether [store] knows what the database of [version] held.
@@ -53,7 +56,11 @@ void _checkTrust(Object store, int version) {
   final knows = version > 0;
   const bob = '@bob:example.test';
   expect(store.identityOf(bob), knows ? 'key of bob' : null);
-  expect(store.isFullDevice('PHONE', 'key of the phone'), knows);
+  // Before, nobody was asked whose it is.
+  final wasAsked = version > 3;
+  expect(store.isFullDevice('PHONE', 'key of the phone'), wasAsked);
+  expect(store.isComparedDevice('PHONE', 'key of the phone'), wasAsked);
+  expect(store.isRefusedDevice('WORK', 'key of the computer'), wasAsked);
   expect(store.isEncryptedRoom('!a:example.test'), knows);
   expect(store.isConfirmedSender('!a:example.test', 'session', bob), knows);
   expect(store.ended?.identity.userId, knows ? '@anna:example.test' : null);
@@ -68,6 +75,7 @@ final _stores = <_Store>[
     steps: WorkStore.steps,
     open: WorkStore.open,
     check: _checkWork,
+    emptied: {},
   ),
   (
     name: 'trust',
@@ -76,8 +84,19 @@ final _stores = <_Store>[
     steps: TrustStore.steps,
     open: TrustStore.open,
     check: _checkTrust,
+    emptied: {'full_devices': 4},
   ),
 ];
+
+/// What the steps of [store] have to keep of a database of [version].
+Future<Map<String, List<Map<String, Object?>>>> _rowsToKeep(
+  Database db,
+  _Store store,
+  int version,
+) async => {
+  for (final MapEntry(key: table, value: rows) in (await rowsOf(db)).entries)
+    if (version >= (store.emptied[table] ?? 0)) table: rows,
+};
 
 /// Every row of [before] is there with all it held.
 void _expectRowsKept(
@@ -119,7 +138,7 @@ void main() {
         test('opens version $version without loss', () async {
           await storage.inspect(store.name, (db) async {
             await writeFormer(db, store.former, version);
-            final before = await rowsOf(db);
+            final before = await _rowsToKeep(db, store, version);
             store.check(await store.open(db), version);
             expect(await versionOf(db), store.steps.length);
             _expectRowsKept(before, await rowsOf(db));
@@ -292,7 +311,11 @@ void main() {
             '${store.name}, the database opens without loss', () async {
           final before = await storage.inspect(store.name, (db) async {
             await writeFormer(db, store.former, version);
-            return (rows: await rowsOf(db), schema: await schemaOf(db));
+            return (
+              rows: await rowsOf(db),
+              kept: await _rowsToKeep(db, store, version),
+              schema: await schemaOf(db),
+            );
           });
           for (var point = 0; ; point++) {
             final copy = storage.snapshot();
@@ -309,7 +332,7 @@ void main() {
                 }
                 store.check(await store.open(db), version);
                 expect(await versionOf(db), store.steps.length);
-                _expectRowsKept(before.rows, await rowsOf(db));
+                _expectRowsKept(before.kept, await rowsOf(db));
               });
               if (killed) continue;
             } finally {

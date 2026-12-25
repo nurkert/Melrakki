@@ -24,8 +24,11 @@ extension IdentityTexts on AppLocalizations {
     BackupState.active => backupActive,
   };
 
-  String device(OwnDevice device) =>
-      cleanName(device.name).isEmpty ? deviceUnnamed : foreignName(device.name);
+  /// Two devices can have the same name, and anyone can choose one.
+  String device(String name, String? id) => [
+    cleanName(name).isEmpty ? deviceUnnamed : foreignName(name),
+    if (id != null) foreignId(id),
+  ].join('\n');
 
   /// The pictures with their names, which the standard numbers.
   List<(String, String)> pictures(List<ComparisonPicture> pictures) {
