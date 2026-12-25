@@ -3,6 +3,8 @@ import 'account.dart';
 import 'attachment.dart';
 import 'message.dart';
 import 'message_change.dart';
+import 'send_target.dart';
+import 'values.dart';
 
 enum RecipientProblem {
   /// The identity is not the known one. Nothing is sent to the chat until it
@@ -50,6 +52,8 @@ final class ChatRights {
     this.canDeleteOwn = false,
     this.canDeleteOthers = false,
     this.canPin = false,
+    this.canStartThread = false,
+    this.sendsThreads = false,
   });
 
   final bool canSend;
@@ -58,6 +62,13 @@ final class ChatRights {
   final bool canDeleteOthers;
   final bool canPin;
 
+  /// Whether a message of the main lane can become the first one of a thread.
+  final bool canStartThread;
+
+  /// Whether a new message can stand in a thread that is there. Otherwise
+  /// sending with [SendTarget.threadId] is refused.
+  final bool sendsThreads;
+
   @override
   bool operator ==(Object other) =>
       other is ChatRights &&
@@ -65,11 +76,20 @@ final class ChatRights {
       other.canReact == canReact &&
       other.canDeleteOwn == canDeleteOwn &&
       other.canDeleteOthers == canDeleteOthers &&
-      other.canPin == canPin;
+      other.canPin == canPin &&
+      other.canStartThread == canStartThread &&
+      other.sendsThreads == sendsThreads;
 
   @override
-  int get hashCode =>
-      Object.hash(canSend, canReact, canDeleteOwn, canDeleteOthers, canPin);
+  int get hashCode => Object.hash(
+    canSend,
+    canReact,
+    canDeleteOwn,
+    canDeleteOthers,
+    canPin,
+    canStartThread,
+    sendsThreads,
+  );
 }
 
 /// A pinned message.
@@ -89,6 +109,36 @@ final class Pin {
   int get hashCode => Object.hash(message, pending);
 }
 
+/// A thread, read on its own because the chat is not loaded that far.
+final class ThreadHistory {
+  ThreadHistory({
+    required this.rootId,
+    required this.root,
+    required List<Message> messages,
+    required this.hasOlder,
+  }) : messages = List.unmodifiable(messages);
+
+  final String rootId;
+
+  /// Null if it is gone, or the user may not see it.
+  final Message? root;
+
+  /// Newest first.
+  final List<Message> messages;
+  final bool hasOlder;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ThreadHistory &&
+      other.rootId == rootId &&
+      other.root == root &&
+      other.hasOlder == hasOlder &&
+      sameItems(other.messages, messages);
+
+  @override
+  int get hashCode => Object.hash(rootId, root, hasOlder, messages.length);
+}
+
 final class TimelineState {
   TimelineState({
     required List<Message> messages,
@@ -99,12 +149,18 @@ final class TimelineState {
     List<Pin> pins = const [],
     this.rights = const ChatRights(),
     this.readUpTo,
+    Map<String?, String> readUpToOf = const {},
+    Map<String?, int> unreadOf = const {},
+    Map<String, ThreadHistory> threads = const {},
     this.isMember = true,
   }) : messages = List.unmodifiable(messages),
        issues = List.unmodifiable(issues),
        changes = List.unmodifiable(changes),
        typing = List.unmodifiable(typing),
-       pins = List.unmodifiable(pins);
+       pins = List.unmodifiable(pins),
+       readUpToOf = Map.unmodifiable(readUpToOf),
+       unreadOf = Map.unmodifiable(unreadOf),
+       threads = Map.unmodifiable(threads);
 
   TimelineState._next(
     TimelineState before, {
@@ -115,6 +171,9 @@ final class TimelineState {
     required List<Pin> pins,
     required this.rights,
     required this.readUpTo,
+    required Map<String?, String> readUpToOf,
+    required Map<String?, int> unreadOf,
+    required Map<String, ThreadHistory> threads,
     required this.isMember,
   }) : messages = messages == null
            ? before.messages
@@ -124,7 +183,10 @@ final class TimelineState {
            : List.unmodifiable(changesBetween(before.messages, messages)),
        issues = List.unmodifiable(issues),
        typing = List.unmodifiable(typing),
-       pins = List.unmodifiable(pins);
+       pins = List.unmodifiable(pins),
+       readUpToOf = Map.unmodifiable(readUpToOf),
+       unreadOf = Map.unmodifiable(unreadOf),
+       threads = Map.unmodifiable(threads);
 
   /// Newest first. The same list as before if no message changed, and in a new
   /// list the same objects for all messages that did not.
@@ -146,11 +208,24 @@ final class TimelineState {
   /// among [messages].
   final String? readUpTo;
 
+  /// The same for each lane that was read on its own, by [Message.threadId].
+  /// Null is the main lane.
+  final Map<String?, String> readUpToOf;
+
+  /// Unread messages by [Message.threadId], only where there are some. Null is
+  /// the main lane.
+  final Map<String?, int> unreadOf;
+
+  /// Threads that were loaded on their own, by their first message. Theirs are
+  /// not among [messages].
+  final Map<String, ThreadHistory> threads;
+
   /// False once the user has left the chat or was put out of it. Who did it is
   /// in `ChatDirectory.entries`.
   final bool isMember;
 
-  /// The state that follows this one. Without [messages] none has changed.
+  /// The state that follows this one. Without [messages] none has changed. What
+  /// else is left out is empty, not as before.
   TimelineState next({
     List<Message>? messages,
     required bool hasOlder,
@@ -159,6 +234,9 @@ final class TimelineState {
     required List<Pin> pins,
     required ChatRights rights,
     required String? readUpTo,
+    Map<String?, String> readUpToOf = const {},
+    Map<String?, int> unreadOf = const {},
+    Map<String, ThreadHistory> threads = const {},
     bool isMember = true,
   }) => TimelineState._next(
     this,
@@ -169,6 +247,9 @@ final class TimelineState {
     pins: pins,
     rights: rights,
     readUpTo: readUpTo,
+    readUpToOf: readUpToOf,
+    unreadOf: unreadOf,
+    threads: threads,
     isMember: isMember,
   );
 
@@ -223,7 +304,13 @@ abstract interface class ChatTimeline {
   ChatAttachments get attachments;
 
   /// Completes once [text] is stored; its delivery shows in [states].
-  Future<void> send(String text, {String? replyTo});
+  Future<void> send(String text, {SendTarget target = SendTarget.main});
+
+  /// The same for everything that is neither text nor file.
+  Future<void> sendNew(
+    NewContent content, {
+    SendTarget target = SendTarget.main,
+  });
 
   /// Gives an own message a new text, or an attachment a new caption, which can
   /// be empty. The file itself stays. A second change replaces the first one if

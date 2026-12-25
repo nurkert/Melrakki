@@ -134,6 +134,8 @@ void main() {
       Draft('y'),
       Draft('x', replyTo: 'a'),
       Draft('x', editOf: 'a'),
+      Draft('x', threadId: 'a'),
+      Draft('x', editOf: 'a', behind: Draft('y')),
     ],
     'MessageChange': () => [
       MessagesInserted(1, 2),

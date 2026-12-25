@@ -108,7 +108,7 @@ void main() {
     final (chat, [atAlice, atBob, atCarol]) = await chatOf(people);
     await atAlice.send('when?');
     final question = await atBob.message('when?');
-    await atBob.send('at noom', replyTo: question.id);
+    await atBob.send('at noom', target: SendTarget(replyTo: question.id));
     final answer = await atCarol.message('at noom');
     expect(answer.protection, Protection.confirmed);
     expect(answer.replyTo!.message!.content, const TextContent('when?'));
@@ -323,7 +323,7 @@ void main() {
     final three = await atAlice.message('three');
     await atAlice.edit(two.id, 'two!');
     await shown(atBob, two.id, (m) => m.edit != null);
-    await atAlice.send('four', replyTo: three.id);
+    await atAlice.send('four', target: SendTarget(replyTo: three.id));
     final counted = await listed(bob, (c) => c.unread > 0 && c.mentions > 0);
     expect((counted.unread, counted.mentions), (1, 1));
 

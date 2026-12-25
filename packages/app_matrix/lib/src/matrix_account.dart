@@ -150,7 +150,7 @@ final class MatrixAccount implements ChatAccount {
         opened[1],
         await TrustStore.open(opened[1]),
         opened[2],
-        await WorkStore.open(opened[2]),
+        await WorkStore.open(opened[2], now: now),
         opened[3],
         await FileStore.open(opened[3], budget: fileBudget),
         now,
@@ -192,6 +192,7 @@ final class MatrixAccount implements ChatAccount {
     if (client.isLogged()) return _started(client);
     // In case it could not be deleted when the user signed out.
     unawaited(search.clear());
+    await _work.clear().onError((_, _) {});
   }
 
   Future<MatrixClient> _newClient() async {
@@ -237,6 +238,7 @@ final class MatrixAccount implements ChatAccount {
     }
     await client.readAccess();
     _client = client;
+    _work.shared.device = client.deviceID!;
     _identity = AccountIdentity(
       userId: client.userID!,
       server: client.homeserver!,
@@ -1020,9 +1022,12 @@ final class MatrixAccount implements ChatAccount {
   Future<void> markRead(
     String chatId, {
     String? messageId,
+    Map<String?, String>? lanes,
     required bool tellOthers,
   }) => quietly(() async {
     final room = _joined(chatId);
+    // Not possible yet. Reading everything instead would hide what is unread.
+    if (lanes != null) throw const AccountException(AccountFailure.refused);
     final queue = _queue!;
     final index = MessageIndex(_client!, room, queue)
       ..update(await _client!.store.getEventList(room, limit: 100));
@@ -1059,14 +1064,53 @@ final class MatrixAccount implements ChatAccount {
     await _queue!.add(chatId, ActionKind.markUnread);
   });
 
-  @override
-  Draft? draftOf(String chatId) =>
-      _client == null ? null : _work.draftOf(_identity!.userId, chatId);
+  /// Also while the account is closing: a message that was just stored takes its
+  /// draft along.
+  String get _writer {
+    final identity = _identity;
+    if (identity == null || state == AccountState.ended) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
+    return identity.userId;
+  }
 
   @override
-  Future<void> saveDraft(String chatId, Draft? draft) => quietly(() async {
-    final client = _signedIn;
-    await _work.saveDraft(client.userID!, client.deviceID!, chatId, draft);
+  Draft? draftOf(String chatId) =>
+      _identity == null || state == AccountState.ended
+      ? null
+      : _work.draftOf(_writer, chatId);
+
+  @override
+  Map<String, Draft> get drafts => switch (_identity) {
+    null => const {},
+    final identity => _work.draftsOf(identity.userId),
+  };
+
+  @override
+  Future<void> saveDraft(
+    String chatId,
+    Draft? draft, {
+    bool isUrgent = false,
+  }) => quietly(
+    () async => _work.saveDraft(_writer, chatId, draft, isUrgent: isUrgent),
+  );
+
+  @override
+  Stream<String> get draftChanges => _work.shared.changes
+      .where(
+        (place) =>
+            place.kind == SharedKind.drafts &&
+            place.accountId == _identity?.userId,
+      )
+      .map((place) => place.key);
+
+  @override
+  Future<void> moveDrafts(Map<String, Draft> drafts) => quietly(() async {
+    final identity = _identity;
+    if (identity == null) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
+    await _work.moveDrafts(identity.userId, drafts);
   });
 
   @override
@@ -1091,6 +1135,8 @@ final class MatrixAccount implements ChatAccount {
 
   @override
   Future<void> close() => _closing ??= quietly(() async {
+    // What was typed is safe before anything can take long.
+    await _work.finish().onError((_, _) {});
     // A sign-in that is running can still end its session on the server. The
     // lock must not wait longer for it.
     await _turn.timeout(const Duration(seconds: 2), onTimeout: () {});
@@ -1098,10 +1144,11 @@ final class MatrixAccount implements ChatAccount {
     await _stop();
     _http.close();
     await search.close();
-    await _work.finish().onError((_, _) {});
     await _messages.close();
     await _trustDatabase.close();
     await _own.close();
+    // Late, because a message that was just stored takes its draft along.
+    await _work.close().onError((_, _) {});
     await _workDatabase.close();
     await _files.close();
     await _fileDatabase.close();

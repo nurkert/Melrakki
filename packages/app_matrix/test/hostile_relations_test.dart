@@ -389,7 +389,7 @@ void main() {
       'm.relates_to': {'rel_type': 'm.annotation', 'event_id': id, 'key': '👍'},
     });
     // An edit and an answer are encrypted except for what they belong to.
-    await timeline.send('hidden answer', replyTo: id);
+    await timeline.send('hidden answer', target: SendTarget(replyTo: id));
     final answer = await timeline.message('hidden answer', Delivery.sent);
     await timeline.edit(answer.id, 'hidden change');
     await timeline.shows(

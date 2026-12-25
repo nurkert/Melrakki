@@ -28,6 +28,26 @@ DISGUISED = ("Hauptstraße 5", "Hauptstra&szlig;e 5", "Hauptstraße&#32;5", "Hau
              "<span>99999</span> <span>Neustadt</span>", "99999&nbsp;Neustadt", "99999 St. Neustadt", "99999 NEUSTADT",
              '<p title="Hauptstraße 5">')
 NOTICE = re.compile(r"Angaben\s+gemäß\s+§|Verantwortlich\s+(?:für\s+den\s+Inhalt|i\.\s?S\.\s?d\.)|§\s*\d+\s+(?:Abs\.\s*\d+\s+)?(?:TMG|DDG|MStV|RStV)", re.I)
+# A parameter for the answered message, or for the thread of something that is sent. In "add" only a thread
+# that can be missing: the other one is what the function is about.
+OWN_TARGET = re.compile(r"\b([A-Z]\w*)(\??)\s+(replyTo|threadId)\b")
+SENDS = re.compile(r"\w*[sS]end|_?(?:post|schedule)")
+DART_TEXT = re.compile(r"//[^\n]*|/\*.*?\*/|\'\'\'.*?\'\'\'|\"\"\".*?\"\"\"|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"", re.S)
+# What the rule must catch and must leave alone; checked on every run.
+OWN_TARGETS = ("Future<void> send(String text, {String? replyTo});", "void add(String? replyTo, int at) {",
+               "Function(String? replyTo) prepare;", "send(List<A> a, {\n  String? replyTo,\n})",
+               "sendNew(A a, {int Function(int)? b, String? threadId})", "f({String replyTo = ''}) {",
+               "add(A a, {String? threadId});", "post(String? threadId)", "schedule<T>(T a, [String? threadId])",
+               "send(A a, {B b = const B(c(d())), String? threadId})", "sendPoll(A a, {EventId? replyTo})",
+               "send(A a, {\n  // One of 1) and 2).\n  String? threadId})", "typedef A = ({String? replyTo, int at});",
+               "f({required final String? replyTo})")
+NO_OWN_TARGETS = ("final String? replyTo;", "SendTarget(replyTo: id)", "const Draft(this.text, {this.replyTo});",
+                  "send(String a, {SendTarget target = SendTarget.main});\nfinal String? threadId;",
+                  "Message message({MessageReference? replyTo, String? threadId})", "final String? replyTo = m.id;",
+                  "f() {\n  final String? replyTo = g(a, b);", "send(() {\n  String? threadId = x(y);",
+                  "if (row case {'r': final String? replyTo}) {}", "case A(:final String replyTo) =>",
+                  "if (a case final String replyTo) {}", "for (final String replyTo in all) {}",
+                  "openThread(String threadId)", "add(String threadId, int at)")
 INVENTED_IMPRINT = "site/tests/"
 INVENTED = re.compile(r"Musterstraße \d+|12345 Musterstadt|Platz 42")  # the last one is a seat on a train
 errors = []
@@ -73,6 +93,42 @@ def check_css(path, text):
             fail(path, line, f"raw duration {value.strip()}; use a duration token")
 
 
+def own_targets(text):
+    """Where a parameter or a field of a record says what is answered, or a sending function takes a thread."""
+    # Texts and comments may hold brackets. They become spaces, so that the places stay the same.
+    text = DART_TEXT.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), text)
+    found = []
+    for m in OWN_TARGET.finditer(text):
+        before = text[:m.start()]
+        if re.search(r"(?::|\bcase)\s*(?:(?:final|var)\s+)?$", before):
+            continue  # a pattern that takes a value apart
+        start = opening(before)
+        if start >= 0 and before[start] in "{[" and before[:start].rstrip().endswith(("(", ",")):
+            start = opening(before[:start])  # named or optional parameters
+        if start < 0 or before[start] != "(":
+            continue  # a field or a variable
+        name = re.search(r"(\w*)\s*(?:<[^()]*>)?\s*$", before[:start])[1]
+        if name in ("for", "if", "switch", "while"):
+            continue
+        sends = SENDS.match(name) or name == "add" and m[2]
+        if sends or (m[1], m[3]) == ("String", "replyTo"):
+            found.append(m.start(3))
+    return found
+
+
+def opening(text):
+    """The place of the last bracket that is still open, or -1."""
+    depth = 0
+    for pos in range(len(text) - 1, -1, -1):
+        if text[pos] in ")]}":
+            depth += 1
+        elif text[pos] in "([{":
+            if depth == 0:
+                return pos
+            depth -= 1
+    return -1
+
+
 def check_dart(path, text):
     """Cryptography only in the vault, the Matrix SDK only in app_matrix, design values only in app_ui.
 
@@ -85,6 +141,9 @@ def check_dart(path, text):
         for m in re.finditer(
                 r"package:matrix/|\b(?:createRoom|createGroupChat|createSpace|startDirectChat|upgradeRoom)\(", text):
             fail(path, line_of(text, m.start()), f"{m[0].rstrip('(')} outside app_matrix; use ChatAccount")
+    if path.startswith(("app/", "packages/")):
+        for pos in own_targets(text):
+            fail(path, line_of(text, pos), "answer or thread as a parameter of its own; use SendTarget")
     if re.match(r"(app|packages/\w+)/lib/", path):
         # Flutter 3.50.2 for desktops gives up on the tree for screen readers, or crashes, when a control
         # leaves it before its overlay (flutter/flutter#197102), and when the tree was kept before a
@@ -236,6 +295,9 @@ def main():
     for sample in DISGUISED:
         if not imprint_lines(sample)[0]:
             fail("tool/check_rules.py", 0, f"does not catch the invented address {sample!r}")
+    for sample in OWN_TARGETS + NO_OWN_TARGETS:
+        if bool(own_targets(sample)) != (sample in OWN_TARGETS):
+            fail("tool/check_rules.py", 0, f"judges {sample!r} wrong")
     for path in tracked():
         if path.startswith("third_party/matrix/"):
             continue  # published code, compared with its source by tool/vendor.py

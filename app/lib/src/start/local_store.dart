@@ -3,8 +3,9 @@ import 'dart:async';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-/// Small things this device remembers for one account: drafts and the open
-/// chat. They lie in the vault and are read once, when it opens.
+/// Small things this device remembers for one account, such as the open chat and
+/// a recording that is not sent yet. They lie in the vault and are read once,
+/// when it opens. Drafts are with the account.
 final class LocalStore {
   LocalStore._(this._database, this._values);
 
@@ -19,7 +20,7 @@ final class LocalStore {
     });
   }
 
-  /// While somebody types, not every letter is written at once.
+  /// While somebody does much, not every change is written at once.
   static const _pause = Duration(milliseconds: 400);
 
   final Database _database;
@@ -87,6 +88,12 @@ final class LocalStore {
   List<String> all(String prefix) => [
     for (final MapEntry(:key, :value) in _values.entries)
       if (key.startsWith(prefix)) value,
+  ];
+
+  /// The names that begin with [prefix].
+  List<String> names(String prefix) => [
+    for (final name in _values.keys)
+      if (name.startsWith(prefix)) name,
   ];
 
   /// Writes the rest and forgets every text.

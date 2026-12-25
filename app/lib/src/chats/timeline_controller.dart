@@ -202,7 +202,7 @@ final class TimelineController extends Notifier<TimelineView> {
   }) async {
     if (insteadOf != null) {
       final isStored = await _change(
-        (t) => t.attachments.send(files, replyTo: insteadOf.replyTo),
+        (t) => t.attachments.send(files, target: insteadOf.target),
       );
       if (isStored) {
         for (final id in insteadOf.messageIds) {
@@ -213,12 +213,10 @@ final class TimelineController extends Notifier<TimelineView> {
     }
     final drafts = ref.read(draftsProvider);
     final target = drafts.targetOf(chatId);
+    final sendTarget = drafts.sendTargetOf(chatId);
     final isReply = target?.use == DraftUse.reply;
     final isStored = await _change(
-      (t) => t.attachments.send(
-        files,
-        replyTo: isReply ? target!.messageId : null,
-      ),
+      (t) => t.attachments.send(files, target: sendTarget),
     );
     if (isStored) drafts.onSent(chatId, draft, isReply ? target : null);
     return isStored;
@@ -289,12 +287,12 @@ final class TimelineController extends Notifier<TimelineView> {
     // This controller may be gone when the message is stored.
     final drafts = ref.read(draftsProvider);
     final target = drafts.targetOf(chatId);
+    final sendTarget = drafts.sendTargetOf(chatId);
     final sent = text.trim();
     final isStored = await _change(
       (t) => switch (target?.use) {
         DraftUse.edit => t.edit(target!.messageId, sent),
-        DraftUse.reply => t.send(sent, replyTo: target!.messageId),
-        null => t.send(sent),
+        DraftUse.reply || null => t.send(sent, target: sendTarget),
       },
     );
     if (isStored) drafts.onSent(chatId, text, target);

@@ -113,7 +113,10 @@ void main() {
           AttachmentPart.preview,
         ),
       );
-      await decode(app);
+      await decode(
+        app,
+        until: () => tester.widget<AppPicture>(picture(tiles)).image != null,
+      );
       expect(tester.widget<AppPicture>(picture(tiles)).image, isNotNull);
       expect(tester.getSize(tiles), before);
     });
@@ -126,7 +129,10 @@ void main() {
       );
       expect(chat.files.calls, isEmpty);
       await app.tap(find.text('Load'));
-      await decode(app);
+      await decode(
+        app,
+        until: () => tester.widget<AppPicture>(picture(tiles)).image != null,
+      );
       expect(chat.files.calls, ['load preview']);
       expect(tester.widget<AppPicture>(picture(tiles)).image, isNotNull);
     });
@@ -249,10 +255,39 @@ void main() {
       );
       expect(chat.timeline.calls, isNot(contains('cancel $id')));
       await app.press('Send');
-      await decode(app);
+      await decode(app, until: () => chat.files.sent.isNotEmpty);
       expect(chat.files.sent.single.caption, 'the lake');
       expect(chat.timeline.calls, contains('cancel $id'));
       expect(find.text('a draft'), findsOneWidget);
+    });
+
+    test('goes out again as the answer that it was', (tester) async {
+      final app = await open(tester, () async {
+        final lake = await sample(Scene.lake, 1200, 800);
+        final asked = message('Where was that?', time: at(0));
+        return [
+          pictured(
+            lake,
+            sender: anna,
+            time: at(1),
+            delivery: Delivery.failed,
+            states: {
+              AttachmentPart.full: AttachmentStatus(
+                file: FakeFile(lake.full, kind: AttachmentKind.picture),
+                problem: AttachmentProblem.tooLarge,
+              ),
+            },
+            replyTo: MessageReference(asked.id, ReferenceState.found, asked),
+          ),
+          (message: asked, files: const {}, states: const {}),
+        ];
+      });
+      final asked = chat.timeline.state.messages.last.id;
+      await app.tap(find.text('Send smaller'));
+      await decode(app);
+      await app.press('Send');
+      await decode(app, until: () => chat.files.sent.isNotEmpty);
+      expect(chat.files.calls, contains('send 1 > $asked'));
     });
 
     test('that was not sent can be sent again', (tester) async {
@@ -633,7 +668,7 @@ void main() {
       int large() => alive.where((i) => i.width >= 900).length;
       final app = await open(tester, album);
       await app.tap(tiles.at(0));
-      await decode(app);
+      await decode(app, until: () => large() > 0);
       expect(large(), greaterThan(0));
       final before = large();
       for (var i = 0; i < 3; i++) {
@@ -719,7 +754,7 @@ void main() {
       await tester.tap(find.bySemanticsLabel(RegExp('Move .*b.png.* forward')));
       await app.settle();
       await app.press('Send');
-      await decode(app);
+      await decode(app, until: () => chat.files.sent.length == 2);
       expect(find.byType(SendDialog), findsNothing);
       expect(chat.files.sent.map((f) => f.name), ['b.png', 'a.png']);
       expect(chat.files.sent.map((f) => f.caption), ['typed before', '']);
@@ -770,7 +805,7 @@ void main() {
       final stored = Completer<void>();
       chat.files.delay = stored.future;
       await beginSending(app);
-      await decode(app);
+      await decode(app, until: () => chat.files.calls.lastOrNull == 'send 1');
       expect(chat.files.calls.last, 'send 1');
       await key(app, LogicalKeyboardKey.escape);
       await tester.tapAt(const Offset(5, 5));
@@ -792,13 +827,13 @@ void main() {
       app.files.onDisk['/b'] = ChosenFile.ofBytes('b.pdf', Uint8List(5));
       await beginSending(app);
       app.drops.drop(['/b']);
-      await decode(app);
+      await decode(app, until: () => chat.files.sent.isNotEmpty);
       expect(chat.files.sent.map((f) => f.name), ['a.png']);
       expect(find.byType(SendDialog), findsOneWidget);
       expect(find.text('b.pdf'), findsOneWidget);
       expect(find.text('a.png'), findsNothing);
       await app.press('Send');
-      await decode(app);
+      await decode(app, until: () => chat.files.sent.length == 2);
       expect(chat.files.sent.map((f) => f.name), ['a.png', 'b.pdf']);
       expect(find.byType(SendDialog), findsNothing);
     });
@@ -862,7 +897,7 @@ void main() {
       await decode(app);
       await app.press('Switch to “Small”');
       await app.press('Send');
-      await decode(app);
+      await decode(app, until: () => chat.files.sent.isNotEmpty);
       expect(chat.files.sent, hasLength(1));
       expect(find.byType(SendDialog), findsNothing);
     });
@@ -934,7 +969,7 @@ void main() {
       await mouse.up();
       await app.settle();
       await app.press('Send');
-      await decode(app);
+      await decode(app, until: () => chat.files.sent.isNotEmpty);
       expect(chat.files.sent.first.name, '3.pdf');
     });
 
@@ -978,7 +1013,7 @@ void main() {
       await app.settle();
       expect(bar, findsNothing);
       await app.press('Send');
-      await decode(app);
+      await decode(app, until: () => chat.files.calls.lastOrNull == 'send 1');
       expect(chat.files.calls.last, 'send 1');
     });
 
@@ -1010,7 +1045,7 @@ void main() {
       await app.settle();
       expect(send().onPressed, isNotNull);
       await app.press('Send');
-      await decode(app);
+      await decode(app, until: () => chat.files.sent.isNotEmpty);
       expect(chat.files.sent.single.name, 'plan.pdf');
       expect(chat.files.sent.single.isCleaned, isFalse);
     });
@@ -1036,7 +1071,7 @@ void main() {
       await attach(app);
       expect(find.textContaining('Sent unchanged'), findsOneWidget);
       await app.press('Send');
-      await decode(app);
+      await decode(app, until: () => chat.files.sent.isNotEmpty);
       expect(chat.files.sent.single.kind, AttachmentKind.file);
     });
 
@@ -1194,13 +1229,14 @@ void main() {
 Finder picture(Finder tile) =>
     find.descendant(of: tile, matching: find.byType(AppPicture));
 
-/// Pictures are opened outside the time of a test.
-Future<void> decode(AppTester app) async {
+/// Pictures are opened outside the time of a test. How long that takes depends
+/// on the machine, so say with [until] what has to be there afterwards.
+Future<void> decode(AppTester app, {bool Function()? until}) async {
   for (var i = 0; i < 12; i++) {
     await app.tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 15)),
     );
     await app.tester.pump(const Duration(milliseconds: 20));
   }
-  await app.settle();
+  until == null ? await app.settle() : await app.until(until);
 }

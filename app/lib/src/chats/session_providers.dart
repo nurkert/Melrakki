@@ -188,7 +188,7 @@ final class HeldUnread extends Notifier<String?> {
 }
 
 final draftsProvider = Provider((ref) {
-  final drafts = Drafts(ref.watch(localStoreProvider));
+  final drafts = Drafts(ref.watch(accountProvider));
   ref.onDispose(drafts.close);
   return drafts;
 });

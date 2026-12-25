@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:app_core/app_core.dart';
@@ -188,9 +189,68 @@ void main() {
     expect(guest.canPin(other), isFalse);
   });
 
+  test('a draft is the same after it was written and read', () {
+    Draft again(Draft draft) => Draft.fromJson(
+      jsonDecode(jsonEncode(draft.toJson())) as Map<String, Object?>,
+    );
+    for (final draft in const [
+      Draft('Grüße 🦔', replyTo: 'a', threadId: 'root'),
+      Draft(
+        'new words',
+        editOf: 'b',
+        behind: Draft('half', replyTo: 'a', threadId: 'root'),
+      ),
+    ]) {
+      expect(again(draft), draft);
+    }
+    // Every field is named, or an old value would stay in a shared record.
+    expect(const Draft('').toJson().keys, [
+      'text',
+      'replyTo',
+      'editOf',
+      'threadId',
+      'behind',
+    ]);
+  });
+
+  test('a damaged draft gives what can be read of it', () {
+    expect(Draft.fromJson(const {}), const Draft(''));
+    expect(
+      Draft.fromJson(const {
+        'text': 7,
+        'replyTo': ['a'],
+        'threadId': '',
+        'behind': 'x',
+      }),
+      const Draft(''),
+    );
+    expect(
+      Draft.fromJson(const {
+        'text': 'x',
+        'replyTo': 'a',
+        'editOf': 'b',
+        'behind': {
+          'text': 'y',
+          'editOf': 'c',
+          'behind': {'text': 'z'},
+        },
+      }),
+      const Draft('x', editOf: 'b', behind: Draft('y')),
+    );
+    expect(
+      Draft.fromJson(const {
+        'text': 'x',
+        'behind': {'text': 'y'},
+      }),
+      const Draft('x'),
+    );
+  });
+
   test('a draft is empty without words, unless it answers a message', () {
     expect(const Draft('').isEmpty, isTrue);
     expect(const Draft('x').isEmpty, isFalse);
     expect(const Draft('', replyTo: 'x').isEmpty, isFalse);
+    expect(const Draft('', editOf: 'x').isEmpty, isFalse);
+    expect(const Draft('', threadId: 'x').isEmpty, isTrue);
   });
 }
