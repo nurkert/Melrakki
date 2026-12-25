@@ -69,16 +69,15 @@ void main() {
 
     final shown = <String, List<String>>{};
     final element = await ElementWeb.start();
+    List<String> tidy(Iterable<String> lines) => [
+      for (final line in lines)
+        line.replaceAll(name, 'alice').replaceAll(RegExp('bob-[0-9]+'), 'bob'),
+    ];
     Future<void> note(String step) async {
       // Hints come a moment later.
       await Future<void>.delayed(const Duration(seconds: 5));
       await element.look('${shares ? 'with' : 'without'}-$step');
-      shown[step] = [
-        for (final line in await element.notices(typePrefix))
-          line
-              .replaceAll(name, 'alice')
-              .replaceAll(RegExp('bob-[0-9]+'), 'bob'),
-      ];
+      shown[step] = tidy(await element.notices(typePrefix));
       await isUntouched();
     }
 
@@ -88,9 +87,14 @@ void main() {
       shown['hints, $step'] = [
         ...{...await element.putAwayHints()},
       ]..sort();
-      shown['settings, $step'] = const LineSplitter().convert(
-        await element.encryptionPage(),
+      shown['settings, $step'] = tidy(
+        const LineSplitter().convert(await element.encryptionPage()),
       );
+      // Every session has its own.
+      final page = shown['settings, $step']!;
+      for (final what in ['Session ID:', 'Session key:']) {
+        page[page.indexOf(what) + 1] = 'something';
+      }
       await isUntouched();
     }
 

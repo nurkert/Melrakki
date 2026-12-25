@@ -627,11 +627,17 @@ void main() {
   // The form of the build plan, first in the list, needs more than 5 MB; see
   // docs/prototypes/12. It is measured with the 1,000 rounds. What has to stay
   // small is the last one.
-  for (final (readsFirst, isLean) in [
-    if (_rounds >= 1000) ...[(true, false), (false, false), (true, true)],
-    (false, true),
+  for (final (readsFirst, isLean, isFull) in [
+    if (_rounds >= 1000) ...[
+      (true, false, false),
+      (false, false, false),
+      (true, true, false),
+    ],
+    (false, true, false),
+    (false, true, true),
   ]) {
-    test('a day of drafts, reads first: $readsFirst, lean: $isLean', () async {
+    test('a day of drafts, reads first: $readsFirst, lean: $isLean, '
+        'full: $isFull', () async {
       final name = await register('alice');
       final lines = [await _Line.open(), await _Line.open()];
       final alice = await signedIn(name, server: lines[0].address);
@@ -687,7 +693,7 @@ void main() {
           'there ${used[1]}, state '
           '${utf8.encode(fill(await a.readServer())).length}',
         );
-        if (first < 200 && isLean && !readsFirst) {
+        if (first == 100 && isLean && !readsFirst) {
           expect(used, everyElement(lessThan(5000000)));
         }
       }
@@ -696,8 +702,6 @@ void main() {
         a.change(chat(i), text);
       }
       await a.exchange();
-      await day('ordinary day', 100, 40);
-
       int size() => utf8
           .encode(
             jsonEncode(
@@ -709,7 +713,7 @@ void main() {
             ),
           )
           .length;
-      if (isLean && !readsFirst) {
+      if (isFull) {
         // Sent drafts are listed for 90 days, so that other devices hear of
         // them. With so many the state has 12 KiB for the whole day.
         var next = 600;
@@ -724,7 +728,7 @@ void main() {
 
         await sendUntil(8300);
         expect(utf8.encode(fill(await a.readServer())).length, 12288);
-        await day('ordinary day with a state of 12 KiB', 140, 40);
+        await day('ordinary day with a state of 12 KiB', 100, 40);
         expect(utf8.encode(fill(await a.readServer())).length, 12288);
         await sendUntil(12288);
         // What docs/prototypes/12 says.
@@ -732,6 +736,7 @@ void main() {
         print('12 KiB hold 10 drafts and ${a.rows.length - 11} sent ones');
         return;
       }
+      await day('ordinary day', 100, 40);
       if (_rounds < 1000) return;
       await day('heaviest day', 200, 80);
       for (var i = 300; i < 420; i++) {

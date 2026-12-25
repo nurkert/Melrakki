@@ -420,6 +420,15 @@ const steps = {
       }
     };
     for (let quiet = 0; quiet < 8; await sleep(500)) {
+      // A dialog that tells of something new lies above the hints and hides them.
+      const news = (await look('dialog', /^/))[0];
+      if (news && (await look('button', 'Ok', news)).length) {
+        titles.push(`dialog: ${nameOf((await look('heading', /./, news))[0])}`);
+        await click('button', 'Ok');
+        await until('the end of the dialog', async () => !(await look('dialog', /^/)).length);
+        quiet = 0;
+        continue;
+      }
       const {title} = (await top()) ?? {};
       if (!title) {
         quiet++;
@@ -441,8 +450,7 @@ const steps = {
     let text = '';
     await until('the page', async () => {
       const before = text;
-      const [page] = await look('tabpanel', /^/);
-      text = page ? await on(page, function () { return this.innerText.trim(); }) : '';
+      text = await evaluate(() => document.querySelector('[role=dialog]')?.innerText.trim() ?? '');
       await sleep(1000);
       return text && text === before;
     });
