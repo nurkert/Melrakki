@@ -14,8 +14,11 @@ import 'approval_dialog.dart';
 import 'comparison_dialog.dart';
 import 'identity_providers.dart';
 import 'identity_texts.dart';
+import 'owner_question.dart';
 
-/// Everywhere the account is signed in.
+enum _Page { signOut, owner, takeBack }
+
+/// Everywhere the account is signed in, and what each device gets from here.
 class DevicesDialog extends ConsumerStatefulWidget {
   const DevicesDialog({super.key});
 
@@ -28,8 +31,11 @@ class _DevicesDialogState extends ConsumerState<DevicesDialog> {
   AccountFailure? _failure;
   bool _isBusy = false;
 
-  /// The device that somebody is about to sign out.
-  OwnDevice? _leaving;
+  /// The page above the list, and the device it is about.
+  (_Page, OwnDevice)? _page;
+
+  /// Chosen on [_Page.owner], but not said yet.
+  bool? _isMine;
 
   OwnIdentity get _identity => ref.read(accountProvider).ownIdentity;
 
@@ -70,56 +76,130 @@ class _DevicesDialogState extends ConsumerState<DevicesDialog> {
   }
 
   Future<void> _signOut(OwnDevice device) async {
+    final approve = approveIn(context);
+    List<OwnDevice>? left;
+    final isDone = await _run(() async {
+      try {
+        await _identity.signOutDevice(device.id, approve: approve);
+      } catch (_) {
+        // It is still there, but may get less from now on.
+        await failureIn(() async => left = await _identity.devices());
+        rethrow;
+      }
+    });
+    if (!mounted) return;
+    if (isDone) {
+      _show(null);
+      return _load();
+    }
+    final devices = left;
+    if (devices == null) return;
+    final now = devices.where((d) => d.id == device.id).firstOrNull;
+    setState(() {
+      _devices = devices;
+      _page = now == null ? null : (_Page.signOut, now);
+    });
+  }
+
+  Future<void> _setOwner(OwnDevice device, {required bool isMine}) async {
     final isDone = await _run(
-      () => _identity.signOutDevice(device.id, approve: approveIn(context)),
+      () => _identity.setOwner(device.id, isMine: isMine),
     );
     if (!mounted || !isDone) return;
-    setState(() => _leaving = null);
+    _show(null);
     await _load();
   }
+
+  void _show((_Page, OwnDevice)? page) => setState(() {
+    _page = page;
+    _isMine = null;
+    _failure = null;
+  });
 
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
     final theme = AppTheme.of(context);
-    final leaving = _leaving;
+    final page = _page;
+    final (title, text) = switch (page) {
+      null => (texts.devicesTitle, texts.devicesText),
+      (_Page.signOut, _) => (texts.deviceSignOutTitle, texts.deviceSignOutText),
+      (_Page.owner, _) => (texts.ownerQuestion, texts.ownerListed),
+      (_Page.takeBack, _) => (
+        texts.ownerTakeBackTitle,
+        texts.ownerTakeBackText,
+      ),
+    };
     return AppDialog(
-      title: leaving == null ? texts.devicesTitle : texts.deviceSignOutTitle,
+      // Each page begins at its top.
+      key: ValueKey(page?.$1),
+      title: title,
       closeLabel: texts.close,
       actions: [
-        if (leaving != null) ...[
+        if (page != null)
           AppButton(
             label: texts.cancel,
             autofocus: true,
-            onPressed: _isBusy
-                ? null
-                : () => setState(() {
-                    _leaving = null;
-                    _failure = null;
-                  }),
+            onPressed: _isBusy ? null : () => _show(null),
           ),
-          AppButton(
-            label: texts.deviceSignOut,
-            kind: AppButtonKind.danger,
-            busy: _isBusy,
-            onPressed: () => unawaited(_signOut(leaving)),
-          ),
-        ] else if (_devices == null && _failure != null)
-          AppButton(label: texts.tryAgain, onPressed: () => unawaited(_load())),
+        ...switch (page) {
+          null => [
+            if (_devices == null && _failure != null)
+              AppButton(
+                label: texts.tryAgain,
+                onPressed: () => unawaited(_load()),
+              ),
+          ],
+          (_Page.signOut, final device) => [
+            AppButton(
+              label: texts.deviceSignOut,
+              kind: AppButtonKind.danger,
+              busy: _isBusy,
+              onPressed: () => unawaited(_signOut(device)),
+            ),
+          ],
+          (_Page.owner, final device) => [
+            AppButton(
+              label: texts.identityDone,
+              kind: AppButtonKind.primary,
+              busy: _isBusy,
+              onPressed: switch (_isMine) {
+                null => null,
+                final isMine => () => unawaited(
+                  _setOwner(device, isMine: isMine),
+                ),
+              },
+            ),
+          ],
+          (_Page.takeBack, final device) => [
+            AppButton(
+              label: texts.ownerTakeBack,
+              kind: AppButtonKind.primary,
+              busy: _isBusy,
+              onPressed: () => unawaited(_setOwner(device, isMine: false)),
+            ),
+          ],
+        },
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              leaving == null ? texts.devicesText : texts.deviceSignOutText,
-              style: theme.text(AppTextSizes.body),
-            ),
+            child: Text(text, style: theme.text(AppTextSizes.body)),
           ),
-          if (leaving != null) ...[
+          if (page case (final kind, final device)) ...[
             const SizedBox(height: 14),
-            _fact(texts, leaving),
+            _fact(texts, device),
+            if (kind == _Page.owner) ...[
+              const SizedBox(height: 14),
+              OwnerQuestion(
+                isMine: _isMine,
+                onChanged: _isBusy
+                    ? null
+                    : (isMine) => setState(() => _isMine = isMine),
+              ),
+            ],
           ],
           if (_failure case final failure?) ...[
             const SizedBox(height: 14),
@@ -129,7 +209,7 @@ class _DevicesDialogState extends ConsumerState<DevicesDialog> {
               text: texts.failure(failure),
             ),
           ],
-          if (leaving == null)
+          if (page == null)
             if (_devices case final devices?)
               for (final device in devices) ...[
                 const SizedBox(height: 18),
@@ -144,23 +224,32 @@ class _DevicesDialogState extends ConsumerState<DevicesDialog> {
     );
   }
 
-  /// Two devices can have the same name, and anyone can choose one.
   Widget _fact(AppLocalizations texts, OwnDevice device) => AppFact(
     label: [
       if (device.isThis) texts.deviceThis,
       device.isConfirmed ? texts.deviceConfirmed : texts.deviceUnconfirmed,
+      if (device.isConfirmed && !device.isThis)
+        device.isFull
+            ? texts.deviceFull
+            : device.asksOwner
+            ? texts.deviceNewOnly
+            : texts.deviceNotCompared,
       if (device.lastUse case final lastUse? when !device.isThis)
         texts.deviceLastUse(texts.listTime(context, lastUse, DateTime.now())),
     ].join(' · '),
-    value: '${texts.device(device)}\n${foreignId(device.id)}',
+    value: texts.device(device.name, device.id),
   );
 
   Widget _device(AppLocalizations texts, OwnDevice device) {
-    final canCompare =
+    // Without the secrets this device has nothing to give or to refuse.
+    final canDecide =
         ref.watch(identityStatusProvider.select((s) => s.isComplete)) &&
-        !device.isThis &&
-        !device.isConfirmed &&
-        device.canCompare;
+        !device.isThis;
+    // Also a confirmed one, as long as this device did not see it itself.
+    final canCompare =
+        canDecide && !device.isFull && !device.asksOwner && device.canCompare;
+    AppButton button(String label, VoidCallback onPressed) =>
+        AppButton(label: label, onPressed: _isBusy ? null : onPressed);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -172,19 +261,15 @@ class _DevicesDialogState extends ConsumerState<DevicesDialog> {
             runSpacing: 6,
             children: [
               if (canCompare)
-                AppButton(
-                  label: texts.compareTitle,
-                  onPressed: _isBusy ? null : () => unawaited(_compare(device)),
+                button(texts.compareTitle, () => unawaited(_compare(device))),
+              if (canDecide && device.asksOwner)
+                button(texts.ownerTitle, () => _show((_Page.owner, device))),
+              if (canDecide && device.isFull)
+                button(
+                  texts.ownerTakeBack,
+                  () => _show((_Page.takeBack, device)),
                 ),
-              AppButton(
-                label: texts.deviceSignOut,
-                onPressed: _isBusy
-                    ? null
-                    : () => setState(() {
-                        _leaving = device;
-                        _failure = null;
-                      }),
-              ),
+              button(texts.deviceSignOut, () => _show((_Page.signOut, device))),
             ],
           ),
         ],

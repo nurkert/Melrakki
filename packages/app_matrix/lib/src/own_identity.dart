@@ -32,6 +32,9 @@ final class MatrixIdentity implements OwnIdentity {
   /// The server names the number, and could keep this device busy for ever.
   static const _maxRounds = 2000000;
 
+  /// As long as the SDK on the other side takes an answer to its question.
+  static const _patience = Duration(minutes: 15);
+
   final TrustStore _trust;
   final bool Function(Uri page) _accepts;
 
@@ -52,6 +55,14 @@ final class MatrixIdentity implements OwnIdentity {
   /// and again.
   var _hasSignedItself = false;
   Future<void>? _restoring;
+
+  /// What devices asked for that are not known to be the user's: by device and
+  /// secret, with the time. If the user says that one is theirs, it is answered.
+  final _unanswered = <(String, String), (ToDeviceEvent, DateTime)>{};
+
+  /// Devices that sent a secret which fits the identity, while this one had
+  /// none.
+  final _givers = <(String, String)>{};
 
   /// What is stored of the backup's key although the right recovery key did
   /// not open it.
@@ -106,6 +117,11 @@ final class MatrixIdentity implements OwnIdentity {
               (event) =>
                   unawaited(_onMessageKey(client, event).onError((_, _) {})),
             ),
+      )
+      ..add(
+        client.onToDeviceEvent.stream
+            .where((event) => event.sender == client.userID)
+            .listen((event) => _onSecret(client, event)),
       );
     unawaited(_inTurn(() => _look(client)).onError((_, _) {}));
   }
@@ -119,6 +135,8 @@ final class MatrixIdentity implements OwnIdentity {
     _pause?.cancel();
     _setup?.cancel();
     _setup = null;
+    _unanswered.clear();
+    _givers.clear();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }
@@ -206,7 +224,17 @@ final class MatrixIdentity implements OwnIdentity {
         ]);
         await client.updateUserDeviceKeys(additionalUsers: {client.userID!});
       }
+      await _listGivers(client);
       _publish(await _statusOf(client, answer));
+      if (status.state == IdentityState.confirmed && !status.hasSecrets) {
+        // At most every 15 minutes, as the SDK does it after some messages. The
+        // user can say on the other device at any time that this one is theirs.
+        unawaited(
+          client.encryption!.ssss.periodicallyRequestMissingCache().onError(
+            (_, _) {},
+          ),
+        );
+      }
       if (_setup == null && status.shownKey == ShownKey.none) {
         // It counts, and nothing is left to say about it.
         await _trust.noteOwn(OwnNote.shown, null);
@@ -647,6 +675,139 @@ final class MatrixIdentity implements OwnIdentity {
     }
   }
 
+  /// The SDK has handled it already, and [MatrixClient] let no secret out to a
+  /// device that is not listed.
+  void _onSecret(MatrixClient client, ToDeviceEvent event) {
+    final keys = client.userDeviceKeys[client.userID];
+    if (_client != client || keys == null) return;
+    switch ((event.type, event.content)) {
+      case (
+            EventTypes.SecretRequest,
+            {
+              'action': 'request',
+              'requesting_device_id': final String id,
+              'name': final String name,
+            },
+          )
+          when _secrets.contains(name) &&
+              id != client.deviceID &&
+              !_trust.isFullDevice(id, keys.deviceKeys[id]?.ed25519Key):
+        // Only of devices that exist, and one of each kind.
+        if (keys.deviceKeys.containsKey(id)) {
+          _unanswered[(id, name)] = (event, DateTime.now());
+        }
+      case (
+        EventTypes.SecretRequest,
+        {
+          'action': 'request_cancellation',
+          'requesting_device_id': final String id,
+          'request_id': final String request,
+        },
+      ):
+        _unanswered.removeWhere(
+          (key, asked) =>
+              key.$1 == id && asked.$1.content['request_id'] == request,
+        );
+      case (EventTypes.SecretSend, {'secret': final String secret})
+          when !status.hasSecrets:
+        final senderKey = event.encryptedContent?['sender_key'];
+        final device = keys.deviceKeys.values
+            .where((device) => device.curve25519Key == senderKey)
+            .firstOrNull;
+        final signer = keys.selfSigningKey?.publicKey;
+        if (device != null &&
+            signer != null &&
+            _publicSigningKey(secret) == signer) {
+          _givers.add((device.deviceId!, device.ed25519Key!));
+        }
+    }
+  }
+
+  static String? _publicSigningKey(String secret) {
+    try {
+      return vod.PkSigning.fromSecretKey(base64.normalize(secret)).publicKey
+          .toBase64();
+    } catch (_) {
+      return null; // a secret of another kind
+    }
+  }
+
+  /// Whoever gave this device the secrets of the identity has them, so nobody
+  /// is asked whose it is. The key of the backup alone would not show that.
+  Future<void> _listGivers(MatrixClient client) async {
+    if (_givers.isEmpty ||
+        !client.isOwnProven ||
+        !await client.encryption!.crossSigning.isCached()) {
+      return;
+    }
+    for (final (id, key) in _givers.toList()) {
+      final device = client.userDeviceKeys[client.userID]?.deviceKeys[id];
+      if (device != null &&
+          device.ed25519Key == key &&
+          client.isConfirmed(device) &&
+          !_trust.isRefusedDevice(id, key)) {
+        await _trust.addFullDevice(id, key);
+      }
+    }
+    _givers.clear();
+  }
+
+  @override
+  Future<void> setOwner(String id, {required bool isMine}) => quietly(() {
+    final client = _signedIn;
+    final device = client.userDeviceKeys[client.userID]?.deviceKeys[id];
+    if (device == null || id == client.deviceID) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
+    return _setOwner(client, device, isMine: isMine);
+  });
+
+  Future<void> _setOwner(
+    MatrixClient client,
+    DeviceKeys compared, {
+    required bool isMine,
+  }) async {
+    final id = compared.deviceId!;
+    final key = compared.ed25519Key!;
+    final device = client.userDeviceKeys[client.userID]?.deviceKeys[id];
+    if (_client != client || device?.ed25519Key != key) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
+    if (!isMine) {
+      _unanswered.removeWhere((asked, _) => asked.$1 == id);
+      return _trust.refuseDevice(id, key);
+    }
+    // A new identity ends what was compared before.
+    if (!_trust.isComparedDevice(id, key) ||
+        device!.blocked ||
+        !_isConfirmed(client) ||
+        !status.hasSecrets) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
+    await _trust.addFullDevice(id, key);
+    // It counts from now on. If this fails, the device asks again.
+    unawaited(_answer(client, id).onError((_, _) {}));
+  }
+
+  /// Hands what [id] has asked for to the SDK once more, which checks it again.
+  Future<void> _answer(MatrixClient client, String id) async {
+    final now = DateTime.now();
+    final requests = [
+      for (final MapEntry(:key, value: (event, time)) in _unanswered.entries)
+        if (key.$1 == id && now.difference(time) < _patience) event,
+    ];
+    _unanswered.removeWhere((asked, _) => asked.$1 == id);
+    final device = client.userDeviceKeys[client.userID]!.deviceKeys[id]!;
+    if (!client.isConfirmed(device)) {
+      // Its new signature has not come back yet.
+      await client.updateUserDeviceKeys(additionalUsers: {client.userID!});
+    }
+    for (final request in requests) {
+      if (_client != client) return;
+      await client.encryption!.ssss.handleToDeviceEvent(request);
+    }
+  }
+
   void _onRequest(KeyVerification request) {
     final client = _client;
     final isOwn = request.userId == client?.userID;
@@ -681,17 +842,33 @@ final class MatrixIdentity implements OwnIdentity {
   };
 
   MatrixComparison _follow(MatrixClient client, KeyVerification request) {
+    // At the beginning: what comes in later came from the other side.
+    final hasSecrets = status.isComplete;
     final comparison = MatrixComparison(
       request,
       isOwnDevice: request.userId == client.userID,
-      check: (request) => _isCompared(client, request),
+      check: (request) async {
+        final isProven = await _isCompared(client, request);
+        final device =
+            client.userDeviceKeys[client.userID]?.deviceKeys[request.deviceId];
+        final asks =
+            isProven &&
+            request.userId == client.userID &&
+            hasSecrets &&
+            status.isComplete &&
+            !_trust.isFullDevice(device?.deviceId, device?.ed25519Key);
+        return (isProven: isProven, asksAbout: asks ? device : null);
+      },
+      setOwner: (device, {required isMine}) =>
+          _setOwner(client, device, isMine: isMine),
       onEnded: _comparisons.remove,
     );
     _comparisons.add(comparison);
     return comparison;
   }
 
-  /// Whether the comparison has proven what it was for.
+  /// Whether the comparison has proven what it was for. It shows that nobody is
+  /// between the two devices, not whose the other one is.
   Future<bool> _isCompared(MatrixClient client, KeyVerification request) async {
     final keys = client.userDeviceKeys[request.userId];
     if (_client != client || keys == null) return false;
@@ -708,7 +885,7 @@ final class MatrixIdentity implements OwnIdentity {
       if (master == null || !master.directVerified) return false;
       await _prove(client, master.publicKey!, compared: device);
     }
-    await _trust.addFullDevice(device.deviceId!, device.ed25519Key!);
+    await _trust.noteCompared(device.deviceId!, device.ed25519Key!);
     _lookAgain();
     unawaited(_askForSecrets(client, device).onError((_, _) {}));
     return true;
@@ -810,6 +987,11 @@ final class MatrixIdentity implements OwnIdentity {
     );
   });
 
+  static bool _isConfirmedOther(MatrixClient client, DeviceKeys? device) =>
+      device != null &&
+      device.deviceId != client.deviceID &&
+      client.isConfirmed(device);
+
   @override
   Future<List<OwnDevice>> devices() => quietly(() async {
     final client = _signedIn;
@@ -836,6 +1018,13 @@ final class MatrixIdentity implements OwnIdentity {
               ? _isConfirmed(client)
               : keys[id] != null && client.isConfirmed(keys[id]!),
           canCompare: id != client.deviceID && keys[id] != null,
+          isFull:
+              _isConfirmedOther(client, keys[id]) &&
+              _trust.isFullDevice(id, keys[id]!.ed25519Key),
+          asksOwner:
+              _isConfirmedOther(client, keys[id]) &&
+              _trust.isComparedDevice(id, keys[id]!.ed25519Key) &&
+              !_trust.isFullDevice(id, keys[id]!.ed25519Key),
         ),
     ];
     final never = DateTime.fromMillisecondsSinceEpoch(0);
@@ -853,7 +1042,13 @@ final class MatrixIdentity implements OwnIdentity {
       if (id == client.deviceID) {
         throw const AccountException(AccountFailure.wrongState);
       }
+      final key =
+          client.userDeviceKeys[client.userID]?.deviceKeys[id]?.ed25519Key;
+      final wasFull = _trust.isFullDevice(id, key);
+      final identity = _trust.own(OwnNote.proven);
+      // At once: the user may have lost it.
       await _trust.removeFullDevice(id);
+      _unanswered.removeWhere((asked, _) => asked.$1 == id);
       final page = await client.findAccountPage('org.matrix.device_delete', id);
       if (page != null) {
         // The server takes it from nowhere else, whichever way this session
@@ -874,15 +1069,29 @@ final class MatrixIdentity implements OwnIdentity {
       } else if (client.isFromBrowser) {
         throw const AccountException.refused(RefusalReason.notSupported);
       } else {
-        await withApproval(
-          client,
-          approve,
-          accepts: _accepts,
-          () => client.uiaRequestBackground(
-            (auth) => client.deleteDevices([id], auth: auth),
-          ),
-        );
+        try {
+          await withApproval(
+            client,
+            approve,
+            accepts: _accepts,
+            () => client.uiaRequestBackground(
+              (auth) => client.deleteDevices([id], auth: auth),
+            ),
+          );
+        } on AccountException catch (e) {
+          // Without the approval the server has done nothing, so what the user
+          // said before still holds. After any other end it may be gone.
+          if (e.failure == AccountFailure.cancelled &&
+              wasFull &&
+              _client == client &&
+              _trust.own(OwnNote.proven) == identity &&
+              !_trust.isRefusedDevice(id, key)) {
+            await _trust.addFullDevice(id, key!);
+          }
+          rethrow;
+        }
       }
+      await _trust.forgetDevice(id);
       await client.updateUserDeviceKeys(additionalUsers: {client.userID!});
       _lookAgain();
     },

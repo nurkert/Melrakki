@@ -577,6 +577,13 @@ void main() {
         await app.press(t('They differ', 'Sie sind anders'));
         await app.picture('compare-3-${look.name}');
         await app.press(t('Done', 'Fertig'));
+        await app.press(
+          t('Compare with another device', 'Mit anderem Gerät vergleichen'),
+        );
+        identity.comparison.state = ComparisonState.confirmed;
+        await app.settle();
+        await app.picture('compare-4-${look.name}');
+        await app.press(t('Done', 'Fertig'));
         await app.press(t('Later', 'Später'));
         await app.picture('id-later-${look.name}');
         identity.status = const IdentityStatus(
@@ -609,7 +616,25 @@ void main() {
               name: t('Phone', 'Telefon'),
               lastUse: noon.subtract(const Duration(days: 1)),
               isThis: false,
-              isConfirmed: false,
+              isConfirmed: true,
+              canCompare: true,
+              isFull: true,
+            ),
+            OwnDevice(
+              id: 'WKPLCDEVAA',
+              name: t('Work computer', 'Arbeitscomputer'),
+              lastUse: noon.subtract(const Duration(days: 2)),
+              isThis: false,
+              isConfirmed: true,
+              canCompare: true,
+              asksOwner: true,
+            ),
+            OwnDevice(
+              id: 'TBLTDEVAAA',
+              name: 'Tablet',
+              lastUse: noon.subtract(const Duration(days: 9)),
+              isThis: false,
+              isConfirmed: true,
               canCompare: true,
             ),
             OwnDevice(
@@ -617,7 +642,7 @@ void main() {
               name: '',
               lastUse: noon.subtract(const Duration(days: 300)),
               isThis: false,
-              isConfirmed: true,
+              isConfirmed: false,
               canCompare: true,
             ),
           ]
@@ -630,6 +655,25 @@ void main() {
         await app.tap(find.bySemanticsLabel(t('Account', 'Konto')));
         await app.press(t('Devices', 'Geräte'));
         await app.picture('devices-1-${look.name}');
+        await app.press(t('Not mine any more', 'Gehört mir nicht mehr'));
+        await app.picture('devices-3-${look.name}');
+        await app.press(t('Cancel', 'Abbrechen'));
+        await app.press(t('Whose device is this?', 'Wem gehört dieses Gerät?'));
+        await app.picture('owner-list-${look.name}');
+        await app.press(t('Cancel', 'Abbrechen'));
+        // The same question right after a comparison.
+        await app.tap(
+          find.widgetWithText(AppButton, t('Compare', 'Vergleichen')).last,
+        );
+        app.account.ownIdentity.comparison
+          ..asksOwner = true
+          ..state = ComparisonState.confirmed;
+        await app.settle();
+        await app.picture('owner-1-${look.name}');
+        await app.tap(find.text(t('Mine', 'Mir')));
+        await app.picture('owner-2-${look.name}');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await app.settle();
         await app.tap(
           find.widgetWithText(AppButton, t('Sign out', 'Abmelden')).last,
         );

@@ -64,18 +64,30 @@ const _secondTrust = [
   "INSERT INTO own_identity VALUES ('proven', 'own key')",
 ];
 
+const _thirdTrust = [
+  ..._secondTrust,
+  'CREATE TABLE browser_sign_in (content TEXT NOT NULL)',
+  'INSERT INTO browser_sign_in VALUES ('
+      '\'{"server":"https://example.test","page":"https://example.test/in",'
+      '"state":"state","until":4102444800000,"is_renewal":true,'
+      '"return_to":"invalid.example:/back","device_id":"PHONE",'
+      '"device_name":"Phone"}\')',
+];
+
 const formerTrust = <List<String>>[
   [],
   _firstTrust,
   _secondTrust,
+  _thirdTrust,
   [
-    ..._secondTrust,
-    'CREATE TABLE browser_sign_in (content TEXT NOT NULL)',
-    'INSERT INTO browser_sign_in VALUES ('
-        '\'{"server":"https://example.test","page":"https://example.test/in",'
-        '"state":"state","until":4102444800000,"is_renewal":true,'
-        '"return_to":"invalid.example:/back","device_id":"PHONE",'
-        '"device_name":"Phone"}\')',
+    ..._thirdTrust,
+    'CREATE TABLE refused_devices (device_id TEXT, ed25519_key TEXT, '
+        'PRIMARY KEY (device_id, ed25519_key))',
+    'CREATE TABLE compared_devices (device_id TEXT, ed25519_key TEXT, '
+        'PRIMARY KEY (device_id, ed25519_key))',
+    "INSERT INTO refused_devices VALUES ('WORK', 'key of the computer')",
+    "INSERT INTO compared_devices VALUES ('WORK', 'key of the computer'), "
+        "('PHONE', 'key of the phone')",
   ],
 ];
 
