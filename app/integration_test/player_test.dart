@@ -21,6 +21,7 @@ import 'support/files_with.dart';
 import 'support/generated_voice.dart';
 import 'support/leading_away.dart';
 import 'support/media.g.dart';
+import 'support/test_stage.dart';
 
 const length = Duration(seconds: 3);
 final isApple = Platform.isMacOS || Platform.isIOS;
@@ -49,8 +50,10 @@ void main() {
   // Every frame is drawn, as in the real app. Otherwise the binding of the tests
   // skips those that no test waits for, and it can lose the next one: see 'a
   // frame that is waited for comes'.
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
-      LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized()
+    ..framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  final stage = TestStage(binding);
+  final test = stage.test;
   late AppPlayer app;
   setUp(() => app = AppPlayer());
   tearDown(() => app.closeAll());
@@ -59,6 +62,7 @@ void main() {
     final player = app.open(source, isMuted: true);
     await player.opened;
     expect(player.problem, isNull, reason: source.type);
+    stage.shows(player);
     return player;
   }
 
@@ -254,6 +258,7 @@ void main() {
 
   /// Tells how many MB more than now the app has needed at most since.
   int Function() watchMemory() {
+    stage.onlyNames();
     if (Platform.isLinux) {
       // Forgets what earlier tests needed.
       // It may only be written, and the usual mode asks to read it too.

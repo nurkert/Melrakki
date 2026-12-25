@@ -1661,5 +1661,68 @@
   "barAnswerNotSent": "Answer not sent",
   "barChangeNotSaved": "Change not saved",
   "barNotSaved": "Not saved",
-  "barEnded": "The recording has ended"
+  "barEnded": "The recording has ended",
+  "momentDay": "Day",
+  "momentTime": "Time",
+  "momentEarlierMonth": "Previous month",
+  "momentLaterMonth": "Next month",
+  "momentToday": "{day}, today",
+  "@momentToday": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "momentImpossible": "{day}, not possible",
+  "@momentImpossible": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "momentUnreadable": "Enter a time, such as {example}.",
+  "@momentUnreadable": {
+    "placeholders": {
+      "example": {
+        "type": "String"
+      }
+    }
+  },
+  "momentTooEarly": "The earliest possible time is {when}.",
+  "@momentTooEarly": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "momentTooLate": "The latest possible time is {when}.",
+  "@momentTooLate": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "momentSkipped": "{time} does not exist on this day, because the clocks change. It becomes {becomes}.",
+  "@momentSkipped": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "becomes": {
+        "type": "String"
+      }
+    }
+  },
+  "momentTwice": "{time} comes twice on this day, because the clocks change. The first one counts.",
+  "@momentTwice": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  }
 }

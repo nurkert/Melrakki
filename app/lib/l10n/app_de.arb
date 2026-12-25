@@ -943,5 +943,16 @@
   "barAnswerNotSent": "Antwort nicht gesendet",
   "barChangeNotSaved": "Änderung nicht gespeichert",
   "barNotSaved": "Nicht gespeichert",
-  "barEnded": "Die Aufnahme ist zu Ende"
+  "barEnded": "Die Aufnahme ist zu Ende",
+  "momentDay": "Tag",
+  "momentTime": "Uhrzeit",
+  "momentEarlierMonth": "Voriger Monat",
+  "momentLaterMonth": "Nächster Monat",
+  "momentToday": "{day}, heute",
+  "momentImpossible": "{day}, nicht möglich",
+  "momentUnreadable": "Gib eine Uhrzeit ein, zum Beispiel {example}.",
+  "momentTooEarly": "Der früheste mögliche Zeitpunkt ist {when}.",
+  "momentTooLate": "Der späteste mögliche Zeitpunkt ist {when}.",
+  "momentSkipped": "{time} gibt es an diesem Tag nicht, weil die Uhr umgestellt wird. Daraus wird {becomes}.",
+  "momentTwice": "{time} gibt es an diesem Tag zweimal, weil die Uhr umgestellt wird. Die erste zählt."
 }
