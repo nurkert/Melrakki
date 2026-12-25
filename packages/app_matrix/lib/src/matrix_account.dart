@@ -32,6 +32,7 @@ import 'secure_http.dart';
 import 'trust_store.dart';
 import 'untrusted.dart';
 import 'work_store.dart';
+import 'workplace.dart';
 
 /// Opens the encrypted database [name] of this account. The app passes
 /// app_vault's function, so this package never sees a key.
@@ -52,6 +53,7 @@ final class MatrixAccount implements ChatAccount {
     this._preparePicture,
     this._crypto,
     this._filePatience,
+    this._limits,
     OpenSearchIndex? openSearchIndex,
   ) : search = MatrixSearch(_messages, openSearchIndex);
 
@@ -69,6 +71,9 @@ final class MatrixAccount implements ChatAccount {
   final PreparePicture? _preparePicture;
   final FileCrypto _crypto;
   final Duration _filePatience;
+
+  /// Null on a device of the user's own.
+  final WorkplaceLimits? _limits;
 
   @override
   late final MatrixDirectory directory = MatrixDirectory(
@@ -114,11 +119,15 @@ final class MatrixAccount implements ChatAccount {
   /// Opens the account and continues its session without waiting for the
   /// server. When this fails, all data stays as it is.
   ///
+  /// [profile] says what may be stored here. On a workplace device that is no
+  /// chat until some are chosen, which only tests can do so far.
+  ///
   /// The encryption library has to be loaded before. [loadLibrary] does the same
   /// in the helper isolates that encrypt and open files. Without [preparePicture],
   /// which the app takes from `pictures.dart`, no picture can be set. Without
   /// [openSearchIndex], or if it fails, nothing can be found.
   static Future<MatrixAccount> open({
+    required DeviceProfile profile,
     required OpenDatabase openDatabase,
     OpenSearchIndex? openSearchIndex,
     http.Client? httpClient,
@@ -127,6 +136,7 @@ final class MatrixAccount implements ChatAccount {
     @visibleForTesting int fileBudget = FileStore.standardBudget,
     @visibleForTesting Duration filePatience = FileTransfers.standardPatience,
     @visibleForTesting bool allowLoopbackHttp = false,
+    @visibleForTesting Set<String> chosenChats = const {},
     DateTime Function() now = DateTime.now,
   }) => quietly(() async {
     if (!vod.isInitialized()) {
@@ -157,6 +167,10 @@ final class MatrixAccount implements ChatAccount {
         preparePicture,
         FileCrypto(loadLibrary),
         filePatience,
+        switch (profile) {
+          PersonalProfile() => null,
+          WorkplaceProfile() => WorkplaceLimits(profile, chosen: chosenChats),
+        },
         openSearchIndex,
       );
       await account._inTurn(account._resume);
@@ -199,7 +213,7 @@ final class MatrixAccount implements ChatAccount {
     final line = FreshTokens(_http);
     final files = FileTransfers(_files, line, _crypto, patience: _filePatience);
     return MatrixClient(
-      store: await MatrixStore.init(_messages, _trust, files),
+      store: await MatrixStore.init(_messages, _trust, files, limits: _limits),
       trust: _trust,
       files: files,
       network: _http,
@@ -210,6 +224,7 @@ final class MatrixAccount implements ChatAccount {
       },
       onEnded: _onEnded,
       beforeSync: directory.beforeSync,
+      limits: _limits,
     );
   }
 
@@ -909,6 +924,8 @@ final class MatrixAccount implements ChatAccount {
     await _queue?.stop();
     _queue = null;
     await client?.stop();
+    // The next session can be that of somebody else.
+    _limits?.choose(const {});
     _publishChats();
   }
 

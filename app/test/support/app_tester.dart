@@ -69,6 +69,9 @@ final class AppTester {
   /// Called for each opening of the vault, because a closed account is gone.
   FakeAccount Function()? newAccount;
 
+  /// What the account was told to be on, each time it was opened.
+  final accountProfiles = <DeviceProfile>[];
+
   /// What every account finds again, see [FakeAccount.storedDrafts].
   final storedDrafts = <String, Map<String, Draft>>{};
 
@@ -192,7 +195,8 @@ final class AppTester {
                 loadLibraries: () async {},
                 openVault: (_) async =>
                     vaultError == null ? _vault() : throw vaultError!,
-                openAccount: (_, _) async {
+                openAccount: (profile, _, _) async {
+                  accountProfiles.add(profile);
                   await beforeAccount?.call();
                   if (accountError case final failure?) {
                     throw AccountException(failure);

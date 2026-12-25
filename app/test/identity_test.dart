@@ -429,6 +429,77 @@ void main() {
     );
   });
 
+  group('a workplace device', () {
+    const waiting = IdentityStatus(
+      state: IdentityState.unconfirmed,
+      keepsSecrets: false,
+      hasOtherDevices: true,
+    );
+    const confirmed = IdentityStatus(
+      state: IdentityState.confirmed,
+      keepsSecrets: false,
+      hasOtherDevices: true,
+    );
+
+    testWidgets('misses nothing once it is confirmed', (tester) async {
+      final (app, identity) = await open(tester, waiting);
+      identity.status = confirmed;
+      await app.settle();
+      expect(find.text('This device is confirmed'), findsOneWidget);
+      expect(find.textContaining('share the keys'), findsNothing);
+      // It knows nothing about the backup, and nobody waits for one.
+      expect(find.byType(AppNotice), findsNothing);
+      expect(find.text('Enter recovery key'), findsNothing);
+      await app.press('Done');
+      expect(page, findsNothing);
+      // Nor does the note above the chats ask for anything.
+      expect(find.text('See what to do'), findsNothing);
+    });
+
+    testWidgets('hears of no key after a reset', (tester) async {
+      final (app, _) = await open(
+        tester,
+        const IdentityStatus(
+          state: IdentityState.changed,
+          keepsSecrets: false,
+          hasOtherDevices: true,
+        ),
+      );
+      await app.press('See what to do');
+      expect(
+        find.textContaining('by comparing it with that app'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('recovery key'), findsNothing);
+    });
+
+    testWidgets('is confirmed by another one and by no key', (tester) async {
+      final (app, identity) = await open(tester, waiting);
+      expect(page, findsOneWidget);
+      expect(find.text('Enter recovery key'), findsNothing);
+      expect(find.text('I have neither of them'), findsNothing);
+      await app.press('Compare with another device');
+      expect(identity.calls, contains(startsWith('compareDevice')));
+    });
+
+    for (final state in [IdentityState.missing, IdentityState.incomplete]) {
+      testWidgets('creates no identity: ${state.name}', (tester) async {
+        final (app, identity) = await open(
+          tester,
+          IdentityStatus(state: state, keepsSecrets: false),
+        );
+        expect(find.text('Set up'), findsNothing);
+        expect(find.text('Start again'), findsNothing);
+        // It says where it can be done instead.
+        expect(find.text('Set up your identity'), findsNothing);
+        expect(find.textContaining('on a device of your own'), findsOneWidget);
+        expect(find.textContaining('older messages'), findsNothing);
+        await app.press('Check again');
+        expect(identity.calls, ['refresh']);
+      });
+    }
+  });
+
   testWidgets('a reset says what is lost and can be left', (tester) async {
     final (app, identity) = await open(
       tester,
@@ -864,6 +935,15 @@ void main() {
     );
     await app.settle();
     expect(find.textContaining('Finish your own identity'), findsOneWidget);
+    // A workplace device never can, so it promises nothing.
+    identity.status = const IdentityStatus(
+      state: IdentityState.confirmed,
+      keepsSecrets: false,
+    );
+    await app.settle();
+    expect(find.textContaining('Finish your own identity'), findsNothing);
+    expect(find.textContaining('on a device of your own'), findsOneWidget);
+    expect(find.text('Compare with pictures'), findsNothing);
     // Back in the details, which know it too.
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await app.settle();

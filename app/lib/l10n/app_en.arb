@@ -1678,7 +1678,7 @@
   "workplaceTitle": "A device somebody else manages",
   "workplaceText": "For a device from work or one you borrow. {appName} locks here once you have not used it for a minute, even if you go on working in other programs.",
   "workplaceUnfinishedTitle": "Not finished yet",
-  "workplaceUnfinishedText": "So far {appName} stores everything here, as on a device of your own, and deletes nothing by itself. Your choice below does nothing yet. Once this is finished, {appName} will no longer open what you set up now; you then have to erase it and start again. Do not sign in with an account that matters to you.",
+  "workplaceUnfinishedText": "So far no conversation can be chosen here, so {appName} shows none, and it deletes nothing by itself. Your choice below does nothing yet. Once this is finished, {appName} will no longer open what you set up now; you then have to erase it and start again. Do not sign in with an account that matters to you.",
   "workplaceDays": "How long should messages stay here?",
   "workplaceKept": "{days, plural, =1{1 day} other{{days} days}}",
   "@workplaceKept": {
@@ -1792,5 +1792,11 @@
         "type": "String"
       }
     }
-  }
+  },
+  "identityNoneTitle": "Your account has no identity yet",
+  "identityElsewhere": "Set it up on a device of your own. Then compare that device with this one.",
+  "identityLimitedText": "Others can see that it is yours. It reads new messages only and confirms no other devices.",
+  "identityLimitedLater": "Until then others may not be able to write to this device, your other devices cannot read what you write here, and what you write is marked as unconfirmed.",
+  "identityLimitedChanged": "If you have just reset your account in another app, confirm this device by comparing it with that app. If not, somebody else may be using your account. Then change the account password first.",
+  "personElsewhere": "This device cannot confirm others. Compare on a device of your own."
 }

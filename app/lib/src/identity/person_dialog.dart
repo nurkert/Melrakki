@@ -59,6 +59,10 @@ class _PersonDialogState extends ConsumerState<PersonDialog> {
     final canCompare = ref.watch(
       identityStatusProvider.select((s) => s.isComplete),
     );
+    // A workplace device never can.
+    final confirms = ref.watch(
+      identityStatusProvider.select((s) => s.keepsSecrets),
+    );
     final person = _identity.personIn(widget.chatId);
     final key = person?.key;
     final user = widget.name;
@@ -67,7 +71,7 @@ class _PersonDialogState extends ConsumerState<PersonDialog> {
       title: texts.personTitle(user),
       closeLabel: texts.close,
       actions: [
-        if (key != null)
+        if (key != null && confirms)
           AppButton(
             label: texts.personCompare,
             kind: isCompared ? AppButtonKind.secondary : AppButtonKind.primary,
@@ -102,7 +106,7 @@ class _PersonDialogState extends ConsumerState<PersonDialog> {
               const SizedBox(height: 14),
               AppNotice(
                 icon: AppIcon(AppIcons.info),
-                text: texts.personOwnFirst,
+                text: confirms ? texts.personOwnFirst : texts.personElsewhere,
               ),
             ],
           ],
