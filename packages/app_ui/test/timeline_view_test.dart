@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:app_ui/app_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -106,6 +107,334 @@ void main() {
     update(() => notice = high);
     await tester.pumpAndSettle();
     expect(bottomOf(tester, '50'), before);
+  });
+
+  double topOf(WidgetTester tester, String id) =>
+      tester.getTopLeft(find.text(id)).dy;
+
+  /// The one that covers the middle between the floating edges, or is nearest.
+  String nearest(WidgetTester tester, bool Function(String id) stays) {
+    const middle = (50 + 600 - 60) / 2;
+    double away(String id) => [
+      topOf(tester, id) - middle,
+      middle - bottomOf(tester, id),
+      0.0,
+    ].reduce((a, b) => a > b ? a : b);
+    final shown = [
+      for (final id in ids)
+        if (stays(id) && find.text(id).evaluate().isNotEmpty) id,
+    ];
+    return shown.reduce((a, b) => away(b) < away(a) ? b : a);
+  }
+
+  testWidgets('holds a message while others go and come', (tester) async {
+    final all = newestFirst(1, 400);
+    await pump(tester, all);
+    for (final from in ['200', '3', '398']) {
+      controller.show(from);
+      await tester.pumpAndSettle();
+      // Every way to show some of four lanes, and all of them again.
+      for (final lanes in [for (var i = 1; i < 16; i++) i, 15]) {
+        bool stays(String id) => lanes & (1 << (int.parse(id) * 7 % 4)) != 0;
+        final before = {
+          for (final id in ids)
+            if (find.text(id).evaluate().isNotEmpty) id: topOf(tester, id),
+        };
+        final anyLeft = before.keys.any(stays);
+        final held = anyLeft ? nearest(tester, stays) : null;
+        controller.hold();
+        update(() => ids = all.where(stays).toList());
+        for (var frame = 0; frame < 5 && held != null; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(topOf(tester, held), closeTo(before[held]!, 0.001));
+        }
+        await tester.pumpAndSettle();
+        if (held != null) {
+          expect(topOf(tester, held), closeTo(before[held]!, 0.001));
+        }
+      }
+    }
+  });
+
+  testWidgets('holds a message in a fling', (tester) async {
+    final all = newestFirst(1, 400);
+    Future<List<double>> fling({required bool changes}) async {
+      await pump(tester, all);
+      controller.show('200');
+      await tester.pumpAndSettle();
+      await tester.fling(
+        find.byType(AppTimelineView),
+        const Offset(0, 200),
+        1000,
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+      final held = nearest(tester, (id) => int.parse(id).isEven);
+      if (changes) {
+        controller.hold();
+        update(() => ids = all.where((id) => int.parse(id).isEven).toList());
+      }
+      final places = <double>[];
+      for (var frame = 0; frame < 6; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        places.add(topOf(tester, held));
+      }
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+      return places;
+    }
+
+    final alone = await fling(changes: false);
+    expect(alone.last - alone.first, greaterThan(20));
+    final held = await fling(changes: true);
+    for (final (i, place) in held.indexed) {
+      expect(place, closeTo(alone[i], 0.001));
+    }
+  }, variant: TargetPlatformVariant.all());
+
+  testWidgets('holds a message with too few others, until somebody scrolls', (
+    tester,
+  ) async {
+    await pump(tester, newestFirst(1, 100));
+    controller.show('50');
+    await tester.pumpAndSettle();
+    final before = topOf(tester, '50');
+    controller.hold();
+    update(() => ids = ['50', '49']);
+    await tester.pumpAndSettle();
+    expect(topOf(tester, '50'), before);
+    await tester.drag(find.text('50'), const Offset(0, 30));
+    await tester.pumpAndSettle();
+    expect(bottomOf(tester, '50'), 600 - 60);
+  }, variant: TargetPlatformVariant.mobile());
+
+  testWidgets('brings too few others down when the wheel turns', (
+    tester,
+  ) async {
+    await pump(tester, newestFirst(1, 100));
+    controller.show('50');
+    await tester.pumpAndSettle();
+    final before = topOf(tester, '50');
+    controller.hold();
+    update(() => ids = ['50', '49']);
+    await tester.pumpAndSettle();
+    expect(topOf(tester, '50'), before);
+    const end = 600.0 - 60;
+    var last = bottomOf(tester, '50');
+    // Several notches, one after the other, as a wheel does.
+    for (var i = 0; i < 40; i++) {
+      if (i < 4) {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: tester.getCenter(find.byType(AppTimelineView)),
+            scrollDelta: const Offset(0, -20),
+          ),
+        );
+      }
+      await tester.pump(const Duration(milliseconds: 8));
+      final now = bottomOf(tester, '50');
+      expect(now - last, inInclusiveRange(0, (end - before) / 4));
+      last = now;
+    }
+    await tester.pumpAndSettle();
+    expect(bottomOf(tester, '50'), end);
+  }, variant: TargetPlatformVariant.desktop());
+
+  /// Runs [move] with and without a change after 100 ms and gives the places of
+  /// the held message from then on.
+  Future<(List<double>, List<double>)> besideStill(
+    WidgetTester tester,
+    void Function() move, {
+    String from = '200',
+  }) async {
+    final all = newestFirst(1, 400);
+    bool stays(String id) => int.parse(id).isEven;
+    Future<List<double>> run({required bool changes}) async {
+      await pump(tester, all);
+      controller.show(from);
+      await tester.pumpAndSettle();
+      move();
+      await tester.pump();
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final held = nearest(tester, stays);
+      if (changes) {
+        controller.hold();
+        update(() => ids = all.where(stays).toList());
+      }
+      final places = <double>[];
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        places.add(topOf(tester, held));
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      return places;
+    }
+
+    final still = await run(changes: false);
+    await tester.pumpWidget(const SizedBox());
+    return (still, await run(changes: true));
+  }
+
+  testWidgets('holds a message while a page key moves the view', (
+    tester,
+  ) async {
+    for (final move in [
+      () => controller.pageUp(),
+      () => controller.pageDown(),
+    ]) {
+      final (still, held) = await besideStill(tester, move);
+      expect((still.last - still.first).abs(), greaterThan(20));
+      for (final (i, place) in held.indexed) {
+        expect(place, closeTo(still[i], 0.001));
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
+  }, variant: TargetPlatformVariant.all());
+
+  testWidgets('goes on to the end after a hold on the way there', (
+    tester,
+  ) async {
+    final all = newestFirst(1, 400);
+    for (final toNewest in [true, false]) {
+      await pump(tester, all);
+      if (!toNewest) controller.show('40');
+      await tester.pumpAndSettle();
+      if (toNewest) {
+        // Only from here, with the newest as the fixed point, it is animated.
+        controller.pageUp();
+        await tester.pumpAndSettle();
+      }
+      toNewest ? controller.toNewest() : controller.toOldest();
+      await tester.pump();
+      await tester.pump();
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final held = nearest(tester, (id) => int.parse(id).isEven);
+      final before = topOf(tester, held);
+      controller.hold();
+      update(() => ids = all.where((id) => int.parse(id).isEven).toList());
+      await tester.pump();
+      expect(topOf(tester, held), closeTo(before, 0.001));
+      await tester.pumpAndSettle();
+      if (toNewest) {
+        expect(bottomOf(tester, '400'), closeTo(600 - 60, 0.001));
+      } else {
+        expect(topOf(tester, '2'), closeTo(50, 0.001));
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('a hold leaves the keyboard where it is', (tester) async {
+    final all = newestFirst(1, 100);
+    await pump(tester, all);
+    controller.show('50', takesFocus: true);
+    await tester.pumpAndSettle();
+    expect(focused, '50');
+    controller.hold();
+    update(() => ids = all.where((id) => int.parse(id).isEven).toList());
+    await tester.pumpAndSettle();
+    expect(focused, '50');
+    controller.focusOlder();
+    await tester.pumpAndSettle();
+    expect(focused, '48');
+    activated.clear();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(activated, ['48']);
+    // It is gone, so the one that is held gets it.
+    controller.hold();
+    update(() => ids = all.where((id) => int.parse(id) % 4 == 2).toList());
+    await tester.pumpAndSettle();
+    expect(focused, isNotNull);
+    expect(ids, contains(focused));
+    // Nothing that was there stays.
+    controller.hold();
+    update(() => ids = ['7', '5', '3']);
+    await tester.pumpAndSettle();
+    expect(focused, '7');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(activated, ['48', focused]);
+    activated.clear();
+    // Without the keyboard in the list a hold does not take it there.
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pumpAndSettle();
+    expect(focused, isNull);
+    controller.hold();
+    update(() => ids = all);
+    await tester.pumpAndSettle();
+    expect(focused, isNull);
+  });
+
+  testWidgets('holds a part of a message whose height changes', (tester) async {
+    controller = AppTimelineController();
+    final all = newestFirst(1, 60);
+    ids = all;
+    var isWide = false;
+    late StateSetter change;
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: AppColors.light.accent,
+        builder: (_, _) => AppTheme(
+          child: StatefulBuilder(
+            builder: (context, setState) {
+              change = setState;
+              return AppTimelineView(
+                ids: ids,
+                controller: controller,
+                toNewestLabel: (n) => '$n',
+                // Alone, a message has something above and below it.
+                itemBuilder: (_, i) => Column(
+                  children: [
+                    if (ids.length < 60 || isWide) const SizedBox(height: 31),
+                    SizedBox(height: 50, child: Text(ids[i])),
+                    if (ids.length < 60 || isWide) const SizedBox(height: 17),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    controller.show('30');
+    await tester.pumpAndSettle();
+    final before = topOf(tester, '30');
+    RenderBox? part(BuildContext item) {
+      RenderBox? found;
+      void visit(Element element) {
+        if (element.widget is Text) {
+          found = element.findRenderObject() as RenderBox?;
+        } else {
+          element.visitChildElements(visit);
+        }
+      }
+
+      item.visitChildElements(visit);
+      return found;
+    }
+
+    for (final shown in [
+      all.where((id) => int.parse(id) % 3 == 0).toList(),
+      all,
+    ]) {
+      controller.hold(part: part);
+      change(() => ids = shown);
+      await tester.pump();
+      expect(topOf(tester, '30'), closeTo(before, 0.001));
+      await tester.pumpAndSettle();
+      expect(topOf(tester, '30'), closeTo(before, 0.001));
+    }
+    // Only the heights change, and the list of items is the same one.
+    for (final wide in [true, false]) {
+      controller.hold(part: part);
+      change(() => isWide = wide);
+      await tester.pumpAndSettle();
+      expect(topOf(tester, '30'), closeTo(before, 0.001));
+    }
   });
 
   testWidgets('starts at an item, with it near the top', (tester) async {
