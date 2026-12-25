@@ -324,26 +324,47 @@ class _Chats extends ConsumerWidget {
               now: now,
             );
           }
-          if (ref.watch(keptChatsProvider) != null) {
+          // Where it is wide, the page beside it has the button.
+          if (isNarrow && ref.watch(keptChatsProvider) != null) {
             return Padding(
               padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-              child: Center(
-                child: AppButton(
-                  label: texts.actionOpenWorkplaceChats,
-                  kind: isNarrow
-                      ? AppButtonKind.primary
-                      : AppButtonKind.secondary,
-                  onPressed: () =>
-                      ActionScope.registryOf(context)
-                          .run(AppAction.openWorkplaceChats),
-                ),
+              child: Column(
+                children: [
+                  Text(
+                    texts.keptNoneTitle,
+                    textAlign: TextAlign.center,
+                    style: theme.text(
+                      AppTextSizes.title,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    texts.keptNoneText,
+                    textAlign: TextAlign.center,
+                    style: theme.text(
+                      AppTextSizes.body,
+                      color: theme.colors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  AppButton(
+                    label: texts.actionOpenWorkplaceChats,
+                    kind: AppButtonKind.primary,
+                    onPressed: () =>
+                        ActionScope.registryOf(context)
+                            .run(AppAction.openWorkplaceChats),
+                  ),
+                ],
               ),
             );
           }
           return Padding(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
             child: Text(
-              texts.listEmpty,
+              ref.watch(keptChatsProvider) == null
+                  ? texts.listEmpty
+                  : texts.keptNoneTitle,
               textAlign: TextAlign.center,
               style: theme.text(
                 AppTextSizes.small,

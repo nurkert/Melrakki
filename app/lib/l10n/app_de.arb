@@ -992,6 +992,7 @@
   "actionEraseDevice": "Hier alles löschen",
   "eraseSignOutFirst": "Melde dich vorher ab. Sonst steht dieses Gerät weiter in der Liste deines Kontos.",
   "keptNoneTitle": "Hier ist noch nichts gespeichert",
+  "keptNoneText": "Nur was du auswählst, wird gespeichert. Ältere Nachrichten bleiben auf deinen anderen Geräten.",
   "keptHere": "Hier gespeichert: {count, plural, =1{1 Unterhaltung} other{{count} Unterhaltungen}}, {days, plural, =1{1 Tag} other{{days} Tage}}",
   "chooseChatsTitle": "Welche Unterhaltungen brauchst du hier?",
   "chooseChatsText": "Nur diese werden gespeichert. Ältere Nachrichten bleiben auf deinen anderen Geräten.",

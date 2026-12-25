@@ -279,7 +279,7 @@ class _ChatsState extends ConsumerState<_Chats> {
             ? AppPage(
                 picture: pictureFor(AppScene.empty),
                 title: texts.keptNoneTitle,
-                text: texts.chooseChatsText,
+                text: texts.keptNoneText,
                 children: [
                   Center(
                     child: AppButton(

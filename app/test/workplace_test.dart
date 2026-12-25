@@ -107,8 +107,9 @@ void main() {
 
   testWidgets('starts with nothing and leads to the choice', (tester) async {
     final app = await _open(tester);
-    expect(find.text('Nothing is stored here yet'), findsOneWidget);
-    await app.tap(find.widgetWithText(AppButton, 'Choose chats').last);
+    expect(find.text('Nothing is stored here yet'), findsWidgets);
+    // One way on, not two.
+    await app.tap(find.widgetWithText(AppButton, 'Choose chats'));
     expect(_dialog, findsOneWidget);
     // Nothing is chosen for the user.
     for (final name in _names) {

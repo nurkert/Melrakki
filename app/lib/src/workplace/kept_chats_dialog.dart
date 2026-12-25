@@ -239,7 +239,7 @@ class _KeptChatsDialogState extends ConsumerState<KeptChatsDialog> {
     ];
     return AppPersonRow(
       key: ValueKey(chat.id),
-      avatar: AppAvatar(id: chat.id, name: name, size: 36),
+      avatar: ChatAvatar(chat: chat.asInList, size: 36),
       title: name,
       text: below.isEmpty ? null : below.join('\n'),
       note: isAdding ? texts.chooseChatsAdding : null,
@@ -320,16 +320,18 @@ class _KeptChatsDialogState extends ConsumerState<KeptChatsDialog> {
 
 extension on AppLocalizations {
   /// What the list would call it.
-  String nameToChoose(ChatName chat) => chatName(
-    Chat(
-      id: chat.id,
-      name: chat.name,
-      people: chat.people,
-      isDirect: chat.isDirect,
-      isEncrypted: false,
-      unread: 0,
-      lastMessage: null,
-    ),
+  String nameToChoose(ChatName chat) => chatName(chat.asInList);
+}
+
+extension on ChatName {
+  Chat get asInList => Chat(
+    id: id,
+    name: name,
+    people: people,
+    isDirect: isDirect,
+    isEncrypted: false,
+    unread: 0,
+    lastMessage: null,
   );
 }
 

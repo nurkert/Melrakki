@@ -1810,6 +1810,7 @@
   "actionEraseDevice": "Erase everything here",
   "eraseSignOutFirst": "Sign out first. Otherwise your account still lists this device.",
   "keptNoneTitle": "Nothing is stored here yet",
+  "keptNoneText": "Only the chats you choose are stored. Older messages stay on your other devices.",
   "keptHere": "Stored here: {count, plural, =1{1 chat} other{{count} chats}}, {days, plural, =1{1 day} other{{days} days}}",
   "@keptHere": {
     "placeholders": {

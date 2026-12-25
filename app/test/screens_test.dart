@@ -319,7 +319,9 @@ void main() {
         await app.picture('kept-6-account-${look.name}', isCut: true);
         await app.tap(erase);
         await app.picture('kept-7-erase-${look.name}');
-        await app.tap(find.bySemanticsLabel(t('Close', 'Schließen')).last);
+        for (var i = 0; i < 2; i++) {
+          await app.tap(find.bySemanticsLabel(t('Close', 'Schließen')).last);
+        }
         app.account.state = AccountState.ended;
         await app.settle();
         await app.picture('kept-8-ended-${look.name}', isCut: true);
