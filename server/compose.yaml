@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Reference server: Synapse, PostgreSQL and the mautrix bridges for four services.
-# Run ./setup.py once before the first start. Every port is bound to 127.0.0.1.
+# Reference server: Synapse, PostgreSQL and the mautrix bridges.
+# Run ./setup.py once before the first start; it writes into .env which bridges
+# start (COMPOSE_PROFILES). Every port is bound to 127.0.0.1.
 name: server
 
 x-hardening: &hardening
@@ -59,6 +60,7 @@ services:
 
   whatsapp:
     <<: *bridge
+    profiles: [whatsapp]
     image: dock.mau.dev/mautrix/whatsapp:v0.2611.0@sha256:0f44d561ea591072182ea99bebd463fa8acd0af8400eb3f9c88a90a8cc569805
     entrypoint: ["/usr/bin/mautrix-whatsapp", "-n", "-c", "/data/config.yaml"]
     ports: ["127.0.0.1:18318:8080"]
@@ -66,6 +68,7 @@ services:
 
   signal:
     <<: *bridge
+    profiles: [signal]
     image: dock.mau.dev/mautrix/signal:v0.2611.0@sha256:5e6e8f4a9b840e71484e330538a73994a8b31bc11a10054ef662971019bc2d2f
     entrypoint: ["/usr/bin/mautrix-signal", "-n", "-c", "/data/config.yaml"]
     ports: ["127.0.0.1:18328:8080"]
@@ -73,6 +76,7 @@ services:
 
   telegram:
     <<: *bridge
+    profiles: [telegram]
     image: dock.mau.dev/mautrix/telegram:v0.2611.0@sha256:fe78dbce96dca82f077371f429776ab1fee3b65ddc83924a257279b142160945
     entrypoint: ["/usr/bin/mautrix-telegram", "-n", "-c", "/data/config.yaml"]
     ports: ["127.0.0.1:18317:8080"]
@@ -81,6 +85,7 @@ services:
   # mautrix-meta is two programs since it was split: Messenger here, Instagram below.
   meta:
     <<: *bridge
+    profiles: [meta]
     image: dock.mau.dev/mautrix/meta:v0.2611.0@sha256:b8928aaec0ac37ddaf5e04cded685c2503dafc3bf084737147a4d9ad342c299b
     entrypoint: ["/usr/bin/mautrix-meta", "-n", "-c", "/data/config.yaml"]
     ports: ["127.0.0.1:18319:8080"]
@@ -88,11 +93,38 @@ services:
 
   instagram:
     <<: *bridge
+    profiles: [instagram]
     image: dock.mau.dev/mautrix/meta:ig-v0.2611.0@sha256:c1a5a0d4bd54cfb77d2f6dcd2924f0028118bc1e4b3f4f75158a5519c66dde0c
     # The program in this image is mautrix-instagram, in spite of its file name.
     entrypoint: ["/usr/bin/mautrix-meta", "-n", "-c", "/data/config.yaml"]
     ports: ["127.0.0.1:18320:8080"]
     volumes: ["./data/instagram:/data", "./data/tls:/tls:ro"]
+
+  linkedin:
+    <<: *bridge
+    profiles: [linkedin]
+    image: dock.mau.dev/mautrix/linkedin:v0.2611.0@sha256:46a8317871f73046a3634ec74f52c80046af7d4addfd34d65d2750b92dac3b2c
+    entrypoint: ["/usr/bin/mautrix-linkedin", "-n", "-c", "/data/config.yaml"]
+    ports: ["127.0.0.1:18321:8080"]
+    volumes: ["./data/linkedin:/data", "./data/tls:/tls:ro"]
+
+  # Still on the older framework, with a configuration and a bot of its own kind.
+  discord:
+    <<: *bridge
+    profiles: [discord]
+    image: dock.mau.dev/mautrix/discord:v0.7.7@sha256:065405ca2f961b2687ca577c4eb65592c139d641342a9611d98b5394f30cf84a
+    entrypoint: ["/usr/bin/mautrix-discord", "-n", "-c", "/data/config.yaml"]
+    ports: ["127.0.0.1:18322:8080"]
+    volumes: ["./data/discord:/data", "./data/tls:/tls:ro"]
+
+  # An invented service behind the real framework, for tests. Only on request.
+  simulated:
+    <<: *bridge
+    profiles: [simulated]
+    build: ./simulated
+    entrypoint: ["/usr/bin/bridge", "-n", "-c", "/data/config.yaml"]
+    ports: ["127.0.0.1:18323:8080"]
+    volumes: ["./data/simulated:/data", "./data/tls:/tls:ro"]
 
 networks:
   default:
