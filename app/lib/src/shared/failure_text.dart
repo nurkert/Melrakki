@@ -30,6 +30,7 @@ extension FailureTexts on AppLocalizations {
     RefusalReason.notAllowed => refusedNotAllowed,
     RefusalReason.invalidInput => refusedInvalid,
     RefusalReason.tooLong => refusedTooLong,
+    RefusalReason.timePassed => refusedTimePassed,
     RefusalReason.addressTaken => refusedAddressTaken,
     RefusalReason.notEncrypted => refusedNotEncrypted,
     RefusalReason.notSupported => refusedNotSupported,

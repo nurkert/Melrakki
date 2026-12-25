@@ -102,6 +102,9 @@ enum RefusalReason {
   /// Something entered cannot be an ID, an address or a name.
   invalidInput,
   tooLong,
+
+  /// The time that was chosen for it is over.
+  timePassed,
   addressTaken,
 
   /// The server left out the encryption of a new chat. It exists, and nothing

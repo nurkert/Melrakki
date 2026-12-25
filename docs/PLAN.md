@@ -328,7 +328,7 @@ Transport, versions, tokens bound to one bridge, discovery and resuming are left
 - Optional, for contacts, older messages and secrets that never enter a room: the provisioning API reachable over HTTPS. The bridges must then reach the homeserver's OpenID userinfo endpoint. From their point of view its name must resolve to a public address with a valid certificate, otherwise they refuse every token (prototype 5).
 - Bridge encryption: `allow`, `default`, `require`, `self_sign` and `msc4190` on; `verification_levels` (`receive`, `send`, `share`) set to `cross-signed-tofu`. Synapse 1.141 or later supports `msc4190` directly; older versions also need `io.element.msc4190: true` in each bridge registration and `msc3202_device_masquerading: true` under `experimental_features`. The existing server is checked for this before stage 2. Discord 0.7.7 has no `self_sign` (read in its source), see section 6.
 - `backfill.enabled` on and `max_initial_messages` set to about 2,000 **before the first bridge login**. For WhatsApp also `request_full_sync`; for Signal the history transfer is accepted when linking. For Discord the limits have other names and are 0 by default. Older messages load through `history` where the API is reachable (see "History without a fixed limit").
-- `max_event_delay_duration` set to 90 days for scheduled messages.
+- `max_event_delay_duration` set to 90 days for scheduled messages, with Synapse 1.164 or later. Melrakki reads what the server offers and shows nothing where it is missing. With Synapse's standard limits about ten messages can leave at once and later ones are lost, so Melrakki plans at most five for one minute.
 - For push: one gateway, see 5e.
 
 **Sign-in** uses OAuth/OIDC in the system browser where the server offers it, otherwise a password. What a server offers comes from its own answers, and Melrakki shows one clear choice:
@@ -530,7 +530,12 @@ If a bridge cannot do something, Melrakki does not show it there.
 - **Groups and rooms:** create, invite, remove, leave, name, picture, roles and who may join; join by address or invitation, also on other servers; ask to join where a room allows it.
 - **Matrix links** (`matrix.to` and `matrix:`) open inside Melrakki, with a preview and a question before joining.
 
-**Scheduled messages** use Matrix delayed events, so the server sends them even when all devices are off. In encrypted chats Melrakki encrypts first and schedules the encrypted event. It supports the specified endpoints and the older unstable ones, and reads the server's limits. Without server support the control does not appear. Every device can list and cancel them; editing means cancel and schedule again. The dialog says that devices or people who join later may not be able to read the message. If the server cancels one, Melrakki shows the failure.
+**Scheduled messages** use Matrix delayed events, so the server sends them even when all devices are off. In encrypted chats Melrakki encrypts first and schedules the encrypted event. It uses the specified endpoints, or the newer of the two unstable ways; the older one is left out, because a server that does not know it would send the message at once. Without server support the control does not appear.
+
+- **What waits** is listed on every device of the user if the server can list it, as Synapse does; this is not in the specification yet. Otherwise only the device that scheduled a message knows it, and says so.
+- **Changing** means cancel, then schedule again, newly encrypted. It needs a connection. Nothing that waits is changed without the user, also not when people join or leave. The dialog says that devices or people who join later may not be able to read the message, and the chat offers "Update it" when that has happened.
+- **If it did not go out,** the device that scheduled it says so in the chat, above the chat list and with one neutral notice, the next time it is open. A server may drop a message without a reason, so the words claim no more than is known.
+- **Not scheduled** are polls, places, edits, reactions and deletions.
 
 Scheduled **mail** waits in the vault and needs a running, unlocked Melrakki; the dialog says so. If the time has passed, Melrakki asks before sending.
 
