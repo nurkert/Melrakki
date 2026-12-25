@@ -18,6 +18,7 @@ AppIconData iconOf(AppAction action) => switch (action) {
   AppAction.previousMessage ||
   AppAction.scrollUp ||
   AppAction.scrollToTop ||
+  AppAction.showBars ||
   AppAction.nextHit => AppIcons.above,
   AppAction.newConversation || AppAction.editLastMessage => AppIcons.edit,
   AppAction.nextLane ||

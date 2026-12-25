@@ -508,6 +508,36 @@ void main() {
     expect(nearTop, greaterThan(0));
   });
 
+  testWidgets('what floats below grows and nobody who reads is moved', (
+    tester,
+  ) async {
+    await pump(tester, newestFirst(1, 100));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 900));
+    await tester.pumpAndSettle();
+    for (final next in [68.0, 90.0, 137.5, 210.0, 100.0, 60.0]) {
+      final shown = {
+        for (var i = 1; i <= 100; i++)
+          if (find.text('$i').hitTestable().evaluate().isNotEmpty)
+            '$i': bottomOf(tester, '$i'),
+      };
+      expect(shown.length, greaterThan(5));
+      update(() => bottom = next);
+      await tester.pump();
+      for (final MapEntry(:key, :value) in shown.entries) {
+        expect(bottomOf(tester, key), closeTo(value, 0.001), reason: key);
+      }
+    }
+    // Close to the newest it stays in sight.
+    controller.toNewest();
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 20));
+    await tester.pumpAndSettle();
+    final gap = bottomOf(tester, '100') - (600 - 60);
+    update(() => bottom = 160);
+    await tester.pump();
+    expect(bottomOf(tester, '100') - (600 - 160), closeTo(gap, 0.001));
+  });
+
   testWidgets('a few messages lie at the bottom and do not scroll', (
     tester,
   ) async {

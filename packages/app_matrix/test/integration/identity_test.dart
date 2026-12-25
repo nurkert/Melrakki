@@ -66,8 +66,7 @@ void main() {
     MatrixAccount to,
   ) async {
     final id = await from.createChat([idOf(to)]);
-    await to.sdkClient!.joinRoom(RoomId(id));
-    await to.sdkClient!.waitForRoomInSync(RoomId(id), join: true);
+    await enter(to.sdkClient!, RoomId(id));
     return (await from.openTimeline(id), await to.openTimeline(id));
   }
 
@@ -392,8 +391,7 @@ void main() {
     final bob = await signIn(await register('bob'));
     await bob.createIdentity();
     final chat = RoomId(await bob.createChat([other.userID!]));
-    await other.joinRoom(chat);
-    await other.waitForRoomInSync(chat, join: true);
+    await enter(other, chat);
     final atBob = await bob.openTimeline(chat);
     await other.getRoomById(chat)!.sendTextEvent('from the other app');
     await atBob.message('from the other app');

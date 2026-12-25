@@ -242,6 +242,27 @@ void main() {
         await app.picture('setup-4-${look.name}');
       });
 
+      testWidgets('first start at work', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          withVault: false,
+          prepare: (app) => app.offersWorkplace = true,
+        );
+        await app.picture('work-1-${look.name}');
+        await app.press(
+          t(
+            'Somebody else manages this device',
+            'Dieses Gerät verwaltet jemand anderes',
+          ),
+        );
+        await app.picture('work-2-${look.name}');
+        await tester.ensureVisible(
+          find.widgetWithText(AppButton, t('Continue', 'Weiter')),
+        );
+        await app.settle();
+        await app.picture('work-3-${look.name}');
+      });
+
       testWidgets('locked', variant: platform, (tester) async {
         final app = await open(tester);
         await app.picture('lock-1-${look.name}');
@@ -354,6 +375,10 @@ void main() {
         ];
         await app.settle();
         await app.picture('identity-1-${look.name}');
+        // The letters of the tests are so wide that it is one line on the
+        // smallest phone.
+        final line = find.text(t('Sending is blocked', 'Senden gesperrt'));
+        if (line.evaluate().isNotEmpty) await app.tap(line);
         await app.press(t('Check', 'Prüfen'));
         await app.picture('identity-2-${look.name}');
       });
@@ -419,7 +444,9 @@ void main() {
         await app.unlock();
         await app.tap(find.text('Harz in January'));
         await app.picture('trouble-${look.name}');
-        await app.press(t('Got it', 'Verstanden'));
+        final seen = find.widgetWithText(AppButton, t('Got it', 'Verstanden'));
+        if (seen.evaluate().isNotEmpty) await app.tap(seen);
+        expect(find.byType(AppNoticeLine), findsOneWidget);
         await app.picture('trouble-again-${look.name}');
       });
 

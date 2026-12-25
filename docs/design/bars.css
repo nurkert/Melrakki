@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+#bars{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:end}
+#bars>*{grid-column:1/-1}#bars>.bfirst{grid-column:1}#bars>.bfirst:nth-last-child(1){grid-column:1/-1}
+#bars>.bwait{display:none!important}
+#bars>#bmore{grid-column:2;display:grid;place-items:center;height:44px;min-width:44px;padding:0 11px;margin-bottom:6px;border-radius:var(--r-full);background:var(--dlg)!important;font-size:var(--t-small);font-weight:600}
+#bmore span{grid-area:1/1;display:flex;align-items:center;gap:4px}#bmore svg{flex:none}#bmore span:first-child svg{color:var(--warn)}#bmore[aria-expanded=false] span+span,#bmore[aria-expanded=true] span:first-child{visibility:hidden}
+.bnote{display:flex;align-items:center;gap:12px;margin-bottom:6px;padding:8px 8px 8px 18px;border-radius:var(--r-xl);background:var(--dlg)!important;font-size:var(--t-small);line-height:1.4}
+.bnote p{flex:1;margin:0}.bnote b{display:block;font-weight:650}.bnote svg{flex:none;color:var(--mut)}#nid svg{color:var(--warn)}.bnote .sec{flex:none;margin:0;height:44px}
+/* Lanes run behind it. */
+#bars>#qt{background:var(--dlg)!important}

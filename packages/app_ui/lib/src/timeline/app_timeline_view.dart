@@ -297,6 +297,13 @@ class _AppTimelineViewState extends State<AppTimelineView> {
     } else if (widget.notice == null) {
       _noticeHeight = 0;
     }
+    // What floats below grows and shrinks from the lower edge. Whoever looks at
+    // the newest item sees it make room, for everybody else nothing moves.
+    final grown = widget.bottomPadding - old.bottomPadding;
+    if (grown != 0 && !(_isAtNewest ?? true) && _scroll.hasClients) {
+      _scroll.position.correctBy(grown);
+      _glide?.move(grown);
+    }
     if (_holdable?.isNotEmpty ?? false) return _keepPlace(old.ids);
     if (identical(old.ids, widget.ids)) return;
     final ids = widget.ids;

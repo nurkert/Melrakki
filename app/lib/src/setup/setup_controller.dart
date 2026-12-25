@@ -1,11 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'package:app_core/app_core.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../start/app_controller.dart';
+import '../start/environment.dart';
 
-enum SetupStep { welcome, passphrase, showKey, confirmKey }
+enum SetupStep {
+  welcome,
+
+  /// Only for a device that somebody else manages.
+  workplace,
+  passphrase,
+  showKey,
+  confirmKey,
+}
 
 enum SetupProblem {
   passphraseTooShort,
@@ -21,6 +31,8 @@ enum SetupProblem {
 final class SetupState {
   const SetupState({
     this.step = SetupStep.welcome,
+    this.isWorkplace = false,
+    this.days = KeptDays.seven,
     this.recoveryKey,
     this.withDevice = false,
     this.isBusy = false,
@@ -28,6 +40,17 @@ final class SetupState {
   });
 
   final SetupStep step;
+
+  final bool isWorkplace;
+
+  /// Counts only for a workplace device.
+  final KeptDays days;
+
+  /// The pages up to [step], the first one first.
+  List<SetupStep> get path => [
+    for (final other in SetupStep.values.take(step.index + 1))
+      if (isWorkplace || other != SetupStep.workplace) other,
+  ];
 
   /// Exists only here until the vault is created.
   final NewRecoveryKey? recoveryKey;
@@ -37,11 +60,14 @@ final class SetupState {
 
   SetupState _with({
     SetupStep? step,
+    KeptDays? days,
     bool isBusy = false,
     bool? withDevice,
     SetupProblem? problem,
   }) => SetupState(
     step: step ?? this.step,
+    isWorkplace: isWorkplace,
+    days: days ?? this.days,
     recoveryKey: recoveryKey,
     withDevice: withDevice ?? this.withDevice,
     isBusy: isBusy,
@@ -72,8 +98,23 @@ final class SetupController extends Notifier<SetupState> {
     return const SetupState();
   }
 
-  void begin() =>
-      state = SetupState(step: SetupStep.passphrase, withDevice: offersDevice);
+  bool get offersWorkplace => ref.read(environmentProvider).offersWorkplace;
+
+  void begin() => _begin(SetupStep.passphrase, isWorkplace: false);
+
+  void beginWorkplace() => _begin(SetupStep.workplace, isWorkplace: true);
+
+  void _begin(SetupStep step, {required bool isWorkplace}) =>
+      state = SetupState(
+        step: step,
+        isWorkplace: isWorkplace,
+        days: state.days,
+        withDevice: offersDevice,
+      );
+
+  void keepFor(KeptDays days) => state = state._with(days: days);
+
+  void daysChosen() => state = state._with(step: SetupStep.passphrase);
 
   void useDevice(bool value) => state = state._with(withDevice: value);
 
@@ -90,6 +131,8 @@ final class SetupController extends Notifier<SetupState> {
     _passphrase = first;
     state = SetupState(
       step: SetupStep.showKey,
+      isWorkplace: state.isWorkplace,
+      days: state.days,
       withDevice: state.withDevice,
       // The same one after going back: it may be on paper already.
       recoveryKey: state.recoveryKey ?? _app.vault.newRecoveryKey(),
@@ -98,9 +141,11 @@ final class SetupController extends Notifier<SetupState> {
 
   void keyWritten() => state = state._with(step: SetupStep.confirmKey);
 
-  void back() => state = state._with(
-    step: SetupStep.values[(state.step.index - 1).clamp(0, 3)],
-  );
+  void back() {
+    final path = state.path;
+    if (path.length < 2) return;
+    state = state._with(step: path[path.length - 2]);
+  }
 
   /// Creates the vault if [typed] is the recovery key.
   Future<void> confirm(String typed) async {
@@ -117,6 +162,9 @@ final class SetupController extends Notifier<SetupState> {
         recoveryKey: confirmed,
         passphrase: _passphrase,
         deviceSlot: withDevice,
+        profile: state.isWorkplace
+            ? WorkplaceProfile(state.days)
+            : const PersonalProfile(),
       );
     } catch (_) {
       if (!ref.mounted) return;

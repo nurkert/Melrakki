@@ -50,10 +50,17 @@ List<String> remains(Directory root) => [
     if (!entry.path.endsWith('vault.lock')) entry.path,
 ];
 
-Future<VaultSession> createIn(Vault vault) => vault.create(
+Future<VaultSession> createIn(Vault vault, [Step? step]) => vault.create(
   recoveryKey: confirmed(oldRecoveryKey),
   passphrase: oldPassphrase,
   deviceSlot: true,
+  fill: (main) async {
+    await step?.call();
+    await main.execute('CREATE TABLE filled (kind TEXT NOT NULL)');
+    await step?.call();
+    await main.insert('filled', {'kind': 'invented'});
+    await step?.call();
+  },
 );
 
 Future<void> main(List<String> arguments) async {
@@ -67,7 +74,7 @@ Future<void> main(List<String> arguments) async {
 
   final vault = vaultIn(await SodiumSumoInit.init(), Directory(path), step);
   if (task == 'create') {
-    await createIn(vault);
+    await createIn(vault, step);
   } else if (task == 'hold') {
     await vault.isCreated();
     stdout.writeln('holding');

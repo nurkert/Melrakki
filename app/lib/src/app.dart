@@ -6,6 +6,7 @@ import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart' show BiometricPromptText;
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,10 +53,12 @@ class _AppState extends ConsumerState<App> {
       },
     );
     HardwareKeyboard.instance.addHandler(_onKey);
+    SemanticsBinding.instance.addSemanticsActionListener(_onScreenReader);
   }
 
   @override
   void dispose() {
+    SemanticsBinding.instance.removeSemanticsActionListener(_onScreenReader);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _lifecycle.dispose();
     super.dispose();
@@ -65,6 +68,14 @@ class _AppState extends ConsumerState<App> {
     _controller.used();
     _shortcuts.onKey(event);
     return false;
+  }
+
+  void _onScreenReader(SemanticsActionEvent _) => _controller.used();
+
+  /// A keyboard on the screen sends no keys.
+  bool _onTyped(AppTextTyped _) {
+    _controller.used();
+    return true;
   }
 
   @override
@@ -101,13 +112,20 @@ class _AppState extends ConsumerState<App> {
           child: Listener(
             behavior: HitTestBehavior.translucent,
             onPointerDown: (_) => _controller.used(),
+            onPointerMove: (_) => _controller.used(),
             onPointerHover: (_) => _controller.used(),
             onPointerSignal: (_) => _controller.used(),
-            child: WindowFrame(
-              child: AppMenu(
-                isUnlocked: isUnlocked,
-                shortcuts: _shortcuts,
-                child: const _Phases(),
+            // Two fingers on a trackpad.
+            onPointerPanZoomStart: (_) => _controller.used(),
+            onPointerPanZoomUpdate: (_) => _controller.used(),
+            child: NotificationListener(
+              onNotification: _onTyped,
+              child: WindowFrame(
+                child: AppMenu(
+                  isUnlocked: isUnlocked,
+                  shortcuts: _shortcuts,
+                  child: const _Phases(),
+                ),
               ),
             ),
           ),

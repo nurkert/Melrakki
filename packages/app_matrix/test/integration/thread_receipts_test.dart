@@ -159,7 +159,7 @@ void main() {
           ],
         );
         await reader.join(id);
-        await carol.waitForRoomInSync(id, join: true);
+        await inside(carol, id);
         await eventually('the reader', () async {
           final people = await carol.getRoomById(id)!.requestParticipants([
             Membership.join,
@@ -419,7 +419,7 @@ void main() {
     ]) {
       final id = await carol.createRoom(preset: CreateRoomPreset.publicChat);
       await bob.join(id);
-      await carol.waitForRoomInSync(id, join: true);
+      await inside(carol, id);
       final chat = _Chat(bob, carol.getRoomById(id)!);
       for (final text in ['root', 't1', 'm2', 't2', 'm3']) {
         await chat.write(text);
