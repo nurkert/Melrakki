@@ -605,6 +605,44 @@ void main() {
       expect(await found('lunch'), ['Lunch?']);
     });
 
+    test(
+      'keeps its first version in the search if a vote may be missed',
+      () async {
+        final start = _poll();
+        final id = start['event_id'];
+        // More than the search looks through.
+        await chat([
+          start,
+          for (var i = 0; i < 210; i++) text('words $i', sender: bob),
+          _vote(id, ['a'], at: 3),
+          _change(id, 'Shall I pay?', at: 4),
+        ]);
+        expect(await found('pay'), isEmpty);
+        expect(await found('lunch'), ['Lunch?']);
+      },
+    );
+
+    test(
+      'is corrected in the search too if only ignored people voted',
+      () async {
+        final start = _poll();
+        final id = start['event_id'];
+        await chat([text('words', sender: bob)]);
+        server.pushAccountDataOfAll('m.ignored_user_list', {
+          'ignored_users': {dave: <String, Object?>{}},
+        });
+        server.pushRoom(
+          timeline: [
+            start,
+            _vote(id, ['a'], sender: dave, at: 3),
+            _change(id, 'Dinner?', at: 4),
+          ],
+        );
+        await inTheList('Dinner?');
+        expect(await found('dinner'), ['Dinner?']);
+      },
+    );
+
     test('that is only pinned or answered is asked for its votes', () async {
       for (final hasVote in [false, true]) {
         final start = _poll();
@@ -734,6 +772,14 @@ void main() {
     server.overrides[_relations] = (_) =>
         (200, {'chunk': <Object?>[], 'next_batch': 'same'});
     server.pushRoom(timeline: [start], gapFrom: 'gap2');
+    await timeline.shows((_) => tally(timeline, id).votes.index == 0);
+    await loaded(timeline, id, PollVotesState.missing);
+    expect(tally(timeline, id).voterCount, 1);
+    // Nor does one that ends, but with something that could not be taken.
+    serve([
+      {..._vote(id, []), 'more': 'x' * 70000},
+    ]);
+    server.pushRoom(timeline: [start], gapFrom: 'gap3');
     await timeline.shows((_) => tally(timeline, id).votes.index == 0);
     await loaded(timeline, id, PollVotesState.missing);
     expect(tally(timeline, id).voterCount, 1);

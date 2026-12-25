@@ -686,6 +686,31 @@ void main() {
     );
   }
 
+  testWidgets('showing the result moves nothing else', variant: _onMac, (
+    tester,
+  ) async {
+    final app = await open(tester, [
+      for (var i = 0; i < 20; i++) message('Newer $i'),
+      message('', content: _lunch.counted(someVotes([3, 2]))),
+      message('Above'),
+      for (var i = 0; i < 20; i++) message('Older $i'),
+    ]);
+    final button = find.text(texts.pollShowResult).hitTestable();
+    final above = find.text('Above').hitTestable();
+    for (var i = 0; i < 60 && above.evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(AppTimelineView), const Offset(0, 100));
+      await app.settle();
+    }
+    final place = tester.getTopLeft(above);
+    final height = tester.getSize(find.byType(AppPoll)).height;
+    // Not by a helper that would scroll to it first.
+    await tester.tap(button);
+    await app.settle();
+    expect(find.text('3 · 60%'), findsOneWidget);
+    expect(tester.getSize(find.byType(AppPoll)).height, isNot(height));
+    expect(tester.getTopLeft(above), place);
+  });
+
   testWidgets(
     'the votes are asked for while somebody looks, and only then',
     variant: _onMac,
