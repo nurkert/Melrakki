@@ -307,7 +307,15 @@ void main() {
     expect(received, isNot(contains(EventTypes.ForwardedRoomKey)));
     expect(await readable(work, chat), isNot(contains('old')));
 
+    // What the SDK calls verified is no comparison.
+    await expectLater(
+      alice.ownIdentity.setOwner(work.deviceID!, isMine: true),
+      failsWith(AccountFailure.wrongState),
+    );
+
     // Control: the same requests work once the device is listed.
+    work.verificationMethods = {KeyVerificationMethod.emoji};
+    await compare(alice, work);
     await alice.ownIdentity.setOwner(work.deviceID!, isMine: true);
     await askForAll();
     await eventually(

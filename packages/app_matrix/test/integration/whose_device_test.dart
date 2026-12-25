@@ -91,45 +91,6 @@ void main() {
     return (client, received);
   }
 
-  /// Leads a comparison until both sides see pictures.
-  Future<(IdentityComparison, KeyVerification)> begin(
-    Client other,
-    Future<IdentityComparison> Function() start,
-  ) async {
-    final asked = other.onKeyVerificationRequest.stream.first;
-    final started = await start();
-    final request = await asked;
-    await request.acceptVerification();
-    await started.reaches(ComparisonState.comparing);
-    await eventually(
-      'the pictures',
-      () async => request.state == KeyVerificationState.askSas ? true : null,
-    );
-    return (started, request);
-  }
-
-  /// Compares [mine] with [other], and both users say that it is the same.
-  Future<IdentityComparison> compare(MatrixAccount mine, Client other) async {
-    await eventually('the device in the list', () async {
-      final devices = await mine.ownIdentity.devices();
-      return devices.any((d) => d.id == other.deviceID && d.canCompare)
-          ? true
-          : null;
-    });
-    final (started, request) = await begin(
-      other,
-      () => mine.ownIdentity.compareDevice(other.deviceID),
-    );
-    await request.acceptSas();
-    await started.answer(isSame: true);
-    await started.reaches(ComparisonState.confirmed);
-    await eventually(
-      'the end there',
-      () async => request.state == KeyVerificationState.done ? true : null,
-    );
-    return started;
-  }
-
   /// [mine] sees every device of [others] in its list.
   Future<void> knows(MatrixAccount mine, List<Client> others) =>
       eventually('the devices', () async {
@@ -423,7 +384,7 @@ void main() {
       final (work, _) = await manipulated(user);
       final (third, _) = await manipulated(user);
       await knows(alice, [work, third]);
-      final (started, request) = await begin(
+      final (started, request) = await beginComparison(
         work,
         () => alice.ownIdentity.compareDevice(work.deviceID),
       );
@@ -477,7 +438,7 @@ void main() {
       'the other person',
       () async => alice.ownIdentity.personIn(chat)?.key == null ? null : true,
     );
-    final (started, request) = await begin(
+    final (started, request) = await beginComparison(
       bob,
       () => alice.ownIdentity.comparePerson(chat),
     );
