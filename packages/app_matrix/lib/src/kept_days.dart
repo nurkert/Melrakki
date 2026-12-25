@@ -147,6 +147,14 @@ final class KeptSweep {
       ]) {
         await t.delete(table, where: 'k $isOther', whereArgs: [chosen]);
       }
+      // Stored by an earlier version, which let every kind through.
+      await t.delete(
+        'box_room_account_data',
+        where: "substr(k, instr(k, '|') + 1) $isOther",
+        whereArgs: [
+          jsonEncode([...WorkplaceLimits.chatAccountData]),
+        ],
+      );
       await _dropPeople(t);
       await _dropQueued(t);
       for (final row in await t.query('box_account_data')) {

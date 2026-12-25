@@ -246,6 +246,62 @@ void main() {
     expect(day.saidOut.length, greaterThan(25));
   });
 
+  test('nothing is kept for a chat that is not there', () async {
+    final day = await begin(_workplace);
+    await day.signIn();
+    await day.choose();
+    final account = day.account;
+    const late = Draft('typed too late');
+    // The field of a chat closes only after the chat is gone.
+    await account.saveDraft(KeptDay.outRoom, const Draft('typed before'));
+    account.saveDraft(KeptDay.outRoom, late).ignore();
+    await account.keptChats!.remove(KeptDay.outRoom, loseUnsent: true);
+    for (final chat in [KeptDay.outRoom, KeptDay.neverRoom]) {
+      await expectLater(
+        account.saveDraft(chat, late),
+        throwsA(isA<AccountException>()),
+      );
+      expect(account.draftOf(chat), isNull);
+      // Clearing the field is no text.
+      await account.saveDraft(chat, null);
+    }
+    await account.moveDrafts({
+      KeptDay.neverRoom: late,
+      roomId: const Draft('taken over'),
+    });
+    expect(account.draftOf(roomId)?.text, 'taken over');
+    await day.close();
+    final marks = [
+      Mark('late', 'typed too late'),
+      Mark('before', 'typed before'),
+      ...Word.never.marks,
+      ...Word.out.marks,
+    ];
+    final folder = day.storage.directory;
+    expect(findOnDisk(folder, marks), isEmpty);
+
+    // An earlier version has let every note of other apps through.
+    await day.storage.inspect(
+      'matrix',
+      (db) => db.insert('box_room_account_data', {
+        'k': '$roomId|org.example.foreign',
+        'v': '{"type":"org.example.foreign","content":{"a":"zqvintel"}}',
+      }),
+    );
+    expect(findOnDisk(folder, marks), contains('never plain'));
+    await day.open();
+    expect(findOnDisk(folder, marks), isEmpty);
+    expect(
+      await day.storage.inspect(
+        'matrix',
+        (db) => db.query('box_room_account_data', columns: ['k']),
+      ),
+      [
+        {'k': '$roomId|m.tag'},
+      ],
+    );
+  });
+
   test('no table has a row more, whatever a server says', () async {
     Future<List<Map<String, int>>> rows({required bool saysAll}) async {
       final result = <Map<String, int>>[];
