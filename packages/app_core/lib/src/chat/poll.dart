@@ -47,7 +47,8 @@ final class PollContent extends MessageContent {
   /// One at least, each with its own ID.
   final List<PollOption> options;
 
-  /// From 1 to the number of [options].
+  /// From 1 to [mostOptions]. Votes are cut at this number, which can be higher
+  /// than that of the [options], see [choices].
   final int maxChoices;
   final PollResults results;
 
@@ -56,8 +57,12 @@ final class PollContent extends MessageContent {
   final PollTally? tally;
 
   /// The author changed the poll after somebody had voted or after its end.
-  /// This is still the version before.
+  /// This is still the version before. Not said while the result is withheld:
+  /// it would say that somebody has voted.
   final bool wasChangedLate;
+
+  /// How many answers somebody can choose.
+  int get choices => math.min(maxChoices, options.length);
 
   PollContent withVotes(PollTally? tally, {bool wasChangedLate = false}) =>
       PollContent(
@@ -66,7 +71,7 @@ final class PollContent extends MessageContent {
         maxChoices: maxChoices,
         results: results,
         tally: tally,
-        wasChangedLate: wasChangedLate,
+        wasChangedLate: wasChangedLate && !(tally?.isWithheld ?? false),
       );
 
   @override

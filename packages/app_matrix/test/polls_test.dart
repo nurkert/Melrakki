@@ -336,7 +336,9 @@ void main() {
       server.overrides[_relations] = (_) => (200, {'chunk': chunk});
       server.pushRoom(timeline: [start], gapFrom: 'gap');
       await timeline.shows((_) => tally(timeline, id).votes.index == 0);
-      expect((await loaded(timeline, id)).voterCount, 1);
+      // No answer at all must not pass for one without votes.
+      await loaded(timeline, id, PollVotesState.missing);
+      expect(tally(timeline, id).voterCount, 1);
     }
   });
 
@@ -496,9 +498,11 @@ void main() {
     final start = _poll();
     final id = start['event_id'];
     final timeline = await chat([start, _change(id, 'Dinner?')]);
-    // Votes may be missing, so nobody can tell yet.
-    expect(poll(timeline, id).question, 'Lunch?');
+    // Everything after the poll is here, so there is no vote. Nobody waits for
+    // the server to see a correction.
+    expect(poll(timeline, id).question, 'Dinner?');
     expect(poll(timeline, id).wasChangedLate, isFalse);
+    expect(server.called(_relations), isEmpty);
     await loaded(timeline, id);
     expect(poll(timeline, id).question, 'Dinner?');
     server.pushRoom(
@@ -519,6 +523,253 @@ void main() {
     await loaded(timeline, id);
     expect(poll(timeline, id).question, 'Lunch?');
     expect(poll(timeline, id).wasChangedLate, isTrue);
+  });
+
+  test('a hidden poll does not say that a change came too late', () async {
+    final start = _poll(kind: 'undisclosed');
+    final id = start['event_id'];
+    final timeline = await chat([
+      start,
+      _vote(id, ['a'], at: 3),
+      _change(id, 'Dinner?', at: 5),
+    ]);
+    await loaded(timeline, id);
+    // It would say that somebody has voted.
+    final message = timeline.state.messages.single;
+    expect(poll(timeline, id).question, 'Lunch?');
+    expect(poll(timeline, id).wasChangedLate, isFalse);
+    expect(message.edit, isNull);
+    expect(timeline.versionsOf('$id'), hasLength(1));
+    server.pushRoom(timeline: [_end(id)]);
+    await timeline.shows((_) => tally(timeline, id).isEnded);
+    expect(poll(timeline, id).wasChangedLate, isTrue);
+  });
+
+  group('a changed poll', () {
+    String asked(MessageContent? content) => switch (content) {
+      PollContent(:final question) => question,
+      _ => '$content',
+    };
+
+    Future<String> inTheList(String expected) async {
+      final chats = await until(
+        account!.chatUpdates,
+        () => account!.chats,
+        (chats) =>
+            chats.firstOrNull?.lastMessage != null &&
+            asked(chats.single.lastMessage!.content) == expected,
+      );
+      return asked(chats.single.lastMessage!.content);
+    }
+
+    Future<List<String>> found(String words) async {
+      await storage.isIndexed(account!);
+      return [
+        for (final hit in (await account!.search.find(SearchQuery(words))).hits)
+          asked(hit.content),
+      ];
+    }
+
+    test('is corrected in the list and in the search too', () async {
+      final start = _poll();
+      final id = start['event_id'];
+      await chat([start]);
+      await inTheList('Lunch?');
+      server.pushRoom(timeline: [_change(id, 'Dinner?', at: 2)]);
+      expect(await inTheList('Dinner?'), 'Dinner?');
+      expect(await found('dinner'), ['Dinner?']);
+      expect(await found('lunch'), isEmpty);
+      // A vote that comes afterwards takes nothing back.
+      server.pushRoom(
+        timeline: [
+          _vote(id, ['a'], at: 10),
+        ],
+      );
+      server.pushRoom(timeline: [_change(id, 'Shall I pay?', at: 20)]);
+      await storage.isIndexed(account!);
+      expect(await found('pay'), isEmpty);
+      expect(await found('dinner'), ['Dinner?']);
+      expect(await inTheList('Dinner?'), 'Dinner?');
+    });
+
+    test('keeps its first version there after a vote', () async {
+      final start = _poll();
+      final id = start['event_id'];
+      await chat([
+        start,
+        _vote(id, ['a'], at: 1),
+        _change(id, 'Shall I pay?', at: 2),
+      ]);
+      expect(await inTheList('Lunch?'), 'Lunch?');
+      expect(await found('pay'), isEmpty);
+      expect(await found('lunch'), ['Lunch?']);
+    });
+
+    test('that is only pinned or answered is asked for its votes', () async {
+      for (final hasVote in [false, true]) {
+        final start = _poll();
+        final id = start['event_id'];
+        final change = _change(id, 'Dinner?', at: 5);
+        server.overrides['/rooms/${Uri.encodeComponent(roomId)}/event/'] =
+            (_) => (
+              200,
+              {
+                ...start,
+                'room_id': roomId,
+                'unsigned': {
+                  'm.relations': {'m.replace': change},
+                },
+              },
+            );
+        serve([
+          if (hasVote) _vote(id, ['a'], at: 3),
+        ]);
+        final pinned = event('m.room.pinned_events', {
+          'pinned': [id],
+        }, stateKey: '');
+        final timeline = hasVote
+            ? account!.openTimeline(roomId)
+            : chat([text('words', sender: bob), pinned]);
+        final open = await timeline;
+        if (hasVote) server.pushRoom(timeline: [pinned]);
+        await open.shows((s) => s.pins.singleOrNull?.message.message?.id == id);
+        await open.shows((_) => server.called(_relations).isNotEmpty);
+        String shown() =>
+            asked(open.state.pins.single.message.message!.content);
+        if (hasVote) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          expect(shown(), 'Lunch?');
+        } else {
+          await open.shows((_) => shown() == 'Dinner?');
+        }
+        await open.close();
+        server.calls.clear();
+      }
+    });
+
+    test('stays as it is while votes are asked for again', () async {
+      final start = _poll();
+      final id = start['event_id'];
+      final timeline = await chat([start, _change(id, 'Dinner?')]);
+      await loaded(timeline, id);
+      final seen = <String>{};
+      final watch = timeline.states.listen(
+        (_) => seen.add(poll(timeline, id).question),
+      );
+      for (var i = 0; i < 3; i++) {
+        server.pushRoom(
+          timeline: [start, _change(id, 'Dinner?')],
+          gapFrom: 'gap$i',
+        );
+        await timeline.shows((_) => tally(timeline, id).votes.index == 0);
+        await loaded(timeline, id);
+      }
+      await watch.cancel();
+      expect(seen, {'Dinner?'});
+    });
+  });
+
+  test('a vote that was deleted unseen is gone with the next answer', () async {
+    final start = _poll();
+    final id = start['event_id'];
+    final votes = [
+      _vote(id, ['a']),
+      _vote(id, ['b'], sender: dave),
+    ];
+    serve(votes);
+    final timeline = await chat([start]);
+    expect((await loaded(timeline, id)).voterCount, 2);
+    // Its deletion lies in the gap. The server names only what is left.
+    serve([votes.first]);
+    server.pushRoom(timeline: [start], gapFrom: 'gap');
+    await timeline.shows((_) => tally(timeline, id).votes.index == 0);
+    expect((await loaded(timeline, id)).voters, {
+      'a': [carol],
+    });
+    // An answer that is not whole takes nothing away.
+    server.overrides[_relations] = (_) =>
+        (200, {'chunk': <Object?>[], 'next_batch': 'same'});
+    server.pushRoom(timeline: [start], gapFrom: 'gap2');
+    await timeline.shows((_) => tally(timeline, id).votes.index == 0);
+    await loaded(timeline, id, PollVotesState.missing);
+    expect(tally(timeline, id).voterCount, 1);
+  });
+
+  test('one poll that fails does not hold up the others', () async {
+    final polls = [for (var i = 0; i < 4; i++) _poll()];
+    final timeline = await chat(polls);
+    final bad = '${polls.first['event_id']}';
+    server.overrides[_relations] = (call) =>
+        call.url.path.contains(Uri.encodeComponent(bad))
+        ? (500, {'errcode': 'M_UNKNOWN'})
+        : (200, {'chunk': <Object?>[]});
+    for (final start in polls) {
+      timeline.polls.loadVotes('${start['event_id']}');
+    }
+    await timeline.shows(
+      (_) => polls
+          .skip(1)
+          .every(
+            (p) =>
+                tally(timeline, p['event_id']).votes == PollVotesState.complete,
+          ),
+    );
+    expect(tally(timeline, bad).votes, PollVotesState.missing);
+    // Not once for each of the others.
+    expect(
+      server.called(_relations).where((c) => c.url.path.contains(bad)).length,
+      lessThan(3),
+    );
+  });
+
+  test('a server that says how long to wait is not asked before', () async {
+    final start = _poll();
+    final id = start['event_id'];
+    final timeline = await chat([start]);
+    server.overrides[_relations] = (_) =>
+        (429, {'errcode': 'M_LIMIT_EXCEEDED', 'retry_after_ms': 60000});
+    await loaded(timeline, id, PollVotesState.missing);
+    // Neither after a second nor because the connection comes back.
+    server.isOnline = false;
+    await account!.reaches(AccountState.offline);
+    server.isOnline = true;
+    await account!.reaches(AccountState.online);
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    expect(server.called(_relations), hasLength(1));
+  });
+
+  test('events larger than any can be are not kept', () async {
+    final start = _poll();
+    final id = start['event_id'];
+    final timeline = await chat([start]);
+    serve([
+      _vote(id, ['a']),
+      {
+        ..._vote(id, ['b'], sender: dave),
+        'more': [
+          for (var i = 0; i < 700; i++) {'x' * 50: 'y' * 50},
+        ],
+      },
+    ]);
+    // It may have been a vote, so the result is not whole.
+    expect((await loaded(timeline, id, PollVotesState.missing)).voters, {
+      'a': [carol],
+    });
+  });
+
+  test('pages that go round in a circle end at once', () async {
+    final start = _poll();
+    final id = start['event_id'];
+    final timeline = await chat([start]);
+    server.overrides[_relations] = (call) => (
+      200,
+      {
+        'chunk': <Object?>[],
+        'next_batch': call.url.queryParameters['from'] == 'a' ? 'b' : 'a',
+      },
+    );
+    await loaded(timeline, id, PollVotesState.missing);
+    expect(server.called(_relations), hasLength(3));
   });
 
   test('votes that cannot be fetched are missing until they can', () async {
@@ -599,8 +850,7 @@ void main() {
       server.pushRoom(timeline: [start], gapFrom: 'gap$count');
       await timeline.shows((_) => tally(timeline, id).votes.index == 0);
       final result = await loaded(timeline, id, state);
-      // One more is Carol's from above.
-      expect(result.voterCount, 5001);
+      expect(result.voterCount, 5000);
     }
   });
 
@@ -757,6 +1007,33 @@ void main() {
         'b': [bob],
       });
       expect(tally(timeline, id).isWinner('b'), isTrue);
+    });
+
+    test('what turns out to be no vote is not missing', () async {
+      final timeline = await open(const []);
+      final session = phone.shareSession(server);
+      final secret = phone.newSession();
+      final start = _at(
+        session.hide('$_old.start', _pollContent(), sender: bob),
+        0,
+      );
+      final id = start['event_id'];
+      serve([
+        secret.hide(
+          'org.example.note',
+          {'about': 'the poll'},
+          sender: bob,
+          relation: _about(id),
+        ),
+      ]);
+      server.pushRoom(timeline: [start]);
+      await timeline.shows(
+        (s) => s.messages.any((m) => m.content is PollContent),
+      );
+      expect((await loaded(timeline, id)).unreadable, 1);
+      phone.share(secret, server);
+      await timeline.shows((_) => tally(timeline, id).unreadable == 0);
+      expect(tally(timeline, id).voterCount, 0);
     });
   });
 }

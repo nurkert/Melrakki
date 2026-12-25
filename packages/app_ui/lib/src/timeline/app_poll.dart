@@ -40,8 +40,8 @@ final class AppPollOption {
 /// A poll in a bubble: its question, the answers with how many chose them, and
 /// what is known about the result.
 ///
-/// The question is part of the label of the message. Every answer, the line
-/// below them and each note are read out by themselves.
+/// The question is part of the label of the message. Every answer and each line
+/// below them are read out by themselves, in the order they stand in.
 class AppPoll extends StatelessWidget {
   const AppPoll({
     super.key,
@@ -51,7 +51,10 @@ class AppPoll extends StatelessWidget {
     this.takesSeveral = false,
     required this.options,
     required this.status,
-    this.notes = const [],
+    this.ownNote,
+    this.doubt,
+    this.moreLabel,
+    this.onMore,
     this.onAccent = false,
     this.showLabel,
     this.onShow,
@@ -65,15 +68,24 @@ class AppPoll extends StatelessWidget {
   /// How many answers somebody can choose.
   final String rule;
 
-  /// The own choice then stands in a square instead of a circle.
+  /// The sign of the own choice is then a square instead of a circle.
   final bool takesSeveral;
   final List<AppPollOption> options;
 
   /// How many have voted and whether it is over.
   final String status;
 
-  /// What is uncertain about it, each in a sentence.
-  final List<String> notes;
+  /// Why the own vote does not count. No warning, but never hidden.
+  final String? ownNote;
+
+  /// What matters most of all that is uncertain, in a few words with the sign
+  /// of a warning. Everything else is behind [onMore].
+  final String? doubt;
+
+  /// The way to everything there is to know about the result, if there is
+  /// something. It is one target together with the [doubt].
+  final String? moreLabel;
+  final VoidCallback? onMore;
 
   /// Whether it lies on an own bubble.
   final bool onAccent;
@@ -125,7 +137,6 @@ class AppPoll extends StatelessWidget {
                       isSquare: takesSeveral,
                       isNarrow: box.maxWidth < 14 * size,
                       color: color,
-                      ring: muted,
                       track: ground,
                     ),
                 ],
@@ -134,31 +145,32 @@ class AppPoll extends StatelessWidget {
           ),
           SizedBox(height: theme.space(6)),
           Semantics(container: true, child: Text(status, style: small)),
-          for (final note in notes)
+          if (ownNote case final note?)
             Padding(
               padding: EdgeInsets.only(top: theme.space(4)),
               child: Semantics(
                 container: true,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _OnFirstLine(
-                      style: small,
-                      child: AppIcon(
-                        AppIcons.warning,
-                        size: AppTextSizes.body,
-                        color: color,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        note,
-                        style: theme.text(AppTextSizes.small, color: color),
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  note,
+                  style: theme.text(
+                    AppTextSizes.small,
+                    weight: FontWeight.w600,
+                    color: color,
+                  ),
                 ),
+              ),
+            ),
+          if (onMore != null)
+            AppPressable(
+              label: [?doubt, moreLabel!].join(', '),
+              onPressed: onMore,
+              radius: AppRadii.s,
+              minSize: AppControlSizes.touch,
+              builder: (context, state) => _More(
+                doubt: doubt,
+                label: moreLabel!,
+                color: color,
+                line: state.hovered ? color : muted,
               ),
             ),
           if (onShow != null)
@@ -209,20 +221,21 @@ class _Option extends StatelessWidget {
     required this.isSquare,
     required this.isNarrow,
     required this.color,
-    required this.ring,
     required this.track,
   });
 
   final AppPollOption option;
 
-  /// Whether a circle stands before it, empty or not.
+  /// Whether there is room for the sign of the own choice, so that all answers
+  /// begin at the same place. What was not chosen has no empty circle there: it
+  /// would look like something to press.
   final bool hasMark;
   final bool isSquare;
 
   /// With large text the numbers get a line of their own, or they would leave
   /// no room for the words.
   final bool isNarrow;
-  final Color color, ring, track;
+  final Color color, track;
 
   @override
   Widget build(BuildContext context) {
@@ -267,12 +280,9 @@ class _Option extends StatelessWidget {
                   if (hasMark) ...[
                     _OnFirstLine(
                       style: style,
-                      child: _ChosenMark(
-                        isOn: option.isOwn,
-                        isSquare: isSquare,
-                        color: color,
-                        ring: ring,
-                      ),
+                      child: option.isOwn
+                          ? _ChosenMark(isSquare: isSquare, color: color)
+                          : const SizedBox(width: _ChosenMark.size),
                     ),
                     const SizedBox(width: 10),
                   ],
@@ -325,41 +335,82 @@ class _Option extends StatelessWidget {
 /// A circle or a square with a filled one in it, so that it is not the colour
 /// that says what was chosen. A check mark would say who has won.
 class _ChosenMark extends StatelessWidget {
-  const _ChosenMark({
-    required this.isOn,
-    required this.isSquare,
-    required this.color,
-    required this.ring,
-  });
+  const _ChosenMark({required this.isSquare, required this.color});
 
-  final bool isOn, isSquare;
-  final Color color, ring;
+  static const size = 18.0;
+
+  final bool isSquare;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
     final theme = AppTheme.of(context);
-    BoxDecoration shape(double radius, {Color? fill, Color? edge}) =>
+    BoxDecoration shape(double radius, {Color? fill, Border? edge}) =>
         BoxDecoration(
           color: fill,
-          border: edge == null ? null : Border.all(color: edge, width: 1.5),
+          border: edge,
           borderRadius: isSquare
               ? BorderRadius.circular(radius)
               : theme.radius(AppRadii.full),
         );
     return Container(
-      width: 18,
-      height: 18,
+      width: size,
+      height: size,
       alignment: Alignment.center,
-      decoration: shape(AppRadii.xs - 1, edge: isOn ? color : ring),
-      child: AnimatedScale(
-        scale: isOn ? 1 : 0,
-        duration: theme.duration(AppDurations.fast),
-        child: Container(
-          width: 9,
-          height: 9,
-          decoration: shape(AppRadii.xs / 2, fill: color),
-        ),
+      decoration: shape(
+        AppRadii.xs - 1,
+        edge: Border.all(color: color, width: 1.5),
       ),
+      child: Container(
+        width: 9,
+        height: 9,
+        decoration: shape(AppRadii.xs / 2, fill: color),
+      ),
+    );
+  }
+}
+
+/// The one line about what is uncertain, with the way to the rest.
+class _More extends StatelessWidget {
+  const _More({
+    required this.doubt,
+    required this.label,
+    required this.color,
+    required this.line,
+  });
+
+  final String? doubt;
+  final String label;
+  final Color color, line;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AppTheme.of(context).text(AppTextSizes.small, color: color);
+    return Row(
+      children: [
+        if (doubt != null) ...[
+          AppIcon(AppIcons.warning, size: AppTextSizes.body, color: color),
+          const SizedBox(width: 6),
+        ],
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                if (doubt != null) TextSpan(text: '$doubt · '),
+                TextSpan(
+                  text: label,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    decoration: TextDecoration.underline,
+                    decorationColor: line,
+                  ),
+                ),
+              ],
+            ),
+            style: style,
+          ),
+        ),
+      ],
     );
   }
 }

@@ -1008,5 +1008,13 @@
   "pollUnconfirmed": "{count, plural, one{{count} Stimme ist nicht bestätigt} other{{count} Stimmen sind nicht bestätigt}}",
   "pollUnencrypted": "{count, plural, one{{count} Stimme kam unverschlüsselt und zählt nicht} other{{count} Stimmen kamen unverschlüsselt und zählen nicht}}",
   "pollRejected": "{count, plural, one{{count} Stimme zählt nicht: zu spät oder ungültig} other{{count} Stimmen zählen nicht: zu spät oder ungültig}}",
-  "pollIgnored": "Stimmen von Leuten, die du ignorierst, zählen nicht mit"
+  "pollIgnored": "Stimmen von Leuten, die du ignorierst, zählen nicht mit",
+  "pollAboutResult": "Zum Ergebnis",
+  "pollMayMissWhy": "Nicht alle Stimmen ließen sich vom Server holen. Das Ergebnis kann sich noch ändern.",
+  "pollFalseEndShort": "Ein Ende ist nicht bestätigt",
+  "pollChangedLateShort": "Eine spätere Änderung fehlt hier",
+  "pollOwnChangeLate": "Deine Änderung kam zu spät. Es zählt deine Stimme davor.",
+  "pollOwnInvalid": "Deine Stimme ist ungültig und zählt nicht",
+  "pollOwnUnencrypted": "Deine Stimme kam unverschlüsselt und zählt nicht",
+  "pollOwnUnreadable": "Deine letzte Stimme ist hier nicht lesbar"
 }

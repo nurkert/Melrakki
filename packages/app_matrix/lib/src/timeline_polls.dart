@@ -25,6 +25,9 @@ final class TimelinePolls implements ChatPolls {
   /// For so many keys at most the backup is asked for each poll.
   static const _mostKeys = 20;
 
+  /// No event may be larger (specification, "Size limits").
+  static const _mostSize = 65536;
+
   /// How long votes are opened before others get their turn.
   static const _atOnce = Duration(milliseconds: 6);
 
@@ -49,11 +52,23 @@ final class TimelinePolls implements ChatPolls {
     final id = _index.nowOf(pollId);
     if (_isClosed ||
         !isEventId(id) ||
-        _index.votesOf(id) != PollVotesState.waiting ||
         _index.message(id)?.content is! PollContent) {
       return;
     }
+    _want(id);
+  }
+
+  void _want(String id) {
+    if (_isClosed || _index.votesOf(id) != PollVotesState.waiting) return;
     if (_wanted.add(id)) unawaited(_loadAll());
+  }
+
+  /// Asks for the votes of polls that are not in the conversation, but pinned
+  /// or answered there, and were changed. See [MessageIndex.doubtedPolls].
+  void loadDoubted() {
+    _index.doubtedPolls
+      ..forEach(_want)
+      ..clear();
   }
 
   /// Votes can be missing that were never in the sync.
@@ -75,10 +90,14 @@ final class TimelinePolls implements ChatPolls {
     for (final MapEntry(key: poll, value: votes)
         in _index.unreadableVotes(sessionId).entries) {
       if (votes.isEmpty) continue;
-      final (:opened, missing: _) = await _open(votes);
-      if (_isClosed) return;
-      _index.addVotes(poll, opened);
-      _publish();
+      try {
+        final (:opened, missing: _) = await quietly(() => _open(votes));
+        if (_isClosed) return;
+        _index.addVotes(poll, opened);
+        _publish();
+      } catch (_) {
+        return; // closed meanwhile
+      }
     }
   }
 
@@ -99,9 +118,18 @@ final class TimelinePolls implements ChatPolls {
     try {
       while (_wanted.isNotEmpty && !_isClosed) {
         final id = _wanted.first;
+        Duration? limit;
         try {
           final gaps = _gaps;
-          final isAll = await quietly(() => _load(id));
+          final isAll = await quietly(() async {
+            try {
+              return await _load(id);
+            } catch (e) {
+              // Said only by the first exception, not by the quiet one.
+              limit = limitOf(e);
+              rethrow;
+            }
+          });
           if (_isClosed) return;
           if (gaps != _gaps) continue;
           _index.setVotes(
@@ -119,7 +147,12 @@ final class TimelinePolls implements ChatPolls {
             _wanted.remove(id);
             continue;
           }
-          _pause = Timer(waitAfter(++_failures), () {
+          // The others get their turn first, or one could hold up all.
+          _wanted
+            ..remove(id)
+            ..add(id);
+          _isLimited = limit != null;
+          _pause = Timer(limit ?? waitAfter(++_failures), () {
             _endPause();
             unawaited(_loadAll());
           });
@@ -140,6 +173,8 @@ final class TimelinePolls implements ChatPolls {
 
   /// Whether the server has no more than what was read.
   Future<bool> _load(String id) async {
+    final asked = <String>{};
+    var isWhole = true;
     final path = [
       'v1/rooms',
       Uri.encodeComponent(_room.id),
@@ -155,14 +190,18 @@ final class TimelinePolls implements ChatPolls {
         path,
         query: {'limit': '$_pageSize', 'from': ?from},
       );
-      final events = [
-        for (final json in switch (answer['chunk']) {
-          final List<Object?> all => all.take(mostVotes + 1),
-          _ => const <Object?>[],
-        })
-          if (_eventIn(json) case final event? when seen.add(event.eventId))
-            event,
-      ];
+      final chunk = answer['chunk'];
+      // Not an answer. It must not pass for one without votes.
+      if (chunk is! List<Object?>) return false;
+      final events = <Event>[];
+      for (final json in chunk.take(mostVotes + 1)) {
+        if (_isTooLarge(json)) {
+          isWhole = false;
+        } else if (_eventIn(json) case final event?
+            when seen.add(event.eventId)) {
+          events.add(event);
+        }
+      }
       final (:opened, :missing) = await _open(
         events.take(mostVotes - seen.length + events.length).toList(),
       );
@@ -176,13 +215,43 @@ final class TimelinePolls implements ChatPolls {
           // Asks the backup, once for each key. See [onKey].
           unawaited(quietly(() async => _askForKey(event)));
         }
-        return isLast && seen.length <= mostVotes;
+        final isAll = isLast && isWhole && seen.length <= mostVotes;
+        if (isAll) _index.keepVotes(id, seen);
+        return isAll;
       }
       // It would go round in a circle.
-      if (next == from) return false;
+      if (!asked.add(next)) return false;
       from = next;
     }
     return false;
+  }
+
+  /// Whether [json] is larger than any event can be. So many of them would fill
+  /// the memory.
+  static bool _isTooLarge(Object? json) {
+    var left = _mostSize;
+    void weigh(Object? value) {
+      if (left < 0) return;
+      left--;
+      switch (value) {
+        case final String text:
+          left -= text.length;
+        case final Map<Object?, Object?> map:
+          for (final MapEntry(:key, :value) in map.entries) {
+            if (left < 0) return;
+            weigh(key);
+            weigh(value);
+          }
+        case final List<Object?> list:
+          for (final item in list) {
+            if (left < 0) return;
+            weigh(item);
+          }
+      }
+    }
+
+    weigh(json);
+    return left < 0;
   }
 
   Future<void> _askForKey(Event event) async {

@@ -1902,5 +1902,13 @@
       }
     }
   },
-  "pollIgnored": "Votes of people you ignore are not counted"
+  "pollIgnored": "Votes of people you ignore are not counted",
+  "pollAboutResult": "About the result",
+  "pollMayMissWhy": "Not all votes could be fetched from the server, so the result can still change.",
+  "pollFalseEndShort": "An end is not confirmed",
+  "pollChangedLateShort": "A later change is not shown",
+  "pollOwnChangeLate": "Your change came too late. Your vote before it counts.",
+  "pollOwnInvalid": "Your vote is not valid and does not count",
+  "pollOwnUnencrypted": "Your vote was not encrypted and does not count",
+  "pollOwnUnreadable": "Your newest vote cannot be read here"
 }

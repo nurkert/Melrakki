@@ -353,6 +353,7 @@ class MessageView extends ConsumerWidget {
                     poll,
                     chatId: chatId,
                     canSend: canReply,
+                    onDetails: () => actions.openDetails(message),
                     found: found,
                   )
                 : mediaOf(

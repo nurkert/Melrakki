@@ -193,6 +193,9 @@ final class _Entry {
       ? null
       : voteIn(event.content);
 
+  /// Whether everything that came after it is here too, up to the newest event.
+  bool isInRow = false;
+
   /// The first message of its thread. Edits and reactions name none that
   /// counts: they are where their message is.
   final String? thread;
@@ -316,6 +319,9 @@ final class MessageIndex {
   final _fetchedVotes = <String, Map<String, _Entry>>{};
   final _pollOfFetched = <String, String>{};
   final _voteStates = <String, PollVotesState>{};
+
+  /// Polls whose votes were all here once. What comes later is seen.
+  final _wereComplete = <String>{};
   final _dirtyPolls = <String>{};
   final _ballots = <String, _Ballot>{};
 
@@ -338,6 +344,9 @@ final class MessageIndex {
   /// does a vote that could not be opened.
   final _deletedOthers = <String>{};
   final _fetchedProtection = <String, Protection>{};
+
+  /// Fetched polls that were changed. Only their votes tell whether in time.
+  final doubtedPolls = <String>{};
   final _dirty = <String>{};
   var _round = 0;
   var _events = const <Event>[];
@@ -448,12 +457,25 @@ final class MessageIndex {
     final votes = _fetchedVotes[id] ??= {};
     for (final event in events) {
       final entry = _Entry(event);
-      if (entry.poll != id) continue;
+      if (entry.poll != id) {
+        // Once it was opened it turned out to be something else.
+        votes.remove(event.eventId);
+        continue;
+      }
+      // Here, where they come in parts, and not all in one frame at the end.
+      entry
+        ..protection = _client.protectionOf(event)
+        ..choice;
       votes[event.eventId] = entry;
       _pollOfFetched[event.eventId] = id;
     }
     _dirtyPolls.add(id);
   }
+
+  /// The server has named all votes for the poll [id], and only [named]. Others
+  /// that it had named before were deleted meanwhile.
+  void keepVotes(String id, Set<String> named) =>
+      _fetchedVotes[id]?.removeWhere((vote, _) => !named.contains(vote));
 
   /// Fetched votes that the key [sessionId] may open, by their poll.
   Map<String, List<Event>> unreadableVotes(String sessionId) => {
@@ -473,6 +495,7 @@ final class MessageIndex {
       (isEventId(_now(id)) ? PollVotesState.waiting : PollVotesState.complete);
 
   void setVotes(String id, PollVotesState state) {
+    if (state == PollVotesState.complete) _wereComplete.add(id);
     if (votesOf(id) == state) return;
     _voteStates[id] = state;
     _dirtyPolls.add(id);
@@ -494,12 +517,13 @@ final class MessageIndex {
     });
   }
 
-  /// Takes in [events], newest first, and what is stored to be done.
-  void update(List<Event> events) {
+  /// Takes in [events], newest first, and what is stored to be done. Between
+  /// the first [inRow] of them none is missing, which are all without it.
+  void update(List<Event> events, {int? inRow}) {
     // The SDK also loads members without a word, and one of them can have the
     // name of somebody who is shown.
     if (_memberCount != _membersHere) refreshNames();
-    final hasNewOrder = _read(events);
+    final hasNewOrder = _read(events, inRow ?? events.length);
     if (hasNewOrder || _hasNewReceipts) _readReceipts();
     _readActions();
     // Once for all votes that came together.
@@ -541,12 +565,14 @@ final class MessageIndex {
     _hasNewReceipts = true;
   }
 
-  bool _read(List<Event> events) {
+  bool _read(List<Event> events, int inRow) {
     _round++;
     final before = _events;
     _hidden.clear();
     _events = <Event>[];
-    for (final event in events) {
+    var shownInRow = 0;
+    for (final (i, event) in events.indexed) {
+      if (i == inRow) shownInRow = _events.length;
       if (_client.isCancelled(event)) continue;
       if (_isIgnored(event)) {
         _hidden[event.eventId] = _events.length;
@@ -554,6 +580,7 @@ final class MessageIndex {
         _events.add(event);
       }
     }
+    if (inRow >= events.length) shownInRow = _events.length;
     var hasNewOrder = before.length != _events.length;
     for (final (i, event) in _events.indexed) {
       hasNewOrder = hasNewOrder || before[i].eventId != event.eventId;
@@ -582,6 +609,7 @@ final class MessageIndex {
       }
       entry
         ..position = i
+        ..isInRow = i < shownInRow
         ..round = _round;
     }
     if (_entries.length > _events.length) {
@@ -788,12 +816,23 @@ final class MessageIndex {
   /// Whether the author may still have changed the [poll] with [edit]. Null if
   /// that is not known, because votes can be missing: then the first version
   /// stays.
+  ///
+  /// Where all is here that came after the poll, no vote is missing. The server
+  /// is asked all the same once somebody looks at it.
   bool? _isInTime(Event edit, Event poll, Protection ofPoll) {
+    final id = poll.eventId as String;
     final closedAt = _ballotOf(poll, ofPoll).closedAt;
     if (closedAt != null && !edit.originServerTs.isBefore(closedAt)) {
       return false;
     }
-    return votesOf(poll.eventId) == PollVotesState.complete ? true : null;
+    final entry = _entries[id];
+    if (_wereComplete.contains(id) ||
+        entry != null && entry.isInRow ||
+        votesOf(id) == PollVotesState.complete) {
+      return true;
+    }
+    if (_fetched.containsKey(id)) doubtedPolls.add(id);
+    return null;
   }
 
   /// Somebody ignored was here and may have voted. Their membership is asked
@@ -815,18 +854,16 @@ final class MessageIndex {
     final poll = shown.content;
     if (!_countsVotes || poll is! PollContent) return poll;
     final (:votes, :ends, closedAt: _) = _ballotOf(event, shown.protection);
-    return poll.withVotes(
-      countPoll(
-        poll,
-        ownId: _me,
-        ofPoll: shown.protection,
-        votes: votes,
-        ends: ends,
-        leavesOutIgnored: _hasIgnored,
-        state: votesOf(event.eventId),
-      ),
-      wasChangedLate: poll.wasChangedLate,
+    final tally = countPoll(
+      poll,
+      ownId: _me,
+      ofPoll: shown.protection,
+      votes: votes,
+      ends: ends,
+      leavesOutIgnored: _hasIgnored,
+      state: votesOf(event.eventId),
     );
+    return poll.withVotes(tally, wasChangedLate: poll.wasChangedLate);
   }
 
   _Shown _deletedBy(String userId, Object? reason) => (

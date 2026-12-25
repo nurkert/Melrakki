@@ -177,6 +177,22 @@ void main() {
       expect(tally.ownOptionIds, {'c'});
     });
 
+    test('more choices than answers are cut where the author said', () {
+      // Three can be chosen of two. What comes third still has to be right.
+      final poll = _poll(options: 2, most: 3);
+      expect(poll.choices, 2);
+      final tally = _count([
+        _vote(_ada, 10, ['a', 'b', 'x']),
+        _vote(_bob, 10, ['a', 'b', 'a', 'x']),
+        _vote(_cleo, 10, ['a', 'a', 'b']),
+      ], poll: poll);
+      expect(tally.voters, {
+        'a': [_bob, _cleo],
+        'b': [_bob, _cleo],
+      });
+      expect(tally.rejected, 1);
+    });
+
     test('shares are of the people, not of the choices', () {
       final tally = _count([
         _vote(_ada, 10, ['a', 'b']),
@@ -231,6 +247,48 @@ void main() {
     });
   });
 
+  group('why an own vote does not count', () {
+    OwnVoteProblem? problem(
+      List<PollVote> votes, {
+      PollResults results = PollResults.visible,
+    }) => _count(
+      [
+        _vote(_ada, 9, ['x']),
+        _vote(_ada, 60, ['a']),
+        _vote(_bob, 9, null),
+        _vote(_cleo, 9, ['a'], protection: Protection.none),
+        ...votes,
+      ],
+      poll: _poll(results: results),
+      ends: [if (results == PollResults.visible) _end(50)],
+    ).ownProblem;
+
+    final right = _vote(_me, 20, ['a']);
+
+    test('is said only of the own one', () {
+      expect(problem(const []), isNull);
+      expect(problem([right]), isNull);
+    });
+
+    test('is said of each kind, and only of the newest', () {
+      for (final (expected, vote) in [
+        (OwnVoteProblem.invalid, (int time) => _vote(_me, time, ['x'])),
+        (OwnVoteProblem.unreadable, (int time) => _vote(_me, time, null)),
+        (
+          OwnVoteProblem.unencrypted,
+          (int time) => _vote(_me, time, ['a'], protection: Protection.none),
+        ),
+      ]) {
+        for (final results in PollResults.values) {
+          expect(problem([vote(30)], results: results), expected);
+          expect(problem([right, vote(30)], results: results), expected);
+          expect(problem([right, vote(10)], results: results), isNull);
+        }
+      }
+      expect(problem([right, _vote(_me, 60, const [])]), OwnVoteProblem.late);
+    });
+  });
+
   group('the end', () {
     final votes = [
       _vote(_ada, 10, ['a']),
@@ -248,7 +306,7 @@ void main() {
         'b': [_bob],
       });
       expect(tally.rejected, 3);
-      expect(tally.isOwnLate, isTrue);
+      expect(tally.ownProblem, OwnVoteProblem.late);
       expect(tally.ownOptionIds, isEmpty);
     });
 
@@ -283,7 +341,7 @@ void main() {
         ],
         ends: [_end(20)],
       );
-      expect(tally.isOwnLate, isTrue);
+      expect(tally.ownProblem, OwnVoteProblem.late);
       expect(tally.isOwnSending, isFalse);
       expect(tally.ownOptionIds, {'a'});
     });
@@ -446,6 +504,8 @@ void main() {
       _vote('@f:f', 13, ['x']),
     ];
     final tally = _count(votes, poll: poll);
+    // A change that came too late would say that somebody has voted.
+    expect(poll.withVotes(tally, wasChangedLate: true).wasChangedLate, isFalse);
     // Equal to one that nobody else has voted in.
     expect(tally, _count([votes.first], poll: poll));
     expect(tally.isWithheld, isTrue);
@@ -471,6 +531,7 @@ void main() {
     final ended = _count(votes, poll: poll, ends: [_end(20)]);
     expect(ended.isWithheld, isFalse);
     expect(ended.voterCount, 4);
+    expect(poll.withVotes(ended, wasChangedLate: true).wasChangedLate, isTrue);
   });
 
   group('the last moment to change a poll', () {
@@ -613,7 +674,8 @@ void main() {
       PollTally(endedAt: _at(1)),
       PollTally(isWithheld: true),
       PollTally(isOwnSending: true),
-      PollTally(isOwnLate: true),
+      for (final problem in OwnVoteProblem.values)
+        PollTally(ownProblem: problem),
       PollTally(unreadable: 1),
       PollTally(unconfirmed: 1),
       PollTally(unencrypted: 1),

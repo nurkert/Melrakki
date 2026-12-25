@@ -60,6 +60,21 @@ enum PollVotesState {
   missing,
 }
 
+/// Why the newest own vote is not in the result.
+enum OwnVoteProblem {
+  /// It came after the end.
+  late,
+
+  /// It names an answer that the poll does not have.
+  invalid,
+
+  /// It came without the encryption of the poll, so it may be of the server.
+  unencrypted,
+
+  /// There is no key for it here.
+  unreadable,
+}
+
 /// The result of a poll as far as it is known here.
 ///
 /// While [isWithheld] it holds nothing about the votes of others, not even that
@@ -73,7 +88,7 @@ final class PollTally {
     this.endedAt,
     this.isWithheld = false,
     this.isOwnSending = false,
-    this.isOwnLate = false,
+    this.ownProblem,
     this.unreadable = 0,
     this.unconfirmed = 0,
     this.unencrypted = 0,
@@ -89,7 +104,7 @@ final class PollTally {
   /// that nobody chose are missing.
   final Map<String, List<String>> voters;
 
-  /// What the user chose, also while [isWithheld].
+  /// What the user chose, as far as it counts. Also while [isWithheld].
   final Set<String> ownOptionIds;
 
   /// All options with the highest number above zero.
@@ -108,8 +123,9 @@ final class PollTally {
   /// The server does not have the own vote yet.
   final bool isOwnSending;
 
-  /// An own vote came after the end.
-  final bool isOwnLate;
+  /// Null if the newest own vote counts, or if there is none. An older one can
+  /// count all the same, see [ownOptionIds].
+  final OwnVoteProblem? ownProblem;
 
   /// People whose newest vote cannot be read here. An older one of theirs
   /// counts meanwhile.
@@ -162,7 +178,7 @@ final class PollTally {
           other.endedAt == endedAt &&
           other.isWithheld == isWithheld &&
           other.isOwnSending == isOwnSending &&
-          other.isOwnLate == isOwnLate &&
+          other.ownProblem == ownProblem &&
           other.unreadable == unreadable &&
           other.unconfirmed == unconfirmed &&
           other.unencrypted == unencrypted &&
@@ -223,14 +239,16 @@ PollTally countPoll(
   final end = _firstEnd(ends, ofPoll);
   final newest = <String, PollVote>{};
   final unreadable = <String, PollVote>{};
-  final unencrypted = <String>{};
+  final unencrypted = <String, PollVote>{};
   final late = <String>{};
   for (final vote in votes) {
     final person = vote.senderId;
     final isLate = end != null && (!vote.isSent || vote.time.isAfter(end.time));
     final optionIds = vote.optionIds;
     if (_isForeign(vote, ofPoll)) {
-      if (!isLate) unencrypted.add(person);
+      if (isLate) continue;
+      final before = unencrypted[person];
+      if (before == null || _isNewer(vote, before)) unencrypted[person] = vote;
     } else if (isLate) {
       if (optionIds != null) late.add(person);
     } else {
@@ -257,7 +275,8 @@ PollTally countPoll(
     });
   for (final vote in inOrder) {
     if (vote.protection == Protection.unconfirmed) unconfirmed++;
-    // What is too much is cut first. What is left has to be right as a whole.
+    // What is too much is cut first, by the number its author wrote. What is
+    // left has to be right as a whole.
     final chosen = {...vote.optionIds!.take(poll.maxChoices)};
     if (!options.containsAll(chosen)) {
       spoiled.add(vote.senderId);
@@ -271,12 +290,24 @@ PollTally countPoll(
     }
   }
   final isOwnSending = newest[ownId]?.isSent == false;
+  final ownForeign = unencrypted[ownId];
+  final ownProblem = late.contains(ownId)
+      ? OwnVoteProblem.late
+      : unreadable.containsKey(ownId)
+      ? OwnVoteProblem.unreadable
+      : ownForeign != null &&
+            (newest[ownId] == null || _isNewer(ownForeign, newest[ownId]!))
+      ? OwnVoteProblem.unencrypted
+      : spoiled.contains(ownId)
+      ? OwnVoteProblem.invalid
+      : null;
   final hasFalseEnd = end == null && ends.isNotEmpty;
   if (end == null && poll.results == PollResults.hidden) {
     return PollTally(
       ownOptionIds: own,
       isWithheld: true,
       isOwnSending: isOwnSending,
+      ownProblem: ownProblem,
       hasFalseEnd: hasFalseEnd,
       votes: state,
     );
@@ -292,7 +323,7 @@ PollTally countPoll(
     voterCount: voterCount,
     endedAt: end?.time,
     isOwnSending: isOwnSending,
-    isOwnLate: late.contains(ownId),
+    ownProblem: ownProblem,
     unreadable: unreadable.length,
     unconfirmed: unconfirmed,
     unencrypted: unencrypted.length,

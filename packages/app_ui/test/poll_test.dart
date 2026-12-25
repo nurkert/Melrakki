@@ -18,7 +18,9 @@ void main() {
     bool takesSeveral = false,
     bool onAccent = false,
     bool reduceMotion = false,
-    List<String> notes = const [],
+    String? ownNote,
+    String? doubt,
+    VoidCallback? onMore,
     VoidCallback? onShow,
   }) async {
     AppPollOption option(String text, double part, {bool wins = false}) =>
@@ -40,7 +42,10 @@ void main() {
           onAccent: onAccent,
           options: [option('First', 0.75, wins: true), option('Second', 0.25)],
           status: 'Status',
-          notes: notes,
+          ownNote: ownNote,
+          doubt: doubt,
+          moreLabel: 'More',
+          onMore: onMore,
           showLabel: 'Show',
           onShow: onShow,
         ),
@@ -116,7 +121,9 @@ void main() {
       tester,
       hasResult: true,
       hasOwn: true,
-      notes: const ['One note', 'Another note'],
+      ownNote: 'Own note',
+      doubt: 'One doubt',
+      onMore: () {},
     );
     await tester.pumpAndSettle();
     for (final label in [
@@ -124,16 +131,40 @@ void main() {
       'First in words',
       'Second in words',
       'Status',
-      'One note',
-      'Another note',
+      'Own note',
+      'One doubt, More',
     ]) {
       expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
     }
     // The bubble says the question; the numbers are part of the words.
-    for (final label in ['Question', 'First', '75%']) {
+    for (final label in ['Question', 'First', '75%', 'One doubt']) {
       expect(find.bySemanticsLabel(label), findsNothing, reason: label);
     }
     semantics.dispose();
+  });
+
+  testWidgets('what is uncertain and the way to the rest are one target', (
+    tester,
+  ) async {
+    var times = 0;
+    final warning = find.byWidgetPredicate(
+      (w) => w is AppIcon && w.icon == AppIcons.warning,
+    );
+    for (final doubt in ['One doubt', null]) {
+      await show(tester, doubt: doubt, onMore: () => times++);
+      final button = find.byType(AppPressable);
+      expect(button, findsOneWidget);
+      expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+      // Without a doubt there is nothing to warn of.
+      expect(warning, doubt == null ? findsNothing : findsOneWidget);
+      await tester.tap(button);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+    expect(times, 4);
+    await show(tester);
+    expect(find.byType(AppPressable), findsNothing);
   });
 
   testWidgets('the way to the result is wide enough and opens by key', (

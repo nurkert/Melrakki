@@ -284,6 +284,7 @@ final class MatrixTimeline implements ChatTimeline {
       isMember: _isMember,
     );
     unawaited(_fetchWanted());
+    polls.loadDoubted();
     unawaited(_loadPeople());
     if (!hasNewMessages &&
         next.hasOlder == before.hasOlder &&

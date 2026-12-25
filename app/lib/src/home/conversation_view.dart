@@ -359,6 +359,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     );
     ref.listen(timelineProvider(widget.chatId), (last, next) {
       _onTimeline(next);
+      if (last != null) _holdForPolls(last, next);
       if (last?.messages != next.messages || last?.gone != next.gone) {
         _finder.refresh();
       }
@@ -372,6 +373,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       ..listen(accountStateProvider, (_, _) => _checkRead())
       ..listen(heldUnreadProvider, (_, _) => _checkRead())
       ..listen(jumpProvider, (_, _) => _jump())
+      ..listen(shownResultsProvider, (_, _) {
+        if (!_isAtNewest) setState(_holdPlace);
+      })
       ..listen(chatFinderProvider, (last, next) => _onFinder(last, next));
     if (view.isOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _jump());
@@ -931,6 +935,25 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         text: texts.placeOpenText(Brand.shortName, map ?? texts.placeMapApp),
       ),
     );
+  }
+
+  /// What somebody reads stays where it is, from its upper edge on. At the
+  /// newest message the view follows by itself.
+  void _holdPlace() =>
+      _scroll.hold(part: (row) => row.findRenderObject() as RenderBox?);
+
+  /// The result of a poll comes at any time, and with it a line more.
+  void _holdForPolls(TimelineView last, TimelineView next) {
+    if (_isAtNewest || identical(last.messages, next.messages)) return;
+    for (final message in next.messages) {
+      if (message.content case final PollContent now
+          when _scroll.contextOf(_rowOf(message.key)) != null) {
+        final before = last.find(message.key)?.content;
+        if (before is PollContent && changesHeight(before, now)) {
+          return _holdPlace();
+        }
+      }
+    }
   }
 
   @override

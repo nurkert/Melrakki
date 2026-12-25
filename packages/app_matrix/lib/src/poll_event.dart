@@ -42,7 +42,7 @@ PollContent? pollIn(Map<String, Object?> content) {
     question: question,
     options: [...options.values],
     maxChoices: most is num && most.isFinite && most >= 1
-        ? most.clamp(1, options.length).floor()
+        ? most.clamp(1, PollContent.mostOptions).floor()
         : 1,
     // An unknown kind counts as hidden.
     results: _visibleKind.contains(kind) && !_hiddenKind.contains(kind)

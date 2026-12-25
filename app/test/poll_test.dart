@@ -347,61 +347,343 @@ void main() {
     expect(find.text(texts.pollUnreadable(1)), findsOneWidget);
   });
 
-  testWidgets('each doubt stands in words', variant: _onMac, (tester) async {
-    final app = await open(tester, [message('Hi')]);
-    final own = sampleVote(anna, 'a');
-    final others = [
-      texts.pollChangedLate,
-      texts.pollFalseEnd,
+  /// The poll with everything that can be uncertain, and what is said of it in
+  /// the order of the card.
+  (PollContent, List<String>) doubtful() => (
+    _lunch.counted(
+      [
+        ...someVotes([3, 2]),
+        sampleVote('@v:example.org', '', isReadable: false),
+        sampleVote('@w:example.org', 'a', protection: Protection.unconfirmed),
+        sampleVote('@x:example.org', 'a', protection: Protection.none),
+        sampleVote('@y:example.org', 'a', minute: 40),
+        sampleVote('@z:example.org', 'x'),
+        sampleVote(anna, 'c', minute: 40),
+      ],
+      isEnded: true,
+      wasChangedLate: true,
+      leavesOutIgnored: true,
+      state: PollVotesState.missing,
+    ),
+    [
       texts.pollOwnLate,
-      texts.pollMayMiss,
+      texts.pollMayMissWhy,
       texts.pollUnreadable(1),
+      texts.pollChangedLate,
       texts.pollUnconfirmed(1),
       texts.pollUnencrypted(1),
-      texts.pollRejected(1),
+      texts.pollRejected(2),
       texts.pollIgnored,
-    ];
-    for (final (note, poll) in [
-      (null, _lunch.counted([own])),
-      (texts.pollChangedLate, _lunch.counted([own], wasChangedLate: true)),
-      (texts.pollFalseEnd, _lunch.counted([own], hasFalseEnd: true)),
+    ],
+  );
+
+  final warnings = find.descendant(
+    of: find.byType(AppPoll),
+    matching: find.byWidgetPredicate(
+      (w) => w is AppIcon && w.icon == AppIcons.warning,
+    ),
+  );
+
+  testWidgets(
+    'the card says one thing that is uncertain, and the rest is one press away',
+    variant: _onMac,
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final (poll, all) = doubtful();
+      final app = await open(tester, [message('', content: poll)]);
+      expect(warnings, findsOneWidget);
+      // The own vote is never behind the press.
+      expect(find.text(texts.pollOwnLate), findsOneWidget);
+      for (final text in all.skip(1)) {
+        expect(find.textContaining(text), findsNothing, reason: text);
+      }
+      expect(
+        heard(tester),
+        containsAllInOrder([
+          'Poll ended · At least 6 votes',
+          texts.pollOwnLate,
+          '${texts.pollMayMiss}, ${texts.menuDetails}',
+        ]),
+      );
+      final more = find.descendant(
+        of: find.byType(AppPoll),
+        matching: find.byType(AppPressable),
+      );
+      expect(tester.getSize(more).height, greaterThanOrEqualTo(44));
+      await app.tap(more);
+      await app.settle();
+      final said = [
+        for (final text in tester.widgetList<Text>(
+          find.descendant(
+            of: find.byType(AppDialog),
+            matching: find.byType(Text),
+          ),
+        ))
+          ?text.data,
+      ];
+      expect(said, containsAllInOrder([texts.pollAboutResult, ...all]));
+      semantics.dispose();
+    },
+  );
+
+  testWidgets('each doubt has its words', variant: _onMac, (tester) async {
+    final app = await open(tester, [message('Hi')]);
+    final own = sampleVote(anna, 'a');
+    PollVote other({
+      String chosen = 'a',
+      Protection protection = Protection.confirmed,
+      bool isReadable = true,
+      int minute = 0,
+    }) => sampleVote(
+      mira,
+      chosen,
+      protection: protection,
+      isReadable: isReadable,
+      minute: minute,
+    );
+    // Whether it is a warning, what is on the card, and what is behind it.
+    for (final (doubt, own, rule, poll) in [
+      (null, null, null, _lunch.counted([own])),
       (
-        texts.pollOwnLate,
-        _lunch.counted([sampleVote(anna, 'a', minute: 40)], isEnded: true),
+        texts.pollChangedLateShort,
+        null,
+        null,
+        _lunch.counted([own], wasChangedLate: true),
       ),
-      (texts.pollMayMiss, _lunch.counted([own], state: PollVotesState.missing)),
+      (
+        texts.pollFalseEndShort,
+        null,
+        null,
+        _lunch.counted([own], hasFalseEnd: true),
+      ),
+      (
+        texts.pollMayMiss,
+        null,
+        null,
+        _lunch.counted([own], state: PollVotesState.missing),
+      ),
       (
         texts.pollUnreadable(1),
-        _lunch.counted([own, sampleVote(ben, '', isReadable: false)]),
+        null,
+        null,
+        _lunch.counted([own, other(isReadable: false)]),
       ),
       (
         texts.pollUnconfirmed(1),
-        _lunch.counted([
-          own,
-          sampleVote(ben, 'a', protection: Protection.unconfirmed),
-        ]),
+        null,
+        null,
+        _lunch.counted([own, other(protection: Protection.unconfirmed)]),
       ),
       (
         texts.pollUnencrypted(1),
-        _lunch.counted([
-          own,
-          sampleVote(ben, 'a', protection: Protection.none),
-        ]),
+        null,
+        null,
+        _lunch.counted([own, other(protection: Protection.none)]),
       ),
-      (texts.pollRejected(1), _lunch.counted([own, sampleVote(ben, 'x')])),
-      (texts.pollIgnored, _lunch.counted([own], leavesOutIgnored: true)),
+      // What only follows from the rules is no warning.
+      (
+        null,
+        null,
+        texts.pollRejected(1),
+        _lunch.counted([own, other(chosen: 'x')]),
+      ),
+      (
+        null,
+        null,
+        texts.pollRejected(1),
+        _lunch.counted([own, other(minute: 40)], isEnded: true),
+      ),
+      (
+        null,
+        null,
+        texts.pollIgnored,
+        _lunch.counted([own], leavesOutIgnored: true),
+      ),
+      // Nor is what happened to the own vote, which is said at once.
+      (
+        null,
+        texts.pollOwnLate,
+        null,
+        _lunch.counted([sampleVote(anna, 'a', minute: 40)], isEnded: true),
+      ),
+      (
+        null,
+        texts.pollOwnChangeLate,
+        null,
+        _lunch.counted([own, sampleVote(anna, 'b', minute: 40)], isEnded: true),
+      ),
+      (
+        null,
+        texts.pollOwnInvalid,
+        null,
+        _lunch.counted([sampleVote(anna, 'x')], isEnded: true),
+      ),
+      (
+        null,
+        texts.pollOwnUnencrypted,
+        null,
+        _lunch.counted([
+          sampleVote(anna, 'a', protection: Protection.none),
+        ], isEnded: true),
+      ),
+      (
+        null,
+        texts.pollOwnUnreadable,
+        null,
+        _lunch.counted([
+          sampleVote(anna, '', isReadable: false),
+        ], isEnded: true),
+      ),
     ]) {
       timeline.messages = [message('', content: poll)];
       await app.settle();
-      for (final other in others) {
-        expect(
-          find.text(other),
-          other == note ? findsOneWidget : findsNothing,
-          reason: '$note: $other',
-        );
+      final card = tester.widget<AppPoll>(find.byType(AppPoll));
+      final reason = '$doubt, $own, $rule';
+      expect((card.doubt, card.ownNote), (doubt, own), reason: reason);
+      expect(card.onMore != null, doubt != null || rule != null);
+      expect(warnings, doubt == null ? findsNothing : findsOneWidget);
+      if (doubt != null) {
+        expect(find.textContaining(doubt), findsOneWidget, reason: reason);
       }
+      if (own != null) expect(find.text(own), findsOneWidget);
+      if (rule == null) continue;
+      card.onMore!();
+      await app.settle();
+      expect(find.text(rule), findsOneWidget, reason: reason);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await app.settle();
     }
   });
+
+  testWidgets(
+    'before the result is shown nothing is said about it either',
+    variant: _onMac,
+    (tester) async {
+      final app = await open(tester, [
+        message(
+          '',
+          content: _lunch.counted(
+            [
+              ...someVotes([3, 2]),
+              sampleVote(mira, 'x'),
+            ],
+            leavesOutIgnored: true,
+            state: PollVotesState.missing,
+          ),
+        ),
+      ]);
+      AppPoll card() => tester.widget<AppPoll>(find.byType(AppPoll));
+      expect((card().doubt, card().onMore), (null, null));
+      timeline.messages = [
+        message('', content: _lunch.counted(const [], hasFalseEnd: true)),
+      ];
+      await app.settle();
+      expect(card().doubt, texts.pollFalseEndShort);
+    },
+  );
+
+  testWidgets(
+    'only the own choice has a sign, as nothing can be pressed',
+    variant: _onMac,
+    (tester) async {
+      final app = await open(tester, [message('Hi')]);
+      for (final (chosen, most) in [('b', 1), ('ab', 2)]) {
+        timeline.messages = [
+          message(
+            '',
+            content: samplePoll('Lunch?', [
+              'Soup',
+              'Bread',
+              'Nothing',
+            ], most: most).counted([sampleVote(anna, chosen)]),
+          ),
+        ];
+        await app.settle();
+        final rings = find.descendant(
+          of: find.byType(AppPoll),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Container &&
+                switch (w.decoration) {
+                  BoxDecoration(:final border?) => border is Border,
+                  _ => false,
+                },
+          ),
+        );
+        expect(rings, findsNWidgets(chosen.length));
+        final left = {
+          for (final text in ['Soup', 'Bread', 'Nothing'])
+            tester.getTopLeft(find.text(text)).dx,
+        };
+        expect(left, hasLength(1));
+      }
+    },
+  );
+
+  for (final size in [desktop, const Size(360, 640)]) {
+    testWidgets(
+      'a result that comes moves nothing that is read at ${size.width}',
+      variant: _onMac,
+      (tester) async {
+        Message at(String id, String text, [PollContent? poll]) => Message(
+          id: id,
+          senderId: ben,
+          senderName: 'Ben',
+          time: DateTime(2026, 1, 1, 12),
+          content: poll ?? TextContent(text),
+          protection: Protection.confirmed,
+        );
+        final (counted, _) = doubtful();
+        final before = _lunch.counted([
+          sampleVote(anna, 'a'),
+        ], state: PollVotesState.waiting);
+        List<Message> talk(PollContent poll) => [
+          for (var i = 0; i < 12; i++) at('new$i', 'Newer $i'),
+          at('low', 'Below'),
+          at('poll', '', poll),
+          at('high', 'Above'),
+          for (var i = 0; i < 30; i++) at('old$i', 'Older $i'),
+        ];
+        final app = await open(tester, talk(before), size: size);
+        // Both directions: from the newest up to it, and back from far above.
+        for (final far in [false, true]) {
+          timeline.messages = talk(before);
+          await app.settle();
+          final view = find.byType(AppTimelineView);
+          await tester.drag(view, const Offset(0, -5000));
+          await app.settle();
+          if (far) {
+            await tester.drag(view, const Offset(0, 1400));
+            await app.settle();
+          }
+          for (var i = 0; i < 60; i++) {
+            final words = find.text(far ? 'Below' : 'Above').hitTestable();
+            if (words.evaluate().isNotEmpty) break;
+            await tester.drag(view, Offset(0, far ? -60 : 60));
+            await app.settle();
+          }
+          for (final what in ['Below', 'Above']) {
+            final words = find.text(what);
+            // Into the middle, where it is what somebody reads.
+            await Scrollable.ensureVisible(
+              tester.element(words),
+              alignment: 0.5,
+            );
+            await app.settle();
+            final place = tester.getTopLeft(words);
+            final height = tester.getSize(find.byType(AppPoll)).height;
+            timeline.messages = talk(counted);
+            await app.settle();
+            expect(tester.getTopLeft(words), place, reason: '$what, $far');
+            expect(tester.getSize(find.byType(AppPoll)).height, isNot(height));
+            timeline.messages = talk(before);
+            await app.settle();
+            expect(tester.getTopLeft(words), place, reason: '$what, $far');
+          }
+        }
+      },
+    );
+  }
 
   testWidgets(
     'the votes are asked for while somebody looks, and only then',

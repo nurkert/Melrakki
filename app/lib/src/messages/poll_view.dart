@@ -37,12 +37,101 @@ bool canShowResult(PollContent poll, {required bool isShown}) =>
             tally.ownOptionIds.isEmpty,
     };
 
+/// What there is to know about the result of a [PollContent].
+typedef PollRemarks = ({
+  /// Why the own vote does not count.
+  String? own,
+
+  /// What is uncertain, the most important first.
+  List<({String inShort, String text})> doubts,
+
+  /// What only follows from the rules.
+  List<String> rules,
+});
+
+/// Before the result [isShown], only what is about the poll itself.
+PollRemarks remarksOn(
+  AppLocalizations texts,
+  PollContent poll, {
+  required bool isShown,
+}) {
+  final tally = poll.tally;
+  if (tally == null) return (own: null, doubts: const [], rules: const []);
+  final hasResult = !tally.isWithheld && !canShowResult(poll, isShown: isShown);
+  final problem = tally.ownProblem;
+  // The own vote has its own words and is not counted a second time.
+  int others(int count, Set<OwnVoteProblem> problems) =>
+      !hasResult ? 0 : count - (problems.contains(problem) ? 1 : 0);
+  final unreadable = others(tally.unreadable, {OwnVoteProblem.unreadable});
+  final unconfirmed = others(tally.unconfirmed, const {});
+  final unencrypted = others(tally.unencrypted, {OwnVoteProblem.unencrypted});
+  final rejected = others(tally.rejected, {
+    OwnVoteProblem.late,
+    OwnVoteProblem.invalid,
+  });
+  ({String inShort, String text}) same(String text) =>
+      (inShort: text, text: text);
+  return (
+    own: switch (problem) {
+      null => null,
+      OwnVoteProblem.late when tally.ownOptionIds.isNotEmpty =>
+        texts.pollOwnChangeLate,
+      OwnVoteProblem.late => texts.pollOwnLate,
+      OwnVoteProblem.invalid => texts.pollOwnInvalid,
+      OwnVoteProblem.unencrypted => texts.pollOwnUnencrypted,
+      OwnVoteProblem.unreadable => texts.pollOwnUnreadable,
+    },
+    doubts: [
+      if (hasResult && tally.votes == PollVotesState.missing)
+        (inShort: texts.pollMayMiss, text: texts.pollMayMissWhy),
+      if (unreadable > 0) same(texts.pollUnreadable(unreadable)),
+      if (tally.hasFalseEnd)
+        (inShort: texts.pollFalseEndShort, text: texts.pollFalseEnd),
+      if (poll.wasChangedLate)
+        (inShort: texts.pollChangedLateShort, text: texts.pollChangedLate),
+      if (unconfirmed > 0) same(texts.pollUnconfirmed(unconfirmed)),
+      if (unencrypted > 0) same(texts.pollUnencrypted(unencrypted)),
+    ],
+    rules: [
+      if (rejected > 0) texts.pollRejected(rejected),
+      if (hasResult && tally.leavesOutIgnored) texts.pollIgnored,
+    ],
+  );
+}
+
+/// Whether the card of a poll can have another height than [before].
+bool changesHeight(PollContent before, PollContent now) {
+  ({bool? isEnded, bool? hasOwn, int notes}) of(PollContent poll) {
+    final tally = poll.tally;
+    return (
+      isEnded: tally?.isEnded,
+      hasOwn: tally?.ownOptionIds.isNotEmpty,
+      notes: Object.hash(
+        tally?.ownProblem,
+        tally?.votes,
+        tally?.hasFalseEnd,
+        tally?.leavesOutIgnored,
+        poll.wasChangedLate,
+        (tally?.unreadable ?? 0) > 0,
+        (tally?.unconfirmed ?? 0) > 0,
+        (tally?.unencrypted ?? 0) > 0,
+        (tally?.rejected ?? 0) > 0,
+      ),
+    );
+  }
+
+  return before.question != now.question ||
+      !sameItems(before.options, now.options) ||
+      of(before) != of(now);
+}
+
 /// What stands in the bubble of a [message] with a [poll].
 AppBubbleMedia pollMedia(
   Message message,
   PollContent poll, {
   required String chatId,
   required bool canSend,
+  required VoidCallback onDetails,
   required SearchQuery? found,
 }) => AppBubbleMedia(
   speaks: true,
@@ -53,6 +142,7 @@ AppBubbleMedia pollMedia(
     message: message,
     poll: poll,
     canSend: canSend,
+    onDetails: onDetails,
     found: found,
   ),
 );
@@ -65,6 +155,7 @@ class PollView extends ConsumerStatefulWidget {
     required this.message,
     required this.poll,
     required this.canSend,
+    required this.onDetails,
     this.found,
   });
 
@@ -72,6 +163,9 @@ class PollView extends ConsumerStatefulWidget {
   final Message message;
   final PollContent poll;
   final bool canSend;
+
+  /// Opens the details of the message, with all [remarksOn] the result.
+  final VoidCallback onDetails;
   final SearchQuery? found;
 
   @override
@@ -114,6 +208,7 @@ class _PollViewState extends ConsumerState<PollView> {
     // Without a word about the result there is nothing to be uncertain about.
     final tally = canShow ? null : poll.tally;
     final hasResult = tally != null && !tally.isWithheld;
+    final remarks = remarksOn(texts, poll, isShown: isShown);
     final percent = NumberFormat.percentPattern(texts.localeName);
     final number = NumberFormat.decimalPattern(texts.localeName);
     List<TextRange> marks(String text) => [
@@ -123,10 +218,10 @@ class _PollViewState extends ConsumerState<PollView> {
     return AppPoll(
       question: poll.question,
       found: marks(poll.question),
-      rule: poll.maxChoices == 1
+      rule: poll.choices == 1
           ? texts.pollOneChoice
-          : texts.pollUpToChoices(poll.maxChoices),
-      takesSeveral: poll.maxChoices > 1,
+          : texts.pollUpToChoices(poll.choices),
+      takesSeveral: poll.choices > 1,
       onAccent: message.isMine,
       options: [
         for (final (i, option) in poll.options.indexed)
@@ -164,7 +259,12 @@ class _PollViewState extends ConsumerState<PollView> {
           ),
       ],
       status: _status(texts),
-      notes: _notes(texts, tally),
+      ownNote: remarks.own,
+      doubt: remarks.doubts.firstOrNull?.inShort,
+      moreLabel: texts.menuDetails,
+      onMore: remarks.doubts.isEmpty && remarks.rules.isEmpty
+          ? null
+          : widget.onDetails,
       showLabel: texts.pollShowResult,
       onShow: canShow
           ? () => ref.read(shownResultsProvider.notifier).show(message.key)
@@ -189,20 +289,4 @@ class _PollViewState extends ConsumerState<PollView> {
       if (widget.canSend && !(tally?.isEnded ?? false)) texts.pollNotHere,
     ].join('\n');
   }
-
-  /// [tally] is null while the result can only be asked for.
-  List<String> _notes(AppLocalizations texts, PollTally? tally) => [
-    if (widget.poll.wasChangedLate) texts.pollChangedLate,
-    if (widget.poll.tally?.hasFalseEnd ?? false) texts.pollFalseEnd,
-    if (tally != null && !tally.isWithheld) ...[
-      if (tally.isOwnLate) texts.pollOwnLate,
-      if (tally.votes == PollVotesState.missing) texts.pollMayMiss,
-      if (tally.unreadable case final n when n > 0) texts.pollUnreadable(n),
-      if (tally.unconfirmed case final n when n > 0) texts.pollUnconfirmed(n),
-      if (tally.unencrypted case final n when n > 0) texts.pollUnencrypted(n),
-      if (tally.rejected - (tally.isOwnLate ? 1 : 0) case final n when n > 0)
-        texts.pollRejected(n),
-      if (tally.leavesOutIgnored) texts.pollIgnored,
-    ],
-  ];
 }
