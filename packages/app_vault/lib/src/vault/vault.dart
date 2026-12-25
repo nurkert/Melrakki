@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:sodium/sodium_sumo.dart';
-import 'package:sqflite_common/sqlite_api.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../keys/attempt_limiter.dart';
 import '../keys/device_key_holder.dart';

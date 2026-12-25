@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:app/l10n/generated/app_localizations.dart';
 import 'package:app/src/app.dart';
 import 'package:app/src/media/file_drops.dart';
 import 'package:app/src/start/app_controller.dart';
@@ -220,21 +221,7 @@ final class AppTester {
         ),
       ],
     );
-    await tester.pumpWidget(
-      RepaintBoundary(
-        key: _boundary,
-        child: UncontrolledProviderScope(
-          container: container!,
-          child: DefaultTextStyle(
-            // Without a font of its own, a text in a test is drawn as boxes.
-            style: Platform.environment['PICTURES'] == null
-                ? const TextStyle()
-                : _pictureStyle,
-            child: App(locale: locale),
-          ),
-        ),
-      ),
-    );
+    await _show(App(locale: locale));
     // Files are not read in the time of a test.
     await tester.runAsync(
       () => precacheImage(
@@ -243,6 +230,40 @@ final class AppTester {
       ),
     );
     await until(() => phase is! Starting);
+  }
+
+  Future<void> _show(Widget child) => tester.pumpWidget(
+    RepaintBoundary(
+      key: _boundary,
+      child: UncontrolledProviderScope(
+        container: container!,
+        child: DefaultTextStyle(
+          // Without a font of its own, a text in a test is drawn as boxes.
+          style: Platform.environment['PICTURES'] == null
+              ? const TextStyle()
+              : _pictureStyle,
+          child: child,
+        ),
+      ),
+    ),
+  );
+
+  /// Shows [screen] alone and from right to left, after [start]. No language
+  /// of the app is written that way yet.
+  Future<void> showMirrored(Widget screen) async {
+    await _show(
+      WidgetsApp(
+        color: AppColors.light.accent,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        debugShowCheckedModeBanner: false,
+        builder: (_, _) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AppTheme(child: Overlay.wrap(child: screen)),
+        ),
+      ),
+    );
+    await settle();
   }
 
   /// Lets files and the vault work until [condition] holds, then settles.

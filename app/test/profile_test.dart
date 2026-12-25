@@ -4,6 +4,7 @@
 import 'dart:io';
 
 import 'package:app/src/chats/session_providers.dart';
+import 'package:app/src/setup/setup_screen.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
 import 'package:app/src/start/profile_store.dart';
@@ -55,7 +56,7 @@ Future<T> inVault<T>(
   await session.lock();
   await vault.release();
   return result;
-}))!;
+})) as T;
 
 Future<void> endApp(AppTester app) async {
   await app.lock();
@@ -71,6 +72,8 @@ Future<void> store(Database main, String kind, Object? days) async {
 }
 
 void main() {
+  setUpAll(loadPictureFont);
+
   group('choosing', () {
     testWidgets('leads over the page with the days into the app', (
       tester,
@@ -117,7 +120,11 @@ void main() {
       expect(profileOf(app), isA<PersonalProfile>());
     });
 
-    testWidgets('works with the keyboard alone', (tester) async {
+    // Going back leads the keyboard to its place only on a computer.
+    final onMac = TargetPlatformVariant.only(TargetPlatform.macOS);
+    testWidgets('works with the keyboard alone', variant: onMac, (
+      tester,
+    ) async {
       final app = await AppTester.create(tester);
       app.offersWorkplace = true;
       await app.start();
@@ -165,6 +172,27 @@ void main() {
         tester.getSemantics(find.bySemanticsLabel('1 day')),
         isSemantics(isButton: true, isSelected: false, hasTapAction: true),
       );
+    });
+
+    testWidgets('fits from right to left, large and without motion', (
+      tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final app = await AppTester.create(tester);
+      app.offersWorkplace = true;
+      await app.start(size: const Size(360, 640), textScale: 1.3);
+      await app.showMirrored(const SetupScreen());
+      await app.press(_manager);
+      await app.picture('work-mirrored');
+      final mark = tester.getCenter(find.byType(AppCheckMark).first);
+      expect(mark.dx, greaterThan(tester.getCenter(find.text('1 day')).dx));
+      await app.tap(find.text('1 day'));
+      await app.press('Continue');
+      expect(find.byType(EditableText), findsNWidgets(2));
     });
 
     testWidgets('is offered in builds for development only', (tester) async {
