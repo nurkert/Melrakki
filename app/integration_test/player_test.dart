@@ -422,10 +422,10 @@ void main() {
     dispatcher.onBeginFrame = (time) {
       dispatcher.onBeginFrame = begin;
       begin(time);
-      scheduleMicrotask(() => between.complete(tester.pumpWidget(const Row())));
+      scheduleMicrotask(() => between.complete(tester.pumpWidget(const Center())));
     };
     await between.future;
-    expect(find.byType(Row), findsOneWidget);
+    expect(find.byType(Center), findsOneWidget);
     await tester
         .pumpWidget(const SizedBox())
         .timeout(
