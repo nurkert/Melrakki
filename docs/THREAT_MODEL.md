@@ -47,7 +47,7 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 | T10 | False sender | A8 | Show who really sent it; DKIM through a library; signature valid only for the From address | Invented mails with mismatching senders | 3a, 3b |
 | T11 | Reading or changing traffic | A5 | TLS only, also after redirects, no plain-text fallback, system certificates | Test servers without TLS and with a wrong certificate are refused | 1a, 3a |
 | T12 | Denial of service by huge or endless input | A8, A6 | Size limits, parsing off the interface isolate, `re2` for user rules | Tests with oversized input and slow patterns | 1a, 3a, 4 |
-| T13 | Workplace computer collects long-term secrets | A4 | Never requests or stores backup, recovery or cross-signing keys; other Melrakki devices send them only to listed full devices | A signed device that is not listed asks for secrets and old room keys; database searched | 0, 1b |
+| T13 | Workplace computer collects long-term secrets | A4 | A comparison alone gives nothing: the person says on their own device whose it is, and no answer means somebody else's. Never requests or stores backup, recovery or cross-signing keys; other Melrakki devices send them, and old room keys, only to listed full devices. A device lists itself only by giving the signing key of the identity to one that lacks it, and never after the person said no | Against Synapse: a device that was compared and answered with "somebody else" or not at all asks for every secret and for an old room key, and again after a yes was taken back; the question closed, locked or killed; a refused device that gives the secrets; database searched | 0, 1b |
 | T14 | Notices reveal content on a locked phone | A2 | "New message" only; the opt-in uses a separate small store and says that it weakens the lock | Test gateway sees neither sender nor subject | 3b, 5 |
 | T15 | Poisoned dependency or build | A10 | Exact versions, 14 days waiting time, actions pinned to commits, vulnerability scan, also of the Rust packages in the Matrix encryption library, with every exception explained and limited in time; one fixed Rust version; no release secrets in pull requests. Gap: the build tool of that library resolves a few packages of its own at build time. They are scanned, but only after they ran, and not held back for 14 days | CI checks; SBOM and provenance per release | 0, 6 |
 | T16 | Malicious update | A10, A5 | Signed packages, separate keys, manual approval of releases | A wrongly signed package is refused | 5, 6 |
@@ -94,7 +94,9 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 - **The browser stays signed in.** Signing out of the app ends the app's session, not the one of the browser at the server.
 - **A session ended from elsewhere** looks like one that ran out. The app stops syncing and asks for a new sign-in, but what it has stays in the vault until the user signs out.
 - **Copies at recipients (A9).** Deleting "for everyone" is a request.
-- **Other Matrix clients of the user** do not know the workplace mark and may answer requests for secrets.
+- **Other Matrix clients of the user** do not know the workplace mark or the answer to "Whose device is this?" and may answer requests for secrets.
+- **A device that was once full.** Taking "mine" back stops only what this device gives from then on. The other one keeps the key of the backup and the signing keys, so as long as it is signed in it can read older messages and confirm devices. Signing it out ends that; the keys it has stay valid until the user creates a new identity. Other devices of the user have lists of their own.
+- **A wrong yes.** The app cannot see who controls a device. It says what a yes gives away.
 
 ## Open points
 
