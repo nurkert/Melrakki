@@ -1046,7 +1046,9 @@ final class MessageIndex {
   /// [others] is how many events of others are among them that are no messages,
   /// such as votes, and that a server cannot tell from messages. Edits are not
   /// among them: their relation is not encrypted, and the usual rules leave them
-  /// out. Nor is what was deleted, which a server takes off its number.
+  /// out. Nor is what was deleted: a server takes it off its number, but
+  /// Synapse only until it sums up, after half a minute at most. So the number
+  /// can stay too high until the chat is read, and is never too low.
   ({List<Message> messages, bool isAll, int others}) get unread {
     final position = _readPosition ?? _events.length;
     final own = _events.indexWhere(
