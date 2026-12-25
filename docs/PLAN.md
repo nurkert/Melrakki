@@ -539,6 +539,8 @@ If a bridge cannot do something, Melrakki does not show it there.
 
 Scheduled **mail** waits in the vault and needs a running, unlocked Melrakki; the dialog says so. If the time has passed, Melrakki asks before sending.
 
+**Polls** are read in both forms in use and will be sent in the one that Element uses. Votes count by the rules of MSC3381, the same on every device whatever order they come in. A vote can be changed until the end; nobody is asked for an end date. Votes and an end count only if they are protected well enough compared with the poll, not with the chat, so a poll from before the encryption keeps its votes. What is uncertain is named below the result. An edit after the first vote is not shown. Who voted for what can be looked up later, because every device in the chat receives it anyway.
+
 **Stickers** use Matrix image packs, imported from files or received through a bridge. **GIFs** are uploaded as encrypted media in encrypted chats, so recipients never contact a provider. They come from files, the clipboard and the keyboard. GIF search is off until the user enters the address of a small proxy on their own server; the search service then sees only that server.
 
 **Location** sends one position after a tap, exact or as an area of about one kilometre, and shows coordinates with "Open in maps". Coordinates can also be typed; that is sent as a place and not as where somebody is. No map tiles are loaded, and live location is not in version 1.
