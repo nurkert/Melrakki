@@ -68,7 +68,8 @@ class VoiceField extends ConsumerStatefulWidget {
 }
 
 class _VoiceFieldState extends ConsumerState<VoiceField> {
-  late final Recording _recording = ref.read(recordingProvider.notifier);
+  /// Read at the beginning, because nothing can be read when it goes.
+  late final Recording _recording;
   final _focus = FocusNode();
   final _level = ValueNotifier(0.0);
   VoiceRecorder? _heard;
@@ -81,6 +82,7 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
   @override
   void initState() {
     super.initState();
+    _recording = ref.read(recordingProvider.notifier);
     widget.controller._start = () => _start(isHeld: false);
   }
 

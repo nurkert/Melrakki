@@ -584,6 +584,18 @@ void main() {
     });
   });
 
+  testWidgets('a chat to read only can be left again', variant: _mac, (
+    tester,
+  ) async {
+    final app = await open(tester, [], opens: false);
+    app.account.timelines['z']!.rights = const ChatRights();
+    await app.tap(find.text('Somewhere else'));
+    expect(labelled('Record a voice message'), findsNothing);
+    await app.tap(find.text('Harz in January'));
+    expect(tester.takeException(), isNull);
+    expect(labelled('Record a voice message'), findsOneWidget);
+  });
+
   group('a film', () {
     MediaMessage film() => played(
       filed(
