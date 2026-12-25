@@ -165,7 +165,7 @@ void main() {
         tester.getCenter(find.byType(AppIcon).first).dx,
         greaterThan(tester.getCenter(numbers).dx),
       );
-      // The minus stays before its number.
+      // The minus stays before its number, also if the second one wraps.
       final paragraph = tester.renderObject<RenderParagraph>(
         find.descendant(of: numbers, matching: find.byType(RichText)),
       );
@@ -176,7 +176,7 @@ void main() {
           .single
           .left;
       expect(left(1), lessThan(left(2)));
-      expect(left(2), lessThan(left(12)));
+      expect(left(2), lessThan(left(6)));
       await app.tap(find.text('خرائط'));
       expect(opened, 1);
 
