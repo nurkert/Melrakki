@@ -20,7 +20,7 @@ const List<Kept> keptOnWorkplaceDevice = [
   (
     feature: 'Threads, lanes',
     offered: 'yes',
-    stored: 'thread_events, lanes, lane_columns: IDs and columns',
+    stored: 'thread_events, thread_state, lanes, lane_columns: IDs and columns',
     goes: 'with the message or the chat',
   ),
   (
