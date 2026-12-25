@@ -286,6 +286,22 @@ void main() {
         }
       }
       expect(problem([right, _vote(_me, 60, const [])]), OwnVoteProblem.late);
+      PollVote clear(int time) =>
+          _vote(_me, time, ['a'], protection: Protection.none);
+      expect(
+        problem([clear(10), right, clear(30)]),
+        OwnVoteProblem.unencrypted,
+      );
+    });
+
+    test('a clear vote after the end is not worth a word', () {
+      final tally = _count(
+        [
+          _vote(_ada, 60, ['a'], protection: Protection.none),
+        ],
+        ends: [_end(50)],
+      );
+      expect((tally.unencrypted, tally.rejected), (0, 0));
     });
   });
 
