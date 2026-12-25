@@ -152,6 +152,36 @@ In the position test, the first 0.1 s after a jump into MP3 (macOS) and M4A (Lin
 - **Files that never load:** some damaged WebM files leave GStreamer waiting for ever. A file now counts as failed when the player is neither ready nor reading for 4 s, on every platform.
 - **Linux, `playbin` instead of `playbin3`:** the check was made with `playbin3`. Tens of thousands of damaged files showed `playbin` to be far more reliable in the versions of GStreamer that we support, so the app uses that one. 270 damaged files, as in the table above, were too few to see the difference.
 
+- **Linux, films that fill the memory (2026-12-25):** pictures of 9600 x 9600 pixels were refused by their format, but a film can say another size, and then the size is known only after decoding. See the next section.
+
+## Memory for hostile films on Linux
+
+Measured in a container with GStreamer 1.24.1 and FFmpeg 6.1, arm64, with the plugin of `app_player` outside of Flutter. The number of processors was pretended. All numbers are the most that the process needed beyond its start, in MB.
+
+| Film, black pictures | Before: 1, 4, 16, 32 processors | Now, any number |
+|---|---|---|
+| H.264, says 160 pixels, holds 9600 | 394, 1059, 3713, 3714 | 74 to 114 |
+| HEVC, the same | 415, 1121, 1391, 1391 | 80 to 145 |
+| VP9, the same | 408, at times 972 | 137 |
+| VP8, the same | 441 to 452 | 37 |
+| H.264, small for a second, then 9600 | 396, 1061, 3716, 3716 | 77 to 152 |
+| H.264, 6320 x 6320, keeps 16 pictures, played | 2886, 3353, 5159, 5159 | refused at 2191 |
+| the same, only the first picture | 2282 with 16 | refused at 583 |
+
+- **A picture for each thread:** FFmpeg's decoder has a thread for each processor, at most 16, and each holds a picture of 138 MB and tables of 50 to 75 MB before the first one comes out and tells its size.
+- **A format that is refused too late:** GStreamer keeps a dropped format on the pad, and a part that is linked at that moment takes it from there. The pictures then went on and were converted for the screen, 368 MB each. This depends on timing, not on processors. It is what made a run on GitHub need 951 MB instead of 270; beside busy processors 11 of 140 runs did the same here. After a refusal no picture goes on now.
+- **Now** decoders get their memory from an allocator of ours, which gives none for a picture above the limit, nor when all pictures together pass 1.2 GB, or 512 MB for a preview. FFmpeg's own tables and our two copies for Flutter come on top, hence the 2191. VP8 is decoded by FFmpeg, because libvpx does not ask for memory there.
+- **Threads:** at most four, one above 4K and for a preview. Pictures decoded in a second:
+
+| Threads | 1080p H.264, 10 Mbit/s | 4K H.264, 45 Mbit/s | 1080p VP9 | 4K VP9 |
+|---|---|---|---|---|
+| M1 Max, 1 / 2 / 4 | 173 / 279 / 398 | 32 / 49 / 64 | 179 / 299 / 415 | 49 / 79 / 112 |
+| M1 Max, 8 / 16 | 510 / 556 | 80 / 87 | 412 / 414 | 132 / 132 |
+| container with 4 processors, 1 / 2 / 4 | 142 / 251 / 411 | 25 / 45 / 79 | 186 / 323 / 443 | 49 / 81 / 122 |
+
+- **8K** still plays, with one thread, in 1.1 GB instead of 1.6 to 3.3. In the container it was too slow before as well: two seconds took 4.4 and now take 5.
+- **Not measured:** decoders of a graphics card, which have memory of their own, and x86-64.
+
 ## What the next stage must know
 
 - **Limit for samples in memory:** mono WAV needs 5.8 MB per minute, stereo 11.5. A voice message of 15 minutes, Element's limit, needs 86 MB. Above that the app should decode in ranges.
