@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -112,10 +113,11 @@ class AppTimelineController {
   void show(String id, {bool takesFocus = false}) =>
       _view?._show(id, takesFocus: takesFocus);
 
-  /// Call it right before items go or come anywhere, such as when lanes are
-  /// hidden. The item closest to the middle that stays keeps its place, also
-  /// while the view scrolls. [part] names what must not move inside an item
-  /// whose own height can change, such as the bubble above a time.
+  /// Call it right before the view is built anew with other items, such as when
+  /// lanes are hidden, or with the same items in other heights. The item closest
+  /// to the middle that stays keeps its place, also while the view scrolls.
+  /// [part] names what must not move inside an item whose own height can change,
+  /// such as the bubble above a time.
   void hold({RenderBox? Function(BuildContext item)? part}) =>
       _view?._hold(part);
 
@@ -129,7 +131,7 @@ class _AppTimelineViewState extends State<AppTimelineView> {
   /// Closer to the bottom than this, the newest item counts as seen.
   static const _seenDistance = 48.0;
 
-  final _scroll = ScrollController();
+  late final _scroll = _Controller(comesBack: _comeBack);
 
   /// The list that begins at the fixed point.
   var _center = GlobalKey();
@@ -155,8 +157,8 @@ class _AppTimelineViewState extends State<AppTimelineView> {
   final _items = <String, _ItemState>{};
   String? _focused;
 
-  /// Where a running animation goes, so that fast presses add up.
-  double? _target;
+  /// The running animation of the view.
+  _Glide? _glide;
 
   /// The item that was shown last, and how often one was.
   String? _glowing;
@@ -178,6 +180,9 @@ class _AppTimelineViewState extends State<AppTimelineView> {
   /// Too few items were left to fill the view around the held one. It stays
   /// where it is until somebody scrolls.
   bool _isApart = false;
+
+  /// The keyboard goes back to an item that was built anew.
+  bool _regainsFocus = false;
 
   @override
   void initState() {
@@ -261,8 +266,8 @@ class _AppTimelineViewState extends State<AppTimelineView> {
     } else if (widget.notice == null) {
       _noticeHeight = 0;
     }
-    if (identical(old.ids, widget.ids)) return;
     if (_holdable?.isNotEmpty ?? false) return _keepPlace(old.ids);
+    if (identical(old.ids, widget.ids)) return;
     final ids = widget.ids;
     final known = ids.indexWhere(_above.contains);
     _newer = known < 0 ? 0 : known;
@@ -294,20 +299,35 @@ class _AppTimelineViewState extends State<AppTimelineView> {
     final (middle, _) = _holdable!.first;
     _held = _holdable!.where((item) => left.contains(item.$1)).firstOrNull;
     final id = _held?.$1 ?? _nearest(before, middle, left);
-    _scroll.position.correctBy(_fromFixed(_held?.$1 ?? middle));
+    final moved = _fromFixed(_held?.$1 ?? middle);
+    _scroll.position.correctBy(moved);
+    _glide?.move(moved);
     _newer = id == null ? 0 : ids.indexOf(id);
     _above = ids.skip(_newer).toSet();
     // New lists, because the old ones remember other places.
     _center = GlobalKey();
     _isHolding = true;
+    final focused = _focused;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _isHolding = false;
       _held = null;
       if (!mounted || !_scroll.hasClients) return;
       final position = _scroll.position;
       _isApart = position.outOfRange && !position.isScrollingNotifier.value;
+      if (focused != null) {
+        _regainFocus(_items[focused] ?? _items[id ?? ids.firstOrNull]);
+      }
     });
     _checkLater();
+  }
+
+  /// All items were built anew, and the keyboard was at one of them.
+  void _regainFocus(_ItemState? item) {
+    if (item == null) return;
+    _regainsFocus = true;
+    item._node.requestFocus();
+    // The items that went report their loss before this.
+    scheduleMicrotask(() => _regainsFocus = false);
   }
 
   /// The closest item in the order that is left, if none on the screen is.
@@ -352,6 +372,7 @@ class _AppTimelineViewState extends State<AppTimelineView> {
     if (held == null || _rowOf(held.$1) == null) return 0;
     final now = _partOf(held.$1);
     _held = (held.$1, now);
+    _glide?.move(now - held.$2);
     return now - held.$2;
   }
 
@@ -379,13 +400,7 @@ class _AppTimelineViewState extends State<AppTimelineView> {
         if (_newer == 0 &&
             duration > Duration.zero &&
             distance < position.viewportDimension * 2) {
-          unawaited(
-            position.animateTo(
-              0,
-              duration: duration,
-              curve: Curves.easeOutCubic,
-            ),
-          );
+          _glideTo(0, duration, _Goal.newest);
           return;
         }
         // The heights in between are only estimates. With the fixed point at
@@ -409,17 +424,7 @@ class _AppTimelineViewState extends State<AppTimelineView> {
     // The heights on the way are only estimates, so the end is set at last.
     void end() => position.jumpTo(position.maxScrollExtent);
     if (duration == Duration.zero) return end();
-    unawaited(
-      position
-          .animateTo(
-            position.maxScrollExtent,
-            duration: duration,
-            curve: Curves.easeOutCubic,
-          )
-          .then((_) {
-            if (mounted && !position.isScrollingNotifier.value) end();
-          }),
-    );
+    _glideTo(position.maxScrollExtent, duration, _Goal.oldest, onArrived: end);
   }
 
   /// Up is positive, as in the reversed list.
@@ -432,20 +437,73 @@ class _AppTimelineViewState extends State<AppTimelineView> {
 
   void _scrollBy(double distance) {
     final position = _scroll.position;
-    final to = ((_target ?? position.pixels) + distance).clamp(
+    // Fast presses add up.
+    final from = switch (_glide) {
+      _Glide(goal: _Goal.place, :final to) => to,
+      _ => position.pixels,
+    };
+    final to = (from + distance).clamp(
       position.minScrollExtent,
       position.maxScrollExtent,
     );
     final duration = AppTheme.of(context).duration(AppDurations.base);
     if (duration == Duration.zero) return position.jumpTo(to);
-    _target = to;
-    unawaited(
-      position
-          .animateTo(to, duration: duration, curve: Curves.easeOutCubic)
-          .whenComplete(() {
-            if (_target == to) _target = null;
-          }),
+    _glideTo(to, duration, _Goal.place);
+  }
+
+  /// Like [ScrollPosition.animateTo], but a hold can move the whole way.
+  void _glideTo(
+    double to,
+    Duration duration,
+    _Goal goal, {
+    VoidCallback? onArrived,
+  }) {
+    final position = _scroll.position as _Position;
+    if ((to - position.pixels).abs() < 0.01) {
+      position.jumpTo(to);
+      onArrived?.call();
+      return;
+    }
+    late final _Glide glide;
+    glide = _Glide(
+      position,
+      vsync: position.context.vsync,
+      from: position.pixels,
+      to: to,
+      duration: duration,
+      goal: goal,
+      onEnd: ({required isArrived}) {
+        if (_glide == glide) _glide = null;
+        if (isArrived && mounted && !position.isScrollingNotifier.value) {
+          onArrived?.call();
+          // After a hold the way there was only an estimate.
+          if (goal == _Goal.newest && glide.isMoved) _toNewest();
+        }
+      },
     );
+    position.beginActivity(glide);
+    _glide = glide;
+  }
+
+  /// The wheel turns while too few items are left around the held one: they go
+  /// to the lower edge. False if there is nothing to do.
+  bool _comeBack() {
+    final position = _scroll.position;
+    if (!position.outOfRange) return false;
+    if (_glide?.goal == _Goal.edge) return true;
+    if (!_isApart) return false;
+    _isApart = false;
+    final to = position.pixels.clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    final duration = AppTheme.of(context).duration(AppDurations.base);
+    if (duration == Duration.zero) {
+      position.jumpTo(to);
+    } else {
+      _glideTo(to, duration, _Goal.edge);
+    }
+    return true;
   }
 
   /// The place of an item in the view, or null while it is not built.
@@ -520,6 +578,7 @@ class _AppTimelineViewState extends State<AppTimelineView> {
       _isAtNewest = isAtNewest;
       widget.onAtNewest?.call(isAtNewest);
     }
+    _glide?.stayWithin(metrics);
     return false;
   }
 
@@ -758,7 +817,10 @@ class _ItemState extends State<_Item> {
     if (_hasFocus && widget.view.mounted) {
       // The view may not change while its items go.
       scheduleMicrotask(() {
-        if (widget.view.mounted) widget.view._onItemFocus(widget.id, false);
+        final view = widget.view;
+        if (view.mounted && !view._regainsFocus) {
+          view._onItemFocus(widget.id, false);
+        }
       });
     }
     _node.dispose();
@@ -872,6 +934,150 @@ class _ItemFocus extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_ItemFocus old) => hasFocus != old.hasFocus;
+}
+
+/// Where an animation goes: to one of both ends, to a place in between, or back
+/// to where the items end.
+enum _Goal { newest, oldest, place, edge }
+
+/// An animation of the view whose way can be moved while it runs. The one of
+/// Flutter goes on to its old place after a hold.
+class _Glide extends ScrollActivity {
+  _Glide(
+    super.delegate, {
+    required TickerProvider vsync,
+    required this._from,
+    required this._to,
+    required Duration duration,
+    required this.goal,
+    required this._onEnd,
+  }) {
+    _time = AnimationController(
+      vsync: vsync,
+      duration: duration,
+      animationBehavior: AnimationBehavior.preserve,
+    )..addListener(_tick);
+    unawaited(_time.forward().whenComplete(_arrive));
+  }
+
+  static const _curve = Curves.easeOutCubic;
+
+  final _Goal goal;
+  final void Function({required bool isArrived}) _onEnd;
+  late final AnimationController _time;
+  double _from, _to;
+  var isMoved = false;
+  var _isOver = false;
+
+  double get to => _to;
+
+  double get _now => _from + (_to - _from) * _curve.transform(_time.value);
+
+  /// The fixed point changed, and with it all places.
+  void move(double by) {
+    _from += by;
+    _to += by;
+    isMoved = true;
+  }
+
+  /// After a hold there may be less to scroll through, or more until the end.
+  void stayWithin(ScrollMetrics metrics) {
+    if (!isMoved) return;
+    final to = switch (goal) {
+      _Goal.newest => metrics.minScrollExtent,
+      _Goal.oldest => metrics.maxScrollExtent,
+      _ => _to.clamp(metrics.minScrollExtent, metrics.maxScrollExtent),
+    };
+    final left = 1 - _curve.transform(_time.value);
+    if (to == _to || left < 0.001) return;
+    // From where it is now, without a jump.
+    _from = to - (to - _now) / left;
+    _to = to;
+  }
+
+  void _tick() {
+    if (delegate.setPixels(_now).abs() >= precisionErrorTolerance) {
+      delegate.goIdle();
+    }
+  }
+
+  void _arrive() {
+    if (_isOver) return;
+    delegate.goBallistic(0);
+    _onEnd(isArrived: true);
+  }
+
+  @override
+  void dispatchOverscrollNotification(
+    ScrollMetrics metrics,
+    BuildContext context,
+    double overscroll,
+  ) => OverscrollNotification(
+    metrics: metrics,
+    context: context,
+    overscroll: overscroll,
+    velocity: velocity,
+  ).dispatch(context);
+
+  @override
+  bool get shouldIgnorePointer => true;
+
+  @override
+  bool get isScrolling => true;
+
+  @override
+  double get velocity {
+    const step = 0.001;
+    final at = _time.value.clamp(step, 1 - step);
+    final slope =
+        (_curve.transform(at + step) - _curve.transform(at - step)) /
+        (2 * step);
+    return (_to - _from) * slope * _time.velocity;
+  }
+
+  @override
+  void dispose() {
+    _isOver = true;
+    _time.dispose();
+    super.dispose();
+    _onEnd(isArrived: false);
+  }
+}
+
+class _Controller extends ScrollController {
+  _Controller({required this.comesBack});
+
+  final ValueGetter<bool> comesBack;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _Position(
+    physics: physics,
+    context: context,
+    oldPosition: oldPosition,
+    comesBack: comesBack,
+  );
+}
+
+class _Position extends ScrollPositionWithSingleContext {
+  _Position({
+    required super.physics,
+    required super.context,
+    required super.oldPosition,
+    required this.comesBack,
+  });
+
+  final ValueGetter<bool> comesBack;
+
+  /// The wheel.
+  @override
+  void pointerScroll(double delta) {
+    if (delta != 0 && comesBack()) return;
+    super.pointerScroll(delta);
+  }
 }
 
 /// Stays at the newest message if it was there before the content changed, and
