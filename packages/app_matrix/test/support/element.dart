@@ -15,24 +15,33 @@ final class ElementWeb {
   ElementWeb._(this._driver);
 
   /// Starts it, ends it with the test, and then checks that the browser called
-  /// nothing outside this computer.
-  static Future<ElementWeb> start() async {
+  /// nothing outside this computer. Without [endsWithTest] the test calls [end].
+  static Future<ElementWeb> start({bool endsWithTest = true}) async {
     final driver = await Process.start('node', [
       '../../tool/element/drive.mjs',
     ]);
     final element = ElementWeb._(driver);
-    addTearDown(element._end);
+    addTearDown(
+      endsWithTest ? element.end : () => driver.kill(ProcessSignal.sigkill),
+    );
     unawaited(
       driver.stderr.transform(utf8.decoder).forEach(element._faults.write),
     );
     element._lines = StreamIterator(
       driver.stdout.transform(utf8.decoder).transform(const LineSplitter()),
     );
-    await element._next('the start');
+    final start = element._next('the start');
+    element._last = start.then((_) {}, onError: (_) {});
+    element.browserId = (await start)! as int;
     return element;
   }
 
   final Process _driver;
+
+  /// The process of the browser, and that of the program that drives it.
+  late final int browserId;
+  int get driverId => _driver.pid;
+
   final _faults = StringBuffer();
   late final StreamIterator<String> _lines;
   Future<void> _last = Future.value();
@@ -143,7 +152,19 @@ final class ElementWeb {
   Future<ElementMessage> message(String text) =>
       shows(text, (message) => message.text == text);
 
-  Future<void> _end() async {
+  /// Fails instead of waiting for ever: no timeout of a test ends this.
+  Future<void> end({Duration patience = const Duration(minutes: 1)}) =>
+      _finish().timeout(
+        patience,
+        onTimeout: () async {
+          // The browser ends with it, and tool/with_element.sh tidies up.
+          _driver.kill(ProcessSignal.sigkill);
+          await _driver.exitCode;
+          fail('The driver did not end in $patience: $_faults');
+        },
+      );
+
+  Future<void> _finish() async {
     await _last;
     await _driver.stdin.close();
     final last = await _read('the end');

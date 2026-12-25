@@ -57,23 +57,37 @@ chrome.stdio[4].on('data', (chunk) => {
   for (let end; (end = rest.indexOf(0)) >= 0; rest = rest.subarray(end + 1)) {
     const message = JSON.parse(rest.subarray(0, end));
     if (message.id) {
-      const {resolve, reject, method} = waiting.get(message.id);
+      const asked = waiting.get(message.id);
       waiting.delete(message.id);
-      if (message.error) reject(new Error(`${method}: ${message.error.message}`));
-      else resolve(message.result);
+      if (message.error) asked?.reject(new Error(`${asked.method}: ${message.error.message}`));
+      else asked?.resolve(message.result);
     } else for (const listener of listeners) listener(message);
   }
 });
 chrome.stdio[3].on('error', () => {});
-ended.then((code) => {
-  for (const {reject} of waiting.values()) reject(new Error(`the browser ended: ${code}`));
+/** Why no call is answered any more. */
+let gone;
+ended.then(() => {
+  gone = new Error(`the browser ended: ${chrome.exitCode ?? chrome.signalCode ?? 'it did not start'}`);
+  for (const {reject} of waiting.values()) reject(gone);
 });
 let session;
-const call = (method, params = {}) =>
-  new Promise((resolve, reject) => {
-    waiting.set(++lastId, {resolve, reject, method});
-    chrome.stdio[3].write(JSON.stringify({id: lastId, method, params, sessionId: session}) + '\0');
-  });
+async function call(method, params = {}) {
+  if (gone) throw gone;
+  const id = ++lastId;
+  let limit;
+  try {
+    return await new Promise((resolve, reject) => {
+      waiting.set(id, {resolve, reject, method});
+      // A page that crashed answers nothing, while its browser lives on.
+      limit = setTimeout(() => reject(new Error(`${method}: no answer`)), 20000);
+      chrome.stdio[3].write(JSON.stringify({id, method, params, sessionId: session}) + '\0');
+    });
+  } finally {
+    clearTimeout(limit);
+    waiting.delete(id);
+  }
+}
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Asks until [probe] returns something. */
@@ -85,6 +99,7 @@ async function until(what, probe) {
       if (found) return found;
       last = undefined;
     } catch (error) {
+      if (gone) throw gone;
       last = error; // The page changes under our hands.
     }
   }
@@ -213,10 +228,13 @@ const read = (isThread) =>
   }, isThread);
 
 async function send(field, text, isThread) {
+  const user = await evaluate(() => localStorage.getItem('mx_user_id'));
+  const before = new Set((await read(isThread)).map((tile) => tile.id));
   await fill(field, text, isThread ? thread : undefined);
   await pressEnter();
   // Its first ID is only for this computer.
-  const mine = (tile) => tile.text === text && tile.id.startsWith('$');
+  const mine = ({id, sender, text: shown}) =>
+    shown === text && sender === user && id.startsWith('$') && !before.has(id);
   return (await until(`the sent ${text}`, async () => (await read(isThread)).find(mine))).id;
 }
 
@@ -430,7 +448,7 @@ const say = (answer) => process.stdout.write(JSON.stringify(answer) + '\n');
 let status = 0;
 try {
   await start();
-  say({value: 'ready'});
+  say({value: chrome.pid});
   for await (const line of createInterface({input: process.stdin})) {
     const {do: name, ...values} = JSON.parse(line);
     try {
@@ -441,6 +459,8 @@ try {
       say({error: error.message});
     }
   }
+  // Nobody can vouch for its own log then.
+  if (gone) throw gone;
   session = undefined;
   await Promise.race([call('Browser.close').catch(() => {}), ended]);
   await Promise.race([ended, sleep(10000)]);

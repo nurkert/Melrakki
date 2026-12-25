@@ -2,6 +2,8 @@
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/element.dart';
@@ -71,5 +73,52 @@ void main() {
       (message) => message.id == poll && message.counts.isNotEmpty,
     );
     expect(shown.counts, {'Yes, (please)': 1, 'No': 0});
+
+    // Every message has an ID of its own, also when its text was there before.
+    final theirs = await paul.send(room, 'm.room.message', {
+      'msgtype': 'm.text',
+      'body': 'the same',
+    });
+    await element.message('the same');
+    final first = await element.sendText('the same');
+    final second = await element.sendText('the same');
+    expect({theirs, first, second}, hasLength(3));
+  });
+
+  test('a browser that dies ends the step that waits for it', () async {
+    final element = await ElementWeb.start(endsWithTest: false);
+    final step = expectLater(
+      element
+          .openChat('!nowhere:localhost')
+          .timeout(const Duration(seconds: 10)),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('the browser ended: SIGKILL'),
+        ),
+      ),
+    );
+    await Future<void>.delayed(const Duration(seconds: 1));
+    Process.killPid(element.browserId, ProcessSignal.sigkill);
+    await step;
+    await expectLater(element.end(), throwsA(isA<TestFailure>()));
+  });
+
+  test('a driver that hangs does not hold up the end of the test', () async {
+    final element = await ElementWeb.start(endsWithTest: false);
+    Process.killPid(element.driverId, ProcessSignal.sigstop);
+    await expectLater(
+      element
+          .end(patience: const Duration(seconds: 2))
+          .timeout(const Duration(seconds: 20)),
+      throwsA(
+        isA<TestFailure>().having(
+          (failure) => failure.message,
+          'message',
+          contains('did not end'),
+        ),
+      ),
+    );
   });
 }
