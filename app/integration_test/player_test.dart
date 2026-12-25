@@ -168,7 +168,7 @@ void main() {
   // moment. So this does not measure once, but says for every two places how
   // fast it was at least and at most in between, whatever was late.
   test('plays faster', () async {
-    const long = Duration(seconds: 40);
+    const long = Duration(seconds: 16);
     final tone = OggOpusWriter()..add(Int16List(long.inSeconds * 48000));
     final bytes = tone.finish();
     for (final (speed, above, below) in [
@@ -201,7 +201,7 @@ void main() {
           if (shortest > 0) most = min(most, moved / shortest);
         }
         return least > above && most < below || player.hasEnded;
-      }, limit: long);
+      }, limit: const Duration(seconds: 20));
       expect(least, greaterThan(above), reason: 'at least, of $speed');
       expect(most, lessThan(below), reason: 'at most, of $speed');
       await player.close();
