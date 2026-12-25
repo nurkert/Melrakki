@@ -10,6 +10,7 @@ void main() {
   late bool isOpen;
   late double maxHeight;
   late AppearanceSettings settings;
+  String? reveal;
   Widget? tabs;
   Widget? panel;
   final toggles = <bool>[];
@@ -23,6 +24,7 @@ void main() {
     maxHeight = 400;
     settings = const AppearanceSettings();
     tabs = panel = null;
+    reveal = null;
     toggles.clear();
     builds.clear();
     text.clear();
@@ -71,6 +73,7 @@ void main() {
                   tabs: tabs,
                   panel: panel,
                   isOpen: isOpen,
+                  reveal: reveal,
                   maxHeight: maxHeight,
                   onToggle: (value) {
                     toggles.add(value);
@@ -314,7 +317,156 @@ void main() {
     update(() => isOpen = true);
     await tester.pumpAndSettle();
     expect(find.text('a tight'), findsOneWidget);
-    expect(find.text('b tight').hitTestable(), findsOneWidget);
+    // Then there is room for all of it.
+    expect(find.text('b full').hitTestable(), findsOneWidget);
+  });
+
+  AppComposerBar said(String id, double room, double height) => AppComposerBar(
+    id: id,
+    name: id,
+    room: room,
+    build: (_, {required isTight}) => SizedBox(
+      height: isTight ? 44 : height,
+      child: Text('$id ${isTight ? 'tight' : 'full'}'),
+    ),
+  );
+
+  testWidgets('a bar that is lower than it said is shown in full', (
+    tester,
+  ) async {
+    bars = [said('a', 168, 60), said('b', 168, 60)];
+    maxHeight = 200;
+    await pump(tester);
+    // Nobody sees it before it is measured.
+    double opacity() => tester
+        .widget<Opacity>(
+          find.ancestor(
+            of: find.text('a full'),
+            matching: find.byType(Opacity),
+          ),
+        )
+        .opacity;
+    expect(opacity(), 0);
+    await tester.pump();
+    expect(opacity(), 1);
+    // Also after the width has changed, once it stands still.
+    bars = [said('a', 300, 130)];
+    await pump(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('a full'), findsOneWidget);
+    addTearDown(tester.view.reset);
+    tester.view.physicalSize = const Size(1500, 1800);
+    maxHeight = 150;
+    await pump(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('a tight'), findsOneWidget);
+    bars = [said('a', 300, 60)];
+    tester.view.physicalSize = const Size(1800, 1800);
+    await pump(tester);
+    await tester.pump(AppDurations.base * 2);
+    await tester.pumpAndSettle();
+    expect(find.text('a full'), findsOneWidget);
+  });
+
+  testWidgets('what takes the place of another is there at once', (
+    tester,
+  ) async {
+    await pump(tester);
+    double shown() => find
+        .byType(Text)
+        .evaluate()
+        .where((e) => (e.widget as Text).data!.endsWith(' full'))
+        .map((e) => e.findAncestorWidgetOfExactType<Opacity>()!.opacity)
+        .fold(0, (a, b) => a + b);
+    update(() => bars = [bar('a')]);
+    await tester.pump();
+    expect(shown(), 0, reason: 'the first one rises');
+    await tester.pumpAndSettle();
+    expect(shown(), 1);
+    // A warning comes and goes, also in the middle of it.
+    for (final wait in const [16, 400]) {
+      for (final next in [
+        [bar('b', height: 100), bar('a')],
+        [bar('a')],
+      ]) {
+        update(() => bars = next);
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(Duration(milliseconds: i == 0 ? 0 : wait ~/ 5));
+          expect(shown(), 1);
+        }
+      }
+    }
+  });
+
+  testWidgets('the list shows what is new, however little room there is', (
+    tester,
+  ) async {
+    bars = [for (final id in 'abcd'.split('')) bar(id)];
+    maxHeight = 0;
+    await pump(tester);
+    Rect words(String id) => tester.getRect(find.text('$id tight'));
+    Rect list() => tester.getRect(
+      find
+          .ancestor(
+            of: find.text('b tight'),
+            matching: find.byType(SingleChildScrollView),
+          )
+          .first,
+    );
+    update(() => isOpen = true);
+    await tester.pumpAndSettle();
+    expect(find.text('a tight').hitTestable(), findsOneWidget);
+    expect(list().height, greaterThanOrEqualTo(30));
+    expect(
+      list().overlaps(tester.getRect(find.byKey(const ValueKey('bar b')))),
+      isTrue,
+    );
+    for (final id in ['d', 'c', 'b']) {
+      reveal = id;
+      await pump(tester);
+      await tester.pumpAndSettle();
+      final bar = tester.getRect(find.byKey(ValueKey('bar $id')));
+      expect(list().contains(bar.center), isTrue, reason: id);
+    }
+    expect(words('b').height, greaterThan(0));
+    // A line that does not fit is cut in its middle, not at its edge.
+    for (var room = 160.0; room < 340; room += 7) {
+      maxHeight = room;
+      reveal = null;
+      await pump(tester);
+      await tester.pumpAndSettle();
+      if (find.text('b tight').evaluate().isEmpty) continue;
+      final height = list().height;
+      final rest = height % 52;
+      expect(
+        height < 52 || rest < 0.01 || rest > 20,
+        isTrue,
+        reason: '$room: $height',
+      );
+    }
+  });
+
+  testWidgets('the button says that something in it matters', (tester) async {
+    final semantics = tester.ensureSemantics();
+    Finder sign() => find.byWidgetPredicate(
+      (w) => w is AppIcon && w.icon == AppIcons.warning,
+    );
+    bars = [bar('a'), bar('b')];
+    await pump(tester);
+    expect(sign(), findsNothing);
+    bars = [
+      bar('a'),
+      AppComposerBar(
+        id: 'b',
+        name: 'not sent',
+        warns: true,
+        build: (_, {required isTight}) => const SizedBox(height: 44),
+      ),
+    ];
+    await pump(tester);
+    expect(sign(), findsOneWidget);
+    expect(find.bySemanticsLabel('1 more: not sent'), findsOneWidget);
+    semantics.dispose();
   });
 
   testWidgets('from right to left the button is on the left', (tester) async {

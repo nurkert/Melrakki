@@ -2,6 +2,8 @@
 import 'package:flutter/widgets.dart';
 
 import '../controls/app_pressable.dart';
+import '../icons/app_icon.dart';
+import '../icons/icons.g.dart';
 import '../input/app_text_input.dart' show isTouchPlatform;
 import '../theme/app_theme.dart';
 import '../tokens.g.dart';
@@ -214,7 +216,7 @@ class AppNotice extends StatelessWidget {
 }
 
 /// A notice on one line that opens the rest, because it was read before or
-/// there is no room for more.
+/// there is no room for more. A warning is as clear as the text around it.
 class AppNoticeLine extends StatelessWidget {
   const AppNoticeLine({
     super.key,
@@ -240,8 +242,13 @@ class AppNoticeLine extends StatelessWidget {
     final theme = AppTheme.of(context);
     final colors = theme.colors;
     final warns = tone == AppNoticeTone.warning;
+    // With very large text the words need the room more.
+    final leadsOn =
+        isTight &&
+        onPressed != null &&
+        MediaQuery.textScalerOf(context).scale(1) <= 1.5;
     Widget line({required bool isHovered}) => Container(
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 14, 6),
+      padding: EdgeInsetsDirectional.fromSTEB(12, 6, isTight ? 10 : 14, 6),
       decoration: BoxDecoration(
         color: isHovered
             ? Color.alphaBlend(colors.hover, colors.card)
@@ -249,7 +256,7 @@ class AppNoticeLine extends StatelessWidget {
         borderRadius: theme.radius(AppRadii.full),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: warns && isTight ? MainAxisSize.max : MainAxisSize.min,
         children: [
           IconTheme(
             data: IconThemeData(
@@ -260,13 +267,25 @@ class AppNoticeLine extends StatelessWidget {
           ),
           const SizedBox(width: 7),
           Flexible(
+            fit: warns && isTight ? FlexFit.tight : FlexFit.loose,
             child: Text(
               text,
               maxLines: isTight ? 1 : null,
               overflow: isTight ? TextOverflow.ellipsis : null,
-              style: theme.text(AppTextSizes.small, color: colors.textMuted),
+              style: warns
+                  ? theme.text(AppTextSizes.small, weight: FontWeight.w600)
+                  : theme.text(AppTextSizes.small, color: colors.textMuted),
             ),
           ),
+          if (leadsOn) ...[
+            const SizedBox(width: 4),
+            AppIcon(
+              AppIcons.chevron,
+              size: AppTextSizes.body,
+              color: warns ? colors.text : colors.textMuted,
+              mirrored: true,
+            ),
+          ],
         ],
       ),
     );

@@ -374,6 +374,7 @@ class AppVoiceRecorder extends StatefulWidget {
     this.place,
     this.isHeld = false,
     this.isBusy = false,
+    this.unsent,
     this.focusNode,
     this.onDiscard,
     this.onEscape,
@@ -400,6 +401,9 @@ class AppVoiceRecorder extends StatefulWidget {
 
   /// It is being stored.
   final bool isBusy;
+
+  /// On one line without a waveform: in a few words that it is not sent yet.
+  final String? unsent;
   final FocusNode? focusNode;
   final VoidCallback? onDiscard;
 
@@ -421,6 +425,9 @@ class AppVoiceRecorder extends StatefulWidget {
 }
 
 class _AppVoiceRecorderState extends State<AppVoiceRecorder> {
+  /// With less nobody recognises anything in it.
+  static const _leastWave = 28.0;
+
   /// Fixed keys, because they mean something only here.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
@@ -448,6 +455,81 @@ class _AppVoiceRecorderState extends State<AppVoiceRecorder> {
         touch: true,
         onPressed: onPressed,
       );
+
+  /// How wide [text] is on one line.
+  double _widthOf(BuildContext context, String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    // Rounding must not cut the last letter.
+    return width.ceilToDouble() + 1;
+  }
+
+  Widget get _play => _button((
+    widget.isPlaying ? AppIcons.pause : AppIcons.play,
+    widget.isPlaying ? widget.texts.pause : widget.texts.play,
+  ), widget.onPlay);
+
+  /// That it is not sent, and how long it is as far as there is room. Where
+  /// there is none for a button beside it, the words play it.
+  Widget _unsent(BuildContext context, double room, Widget send) {
+    final theme = AppTheme.of(context);
+    final unsent = widget.unsent!;
+    final all = '$unsent · ${widget.time}';
+    final style = countingStyle(
+      theme.text(AppTextSizes.small, weight: FontWeight.w600),
+    );
+    const button = AppControlSizes.touch;
+    final beside = room - 2 * button - 12;
+    final hasPlay =
+        widget.onPlay != null &&
+        beside - button >= _widthOf(context, unsent, style);
+    final free = hasPlay ? beside - button : beside;
+    final hasTwoLines =
+        MediaQuery.textScalerOf(context).scale(AppTextSizes.small) * 2.6 <=
+        button;
+    final Widget text = _widthOf(context, all, style) <= free
+        ? Text(all, maxLines: 1, style: style)
+        : Text(
+            hasTwoLines ? '$unsent\n${widget.time}' : unsent,
+            maxLines: hasTwoLines ? 2 : 1,
+            overflow: TextOverflow.ellipsis,
+            style: style.copyWith(height: 1.3),
+          );
+    return Row(
+      children: [
+        _button((AppIcons.trash, widget.texts.discard), widget.onDiscard),
+        if (hasPlay) _play,
+        const SizedBox(width: 6),
+        Expanded(
+          child: hasPlay || widget.onPlay == null
+              ? text
+              : Semantics(
+                  value: '$unsent, ${widget.time}',
+                  child: AppPressable(
+                    label: widget.isPlaying
+                        ? widget.texts.pause
+                        : widget.texts.play,
+                    onPressed: widget.onPlay,
+                    radius: AppRadii.xs,
+                    builder: (context, state) => Container(
+                      height: button,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: text,
+                    ),
+                  ),
+                ),
+        ),
+        const SizedBox(width: 6),
+        send,
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -514,61 +596,74 @@ class _AppVoiceRecorderState extends State<AppVoiceRecorder> {
               isLive: state != AppRecorderState.resting,
             );
       final buttons = isRecording || widget.onGoOn != null ? 4 : 3;
-      content = LayoutBuilder(
-        builder: (context, room) => Row(
-          children: [
-            _button((AppIcons.trash, texts.discard), widget.onDiscard),
-            if (state == AppRecorderState.resting && widget.onPlay != null)
-              _button((
-                widget.isPlaying ? AppIcons.pause : AppIcons.play,
-                widget.isPlaying ? texts.pause : texts.play,
-              ), widget.onPlay)
-            else
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: mark,
-              ),
-            const SizedBox(width: 4),
-            Expanded(child: wave),
-            const SizedBox(width: 10),
-            // Large or long, it leaves something for the waveform.
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: math.max(
-                  0,
-                  (room.maxWidth - buttons * AppControlSizes.touch - 20) * 0.65,
-                ),
-              ),
-              child: FittedBox(fit: BoxFit.scaleDown, child: time),
+      final send = AppTooltip(
+        text: texts.send,
+        child: AppPressable(
+          label: texts.send,
+          onPressed: widget.isBusy || isStarting ? null : widget.onSend,
+          builder: (context, state) => Container(
+            width: AppControlSizes.touch,
+            height: AppControlSizes.touch,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: colors.accent,
+              shape: BoxShape.circle,
             ),
-            const SizedBox(width: 6),
-            if (isRecording)
-              _button((AppIcons.pause, texts.pause), widget.onPause)
-            else if (widget.onGoOn != null)
-              _button((AppIcons.mic, texts.goOn), widget.onGoOn),
-            AppTooltip(
-              text: texts.send,
-              child: AppPressable(
-                label: texts.send,
-                onPressed: widget.isBusy || isStarting ? null : widget.onSend,
-                builder: (context, state) => Container(
-                  width: AppControlSizes.touch,
-                  height: AppControlSizes.touch,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: colors.accent,
-                    shape: BoxShape.circle,
-                  ),
-                  child: AppIcon(
-                    AppIcons.send,
-                    size: AppTextSizes.heading,
-                    color: colors.onAccent,
-                  ),
-                ),
-              ),
+            child: AppIcon(
+              AppIcons.send,
+              size: AppTextSizes.heading,
+              color: colors.onAccent,
             ),
-          ],
+          ),
         ),
+      );
+      content = LayoutBuilder(
+        builder: (context, room) {
+          if (widget.unsent != null) {
+            return _unsent(context, room.maxWidth, send);
+          }
+          final free = math.max(
+            0.0,
+            room.maxWidth - buttons * AppControlSizes.touch - 20,
+          );
+          // The time says more than the waveform, which goes before the time
+          // gets small.
+          final needed = _widthOf(context, widget.time, time.style!);
+          final hasWave = free - needed >= _leastWave;
+          return Row(
+            children: [
+              _button((AppIcons.trash, texts.discard), widget.onDiscard),
+              if (state == AppRecorderState.resting && widget.onPlay != null)
+                _play
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: mark,
+                ),
+              const SizedBox(width: 4),
+              Expanded(child: hasWave ? wave : const SizedBox()),
+              const SizedBox(width: 10),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: free),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: needed <= free
+                      ? time
+                      : Text(
+                          widget.time,
+                          style: countingStyle(theme.text(AppTextSizes.small)),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              if (isRecording)
+                _button((AppIcons.pause, texts.pause), widget.onPause)
+              else if (widget.onGoOn != null)
+                _button((AppIcons.mic, texts.goOn), widget.onGoOn),
+              send,
+            ],
+          );
+        },
       );
     }
     return AppOwnEscape(
@@ -616,7 +711,8 @@ class AppUnsentVoice extends StatelessWidget {
 
   final AppVoiceRecorder recorder;
 
-  /// Only the controls, which say to a screen reader what they are for.
+  /// On one line. The recorder has to say itself that it is not sent, see
+  /// [AppVoiceRecorder.unsent].
   final bool isTight;
 
   @override
