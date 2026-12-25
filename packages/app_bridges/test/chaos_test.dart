@@ -140,20 +140,21 @@ List<String> play(int seed, ProfileBook book) {
       if (random.nextInt(12) == 0) {
         // The app ends in the middle.
         pass(Duration(seconds: random.nextInt(90)));
-        final isRunning = !person.isDone && bot.guards.isNotEmpty;
+        final isGuarded = bot.guardedFrom != null;
         unawaited(talk.close());
         async.flushMicrotasks();
         expect(person.isDone, isTrue, reason: 'seed $seed');
-        final sent = bot.sent.length;
+        int lines() => bot.messages.values.where((m) => m.isMine).length;
+        final sent = lines();
         pass(const Duration(seconds: 65));
-        expect(bot.sent, hasLength(sent), reason: 'seed $seed');
+        expect(lines(), sent, reason: 'seed $seed');
         for (final message in bot.messages.values) {
           final isEntry = bot.meantFor.keys.any(message.body.endsWith);
           if (!message.isMine || !isEntry) continue;
           expect(message.isDeleted, isTrue, reason: 'seed $seed: closed');
         }
         // The chat looks after the rest.
-        if (isRunning) expect(bot.guards.last, 'guard', reason: 'seed $seed');
+        expect(bot.guardedFrom != null, isGuarded, reason: 'seed $seed');
         ends.add('closed');
         return;
       }
