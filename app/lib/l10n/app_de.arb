@@ -1000,7 +1000,7 @@
   "pollSpokenOwn": "deine Stimme",
   "pollSpokenShare": "{count} von {all} Stimmen, {percent}",
   "pollSpokenMost": "die meisten Stimmen",
-  "pollChangedLate": "Die Umfrage wurde geändert, nachdem schon abgestimmt war. Du siehst die erste Fassung.",
+  "pollChangedLate": "Die Umfrage wurde geändert, nachdem schon abgestimmt war. Diese Änderung siehst du hier nicht.",
   "pollFalseEnd": "Jemand wollte diese Umfrage beenden. Das ließ sich nicht bestätigen.",
   "pollOwnLate": "Zu spät: Deine Stimme zählt nicht",
   "pollMayMiss": "Es können Stimmen fehlen",

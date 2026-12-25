@@ -1862,7 +1862,7 @@
     }
   },
   "pollSpokenMost": "most votes",
-  "pollChangedLate": "The author changed this poll after people had voted. The first version is shown.",
+  "pollChangedLate": "The author changed this poll after people had voted. That change is not shown.",
   "pollFalseEnd": "Somebody tried to end this poll. That could not be confirmed.",
   "pollOwnLate": "Too late: your vote does not count",
   "pollMayMiss": "Some votes may be missing",
