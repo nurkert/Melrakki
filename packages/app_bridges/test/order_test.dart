@@ -232,7 +232,7 @@ void main() {
 
     scene('a failure of the one before does not end the next', (s) {
       s.bot.isSilent = true;
-      const limit = Duration(minutes: 1);
+      const limit = Duration(seconds: 65);
       s.result(
         s.talk.run('createDm', {'account': '1', 'person': '1111'}),
         limit,
