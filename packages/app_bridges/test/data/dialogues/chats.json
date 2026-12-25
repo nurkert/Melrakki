@@ -191,7 +191,6 @@
       },
       "source": "bridge",
       "state_event": "BAD_CREDENTIALS",
-      "timestamp": 1798204999,
       "ttl": 3600,
       "user_action": "RELOGIN",
       "user_id": "@chats:matrix.test"
@@ -275,13 +274,6 @@
   "line": "~ Successfully",
   "replies": [
    {
-    "is": "done name=+15550105",
-    "content": {
-     "msgtype": "m.notice",
-     "body": "Successfully logged in as +15550105"
-    }
-   },
-   {
     "is": "account 15550105 connected",
     "content": {
      "msgtype": "m.notice",
@@ -298,10 +290,16 @@
       },
       "source": "bridge",
       "state_event": "CONNECTED",
-      "timestamp": 1798205006,
       "ttl": 21600,
       "user_id": "@chats:matrix.test"
      }
+    }
+   },
+   {
+    "is": "done name=+15550105",
+    "content": {
+     "msgtype": "m.notice",
+     "body": "Successfully logged in as +15550105"
     }
    }
   ]

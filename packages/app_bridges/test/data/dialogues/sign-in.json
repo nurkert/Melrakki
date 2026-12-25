@@ -58,7 +58,7 @@
      "msgtype": "m.image",
      "body": "https://example.com/link#invented-2",
      "m.relates_to": {
-      "event_id": "$4",
+      "event_id": "$1",
       "rel_type": "m.replace"
      },
      "m.new_content": {
@@ -85,7 +85,7 @@
      "msgtype": "m.image",
      "body": "https://example.com/link#invented-3",
      "m.relates_to": {
-      "event_id": "$4",
+      "event_id": "$1",
       "rel_type": "m.replace"
      },
      "m.new_content": {
@@ -100,7 +100,7 @@
   "line": "~ two-factor",
   "replies": [
    {
-    "deletes": "$4"
+    "deletes": "$1"
    },
    {
     "is": "note",
@@ -316,7 +316,7 @@
      "msgtype": "m.image",
      "body": "https://example.com/link#invented-2",
      "m.relates_to": {
-      "event_id": "$26",
+      "event_id": "$2",
       "rel_type": "m.replace"
      },
      "m.new_content": {
@@ -326,7 +326,7 @@
     }
    },
    {
-    "deletes": "$26"
+    "deletes": "$2"
    },
    {
     "is": "failed expired",
@@ -360,14 +360,14 @@
   "line": "> cancel",
   "replies": [
    {
+    "deletes": "$3"
+   },
+   {
     "is": "done",
     "content": {
      "msgtype": "m.notice",
      "body": "Login cancelled."
     }
-   },
-   {
-    "deletes": "$31"
    },
    {
     "is": "failed cancelled",
@@ -929,7 +929,7 @@
     }
    },
    {
-    "deletes": "$81"
+    "deletes": "$4"
    },
    {
     "is": "failed expired",

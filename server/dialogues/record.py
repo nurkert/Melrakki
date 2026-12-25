@@ -131,6 +131,7 @@ def dialogue(events):
             if "m.new_content" in content:
                 content["m.new_content"] = {
                     key: content["m.new_content"].get(key) for key in ("msgtype", "body")}
+            content.get("fi.mau.bridge_state", {}).pop("timestamp", None)
             if ACCOUNTS.fullmatch(content.get("body", "")):  # in any order
                 content["body"] = "\n".join(sorted(content["body"].split("\n")))
             reply = {"content": content}
