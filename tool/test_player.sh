@@ -55,7 +55,8 @@ if ! kill -0 "$app" 2>/dev/null; then
   app=
 fi
 stop
-grep -v '^TRACE \|^CASE \|^$' "$log" || true
+# On the Mac "flutter: " stands before every line.
+grep -Ev '^TRACE |^(flutter: )?CASE |^$' "$log" || true
 if ! grep -q 'All tests passed!\|Some tests failed' "$log"; then
   if [ -z "$status" ]; then
     echo "The app gave no result within $seconds seconds."
@@ -64,7 +65,7 @@ if ! grep -q 'All tests passed!\|Some tests failed' "$log"; then
   else
     echo "The app is gone: it ended itself with status $status."
   fi
-  echo "Last case: $(grep '^CASE ' "$log" | tail -n 1 || true)"
+  echo "Last case: $(grep -E '^(flutter: )?CASE ' "$log" | tail -n 1 || true)"
   # Which thread it was, and which library was opened last. Never what was read.
   if [ -e "$calls" ]; then
     grep -E -- '--- SIG(SEGV|BUS|ILL|FPE|ABRT|TRAP|SYS) ' "$calls" | head -n 3 || true
