@@ -383,7 +383,8 @@ void main() {
 
       test('only what was asked for may take long', () async {
         patience = const Duration(milliseconds: 500);
-        final message = picture(jpeg(4000000));
+        final bytes = jpeg(4000000);
+        final message = picture(bytes);
         final timeline = await chat([message]);
         final id = idOf(message);
         // Fast enough for the pace, 40 pieces of 100 KB in two seconds.
@@ -391,7 +392,7 @@ void main() {
           200,
           Stream.periodic(
             const Duration(milliseconds: 50),
-            (i) => jpeg(4000000).sublist(i * 100000, (i + 1) * 100000),
+            (i) => bytes.sublist(i * 100000, (i + 1) * 100000),
           ).take(40),
         );
         await timeline.attachments.loadUnasked(id, full);
