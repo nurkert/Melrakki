@@ -564,14 +564,16 @@ final class _App {
           openPlayer: () =>
               AppPlayer(microphone: GeneratedVoice.new, isSilent: true),
           openVault: (prompt) => platformVault(vaultFolder, prompt),
-          openAccount: (openDatabase, openSearchIndex) => MatrixAccount.open(
-            openDatabase: openDatabase,
-            openSearchIndex: openSearchIndex,
-            preparePicture: redrawnPicture,
-            loadLibrary: loadEncryptionLibrary,
-            // Only the throwaway server on this computer has no certificate.
-            allowLoopbackHttp: true,
-          ),
+          openAccount: (profile, openDatabase, openSearchIndex) =>
+              MatrixAccount.open(
+                profile: profile,
+                openDatabase: openDatabase,
+                openSearchIndex: openSearchIndex,
+                preparePicture: redrawnPicture,
+                loadLibrary: loadEncryptionLibrary,
+                // Only the throwaway server on this computer has no certificate.
+                allowLoopbackHttp: true,
+              ),
         ),
       ),
     ],

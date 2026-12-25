@@ -49,6 +49,7 @@ final class AppEnvironment {
   final Future<Vault> Function(BiometricPromptText prompt) openVault;
   final Future<void> Function() loadLibraries;
   final Future<ChatAccount> Function(
+    DeviceProfile profile,
     OpenDatabase openDatabase,
     OpenSearchIndex openSearchIndex,
   )
@@ -123,9 +124,11 @@ final class AppEnvironment {
       File('${(await vaultDirectory()).parent.path}/brightness');
 
   static Future<ChatAccount> _openAccount(
+    DeviceProfile profile,
     OpenDatabase openDatabase,
     OpenSearchIndex openSearchIndex,
   ) => MatrixAccount.open(
+    profile: profile,
     openDatabase: openDatabase,
     openSearchIndex: openSearchIndex,
     preparePicture: redrawnPicture,

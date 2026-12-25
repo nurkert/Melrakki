@@ -44,6 +44,8 @@ final class CarefulEncryption extends Encryption {
 
   @override
   Future<void> handleToDeviceEvent(ToDeviceEvent event) async {
+    // The SDK would use a key or a secret before it stores it.
+    if (!(_client.limits?.takes(event) ?? true)) return;
     if (event.type == _comparedKeys && _refuses(event.content, null)) return;
     await super.handleToDeviceEvent(event);
   }

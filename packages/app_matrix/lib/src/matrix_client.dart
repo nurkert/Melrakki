@@ -22,6 +22,7 @@ import 'search_notes.dart' show rowKey;
 import 'secure_http.dart';
 import 'trust_store.dart';
 import 'untrusted.dart';
+import 'workplace.dart';
 
 /// What the chat list needs first: state without members and one message.
 ///
@@ -119,6 +120,7 @@ final class MatrixClient extends Client with IdentityGuard {
     required this._waitForSignIn,
     required this.onEnded,
     required this.beforeSync,
+    this.limits,
   }) : super(
          'account',
          database: store,
@@ -130,6 +132,7 @@ final class MatrixClient extends Client with IdentityGuard {
          sendTimelineEventTimeout: const Duration(days: 1),
        ) {
     files.attach(this);
+    limits?.owner = () => userID;
     line.token = _usableToken;
   }
 
@@ -147,6 +150,9 @@ final class MatrixClient extends Client with IdentityGuard {
   @override
   final TrustStore trust;
   final FileTransfers files;
+
+  /// What this device may take, null on one of the user's own.
+  final WorkplaceLimits? limits;
 
   final SecureHttpClient _network;
 
@@ -458,8 +464,34 @@ final class MatrixClient extends Client with IdentityGuard {
     _ => super.clear(reason: reason),
   };
 
+  /// Without one the SDK would describe a filter for all chats to the server.
+  @override
+  String? get syncFilterId => limits == null ? super.syncFilterId : '';
+
+  /// What the server calls the filters of a workplace device. They name every
+  /// chosen chat, which would be too long for an address.
+  final _filters = <String, String>{};
+
+  Future<String> _limitedFilter(Filter filter) async {
+    final text = jsonEncode(filter.toJson());
+    if (_filters[text] case final known?) return known;
+    final path =
+        '_matrix/client/v3/user/${Uri.encodeComponent(userID!)}/filter';
+    final request = Request('POST', baseUri!.resolve(path))
+      ..headers['authorization'] = 'Bearer ${bearerToken!}'
+      ..headers['content-type'] = 'application/json'
+      ..bodyBytes = utf8.encode(text);
+    final response = await httpClient.send(request);
+    final body = await response.stream.toBytes();
+    // As in [sync].
+    if (response.statusCode != 200) super.unexpectedResponse(response, body);
+    final answer = jsonDecode(utf8.decode(body));
+    return _filters[text] = (answer as Map)['filter_id'] as String;
+  }
+
   /// Decodes the answer in a helper isolate and starts with [slimFilter].
-  /// Otherwise like the generated method; compare them on every SDK update.
+  /// A workplace device asks only for its chats, and what comes all the same
+  /// ends here. Otherwise like the generated method; compare them on every SDK update.
   @override
   Future<SyncUpdate> sync({
     String? filter,
@@ -476,7 +508,11 @@ final class MatrixClient extends Client with IdentityGuard {
         : Arrival.late;
     if (!_inStep) timeout = 0;
     _inStep = false;
-    if (since == null) filter = jsonEncode(slimFilter.toJson());
+    if (limits case final limits?) {
+      filter = await _limitedFilter(limits.filter(isFirst: since == null));
+    } else if (since == null) {
+      filter = jsonEncode(slimFilter.toJson());
+    }
     final query = {
       'filter': ?filter,
       'since': ?since,
@@ -491,8 +527,12 @@ final class MatrixClient extends Client with IdentityGuard {
     final response = await httpClient.send(request);
     final body = await response.stream.toBytes();
     // Not ours: the loop has to see that the session ended.
-    if (response.statusCode != 200) super.unexpectedResponse(response, body);
-    final update = await _decode(body, userID!);
+    if (response.statusCode != 200) {
+      _filters.clear(); // the server may have forgotten them
+      super.unexpectedResponse(response, body);
+    }
+    final whole = await _decode(body, userID!);
+    final update = limits?.cut(whole, isAnswer: true) ?? whole;
     await _prepare(update);
     _arrivals[update] = arrival;
     _inStep = _hasSynced = true;
@@ -718,6 +758,12 @@ final class MatrixClient extends Client with IdentityGuard {
     return answer;
   }
 
+  /// A workplace device would drop the new chat with the next answer. Choosing
+  /// it has to come first, and nothing does that yet.
+  void _requireFree() {
+    if (limits != null) throw const AccountException(AccountFailure.wrongState);
+  }
+
   /// Never without encryption, whoever calls it. The SDK's own functions
   /// leave it out when the other person has no keys yet.
   @override
@@ -734,27 +780,30 @@ final class MatrixClient extends Client with IdentityGuard {
     String? roomVersion,
     String? topic,
     Visibility? visibility,
-  }) => super.createRoom(
-    creationContent: creationContent,
-    initialState: [
-      ...?initialState?.where((state) => state.type != EventTypes.Encryption),
-      StateEvent(
-        type: EventTypes.Encryption,
-        stateKey: '',
-        content: {'algorithm': AlgorithmTypes.megolmV1AesSha2},
-      ),
-    ],
-    invite: invite,
-    invite3pid: invite3pid,
-    isDirect: isDirect,
-    name: name,
-    powerLevelContentOverride: powerLevelContentOverride,
-    preset: preset,
-    roomAliasName: roomAliasName,
-    roomVersion: roomVersion,
-    topic: topic,
-    visibility: visibility,
-  );
+  }) async {
+    _requireFree();
+    return super.createRoom(
+      creationContent: creationContent,
+      initialState: [
+        ...?initialState?.where((state) => state.type != EventTypes.Encryption),
+        StateEvent(
+          type: EventTypes.Encryption,
+          stateKey: '',
+          content: {'algorithm': AlgorithmTypes.megolmV1AesSha2},
+        ),
+      ],
+      invite: invite,
+      invite3pid: invite3pid,
+      isDirect: isDirect,
+      name: name,
+      powerLevelContentOverride: powerLevelContentOverride,
+      preset: preset,
+      roomAliasName: roomAliasName,
+      roomVersion: roomVersion,
+      topic: topic,
+      visibility: visibility,
+    );
+  }
 
   /// The only way to a chat without encryption. The user has decided it.
   Future<RoomId> createUnencryptedRoom({
@@ -763,13 +812,56 @@ final class MatrixClient extends Client with IdentityGuard {
     required List<StateEvent> initialState,
     String? topic,
     String? roomAliasName,
-  }) => super.createRoom(
-    name: name,
-    preset: preset,
-    initialState: initialState,
-    topic: topic,
-    roomAliasName: roomAliasName,
-  );
+  }) async {
+    _requireFree();
+    return super.createRoom(
+      name: name,
+      preset: preset,
+      initialState: initialState,
+      topic: topic,
+      roomAliasName: roomAliasName,
+    );
+  }
+
+  @override
+  Future<RoomId> joinRoom(
+    String roomIdOrAlias, {
+    List<String>? via,
+    String? reason,
+    ThirdPartySigned? thirdPartySigned,
+  }) async {
+    _requireFree();
+    return super.joinRoom(
+      roomIdOrAlias,
+      via: via,
+      reason: reason,
+      thirdPartySigned: thirdPartySigned,
+    );
+  }
+
+  @override
+  Future<RoomId> joinRoomById(
+    RoomId roomId, {
+    String? reason,
+    ThirdPartySigned? thirdPartySigned,
+  }) async {
+    _requireFree();
+    return super.joinRoomById(
+      roomId,
+      reason: reason,
+      thirdPartySigned: thirdPartySigned,
+    );
+  }
+
+  @override
+  Future<RoomId> knockRoom(
+    String roomIdOrAlias, {
+    List<String>? via,
+    String? reason,
+  }) async {
+    _requireFree();
+    return super.knockRoom(roomIdOrAlias, via: via, reason: reason);
+  }
 
   /// The answer of the server as it is. The SDK's own functions for profiles,
   /// people and previews fail as a whole when one field is odd, and anybody
@@ -870,6 +962,20 @@ final class MatrixClient extends Client with IdentityGuard {
     await setState(room, type, change(now));
   }
 
+  /// The SDK writes such a list as it is here. On a workplace device that is
+  /// only a part, and the rest would be gone for all devices.
+  @override
+  Future<void> setAccountData(
+    UserId userId,
+    String type,
+    Map<String, Object?> body,
+  ) async {
+    if (limits != null && WorkplaceLimits.accountData.contains(type)) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
+    await super.setAccountData(userId, type, body);
+  }
+
   Future<void> _accountDataTurn = Future.value();
 
   /// Changes a list that other devices change as well, read just before. One
@@ -887,7 +993,9 @@ final class MatrixClient extends Client with IdentityGuard {
       }
       final next = change(now);
       if (next != null) {
-        await setAccountData(userID!, type, next).timeout(_requestTimeout);
+        await super
+            .setAccountData(userID!, type, next)
+            .timeout(_requestTimeout);
       }
       if (_stopped) return;
       // What comes next must not wait for the sync.
@@ -1113,7 +1221,8 @@ final class MatrixClient extends Client with IdentityGuard {
           .any((id) => changedIdentityOf(id) != null);
 
   /// Room keys go to confirmed devices, secrets and old room keys only to those
-  /// of the user that are full devices as well.
+  /// of the user that are full devices as well. A workplace device gives none
+  /// and asks for none, whatever the SDK begins after a comparison.
   @override
   Future<void> sendToDeviceEncrypted(
     List<DeviceKeys> deviceKeys,
@@ -1122,6 +1231,10 @@ final class MatrixClient extends Client with IdentityGuard {
     String? messageId,
     bool onlyVerified = false,
   }) async {
+    if (limits != null && WorkplaceLimits.unsent.contains(eventType)) {
+      encryption?.ssss.pendingShareRequests.remove(message['request_id']);
+      return;
+    }
     final allowed = switch (eventType) {
       EventTypes.RoomKey => deviceKeys.where(
         (d) => isConfirmed(d) && changedIdentityOf(userID!) == null,
@@ -1141,6 +1254,23 @@ final class MatrixClient extends Client with IdentityGuard {
       message,
       messageId: messageId,
       onlyVerified: onlyVerified,
+    );
+  }
+
+  /// The SDK asks other devices for a missing message key with this.
+  @override
+  Future<void> sendToDevicesOfUserIds(
+    Set<String> users,
+    String eventType,
+    Map<String, dynamic> message, {
+    String? messageId,
+  }) async {
+    if (limits != null && WorkplaceLimits.unsent.contains(eventType)) return;
+    await super.sendToDevicesOfUserIds(
+      users,
+      eventType,
+      message,
+      messageId: messageId,
     );
   }
 
@@ -1418,6 +1548,7 @@ final class MatrixClient extends Client with IdentityGuard {
   /// faster it has a new ID by now and is stored.
   @override
   Future<void> handleSync(SyncUpdate sync, {Direction? direction}) async {
+    sync = limits?.cut(sync) ?? sync;
     for (final update in sync.rooms?.join?.values ?? <JoinedRoomUpdate>[]) {
       update.timeline?.events?.removeWhere(
         (e) => _cancelled.contains(e.eventId),

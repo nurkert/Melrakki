@@ -192,7 +192,7 @@ final class AppTester {
                 loadLibraries: () async {},
                 openVault: (_) async =>
                     vaultError == null ? _vault() : throw vaultError!,
-                openAccount: (_, _) async {
+                openAccount: (_, _, _) async {
                   await beforeAccount?.call();
                   if (accountError case final failure?) {
                     throw AccountException(failure);
