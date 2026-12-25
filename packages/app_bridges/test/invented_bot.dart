@@ -12,6 +12,8 @@ final class Weather {
     this.late = 0,
     this.twice = 0,
     this.hostile = 0,
+    this.slow = 0,
+    this.unsure = 0,
   });
 
   static const calm = Weather();
@@ -21,6 +23,11 @@ final class Weather {
   final double late;
   final double twice;
   final double hostile;
+
+  /// Shares of the lines that the server takes long to confirm, and of those
+  /// whose confirmation is lost.
+  final double slow;
+  final double unsure;
 }
 
 final class ChatMessage {
@@ -31,6 +38,9 @@ final class ChatMessage {
   final bool isMine;
   bool isDeleted = false;
   bool isDelivered = false;
+
+  /// Whether it came while a sign-in of the app could still have an effect.
+  bool isGuarded = false;
   bool mustVanish = false;
 }
 
@@ -56,7 +66,14 @@ final class InventedBot implements BotRoom {
   final connectedAt = <String, DateTime>{};
   DateTime time = DateTime.utc(2026);
 
-  final _events = StreamController<BotRoomEvent>(sync: true);
+  // Its end has to belong to the zone of the test.
+  late final _events = StreamController<BotRoomEvent>(
+    sync: true,
+    onCancel: () => leaving ?? Future<void>.value(),
+  );
+
+  /// What the end of listening waits for.
+  Future<void>? leaving;
   final messages = <String, ChatMessage>{};
 
   /// What was sent, without the prefix.
@@ -75,6 +92,23 @@ final class InventedBot implements BotRoom {
   /// Set to make the next sending fail.
   BridgeFailure? refusal;
   Duration sendTime = const Duration(milliseconds: 80);
+
+  /// How long the server takes to confirm, if not at once.
+  Duration? confirmTime;
+  bool losesConfirmation = false;
+
+  /// Whether anybody but the server can read the chat, and what was allowed.
+  @override
+  SecretTrail secretTrail = SecretTrail.encryptedChat;
+
+  /// Whether the server lets the app delete.
+  bool canDelete = true;
+  final _leftovers = StreamController<Leftovers>.broadcast(sync: true);
+  int _refused = 0;
+
+  /// Since which message the chat holds secrets.
+  int? guardedFrom;
+  final guards = <String>[];
 
   bool isSilent = false;
 
@@ -130,12 +164,10 @@ final class InventedBot implements BotRoom {
   Stream<BotRoomEvent> get events => _events.stream;
 
   @override
-  SecretTrail get secretTrail => SecretTrail.encryptedChat;
-
-  @override
   Future<String?> send(
     Secret line, {
     required bool mustVanish,
+    required bool mayBeReadable,
     required bool Function() isWanted,
   }) async {
     await Future<void>.delayed(sendTime);
@@ -144,19 +176,55 @@ final class InventedBot implements BotRoom {
       this.refusal = null;
       throw refusal;
     }
+    final isReadable = secretTrail == SecretTrail.readableChat;
+    if (mustVanish && isReadable && !mayBeReadable) {
+      throw const BridgeFailure(FailReason.chatNotSafe);
+    }
     if (!isWanted()) return null;
     final text = line.use((text) => text);
     final message = _add(text, isMine: true)..mustVanish = mustVanish;
     Timer(const Duration(milliseconds: 20), () => _read(message));
-    await Future<void>.delayed(Duration(milliseconds: 10 + random.nextInt(60)));
+    if (losesConfirmation || _happens(weather.unsure)) {
+      // It turns up later, and then it is deleted here.
+      Timer(const Duration(seconds: 50), () {
+        if (mustVanish) message.isDeleted = true;
+      });
+      await Future<void>.delayed(const Duration(seconds: 20));
+      throw const SendingUnknown();
+    }
+    final time = _happens(weather.slow)
+        ? Duration(milliseconds: random.nextInt(60000))
+        : Duration(milliseconds: 10 + random.nextInt(60));
+    await Future<void>.delayed(confirmTime ?? time);
     return message.id;
   }
+
+  @override
+  void guard() {
+    guardedFrom ??= _ids;
+    guards.add('guard');
+  }
+
+  @override
+  void release() {
+    guardedFrom = null;
+    guards.add('release');
+  }
+
+  @override
+  Stream<Leftovers> get leftovers => _leftovers.stream;
 
   @override
   void noteForDeletion(String id) => messages[id]!.mustVanish = true;
 
   @override
-  void delete(String id) => messages[id]!.isDeleted = true;
+  void delete(String id) {
+    if (canDelete) {
+      messages[id]!.isDeleted = true;
+    } else {
+      _leftovers.add(Leftovers(refused: ++_refused));
+    }
+  }
 
   Future<void> leave() => _events.close();
 
@@ -166,10 +234,20 @@ final class InventedBot implements BotRoom {
   }
 
   /// The bot says [body], and the weather decides what becomes of it.
-  String say(String body, {bool isImage = false, String? replaces}) {
+  String say(
+    String body, {
+    bool isImage = false,
+    String? replaces,
+    String? answers,
+  }) {
     final message = _add(body, isMine: false);
     if (isSilent) return message.id;
-    final said = _said(message, isImage: isImage, replaces: replaces);
+    final said = _said(
+      message,
+      isImage: isImage,
+      replaces: replaces,
+      answers: answers,
+    );
     if (_happens(weather.hostile)) {
       final text = hostile[random.nextInt(hostile.length)];
       forge(text, after: Duration(milliseconds: random.nextInt(4000)));
@@ -212,10 +290,36 @@ final class InventedBot implements BotRoom {
     _deliver(_said(message));
   }
 
+  /// The chat hands out a message that it has handed out before.
+  void deliverAgain(String id) => _events.add(_said(messages[id]!));
+
+  /// News about an account, in the form for programs.
+  void notice(String login, String state) {
+    final message = _add('$login: $state', isMine: false);
+    _last = _ids;
+    _events.add(
+      BotSaid(
+        message.id,
+        BotMessage(
+          body: message.body,
+          account: AccountNotice(login: login, state: state),
+        ),
+      ),
+    );
+  }
+
+  /// What a chat must never do.
+  void breakDown() => _events.addError(StateError('broken'));
+
   /// The same person writes from another device.
   void forgeCommand(String text) => _read(_add('$prefix $text', isMine: true));
 
-  BotSaid _said(ChatMessage message, {bool isImage = false, String? replaces}) {
+  BotSaid _said(
+    ChatMessage message, {
+    bool isImage = false,
+    String? replaces,
+    String? answers,
+  }) {
     final shown = {
       'msgtype': isImage ? 'm.image' : 'm.notice',
       'body': message.body,
@@ -228,6 +332,10 @@ final class InventedBot implements BotRoom {
           'm.new_content': shown,
           'm.relates_to': {'rel_type': 'm.replace', 'event_id': replaces},
         },
+        if (answers != null)
+          'm.relates_to': {
+            'm.in_reply_to': {'event_id': answers},
+          },
       }),
     );
   }
@@ -237,7 +345,9 @@ final class InventedBot implements BotRoom {
     if (_events.isClosed) return;
     final message = messages[event.id]!;
     if (!message.isDelivered && _asks.hasMatch(message.body)) asked++;
-    message.isDelivered = true;
+    message
+      ..isDelivered = true
+      ..isGuarded |= guardedFrom != null;
     if (event case BotSaid(:final id, message: final said)) {
       final place = int.parse(id.substring(1));
       event = BotSaid(id, said, isOutOfOrder: place < _last);
@@ -248,7 +358,7 @@ final class InventedBot implements BotRoom {
 
   bool _happens(double share) => share > 0 && random.nextDouble() < share;
 
-  void _redact(String id) {
+  void redact(String id) {
     messages[id]!.isDeleted = true;
     if (!_happens(weather.lost)) _deliver(BotDeleted(id));
   }
@@ -402,7 +512,7 @@ final class InventedBot implements BotRoom {
   }
 
   void _redactLast() =>
-      _redact(messages.values.lastWhere((message) => message.isMine).id);
+      redact(messages.values.lastWhere((message) => message.isMine).id);
 
   void _askPhone({required void Function() then}) => _ask(
     'Phone number',
@@ -450,7 +560,7 @@ final class InventedBot implements BotRoom {
     if (number == 1) _qr = id;
     _wait(const Duration(seconds: 20), () {
       if (number < 3) return _showQr(number + 1);
-      _redact(_qr!);
+      redact(_qr!);
       if (nextAccount == 'nobody') {
         restart();
         say('Login failed: Login process timed out');

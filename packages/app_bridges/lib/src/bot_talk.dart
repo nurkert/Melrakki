@@ -8,6 +8,7 @@ import 'bot_room.dart';
 import 'bot_sign_in.dart';
 import 'bridge_text.dart';
 import 'connector.dart';
+import 'entry.dart';
 import 'fail_reason.dart';
 import 'reply_reader.dart';
 import 'secret_sweep.dart';
@@ -50,7 +51,12 @@ final class BotTalk {
          profile,
          server: bot.substring(bot.indexOf(':') + 1),
        ) {
-    _events = room.events.listen(_onEvent, onDone: _onEnd);
+    _events = room.events.listen(
+      _onEvent,
+      onDone: _onEnd,
+      // It must not happen. Whatever was lost with it could be missed now.
+      onError: (Object _) => close().ignore(),
+    );
   }
 
   final BotProfile profile;
@@ -73,6 +79,13 @@ final class BotTalk {
   /// How long an answer is expected that did not come in time.
   static const lateLimit = Duration(minutes: 2);
 
+  /// How long a bot can still repeat an entry after a sign-in.
+  static const _echoLimit = Duration(minutes: 5);
+
+  /// How long a sign-in can stay open that nobody could end: as long as a code
+  /// is valid.
+  static const _openLimit = Duration(minutes: 11);
+
   static const _maxSeen = 2000;
 
   String _prefix;
@@ -89,6 +102,9 @@ final class BotTalk {
   /// is no proof.
   Stream<BridgeLogin?> get hints => _hints.stream;
 
+  /// What the chat could not delete, for telling the user.
+  Stream<Leftovers> get leftovers => room.leftovers;
+
   final _seen = <String>{};
   final _late = <String, _Late>{};
   Future<void> _turn = Future.value();
@@ -98,6 +114,15 @@ final class BotTalk {
 
   /// Whether a sign-in of this talk may still be open at the bot.
   bool _mayBeOpen = false;
+
+  /// When that ends at the latest. Timers stand still while a phone sleeps.
+  DateTime? _openUntil;
+
+  /// Whether codes in the chat can be those of a sign-in of this talk.
+  bool _isOurs = false;
+
+  /// The codes of earlier sign-ins of this talk, which the bot can still renew.
+  final _oldCodes = <String>{};
   late final _sweep = SecretSweep(room);
   Timer? _forget;
 
@@ -186,7 +211,12 @@ final class BotTalk {
   }
 
   /// Runs an action of the profile in the chat with the bot. Only an answer
-  /// that belongs to this very action counts.
+  /// that belongs to this very action counts. Where a person is given as an ID
+  /// and the answer names one of the same form, it has to be the same; a phone
+  /// number needs its "+", or it is taken for an ID.
+  ///
+  /// [FailReason.noAnswer] says that it may have happened all the same. After
+  /// [FailReason.unreachable] nothing was sent.
   Future<BotReply> run(String action, [Map<String, String> values = const {}]) {
     if (profile.actions[action]?.place == CommandPlace.newRoom) {
       return Future.error(const BridgeFailure(FailReason.notSupported));
@@ -212,7 +242,8 @@ final class BotTalk {
     throw failure ?? const BridgeFailure(FailReason.bridgeError);
   }
 
-  /// See [BridgeConnector.signIn].
+  /// See [BridgeConnector.signIn]. Needs [learn] before: only then an entry is
+  /// refused that begins with a command which only this bot has.
   SignIn signIn(SignInMethod method, {LoginId? renew, bool takeOver = false}) {
     if (_isSigningIn) throw const BridgeFailure(FailReason.busy);
     if (_isClosed) throw const BridgeFailure(FailReason.unreachable);
@@ -234,13 +265,33 @@ final class BotTalk {
     _hint(null);
     if (_signIn != ended || _isClosed) return;
     _signIn = null;
-    // The bot can still repeat an entry for a while.
-    _forget = Timer(const Duration(minutes: 5), _sweep.forget);
+    _forgetLater();
   }
 
-  Future<void> close() async {
-    await _events.cancel();
+  /// From now on secrets can stand in the chat.
+  void _guard() {
+    _forget?.cancel();
+    _isOurs = true;
+    room.guard();
+  }
+
+  void _forgetLater() {
+    _forget?.cancel();
+    final time = _mayBeOpen ? _openLimit : _echoLimit;
+    if (_mayBeOpen) _openUntil = now().add(time);
+    _forget = Timer(time, () {
+      _mayBeOpen = false;
+      _oldCodes.clear();
+      _sweep.forget();
+      if (_isOurs) room.release();
+      _isOurs = false;
+    });
+  }
+
+  /// Ends everything at once. A guard of the chat stays, see [BotRoom.guard].
+  Future<void> close() {
     _onEnd();
+    return _events.cancel();
   }
 
   void _onEnd() {
@@ -286,56 +337,109 @@ final class BotTalk {
     final action = profile.actions[name];
     if (action == null) throw const BridgeFailure(FailReason.notSupported);
     final line = action.command(values);
+    final secrets = [
+      for (final MapEntry(key: name, value: param) in action.params.entries)
+        if (param.kind == ParamKind.secret) name,
+    ];
+    for (final name in secrets) {
+      if (looksLikeOwnKey(values[name]!)) {
+        throw EntryException(EntryProblem.isOwnKey, name);
+      }
+      if (room.secretTrail == SecretTrail.readableChat) {
+        throw const BridgeFailure(FailReason.chatNotSafe);
+      }
+    }
     // Otherwise the late answer would be taken for the new one.
     await _late[name]?.over;
     if (_isClosed) throw const BridgeFailure(FailReason.unreachable);
-    final exchange = _exchange = _Exchange<T>(action, pick);
+    final exchange = _exchange = _Exchange<T>(
+      action,
+      pick,
+      _personId(action, values),
+    );
+    void onId(String id) {
+      exchange.event = id;
+      if (secrets.isEmpty) return;
+      _sweep.add(id);
+      if (exchange.isOver) _sweep.flush();
+    }
+
+    if (secrets.isNotEmpty) {
+      _guard();
+      for (final name in secrets) {
+        _sweep.remember(Secret(values[name]!));
+      }
+    }
     try {
       await _send(
         withPrefix ? _withPrefix(line) : line,
-        mustVanish: action.params.values.any(
-          (param) => param.kind == ParamKind.secret,
-        ),
+        mustVanish: secrets.isNotEmpty,
         isWanted: ({required isQuiet}) => !exchange.isOver,
-        onSettled: (id) {
-          if (id == null) return;
-          exchange.event = id;
+        onSettled: (sent) {
+          if (!sent.isAway) return;
+          exchange.isAway = true;
+          if (sent.id case final id?) onId(id);
           // Given up while it was on its way.
-          if (exchange.isOver) return _missed(action);
-          exchange.wait(action.timeout, () => _missed(action));
+          if (exchange.isOver) return _missed(exchange);
+          exchange.wait(action.timeout, () => _missed(exchange));
         },
+        onConfirmed: onId,
       );
       return await exchange.answer;
     } on BridgeFailure catch (failure) {
       exchange.fail(failure);
-      rethrow;
+      final text = failure.text;
+      throw BridgeFailure(
+        failure.reason,
+        text == null ? null : _sweep.clean(text),
+      );
     } finally {
       if (_exchange == exchange) _exchange = null;
+      if (secrets.isNotEmpty) {
+        _sweep.flush();
+        if (!_isClosed) _forgetLater();
+      }
     }
   }
 
-  /// The answer to [action] did not come, but it can still do so.
-  void _missed(BotAction action) {
-    _late[action.name]?.end();
+  /// The person that [values] name by an ID.
+  static String? _personId(BotAction action, Map<String, String> values) {
+    for (final MapEntry(key: name, value: param) in action.params.entries) {
+      if (param.kind != ParamKind.person) continue;
+      final value = values[name]!.trim();
+      return value.startsWith('+') ? null : value;
+    }
+    return null;
+  }
+
+  /// The answer to [exchange] did not come, but it can still do so.
+  void _missed(_Exchange<Object> exchange) {
+    final name = exchange.action.name;
+    _late[name]?.end();
     late final _Late late;
-    late = _Late(action, () {
-      if (_late[action.name] == late) _late.remove(action.name);
+    late = _Late(exchange, () {
+      if (_late[name] == late) _late.remove(name);
     });
-    _late[action.name] = late;
+    _late[name] = late;
   }
 
   Secret _withPrefix(Secret line) =>
       line.use((text) => Secret('$_prefix $text'));
 
   /// Sends, and hands out what came in meanwhile only after [onSettled] has
-  /// heard the ID of the message, or null if nothing was sent. [isWanted] hears
-  /// whether the bot has said nothing meanwhile: an answer cannot come before
-  /// its question, so that would be about something else.
-  Future<String?> _send(
+  /// heard what became of it. [isWanted] hears whether the bot has said nothing
+  /// meanwhile: an answer cannot come before its question, so that would be
+  /// about something else. [onConfirmed] hears the ID if it comes after that.
+  ///
+  /// Returns whether the line is away or can be. Throws if it certainly is not
+  /// because something went wrong.
+  Future<bool> _send(
     Secret line, {
     required bool mustVanish,
     required bool Function({required bool isQuiet}) isWanted,
-    required void Function(String? id) onSettled,
+    required void Function(SentLine sent) onSettled,
+    required void Function(String id) onConfirmed,
+    bool mayBeReadable = false,
   }) async {
     while (_held != null) {
       await _sent.future;
@@ -343,26 +447,31 @@ final class BotTalk {
     _sent = Completer();
     final held = _held = [];
     var isInTime = true;
-    String? sent;
+    // From the yes on, silence of the server does not mean that it is not sent.
+    var isAway = false;
+    SentLine sent = (id: null, isAway: false);
     try {
       final sending = room.send(
         line,
         mustVanish: mustVanish,
+        mayBeReadable: mayBeReadable,
         isWanted: () =>
-            isInTime && !_isClosed && isWanted(isQuiet: held.isEmpty),
+            isAway = isInTime && isWanted(isQuiet: !held.any(_isNews)),
       );
-      return sent = await sending.timeout(
-        sendLimit,
-        onTimeout: () {
-          isInTime = false;
-          if (mustVanish) {
-            sending.then((id) {
-              if (id != null) room.delete(id);
-            }).ignore();
-          }
-          throw const BridgeFailure(FailReason.unreachable);
-        },
-      );
+      try {
+        final id = await sending.timeout(sendLimit);
+        sent = (id: id, isAway: id != null);
+      } on TimeoutException {
+        isInTime = false;
+        if (!isAway) throw const BridgeFailure(FailReason.unreachable);
+        sent = (id: null, isAway: true);
+        sending.then((id) {
+          if (id != null) onConfirmed(id);
+        }).ignore();
+      } on SendingUnknown {
+        sent = (id: null, isAway: true);
+      }
+      return sent.isAway;
     } finally {
       _held = null;
       onSettled(sent);
@@ -372,6 +481,13 @@ final class BotTalk {
   }
 
   // Events
+
+  /// Whether [event] can change what the bot waits for.
+  bool _isNews(BotRoomEvent event) =>
+      event is BotSaid &&
+      !event.isOutOfOrder &&
+      event.message.account == null &&
+      !_seen.contains(event.id);
 
   void _onEvent(BotRoomEvent event) {
     if (_isClosed) return;
@@ -394,15 +510,22 @@ final class BotTalk {
   void _onSaid(BotSaid said) {
     final BotSaid(:id, :message) = said;
     final body = message.body ?? '';
-    _sweep.check(id, message.body);
-    if (!_isSigningIn) _prefix = profile.prefixIn(body) ?? _prefix;
-
+    _sweep.check(id, message);
     if (said.isOutOfOrder) {
       _onOutOfOrder(said);
       return;
     }
-    final exchange = _exchange;
     final signIn = _signIn;
+    if (message.replaces != null) {
+      // Bots renew their codes this way. Any other new version of an old
+      // message answers nothing.
+      final reply = _reader.read(message, action: signIn?.action);
+      if (reply is! ShowReply) return;
+      signIn == null ? _onOldCode(id) : signIn.onSaid(said, reply);
+      return;
+    }
+    if (!_isSigningIn) _prefix = profile.prefixIn(body) ?? _prefix;
+    final exchange = _exchange;
     final answers = message.answers;
     if (answers != null &&
         answers != exchange?.event &&
@@ -414,15 +537,23 @@ final class BotTalk {
       if (exchange.take(reply, body)) return;
     }
     for (final late in _late.values) {
-      final reply = _reader.read(message, action: late.action);
-      if (reply is ItemsReply || _own(reply) != null) {
+      final reply = _reader.read(message, action: late.exchange.action);
+      if (late.exchange.isAnsweredBy(reply)) {
         late.end();
         return;
       }
     }
     if (exchange != null) {
       final reply = _reader.read(message, action: exchange.action);
-      if (exchange.takeFailure(reply, isAlone: !_isSigningIn)) return;
+      if (exchange.isFailedBy(reply, isAlone: !_isSigningIn)) {
+        // Nobody can tell whose failure it is. The older command comes first:
+        // one that failed must not count as something else.
+        for (final late in _late.values) {
+          if (late.takeFailure()) return;
+        }
+        exchange.takeFailure(reply);
+        return;
+      }
     }
     final reply = _reader.read(message, action: signIn?.action);
     if (reply is AccountReply) _hint(reply.login);
@@ -445,18 +576,17 @@ final class BotTalk {
   /// A code of the last sign-in, for which nobody waits any more. Others stay:
   /// another device of the user can be signing in.
   void _onOldCode(String id) {
-    final isOurs =
-        _signIn != null || _mayBeOpen || (_forget?.isActive ?? false);
-    if (!isOurs) return;
-    room
-      ..noteForDeletion(id)
-      ..delete(id);
+    if (_isOurs) _sweep.drop(id);
   }
 
   void _hint(BridgeLogin? login) {
     if (!_hints.isClosed) _hints.add(login);
   }
 }
+
+/// What became of a line: its ID, once the server has named it, and whether it
+/// is away or can be.
+typedef SentLine = ({String? id, bool isAway});
 
 /// What a running sign-in may do in the talk.
 final class SignInDesk {
@@ -469,8 +599,26 @@ final class SignInDesk {
   DateTime now() => _talk.now();
   bool looksLikeOwnKey(String entry) => _talk.looksLikeOwnKey(entry);
 
-  bool get mayBeOpen => _talk._mayBeOpen;
-  set mayBeOpen(bool value) => _talk._mayBeOpen = value;
+  /// Whether others than the user and the bot can read the chat.
+  bool get isReadable => _talk.room.secretTrail == SecretTrail.readableChat;
+
+  bool get mayBeOpen =>
+      _talk._mayBeOpen && !(_talk._openUntil?.isBefore(now()) ?? false);
+
+  /// A sign-in is about to begin at the bot.
+  void begin() {
+    _talk
+      .._mayBeOpen = true
+      .._openUntil = null
+      .._guard();
+  }
+
+  /// Nothing of this app is open at the bot any more.
+  void setClosed() => _talk._mayBeOpen = false;
+
+  void onOldCode(String id) => _talk._onOldCode(id);
+  bool isOldCode(String id) => _talk._oldCodes.contains(id);
+  void retireCodes(Set<String> ids) => _talk._oldCodes.addAll(ids);
 
   bool isCommand(String entry) => _talk.profile.runsAsCommand(
     entry,
@@ -486,20 +634,25 @@ final class SignInDesk {
   void dropCommand() {
     final exchange = _talk._exchange;
     if (exchange == null || exchange.isOver) return;
-    if (exchange.event != null) _talk._missed(exchange.action);
+    if (exchange.isAway) _talk._missed(exchange);
     exchange.fail(const BridgeFailure(FailReason.cancelled));
   }
 
-  Future<String?> send(
+  /// See [BotTalk._send].
+  Future<bool> send(
     Secret line, {
     required bool mustVanish,
+    required bool mayBeReadable,
     required bool Function({required bool isQuiet}) isWanted,
-    required void Function(String? id) onSettled,
+    required void Function(SentLine sent) onSettled,
+    required void Function(String id) onConfirmed,
   }) => _talk._send(
     _talk._withPrefix(line),
     mustVanish: mustVanish,
+    mayBeReadable: mayBeReadable,
     isWanted: isWanted,
     onSettled: onSettled,
+    onConfirmed: onConfirmed,
   );
 
   /// Whether the bot says that it has ended a sign-in. Never throws.
@@ -520,14 +673,19 @@ final class SignInDesk {
 
 /// An answer that did not come in time.
 final class _Late {
-  _Late(this.action, this._onOver) {
+  _Late(this.exchange, this._onOver) {
     _timer = Timer(BotTalk.lateLimit, end);
   }
 
-  final BotAction action;
+  final _Exchange<Object> exchange;
   final void Function() _onOver;
   late final Timer _timer;
   final _over = Completer<void>();
+  bool _hasFailed = false;
+
+  /// Takes one failure that can be its own. Its answer is still waited for,
+  /// since the failure can have been that of another command.
+  bool takeFailure() => !_hasFailed && (_hasFailed = true);
 
   Future<void> get over => _over.future;
 
@@ -541,19 +699,25 @@ final class _Late {
 
 /// One command and the wait for its answer.
 final class _Exchange<T extends Object> {
-  _Exchange(this.action, this._pick) {
+  _Exchange(this.action, this._pick, this._person) {
     // Its failure can come before anybody waits for it.
     _answer.future.ignore();
   }
 
   final BotAction action;
   final T? Function(BotReply reply, String body) _pick;
+
+  /// The ID of the person it is about.
+  final String? _person;
   final _answer = Completer<T>();
   Timer? _timer;
   Timer? _grace;
 
   /// The ID of the message with the command, once it is known.
   String? event;
+
+  /// Whether the command was sent or can have been.
+  bool isAway = false;
 
   Future<T> get answer => _answer.future;
   bool get isOver => _answer.isCompleted;
@@ -593,9 +757,33 @@ final class _Exchange<T extends Object> {
     FailReason.notSignedIn,
   };
 
+  static final _uuid = RegExp('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}');
+  static final _number = RegExp('[0-9]+');
+
+  /// Services have IDs of several forms for one person, and only those of the
+  /// same form can be compared.
+  static String _form(String id) =>
+      id.replaceAll(_uuid, 'u').replaceAll(_number, '0');
+
+  bool _isAboutSomebodyElse(BotReply reply) {
+    final person = _person;
+    final id = reply is DoneReply ? reply.id : null;
+    return person != null &&
+        id != null &&
+        id != person &&
+        _form(id) == _form(person);
+  }
+
+  /// Whether [reply] has the form of an answer to this command.
+  bool isAnsweredBy(BotReply reply) =>
+      reply is ItemsReply ||
+      BotTalk._own(reply) != null && !_isAboutSomebodyElse(reply);
+
   /// Whether [reply] is the answer.
   bool take(BotReply reply, String body) {
-    final picked = isOver ? null : _pick(reply, body);
+    final picked = isOver || _isAboutSomebodyElse(reply)
+        ? null
+        : _pick(reply, body);
     if (picked == null) return false;
     _stop();
     _answer.complete(picked);
@@ -604,27 +792,29 @@ final class _Exchange<T extends Object> {
 
   /// Whether [reply] says that the command failed. [isAlone] says that no
   /// sign-in is open to which it could belong.
-  bool takeFailure(BotReply reply, {required bool isAlone}) {
-    if (isOver) return false;
+  bool isFailedBy(BotReply reply, {required bool isAlone}) =>
+      !isOver &&
+      switch (reply) {
+        FailedReply(:final reason) =>
+          isAlone ? !_ofSignIn.contains(reason) : _ofCommand.contains(reason),
+        UnsupportedReply() || NotUnderstoodReply() => isAlone,
+        _ => false,
+      };
+
+  void takeFailure(BotReply reply) {
     switch (reply) {
       case FailedReply(:final reason, :final text):
-        final isMine = isAlone
-            ? !_ofSignIn.contains(reason)
-            : _ofCommand.contains(reason);
-        if (isMine) fail(BridgeFailure(reason, text));
-        return isMine;
-      case UnsupportedReply(:final text) when isAlone:
+        fail(BridgeFailure(reason, text));
+      case UnsupportedReply(:final text):
         fail(BridgeFailure(FailReason.notSupported, text));
-        return true;
-      case NotUnderstoodReply(:final text) when isAlone:
+      case NotUnderstoodReply(:final text):
         // The answer may still follow; this can be about something else.
         _grace ??= Timer(
           BotTalk.grace,
           () => fail(BridgeFailure(FailReason.notUnderstood, text)),
         );
-        return true;
       default:
-        return false;
+        break;
     }
   }
 }

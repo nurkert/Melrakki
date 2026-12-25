@@ -13,6 +13,10 @@ enum EntryProblem {
   /// would stay in the chat.
   isCommand,
 
+  /// The chat is not encrypted, and the user has not agreed to that for this
+  /// answer, see `SignInAnswer.mayBeReadable`.
+  needsConsent,
+
   /// It has the form of a key of the app or of the Matrix account, which no
   /// service ever needs.
   isOwnKey,

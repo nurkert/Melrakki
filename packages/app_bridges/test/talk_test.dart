@@ -6,109 +6,11 @@ import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 import 'invented_bot.dart';
+import 'scene.dart';
 import 'support.dart';
-
-/// One talk in invented time.
-final class _Scene {
-  _Scene(this.async, this.bot, this.talk);
-
-  final FakeAsync async;
-  final InventedBot bot;
-  final BotTalk talk;
-  final steps = <SignInStep>[];
-  late SignIn signIn;
-
-  SignInStep get step => steps.last;
-  void pass([Duration time = const Duration(seconds: 1)]) => async.elapse(time);
-
-  void start(String flow, {LoginId? renew, bool takeOver = false}) {
-    steps.clear();
-    signIn = talk.signIn(
-      SignInMethod(id: flow, kind: SignInKind.other),
-      renew: renew,
-      takeOver: takeOver,
-    );
-    signIn.steps.listen(steps.add);
-    pass();
-  }
-
-  /// The problem if it was refused.
-  Object? answer(String value, {String? field, StepId? step}) {
-    final asked = this.step;
-    final id = field ?? (asked is AskStep ? asked.fields.single.id : 'x');
-    return answerAll({id: value}, step: step);
-  }
-
-  Object? answerAll(Map<String, String> values, {StepId? step}) {
-    Object? problem;
-    signIn
-        .answer(
-          step ?? this.step.id,
-          SignInAnswer({
-            for (final MapEntry(:key, :value) in values.entries)
-              key: Secret(value),
-          }),
-        )
-        .then<void>(
-          (_) {},
-          onError: (Object error) {
-            problem = error;
-          },
-        )
-        .ignore();
-    pass();
-    return problem is EntryException
-        ? (problem! as EntryException).problem
-        : problem is BridgeFailure
-        ? (problem! as BridgeFailure).reason
-        : problem;
-  }
-
-  /// What [work] yields within [time], or why it failed.
-  Object? result(
-    Future<Object?> work, [
-    Duration time = const Duration(minutes: 5),
-  ]) {
-    Object? result = 'nothing';
-    work
-        .then(
-          (value) => result = value,
-          onError: (Object error) =>
-              result = error is BridgeFailure ? error.reason : error,
-        )
-        .ignore();
-    pass(time);
-    return result;
-  }
-
-  FailReason? get failure => switch (step) {
-    SignInFailed(:final reason) => reason,
-    _ => null,
-  };
-
-  /// What the bot still shows although it should be gone.
-  Iterable<String> visible(String text) => bot.messages.values
-      .where((message) => !message.isDeleted && message.body.contains(text))
-      .map((message) => message.body);
-}
 
 void main() {
   final book = testBook();
-
-  void scene(
-    String name,
-    void Function(_Scene scene) body, {
-    Map<String, String> accounts = const {},
-    String? prefix,
-  }) => test(name, () {
-    fakeAsync((async) {
-      final bot = InventedBot(accounts: accounts);
-      final talk = talkWith(bot, book, prefix: prefix);
-      body(_Scene(async, bot, talk));
-      unawaited(talk.close());
-      async.flushMicrotasks();
-    });
-  });
 
   group('commands', () {
     scene('prefix, version and commands are learned', prefix: '!old', (s) {
@@ -492,7 +394,7 @@ void main() {
       s.start('silent');
       s.bot.forge('Successfully logged in as Mallory');
       s.pass(const Duration(minutes: 1));
-      expect(s.failure, FailReason.alreadySignedIn);
+      expect(s.failure, FailReason.notUnderstood);
     });
 
     scene('the same account again', accounts: {'15550100': 'CONNECTED'}, (s) {
@@ -642,13 +544,6 @@ void main() {
       expect(s.result(s.talk.accounts()), FailReason.busy);
     });
 
-    scene('a late code of the last sign-in vanishes', (s) {
-      s.start('late');
-      s.result(s.signIn.cancel(), const Duration(seconds: 5));
-      s.pass(const Duration(minutes: 3));
-      expect(s.visible('/link#'), isEmpty);
-    });
-
     scene('the code of another device stays', (s) {
       s.bot.forgeCommand('login qr');
       s.pass();
@@ -667,7 +562,7 @@ void main() {
         looksLikeOwnKey: (_) => false,
         prefix: InventedBot.prefix,
       );
-      final s = _Scene(async, bot, talk)..start('browser');
+      final s = Scene(async, bot, talk)..start('browser');
       bot.forge("You're not logged in");
       s.pass();
       expect(s.step, isA<WebStep>());

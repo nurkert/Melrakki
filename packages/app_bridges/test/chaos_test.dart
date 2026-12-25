@@ -92,6 +92,8 @@ List<String> play(int seed, ProfileBook book) {
         late: share(0.4),
         twice: share(0.4),
         hostile: share(0.3),
+        slow: share(0.3),
+        unsure: share(0.2),
       ),
     );
     final start = bot.time;
@@ -106,6 +108,7 @@ List<String> play(int seed, ProfileBook book) {
 
     for (var round = 1 + random.nextInt(3); round > 0; round--) {
       bot
+        ..sendTime = Duration(milliseconds: 20 + random.nextInt(3000))
         ..nextAccount = '1555010${random.nextInt(3)}'
         ..worksAtOnce = random.nextInt(4) != 0
         ..hasSentence = random.nextInt(8) != 0;
@@ -134,6 +137,26 @@ List<String> play(int seed, ProfileBook book) {
           reason: 'seed $seed, $flow: $id was there before',
         );
       });
+      if (random.nextInt(12) == 0) {
+        // The app ends in the middle.
+        pass(Duration(seconds: random.nextInt(90)));
+        final isRunning = !person.isDone && bot.guards.isNotEmpty;
+        unawaited(talk.close());
+        async.flushMicrotasks();
+        expect(person.isDone, isTrue, reason: 'seed $seed');
+        final sent = bot.sent.length;
+        pass(const Duration(seconds: 65));
+        expect(bot.sent, hasLength(sent), reason: 'seed $seed');
+        for (final message in bot.messages.values) {
+          final isEntry = bot.meantFor.keys.any(message.body.endsWith);
+          if (!message.isMine || !isEntry) continue;
+          expect(message.isDeleted, isTrue, reason: 'seed $seed: closed');
+        }
+        // The chat looks after the rest.
+        if (isRunning) expect(bot.guards.last, 'guard', reason: 'seed $seed');
+        ends.add('closed');
+        return;
+      }
       pass(const Duration(minutes: 1));
       for (var i = 0; i < 60 && !person.isDone; i++) {
         pass(const Duration(minutes: 1));
@@ -154,8 +177,9 @@ List<String> play(int seed, ProfileBook book) {
       expect(bot.misplaced, isEmpty, reason: 'seed $seed');
     }
     isForged = bot.hasForgedQuestion;
-    // Nothing that was entered or shown stays.
-    pass(const Duration(minutes: 8));
+    // Nothing that was entered or shown stays: the last confirmation can take
+    // a minute, everything else goes at once.
+    pass(const Duration(seconds: 65));
     for (final MapEntry(key: entry, value: field) in bot.meantFor.entries) {
       if (field == 'Verification method') continue;
       final sinceThen = bot.messages.values.skipWhile(
@@ -172,7 +196,8 @@ List<String> play(int seed, ProfileBook book) {
       }
     }
     for (final message in bot.messages.values) {
-      if (!message.isDelivered || !message.body.contains(_code)) continue;
+      // Any other can be that of another device.
+      if (!message.isGuarded || !message.body.contains(_code)) continue;
       expect(message.isDeleted, isTrue, reason: 'seed $seed: ${message.body}');
     }
     // And the talk goes on when the weather is good again.
