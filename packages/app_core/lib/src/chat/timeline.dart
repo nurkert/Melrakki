@@ -150,7 +150,7 @@ final class TimelineState {
     this.rights = const ChatRights(),
     this.readUpTo,
     Map<String?, String> readUpToOf = const {},
-    Map<String, int> unreadOf = const {},
+    Map<String?, int> unreadOf = const {},
     Map<String, ThreadHistory> threads = const {},
     this.isMember = true,
   }) : messages = List.unmodifiable(messages),
@@ -172,7 +172,7 @@ final class TimelineState {
     required this.rights,
     required this.readUpTo,
     required Map<String?, String> readUpToOf,
-    required Map<String, int> unreadOf,
+    required Map<String?, int> unreadOf,
     required Map<String, ThreadHistory> threads,
     required this.isMember,
   }) : messages = messages == null
@@ -212,8 +212,9 @@ final class TimelineState {
   /// Null is the main lane.
   final Map<String?, String> readUpToOf;
 
-  /// Unread messages by thread, only where there are some.
-  final Map<String, int> unreadOf;
+  /// Unread messages by [Message.threadId], only where there are some. Null is
+  /// the main lane.
+  final Map<String?, int> unreadOf;
 
   /// Threads that were loaded on their own, by their first message. Theirs are
   /// not among [messages].
@@ -234,7 +235,7 @@ final class TimelineState {
     required ChatRights rights,
     required String? readUpTo,
     Map<String?, String> readUpToOf = const {},
-    Map<String, int> unreadOf = const {},
+    Map<String?, int> unreadOf = const {},
     Map<String, ThreadHistory> threads = const {},
     bool isMember = true,
   }) => TimelineState._next(
