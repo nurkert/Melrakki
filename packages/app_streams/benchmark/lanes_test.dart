@@ -8,12 +8,10 @@ import 'package:test/test.dart';
 import '../test/support/messages.dart';
 
 /// Not part of the checks, because times mean nothing while something else is
-/// running. In this package:
+/// running. Compiled ahead of time, as the released app is; with `dart test`
+/// the first rounds are slower than the limits. In this package:
 ///
-///     dart test benchmark/lanes_test.dart
-///
-/// What is measured first runs in code that was not translated yet, as in an
-/// app that was just started; [_warm] rounds follow.
+///     dart compile exe benchmark/lanes_test.dart -o <file> && <file>
 void main() {
   const count = 10000;
   const all = LaneFilter.all();
@@ -25,11 +23,11 @@ void main() {
   ]) {
     group('$count messages, $name:', () {
       final messages = _chat(count, share: share, threads: threads);
-      final last = _chat(count + _warm, share: share, threads: threads);
+      final last = _chat(count + _rounds, share: share, threads: threads);
 
       test('all at once', () {
         final states = [
-          for (var i = 0; i < _warm; i++) chat([...messages], hasOlder: true),
+          for (var i = 0; i < _rounds; i++) chat([...messages], hasOlder: true),
         ];
         final times = [
           for (final state in states)
@@ -49,7 +47,7 @@ void main() {
         test('one more, $kind', () {
           final lanes = _lanes()..next(chat(messages, hasOlder: true), filter);
           final states = [
-            for (var i = 1; i <= _warm; i++)
+            for (var i = 1; i <= _rounds; i++)
               chat(last.sublist(0, count + i), hasOlder: true),
           ];
           final times = [
@@ -89,7 +87,7 @@ void main() {
   }
 }
 
-const _warm = 200;
+const _rounds = 200;
 
 Lanes _lanes() => Lanes(
   source: const ThreadSource(chatId),
