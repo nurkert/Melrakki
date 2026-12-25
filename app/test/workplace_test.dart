@@ -138,10 +138,10 @@ void main() {
     await app.settle();
     expect(find.text('Adding …'), findsNothing);
     expect(_isChosen(tester, 'Hut trip'), isFalse);
-    expect(tester.widget<AppPersonRow>(_row('Hut trip')).text, isNotNull);
+    expect(find.textContaining('does not answer'), findsOneWidget);
     await app.tap(_row('Hut trip'));
     expect(_isChosen(tester, 'Hut trip'), isTrue);
-    expect(tester.widget<AppPersonRow>(_row('Hut trip')).text, isNull);
+    expect(find.textContaining('does not answer'), findsNothing);
   });
 
   testWidgets('takes out only after the question', (tester) async {

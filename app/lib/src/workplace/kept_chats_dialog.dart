@@ -233,20 +233,40 @@ class _KeptChatsDialogState extends ConsumerState<KeptChatsDialog> {
   }) {
     final name = texts.nameToChoose(chat);
     final isAdding = _adding.contains(chat.id);
-    final below = [
-      if (isShared) foreignId(chat.id),
-      if (_problems[chat.id] case final problem?) texts.problem(problem),
-    ];
-    return AppPersonRow(
-      key: ValueKey(chat.id),
+    final row = AppPersonRow(
       avatar: ChatAvatar(chat: chat.asInList, size: 36),
       title: name,
-      text: below.isEmpty ? null : below.join('\n'),
+      text: isShared ? foreignId(chat.id) : null,
       note: isAdding ? texts.chooseChatsAdding : null,
       isChosen: isChosen,
       onPressed: isAdding
           ? null
           : () => unawaited(isChosen ? _ask(chat) : _add(chat)),
+    );
+    final problem = _problems[chat.id];
+    final theme = AppTheme.of(context);
+    // The same tree with and without it, so that the keyboard stays there.
+    return Column(
+      key: ValueKey(chat.id),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        // Not in the row, which cuts long texts.
+        if (problem != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 2, 8, 10),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                texts.problem(problem),
+                style: theme.text(
+                  AppTextSizes.small,
+                  color: theme.colors.warning,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 

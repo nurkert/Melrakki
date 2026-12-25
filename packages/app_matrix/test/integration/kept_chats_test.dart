@@ -26,9 +26,9 @@ void main() {
   late MatrixAccount work;
   late DateTime Function() now;
 
-  Future<void> open() async {
+  Future<void> open([KeptDays days = KeptDays.seven]) async {
     work = await storage.openAccount(
-      profile: const WorkplaceProfile(KeptDays.seven),
+      profile: WorkplaceProfile(days),
       now: () => now(),
     );
   }
@@ -159,11 +159,11 @@ void main() {
     expect(openedBy(key, before, [oldRow], world.me.id), {oldRow});
     expect(await storage.traces('marmot'), isNotEmpty);
 
-    // Eight days pass. The server says another time until then, so this is
-    // looked at before it answers.
+    // Two days pass, so few that others still write with the same key. The
+    // server says another time, so this is looked at before it answers.
     await work.close();
-    now = () => DateTime.now().add(const Duration(days: 8));
-    await open();
+    now = () => DateTime.now().add(const Duration(days: 2));
+    await open(KeptDays.one);
     expect(await storage.traces('marmot'), isEmpty);
     final left = await storage.rows('box_inbound_group_session');
     expect(openedBy(left, before, [oldRow], world.me.id), isEmpty);

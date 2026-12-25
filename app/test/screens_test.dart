@@ -269,9 +269,17 @@ void main() {
             account.keptChats = FakeKeptChats(
               account,
               names: [
-                ChatName('!ben:example.org', name: 'Ben Brandt'),
+                ChatName(
+                  '!ben:example.org',
+                  name: 'Ben Brandt',
+                  isDirect: true,
+                ),
                 ChatName('!hut:example.org', name: 'Harz im Januar'),
-                ChatName('!mira:example.org', name: 'Mira Falk'),
+                ChatName(
+                  '!mira:example.org',
+                  name: 'Mira Falk',
+                  isDirect: true,
+                ),
                 ChatName('!one:example.org', name: 'Projekt Nordlicht'),
                 ChatName('!two:example.org', name: 'Projekt Nordlicht'),
                 ChatName('!team:example.org', people: ['Lena', 'Tom', 'Jo']),

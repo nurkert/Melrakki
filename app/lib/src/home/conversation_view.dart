@@ -697,13 +697,17 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         fit: StackFit.expand,
         children: [
           Center(
-            child: Text(
-              ref.read(keptChatsProvider) == null
-                  ? texts.conversationEmpty
-                  : texts.olderElsewhere,
-              style: theme.text(
-                AppTextSizes.small,
-                color: theme.colors.textMuted,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                ref.read(keptChatsProvider) == null
+                    ? texts.conversationEmpty
+                    : texts.olderElsewhere,
+                textAlign: TextAlign.center,
+                style: theme.text(
+                  AppTextSizes.small,
+                  color: theme.colors.textMuted,
+                ),
               ),
             ),
           ),
