@@ -395,7 +395,7 @@
   ]
  },
  {
-  "line": "> 0301234",
+  "line": "> 03023125100",
   "replies": [
    {
     "is": "retry wrongInput",
@@ -407,7 +407,7 @@
   ]
  },
  {
-  "line": "> +49 (30) 555-0102",
+  "line": "> +49 (30) 23125-102",
   "replies": [
    {
     "is": "note",
@@ -482,10 +482,10 @@
     "deletes": "$own"
    },
    {
-    "is": "done name=+49305550102",
+    "is": "done name=+493023125102",
     "content": {
      "msgtype": "m.notice",
-     "body": "Successfully logged in as +49305550102"
+     "body": "Successfully logged in as +493023125102"
     }
    }
   ]
@@ -498,10 +498,10 @@
   "line": "> list-logins",
   "replies": [
    {
-    "is": "items [15550100 | +15550100 | CONNECTED] [15550101 | +15550101 | CONNECTED] [49305550102 | +49305550102 | CONNECTED]",
+    "is": "items [15550100 | +15550100 | CONNECTED] [15550101 | +15550101 | CONNECTED] [493023125102 | +493023125102 | CONNECTED]",
     "content": {
      "msgtype": "m.notice",
-     "body": "* `15550100` (+15550100) - `CONNECTED`\n* `15550101` (+15550101) - `CONNECTED`\n* `49305550102` (+49305550102) - `CONNECTED`"
+     "body": "* `15550100` (+15550100) - `CONNECTED`\n* `15550101` (+15550101) - `CONNECTED`\n* `493023125102` (+493023125102) - `CONNECTED`"
     }
    }
   ]

@@ -29,8 +29,8 @@ invite
 ~ canceled
 # number, code and password, each wrong first; one starts with a command word
 > login phone
-> 0301234
-> +49 (30) 555-0102
+> 03023125100
+> +49 (30) 23125-102
 > 00000
 > 12345
 > help me please

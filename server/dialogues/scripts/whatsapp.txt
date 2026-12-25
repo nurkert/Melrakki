@@ -1,6 +1,6 @@
 > login phone
 > hello
-> 0301234
+> 03023125100
 > login qr
 > list-logins
 > cancel
