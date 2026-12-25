@@ -1009,6 +1009,8 @@ final class MatrixAccount implements ChatAccount {
     await _trust.clear();
     await _work.clear();
     await _files.clear();
+    // The app says that everything is gone, so this waits until it is.
+    if (_limits != null) await _files.keepOnly(const {});
   }
 
   Future<void> _step(Future<void> Function() step) =>

@@ -9,7 +9,6 @@ import 'package:app_matrix/src/file_store.dart';
 import 'package:app_matrix/src/matrix_client.dart';
 import 'package:app_matrix/src/trust_store.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:matrix/matrix.dart';
 
 import 'support/fake_device.dart';
 import 'support/fake_server.dart';
@@ -157,19 +156,7 @@ void main() {
   KeptChats kept() => account!.keptChats!;
   List<String> shown() => [for (final chat in account!.chats) chat.id]..sort();
 
-  Future<void> settled() async {
-    final last = client().onSync.stream.firstWhere(
-      (s) => s.deviceOneTimeKeysCount?['signed_curve25519'] == 77,
-    );
-    server.push({
-      'device_one_time_keys_count': {'signed_curve25519': 77},
-    });
-    await last;
-    await client().onSyncStatus.stream.firstWhere(
-      (s) => s.status == SyncStatus.finished,
-    );
-    await client().store.transaction(() async {});
-  }
+  Future<void> settled() => settle(server, client());
 
   Future<void> signIn() async {
     await open();
@@ -376,7 +363,10 @@ void main() {
     await open();
     await until(account!.chatUpdates, shown, (shown) => shown.isNotEmpty);
     expect(kept().chosen, {added});
-    expect(await storage.traces('$mark one'), isNotEmpty);
+    // It is shown before it is written.
+    while ((await storage.traces('$mark one')).isEmpty) {
+      await settled();
+    }
   });
 
   test('a chat that is created there is chosen and fetched', () async {
@@ -442,7 +432,9 @@ void main() {
     for (final id in [added, roomId]) {
       await files.add((
         chatId: id,
-        messageId: r'$file',
+        // One that is stored, or it would go with the next start.
+        messageId:
+            '${(((chats[id]!['timeline']! as Map)['events']! as List).first as Map)['event_id']}',
         part: AttachmentPart.full,
       ), Stream.value(utf8.encode('picture of $id')));
     }
@@ -477,7 +469,7 @@ void main() {
     final isClosed = timeline.states.drain<void>();
     final settings = await account!.openSettings(added);
     final before = await storage.traces('badger');
-    server.calls.clear();
+    final asked = server.calls.length;
 
     expect((await kept().unsentIn(added)).hasDraft, isTrue);
     await expectLater(
@@ -502,7 +494,9 @@ void main() {
     });
     // Nobody is told: the user stays in it.
     expect(
-      server.calls.where((c) => c.path.contains(Uri.encodeComponent(added))),
+      server.calls
+          .skip(asked)
+          .where((c) => c.path.contains(Uri.encodeComponent(added))),
       isEmpty,
     );
 
@@ -550,7 +544,7 @@ void main() {
     for (final (name, table, event) in [
       ('matrix', 'box_events', 'DELETE'),
       ('matrix', 'box_inbound_group_session', 'DELETE'),
-      ('matrix', 'box_account_data', 'UPDATE'),
+      ('matrix', 'box_account_data', 'INSERT'),
       ('matrix_trust', 'kept_keys', 'DELETE'),
       ('matrix_work', 'shared', 'DELETE'),
       ('matrix_files', 'files', 'DELETE'),
@@ -590,8 +584,10 @@ void main() {
     // On another device.
     server.pushLeave();
     await until(kept().changes, () => kept().chosen, (c) => c.isEmpty);
-    await settled();
-    expect(await storage.traces('badger one'), isEmpty);
+    // Nobody waits for this one, so it goes a moment later.
+    while ((await storage.traces('badger')).isNotEmpty) {
+      await settled();
+    }
   });
 
   test('a session that the server ends leaves nothing', () async {

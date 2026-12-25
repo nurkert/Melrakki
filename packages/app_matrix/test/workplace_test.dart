@@ -14,6 +14,7 @@ import 'package:vodozemac/vodozemac.dart' show PkSigning;
 import 'support/fake_device.dart';
 import 'support/fake_server.dart';
 import 'support/kept_tables.dart';
+import 'support/kept_vault.dart';
 import 'support/matchers.dart';
 import 'support/storage.dart';
 
@@ -452,20 +453,8 @@ void main() {
       account.sdkClient! as MatrixClient;
 
   /// Everything that was pushed so far has been handled.
-  Future<void> settled(MatrixAccount account, [FakeServer? at]) async {
-    final client = clientOf(account);
-    final last = client.onSync.stream.firstWhere(
-      (s) => s.deviceOneTimeKeysCount?['signed_curve25519'] == 77,
-    );
-    (at ?? server).push({
-      'device_one_time_keys_count': {'signed_curve25519': 77},
-    });
-    await last;
-    await client.onSyncStatus.stream.firstWhere(
-      (s) => s.status == SyncStatus.finished,
-    );
-    await client.store.transaction(() async {});
-  }
+  Future<void> settled(MatrixAccount account, [FakeServer? at]) =>
+      settle(at ?? server, clientOf(account));
 
   group('the list of', () {
     test('parts of an answer is complete', () {

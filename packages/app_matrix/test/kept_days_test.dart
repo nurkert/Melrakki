@@ -73,19 +73,7 @@ void main() {
   MatrixClient client() => account!.sdkClient! as MatrixClient;
 
   /// Everything that was pushed so far is in the files.
-  Future<void> settled() async {
-    final last = client().onSync.stream.firstWhere(
-      (s) => s.deviceOneTimeKeysCount?['signed_curve25519'] == 77,
-    );
-    server.push({
-      'device_one_time_keys_count': {'signed_curve25519': 77},
-    });
-    await last;
-    await client().onSyncStatus.stream.firstWhere(
-      (s) => s.status == SyncStatus.finished,
-    );
-    await client().store.transaction(() async {});
-  }
+  Future<void> settled() => settle(server, client());
 
   Map<String, Object?> chatOf(List<Map<String, Object?>> timeline) => {
     'state': {
@@ -603,8 +591,9 @@ void main() {
     ];
     final device = FakeDevice(bob, 'PHONE');
     final long = List.filled(12, old).join(' ');
+    final texts = <String, String>{};
+    final times = <String, int>{};
     await storage.inspect('matrix', (db) async {
-      final list = <String>[];
       await db.transaction((t) async {
         final batch = t.batch();
         for (var i = 0; i < 100; i++) {
@@ -615,10 +604,11 @@ void main() {
             final body = '$long $i $j';
             final sealed = sent(
               key.message(body, sender: bob),
-              const Duration(days: 6),
+              Duration(days: 6, seconds: i * 100 + j),
             );
             final id = '${sealed['event_id']}';
-            list.add(id);
+            texts[id] = body;
+            times[id] = sealed['origin_server_ts']! as int;
             indexes['key-$j'] = '$id|${sealed['origin_server_ts']}';
             batch.insert('box_events', {
               'k': '$roomId|$id',
@@ -660,7 +650,7 @@ void main() {
           {
             'v': jsonEncode([
               ...jsonDecode(row['v']! as String) as List,
-              ...list,
+              ...texts.keys,
             ]),
           },
           where: 'k = ?',
@@ -668,11 +658,23 @@ void main() {
         );
       });
     });
-    // The index knows them too.
-    server.isOnline = false;
-    await open();
-    await storage.isIndexed(account!, patience: const Duration(minutes: 2));
-    await close();
+    // The index knows them too. It would take minutes to get to them.
+    final index = await storage.openIndex('matrix_search');
+    final notes = [...texts.entries];
+    for (var i = 0; i < notes.length; i += 500) {
+      await index.apply([
+        for (final MapEntry(:key, :value) in notes.skip(i).take(500))
+          SearchDocument(
+            place: roomId,
+            item: key,
+            senderId: bob,
+            time: DateTime.fromMillisecondsSinceEpoch(times[key]!),
+            text: value,
+          ),
+      ], const []);
+    }
+    await index.close();
+    await storage.inspect('matrix', (db) => db.delete('search_changes'));
     final filled = await storage.traces(old);
     expect(filled['box_events'], greaterThan(10000));
     expect(filled['texts_content'], greaterThanOrEqualTo(10000));
@@ -694,5 +696,5 @@ void main() {
     // ignore: avoid_print
     print('10,000 messages in $took ms, a start without any: $usual ms');
     expect(took, lessThan(2000));
-  }, timeout: const Timeout(Duration(minutes: 4)));
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }

@@ -4,6 +4,8 @@
 // computer and a phone. A layout that does not fit throws, which fails here.
 //
 // To look at them: PICTURES=<folder> PICTURE_FONT=<ttf> flutter test ...
+import 'dart:async';
+
 import 'package:app/src/start/app_controller.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
@@ -257,6 +259,70 @@ void main() {
         );
         await app.settle();
         await app.picture('work-3-${look.name}');
+      });
+
+      testWidgets('chats at work', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          prepare: (app) {
+            final account = app.account = FakeAccount();
+            account.keptChats = FakeKeptChats(
+              account,
+              names: [
+                ChatName('!ben:example.org', name: 'Ben Brandt'),
+                ChatName('!hut:example.org', name: 'Harz im Januar'),
+                ChatName('!mira:example.org', name: 'Mira Falk'),
+                ChatName('!one:example.org', name: 'Projekt Nordlicht'),
+                ChatName('!two:example.org', name: 'Projekt Nordlicht'),
+                ChatName('!team:example.org', people: ['Lena', 'Tom', 'Jo']),
+              ],
+            );
+          },
+        );
+        await app.unlock();
+        final kept = app.account.keptChats!;
+        final onPhone = look.size != desktop;
+        await app.picture('kept-1-empty-${look.name}');
+        final choose = t('Choose chats', 'Unterhaltungen auswählen');
+        await app.tap(find.widgetWithText(AppButton, choose).last);
+        await app.tap(find.text('Ben Brandt').last);
+        final wait = Completer<void>();
+        kept.delay = wait.future;
+        await app.tap(find.text('Mira Falk').last);
+        await app.picture('kept-2-choice-${look.name}', isCut: true);
+        kept.failure = AccountFailure.unreachable;
+        wait.complete();
+        await app.settle();
+        await app.picture('kept-3-failed-${look.name}', isCut: true);
+        kept.unsent['!ben:example.org'] = const UnsentWork(
+          messages: 2,
+          changes: 1,
+          hasDraft: true,
+        );
+        await app.tap(find.text('Ben Brandt').last);
+        await app.picture('kept-4-question-${look.name}');
+        await app.press(t('Cancel', 'Abbrechen'));
+        await app.tap(find.bySemanticsLabel(t('Close', 'Schließen')).last);
+        await app.tap(find.text('Ben Brandt').last);
+        await app.picture('kept-5-chat-${look.name}');
+        if (onPhone) {
+          await app.tap(find.bySemanticsLabel(t('Back', 'Zurück')).first);
+        }
+        ActionScope.registryOf(tester.element(find.byType(AppSplit)))
+            .run(AppAction.openAccount);
+        await app.settle();
+        final erase = find.text(
+          t('Erase everything here', 'Hier alles löschen'),
+        );
+        await tester.ensureVisible(erase);
+        await app.settle();
+        await app.picture('kept-6-account-${look.name}', isCut: true);
+        await app.tap(erase);
+        await app.picture('kept-7-erase-${look.name}');
+        await app.tap(find.bySemanticsLabel(t('Close', 'Schließen')).last);
+        app.account.state = AccountState.ended;
+        await app.settle();
+        await app.picture('kept-8-ended-${look.name}', isCut: true);
       });
 
       testWidgets('locked', variant: platform, (tester) async {

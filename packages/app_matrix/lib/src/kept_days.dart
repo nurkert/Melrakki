@@ -154,7 +154,7 @@ final class KeptSweep {
         );
         if (part == null) {
           await _deleteAll(t, 'box_account_data', [type]);
-        } else {
+        } else if (jsonEncode(part.content) != row['v']) {
           await _write(t, 'box_account_data', type, part.content);
         }
       }

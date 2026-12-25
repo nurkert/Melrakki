@@ -113,15 +113,11 @@ final class MatrixSearch implements MessageSearch {
     final index = _index ??= await open(_name);
     try {
       if (await _notes.isFor(index.id)) {
-        final gone = await _notes.gone();
-        for (var i = 0; i < gone.length; i += 500) {
-          await index.apply(const [], [
-            for (final key in gone.skip(i).take(500))
-              if (partsOfKey(key) case final parts?)
-                (place: parts.chatId, item: parts.eventId),
-          ]);
-        }
-        await index.tidy(knows);
+        await index.tidy([
+          for (final key in await _notes.gone())
+            if (partsOfKey(key) case final parts?)
+              (place: parts.chatId, item: parts.eventId),
+        ], knows);
         await _notes.forgetGone();
       } else {
         await index.clear();

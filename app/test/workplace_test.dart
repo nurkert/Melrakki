@@ -383,7 +383,7 @@ void main() {
     expect(tester.widget<AppButton>(erase).onPressed, isNull);
     await tester.enterText(find.byType(EditableText).last, 'ERASE');
     await app.settle();
-    await app.tap(erase);
+    await tester.tap(erase);
     await app.until(() => app.phase is FirstStart);
     expect(app.vaultFolder.existsSync(), isFalse);
   });

@@ -4,9 +4,11 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports, how the SDK locks its keys
 import 'package:matrix/encryption/utils/pickle_key.dart';
+import 'package:matrix/matrix.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
 
+import 'fake_server.dart';
 import 'storage.dart';
 
 typedef Rows = Map<String, Map<String, Object?>>;
@@ -109,4 +111,22 @@ Future<void> writePlain(Database db, String path) async {
   await db.rawQuery("SELECT sqlcipher_export('plain')");
   await db.execute('DETACH DATABASE plain');
   expect((await db.rawQuery('PRAGMA secure_delete')).single.values.single, 1);
+}
+
+/// Everything that [server] has said so far is in the files.
+Future<void> settle(FakeServer server, Client client) async {
+  var hasCome = false;
+  final coming = client.onSync.stream.listen((sync) {
+    hasCome |= sync.deviceOneTimeKeysCount?['signed_curve25519'] == 77;
+  });
+  // Listened to beforehand, because the end follows at once.
+  final done = client.onSyncStatus.stream.firstWhere(
+    (status) => hasCome && status.status == SyncStatus.finished,
+  );
+  server.push({
+    'device_one_time_keys_count': {'signed_curve25519': 77},
+  });
+  await done;
+  await coming.cancel();
+  await client.database.transaction(() async {});
 }

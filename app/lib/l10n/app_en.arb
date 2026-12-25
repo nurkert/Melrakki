@@ -115,7 +115,7 @@
   "failureCredentials": "User name or password is not right.",
   "failureTooMany": "The server asks for a pause. Wait a few minutes and try again.",
   "failureEncryption": "The encryption could not be loaded. Nothing is sent without it.",
-  "failureStart": "The stored messages could not be opened. They were left as they are.",
+  "failureStart": "The stored messages could not be opened. Nothing is shown until that works.",
   "failureKeys": "Some messages can be read only on this device.",
   "failureIdentity": "Somebody here has a new identity. Check it first.",
   "failureRefused": "The server refused this.",

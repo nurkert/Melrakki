@@ -43,7 +43,10 @@ final class WatchedIndex implements SearchIndex {
   }
 
   @override
-  Future<void> tidy(bool Function(String place) knows) => _inner.tidy(knows);
+  Future<void> tidy(
+    List<SearchItem> removed,
+    bool Function(String place) knows,
+  ) => _inner.tidy(removed, knows);
 
   @override
   Future<bool> removeSome(String place) => _inner.removeSome(place);

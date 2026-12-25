@@ -330,9 +330,31 @@ final class EncryptedSearchIndex implements SearchIndex {
   );
 
   @override
-  Future<void> tidy(bool Function(String place) knows) => _guarded(() async {
+  Future<void> tidy(
+    List<SearchItem> removed,
+    bool Function(String place) knows,
+  ) => _guarded(() async {
     final gone = <String>[];
     await _db.transaction((t) async {
+      // All at once, because somebody waits for it.
+      final rows = await t.rawQuery(
+        'SELECT items.id FROM json_each(?) AS gone '
+        "CROSS JOIN places ON places.place = gone.value ->> '\$[0]' "
+        'CROSS JOIN items ON items.place = places.id '
+        "AND items.item = gone.value ->> '\$[1]' ORDER BY items.id",
+        [
+          jsonEncode([
+            for (final (:place, :item) in removed) [place, item],
+          ]),
+        ],
+      );
+      final ids = jsonEncode([for (final row in rows) row['id']]);
+      for (final (table, id) in [('texts', 'rowid'), ('items', 'id')]) {
+        await t.rawDelete(
+          'DELETE FROM $table WHERE $id IN (SELECT value FROM json_each(?))',
+          [ids],
+        );
+      }
       for (final row in await t.query('places')) {
         final name = row['place']! as String;
         if (knows(name)) continue;

@@ -115,7 +115,7 @@
   "failureCredentials": "Benutzername oder Passwort stimmt nicht.",
   "failureTooMany": "Der Server bittet um eine Pause. Warte ein paar Minuten und versuche es noch einmal.",
   "failureEncryption": "Die Verschlüsselung konnte nicht geladen werden. Ohne sie wird nichts gesendet.",
-  "failureStart": "Die gespeicherten Nachrichten konnten nicht geöffnet werden. Sie sind unverändert.",
+  "failureStart": "Die gespeicherten Nachrichten konnten nicht geöffnet werden. Bis das klappt, wird nichts angezeigt.",
   "failureKeys": "Einige Nachrichten sind nur auf diesem Gerät lesbar.",
   "failureIdentity": "Jemand hier hat eine neue Identität. Prüfe sie zuerst.",
   "failureRefused": "Der Server hat das abgelehnt.",

@@ -73,11 +73,8 @@ final class Storage {
   );
 
   /// Waits until the search of [account] knows every change of the messages.
-  Future<void> isIndexed(
-    MatrixAccount account, {
-    Duration patience = const Duration(seconds: 10),
-  }) async {
-    for (final watch = Stopwatch()..start(); watch.elapsed < patience;) {
+  Future<void> isIndexed(MatrixAccount account) async {
+    for (var i = 0; i < 1000; i++) {
       if (account.search.status.readiness == SearchReadiness.ready) {
         // A connection of its own, which only reads.
         final left = await inspect(
