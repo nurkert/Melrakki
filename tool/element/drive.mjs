@@ -271,6 +271,21 @@ async function changeAnswers(change) {
   await call('Fetch.enable', {patterns: [{urlPattern: `${HOMESERVER}/*`, requestStage: 'Response'}]});
 }
 
+async function openEncryption() {
+  // The address stays after the settings are closed, and only a change opens them.
+  await evaluate(() => void (location.hash = '#/home'));
+  await until('the start page', async () => !(await look('textbox', composer)).length);
+  await evaluate(() => void (location.hash = '#/settings'));
+  await click('tab', 'Encryption');
+}
+
+async function closeSettings() {
+  await click('button', /^Close( dialog)?$/);
+  await until('the end of the settings', async () => !(await look('tab', 'Encryption')).length);
+  // Otherwise they are open again after the page was loaded anew.
+  await evaluate(() => void (location.hash = '#/home'));
+}
+
 const steps = {
   /** Returns whether Element first wants to have this device confirmed. */
   async signIn({user, password}) {
@@ -376,6 +391,80 @@ const steps = {
         return [name, Number(count ?? 0)];
       }),
     ),
+
+  /** What it tells without being asked: titles, dialogs, hints and the chats, and [part] if it shows it. */
+  async notices({part}) {
+    const said = [];
+    for (const role of ['heading', 'dialog', 'alertdialog', 'alert', 'status']) {
+      for (const node of await look(role, /^/)) {
+        const text = await on(node, function () {
+          return this.checkVisibility() ? this.innerText.trim() : '';
+        });
+        if (text) said.push(`${role}: ${text}`);
+      }
+    }
+    for (const node of await look('button', /^Open room /)) said.push(`chat: ${nameOf(node)}`);
+    if (await evaluate((part) => document.body.innerText.includes(part), part)) said.push(`shows ${part}`);
+    return said;
+  },
+
+  /** Puts away one hint after the other, of which only one is shown at a time, and returns their titles. */
+  async putAwayHints() {
+    const titles = [];
+    const dismiss = /^(Dismiss|Later|Not now|Yes, it was me|OK)$/;
+    /** The first alert with a title; others are empty places for one. */
+    const top = async () => {
+      for (const hint of await look('alert', /^/)) {
+        const title = (await look('heading', /./, hint))[0];
+        if (title) return {hint, title: nameOf(title)};
+      }
+    };
+    for (let quiet = 0; quiet < 8; await sleep(500)) {
+      const {title} = (await top()) ?? {};
+      if (!title) {
+        quiet++;
+        continue;
+      }
+      if (titles.length === 10) throw new Error(`hints without an end: ${titles}`);
+      quiet = 0;
+      titles.push(title);
+      await click('button', dismiss, async () => (await top()).hint);
+      await until('the next hint', async () => (await top())?.title !== title);
+    }
+    return titles;
+  },
+
+  /** Makes a new recovery key as a person does, and returns it. */
+  async changeRecoveryKey() {
+    await openEncryption();
+    await click('button', 'Change recovery key');
+    const key = await until('the new key', () =>
+      evaluate(() => /\bEs[1-9A-HJ-NP-Za-km-z]{2}(\s[1-9A-HJ-NP-Za-km-z]{4}){11}\b/.exec(document.body.innerText)?.[0]),
+    );
+    await click('button', 'Continue');
+    await fill(/^(Enter r|R)ecovery key$/, key);
+    await click('button', 'Confirm new recovery key');
+    await until('the end of the change', async () => !(await look('button', 'Confirm new recovery key')).length);
+    await closeSettings();
+    return key;
+  },
+
+  /** Replaces the identity of the account as a person does. */
+  async resetIdentity({password}) {
+    await openEncryption();
+    await click('button', 'Reset digital identity');
+    await click('button', 'Continue');
+    await until('the password or the end', async () => {
+      if ((await look('textbox', /password/i)).length) return true;
+      return (await look('button', 'Reset digital identity')).length;
+    });
+    if ((await look('textbox', /password/i)).length) {
+      await fill(/password/i, password);
+      await pressEnter();
+    }
+    await find('button', 'Reset digital identity');
+    await closeSettings();
+  },
 
   /** How often the page asked for addresses that contain [part]. */
   calls: ({part}) => asked.filter((url) => url.includes(part)).length,

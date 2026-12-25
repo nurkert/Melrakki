@@ -55,15 +55,17 @@ extension RealSession on MatrixAccount {
 Future<String?> byPassword(ApprovalRequest request) async => testPassword;
 
 /// A device with the unchanged SDK: another app, or an attacker.
-Future<Client> otherDevice(String user) async {
+Future<Client> otherDevice(String user, {Database? database}) async {
   final client = Client(
     'other',
     database: await MatrixSdkDatabase.init(
       'other',
-      database: await databaseFactoryFfi.openDatabase(
-        inMemoryDatabasePath,
-        options: OpenDatabaseOptions(singleInstance: false),
-      ),
+      database:
+          database ??
+          await databaseFactoryFfi.openDatabase(
+            inMemoryDatabasePath,
+            options: OpenDatabaseOptions(singleInstance: false),
+          ),
     ),
   );
   client.onUiaRequest.stream
@@ -126,6 +128,10 @@ final class RawUser {
   final String id;
   final String _token;
   var _sent = 0;
+
+  /// With the session of an app.
+  static RawUser of(Client client) =>
+      RawUser._('', client.userID!, client.accessToken!);
 
   static Map<String, Object?> _read(http.Response response) {
     if (response.statusCode != 200) throw StateError(response.body);
