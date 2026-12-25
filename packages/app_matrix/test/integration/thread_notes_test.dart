@@ -77,6 +77,23 @@ void main() {
     return copy;
   }
 
+  /// [killed] once the rows of [ids] are on the disk, with [type] if given. The
+  /// SDK shows a message from its memory before the database has it.
+  Future<Storage> killedWith(Iterable<String> ids, {String? type}) =>
+      eventually('the rows', () async {
+        final copy = await killed();
+        final found = await copy.inspect(
+          'matrix',
+          (db) async => {
+            for (final row in await db.query('box_events'))
+              if (type == null ||
+                  (jsonDecode(row['v']! as String) as Map)['type'] == type)
+                partsOfKey(row['k']! as String)!.eventId,
+          },
+        );
+        return found.containsAll(ids) ? copy : null;
+      });
+
   test('the threads of deleted messages are known after a restart', () async {
     final carol = await otherDevice(await register('carol'));
     addTearDown(carol.dispose);
@@ -164,7 +181,7 @@ void main() {
         });
 
     await isStored(threads.keys);
-    final before = await rows(await killed());
+    final before = await rows(await killedWith(threads.keys));
     expect(before, hasLength(1000));
     // Beside the content, also of those that cannot be read.
     expect(
@@ -313,7 +330,7 @@ void main() {
     await keys.clearOrUseOutboundGroupSession(id, wipe: true);
     final late = (await there.sendEvent(text('late', root)))!;
     expect((await stored(late)).type, EventTypes.Encrypted);
-    expect(await notes(await killed()), {after: root, late: root});
+    expect(await notes(await killedWith([late])), {after: root, late: root});
     final sending = keys.getOutboundGroupSession(id)!.outboundGroupSession!;
     final session = sending.sessionId;
     final known = keys.getInboundGroupSession(id, session)!;
@@ -332,7 +349,10 @@ void main() {
       'device_id': carol.deviceID,
     });
     expect((await stored(inside)).type, EventTypes.Encrypted);
-    expect(await notes(await killed()), {after: root, late: root});
+    expect(await notes(await killedWith([late, inside])), {
+      after: root,
+      late: root,
+    });
     await client().encryption!.keyManager.setInboundGroupSession(
       id,
       session,
@@ -357,7 +377,10 @@ void main() {
     }
     // The last one stays in the main lane, also when it is open. The server
     // sees it there too, and refuses to read it in the thread.
-    expect(await notes(await killed()), {after: root, late: root});
+    expect(
+      await notes(await killedWith([late, inside], type: EventTypes.Message)),
+      {after: root, late: root},
+    );
     expect(
       (await stored(inside)).content.keys,
       isNot(contains('m.relates_to')),
