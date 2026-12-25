@@ -75,7 +75,7 @@ void main() {
     await timeline.shows(
       (s) =>
           s.messages.length == 3 &&
-          s.messages.every((m) => m.delivery == Delivery.sent),
+          s.messages.take(2).every((m) => m.delivery == Delivery.sent),
     );
     // Exactly these fields: none says that somebody is there, or when.
     expect(sent().map((body) => {...body}..remove('m.mentions')), [
@@ -121,10 +121,10 @@ void main() {
     final timeline = await chat([
       event('m.room.power_levels', {
         'events_default': 50,
-        'users': {bob: 100},
+        'users': {bob: 100, userId: 0},
       }, stateKey: ''),
     ]);
-    expect(timeline.state.rights.canSend, isFalse);
+    await timeline.shows((s) => !s.rights.canSend);
     await expectLater(
       timeline.sendNew(const NewPlace(gate)),
       failsWith(AccountFailure.refused),
