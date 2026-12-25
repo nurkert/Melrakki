@@ -62,7 +62,8 @@ class _ApprovalDialogState extends ConsumerState<ApprovalDialog> {
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
     final theme = AppTheme.of(context);
-    final ApprovalRequest(:page, :isLasting, :isRepeated) = widget.request;
+    final ApprovalRequest(:page, :isLasting, :happensThere, :isRepeated) =
+        widget.request;
     // The page opens in another app, and leaving this one ends the set-up.
     final endsHere = page != null && ref.watch(closesWhenLeftProvider);
     return AppDialog(
@@ -92,7 +93,7 @@ class _ApprovalDialogState extends ConsumerState<ApprovalDialog> {
             onPressed: () => unawaited(_open(page)),
           ),
           AppButton(
-            label: texts.approveDone,
+            label: happensThere ? texts.approveThere : texts.approveDone,
             kind: _wasOpened ? AppButtonKind.primary : AppButtonKind.secondary,
             onPressed: _wasOpened ? () => Navigator.pop(context, 'done') : null,
           ),
@@ -106,6 +107,8 @@ class _ApprovalDialogState extends ConsumerState<ApprovalDialog> {
             child: Text(
               page == null
                   ? texts.approvePassword
+                  : happensThere
+                  ? texts.approvePageThere
                   : !endsHere
                   ? texts.approvePage
                   : isLasting
@@ -138,6 +141,8 @@ class _ApprovalDialogState extends ConsumerState<ApprovalDialog> {
                 tone: AppNoticeTone.warning,
                 text: _hasFailed
                     ? texts.failureUnexpected
+                    : happensThere
+                    ? texts.approvePageStill
                     : texts.approvePageWrong,
               ),
             ],

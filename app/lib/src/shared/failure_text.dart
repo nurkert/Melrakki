@@ -20,6 +20,7 @@ extension FailureTexts on AppLocalizations {
     AccountFailure.identityMismatch => failureMismatch,
     AccountFailure.identityExists => failureExists,
     AccountFailure.cancelled => failureCancelled,
+    AccountFailure.signInExpired => failureSignInExpired,
     AccountFailure.wrongState || AccountFailure.unexpected => failureUnexpected,
   };
 

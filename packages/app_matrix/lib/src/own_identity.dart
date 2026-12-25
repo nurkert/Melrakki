@@ -150,6 +150,12 @@ final class MatrixIdentity implements OwnIdentity {
     return done;
   }
 
+  /// This device was given to the server anew, without its signature.
+  Future<void> signThisAgain() async {
+    _hasSignedItself = false;
+    _lookAgain();
+  }
+
   void _lookAgain() {
     _isAsked = false;
     _lookSoon();
@@ -841,13 +847,33 @@ final class MatrixIdentity implements OwnIdentity {
   });
 
   @override
-  Future<void> signOutDevice(String id, {required Approve approve}) =>
-      quietly(() async {
-        final client = _signedIn;
-        if (id == client.deviceID) {
-          throw const AccountException(AccountFailure.wrongState);
-        }
-        await _trust.removeFullDevice(id);
+  Future<void> signOutDevice(String id, {required Approve approve}) => quietly(
+    () async {
+      final client = _signedIn;
+      if (id == client.deviceID) {
+        throw const AccountException(AccountFailure.wrongState);
+      }
+      await _trust.removeFullDevice(id);
+      final page = await client.findAccountPage('org.matrix.device_delete', id);
+      if (page != null) {
+        // The server takes it from nowhere else, whichever way this session
+        // was begun.
+        await onAccountPage(page, approve, () async {
+          // The page tells the server a moment after the person.
+          for (var tries = 0; tries < 4; tries++) {
+            if (tries > 0) {
+              await Future<void>.delayed(const Duration(seconds: 1));
+            }
+            final devices = await client.getDevices() ?? const <Device>[];
+            if (!devices.any((device) => device.deviceId == id)) {
+              return true;
+            }
+          }
+          return false;
+        });
+      } else if (client.isFromBrowser) {
+        throw const AccountException.refused(RefusalReason.notSupported);
+      } else {
         await withApproval(
           client,
           approve,
@@ -856,9 +882,11 @@ final class MatrixIdentity implements OwnIdentity {
             (auth) => client.deleteDevices([id], auth: auth),
           ),
         );
-        await client.updateUserDeviceKeys(additionalUsers: {client.userID!});
-        _lookAgain();
-      });
+      }
+      await client.updateUserDeviceKeys(additionalUsers: {client.userID!});
+      _lookAgain();
+    },
+  );
 
   /// The key others compare, once it is certain that it is the user's.
   String? get publicKey {

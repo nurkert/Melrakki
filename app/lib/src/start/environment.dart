@@ -13,6 +13,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../brand.g.dart';
+import '../browser/browser_trips.dart';
 import '../notices/system_notices.dart';
 import 'data_directory.dart';
 import 'system_links.dart';
@@ -27,6 +28,7 @@ final class AppEnvironment {
     this.openLink = _openLink,
     this.pickPicture = _pickPicture,
     this.links,
+    this.browserGate,
     this.notices,
     this.uptime = timeSinceBoot,
     this.policy = LockPolicy.personal,
@@ -48,6 +50,9 @@ final class AppEnvironment {
   /// Null listens to the system.
   final SystemLinks? links;
   final SystemNotices? notices;
+
+  /// Null is the way of the system.
+  final BrowserGate? browserGate;
   final Duration Function() uptime;
   final LockPolicy policy;
 

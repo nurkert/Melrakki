@@ -57,7 +57,7 @@ The product name may have to change, for example after a trademark objection. So
 - Classes, tokens, database tables, environment variables and CI jobs do not contain the name. Shared components start with `App`, such as `AppButton`.
 - Translated texts use the placeholder `{appName}`.
 
-**Permanent IDs never contain the name,** because changing them later would lose data, sign-ins or updates: app ID, app group, keychain group, data directories, database and file formats, our own Matrix event and account data types, the login redirect scheme, the push app ID and the keys for signing updates. They are fixed once in `ids.yaml` and are based on a neutral domain the maintainer controls for the long term. That domain is chosen in stage 0, before the first build stores real data.
+**Permanent IDs never contain the name,** because changing them later would lose data, sign-ins or updates: app ID, app group, keychain group, data directories, database and file formats, our own Matrix event and account data types, the login redirect scheme, the push app ID and the keys for signing updates. They are fixed once in `ids.yaml` and are based on a neutral domain the maintainer controls for the long term. The redirect scheme has to be that domain backwards, because servers refuse any other; `tool/generate_brand.py` checks it. That domain is chosen in stage 0, before the first build stores real data.
 
 **Some visible places do carry the name** and have a prepared way to change it:
 
@@ -327,7 +327,15 @@ Transport, versions, tokens bound to one bridge, discovery and resuming are left
 - `max_event_delay_duration` set to 90 days for scheduled messages.
 - For push: one gateway, see 5e.
 
-**Sign-in** uses OAuth/OIDC in the system browser where the server offers it, otherwise a password.
+**Sign-in** uses OAuth/OIDC in the system browser where the server offers it, otherwise a password. What a server offers comes from its own answers, and Melrakki shows one clear choice:
+
+- **OAuth 2.0** (Matrix 1.18, `auth_metadata`): only the browser, also if the server still lists a password for older clients. Only a server that says it has no such thing counts as one without it. An address without TLS, a limit, a block or no answer is an error and never a reason to ask for a password instead, nor to fall back to the older single sign-on.
+- **The older single sign-on** (`m.login.sso`): the browser first, a password beside it if the server lists one. It uses the same way out and back.
+- **Neither:** a sentence says that Melrakki cannot sign in there.
+
+**The way to the browser and back** belongs to the app and knows nothing about Matrix, so that mail (section 4) uses the same one. iOS and macOS use the system's own sign-in window, Linux and Windows the default browser and a port of this computer that listens only on 127.0.0.1 and only for the attempt, Android the default browser and the redirect scheme. There is one attempt at a time, for ten minutes at most. The attempt is stored in the vault and removed before its answer is used, so it works once. An answer that arrives while Melrakki is locked waits for the unlock.
+
+**With OAuth the server's account page does what a password does elsewhere:** Melrakki opens it, after showing its address, to remove another device, to allow a new identity and to change the password. The address comes only from the server's metadata and needs TLS. New tokens are stored before they are used, and one refresh serves everybody who waits for it. No network and a fault of the server leave the session as it is; a refusal leads into the soft logout of section 6, and so does a server that has given up OAuth, once the token has ended. Signing out revokes the session at the server, and fails if the server refuses that. Whether there is an account page follows from what the server says now, so a session that began with a password uses it too after the server has moved to OAuth.
 
 Melrakki checks what a client can see (server capabilities, encryption of new bridged rooms, reachability of the provisioning API) and lists what is missing under "Technical". A missing API is shown as a possible improvement, not as a fault.
 
@@ -837,7 +845,7 @@ Test: two clients edit offline, reconnect and reach the same state; the server's
 ### Sign-out, lost device and deletion
 
 - **Signing out of Matrix** checks that all message keys are backed up and warns otherwise. It ends the session, removes the pusher and deletes only that account's data. The vault stays while another account exists.
-- **Ended by the server:** a soft logout keeps the data and asks for a new sign-in. A hard logout discards keys and tokens, hides that account's messages at once and deletes them after confirmation or seven days. Mail is untouched.
+- **Ended by the server:** a soft logout keeps the data and asks for a new sign-in. With OAuth a session that ran out and one that was ended elsewhere look the same to an app, so both are treated as a soft logout. A hard logout discards keys and tokens, hides that account's messages at once and deletes them after confirmation or seven days. Mail is untouched.
 - **Remote sign-out** takes effect once the device is online and unlocked. Until then the vault encryption protects; Melrakki says that an offline device cannot be erased remotely.
 - **Lost device:** a checklist on another device ends the session, links to the pages for revoking mail access, removes the watcher's login if needed and offers revoking PGP keys.
 - **Deleting** a chat or account removes rows, attachments, search entries, thumbnails and derived objects together, with SQLite secure delete on. "Erase everything" destroys the key slots first.
@@ -1003,6 +1011,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - The user chooses in a native screen which bridge bot Melrakki talks to for a service. The sign-in is as native and as smart as possible (2026-12-24). Details in section 3.
 - Bridges of our own with their own protocol, perhaps forks of mautrix, are kept in mind in the design and not built now (2026-12-24).
 - Melrakki is first a Matrix client and an email client. New chats start on Matrix; bridges are a layer around it, connected while the app runs, and feel as native as possible (wish of the maintainer, 2026-12-23). Details in sections 2 and 5a.
+- Sign-in through the browser needs no further package: each system gets a small piece of its own code, because the known packages bring an embedded view or fall back to one (2026-12-24).
 - Email directly over IMAP.
 - Push selectable per device, without content by default.
 - License AGPL-3.0 with App Store exception.
@@ -1058,4 +1067,5 @@ None of these blocks the start of stage 0.
 - Push for other people's iPhones: before the public beta.
 - Matrix spaces: whether 0.1.0 shows them as a filter in the chat list or leaves them for later. Their rooms appear as normal chats either way. Decided before stage 1b.
 - Google verification: before the public beta.
+- A session ended on the server's account page looks like one that ran out, so its data stay in the vault until the user signs in again or signs out. The Matrix specification would discard the keys. Whether Melrakki should is decided by the maintainer before the public beta.
 - Whether and when to join the Apple Developer Program. No stage waits for it, see section 10.

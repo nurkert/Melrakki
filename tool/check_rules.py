@@ -85,6 +85,12 @@ def check_dart(path, text):
         for m in re.finditer(
                 r"package:matrix/|\b(?:createRoom|createGroupChat|createSpace|startDirectChat|upgradeRoom)\(", text):
             fail(path, line_of(text, m.start()), f"{m[0].rstrip('(')} outside app_matrix; use ChatAccount")
+    if re.match(r"(app|packages/\w+)/lib/", path):
+        # Flutter 3.50.2 for desktops gives up on the tree for screen readers, or crashes, when a control
+        # leaves it before its overlay (flutter/flutter#197102), and when the tree was kept before a
+        # screen reader asked for it.
+        for m in re.finditer(r"\b(?:OverlayPortal|RawTooltip|RawMenuAnchor|RawAutocomplete|ensureSemantics)\b(?=[.(<])", text):
+            fail(path, line_of(text, m.start()), f"{m[0]} breaks screen readers on desktops; see AppTooltip")
     if "/app_ui/" in f"/{path}" or path.startswith("prototypes/"):
         return
     for pattern, what in (
@@ -204,6 +210,15 @@ def imprint_lines(text):
     return sorted(addresses), sorted(notices)
 
 
+def check_xcode(path, text):
+    """Two branches can take the same ID for a new file. Git merges that in silence, and Xcode leaves one file out."""
+    seen = set()
+    for m in re.finditer(r"^\t\t([0-9A-F]{24}) .*= \{", text, re.M):
+        if m[1] in seen:
+            fail(path, line_of(text, m.start()), f"ID {m[1]} is taken already")
+        seen.add(m[1])
+
+
 def check_site(path, text):
     """The website takes its colours from the tokens, also in drawings and scripts."""
     for m in RAW_COLOR.finditer(text):
@@ -239,6 +254,8 @@ def main():
             check_dart(path, text)
         elif path.endswith(".md"):
             check_links(path, text)
+        elif path.endswith(".pbxproj"):
+            check_xcode(path, text)
     check_tokens()
     print("\n".join(errors) if errors else "All rules hold.")
     return 1 if errors else 0

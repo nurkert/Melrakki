@@ -142,15 +142,14 @@ void main() {
       expect(find.text('It is quiet here'), findsOneWidget);
     });
 
-    testApp('says what cannot be done yet', (tester) async {
+    testApp('says when a server offers no way', (tester) async {
       final app = await open(
         tester,
-        FakeAccount(state: AccountState.signedOut)
-          ..methods = {SignInMethod.browser},
+        FakeAccount(state: AccountState.signedOut)..methods = {},
       );
       await tester.enterText(find.byType(EditableText), 'example.org');
       await app.press('Continue');
-      expect(find.textContaining('only through the browser'), findsOneWidget);
+      expect(find.textContaining('offers no way to sign in'), findsOneWidget);
       await app.press('Choose another server');
       expect(find.text('example.org'), findsOneWidget);
     });
@@ -191,7 +190,7 @@ void main() {
       app.account.state = AccountState.passwordNeeded;
       await app.settle();
       expect(find.text('Ben Brandt'), findsOneWidget);
-      await app.press('Enter password');
+      await app.press('Sign in again');
       app.account.failure = AccountFailure.wrongCredentials;
       await tester.enterText(find.byType(EditableText).last, 'wrong');
       await app.press('Continue');
@@ -200,7 +199,7 @@ void main() {
       await app.press('Continue');
       expect(app.account.calls.last, 'continueSession right');
       expect(find.byType(AppDialog), findsNothing);
-      expect(find.text('Enter password'), findsNothing);
+      expect(find.text('Sign in again'), findsNothing);
     });
 
     testApp('warns before a sign-out that loses messages', (tester) async {
