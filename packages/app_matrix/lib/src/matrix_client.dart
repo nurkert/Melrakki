@@ -16,7 +16,7 @@ import 'fresh_tokens.dart';
 import 'identity_guard.dart';
 import 'links.dart';
 import 'matrix_store.dart';
-import 'message_index.dart' show shownTypes;
+import 'message_index.dart' show newsTypes;
 import 'oauth.dart';
 import 'search_notes.dart' show rowKey;
 import 'secure_http.dart';
@@ -126,7 +126,7 @@ final class MatrixClient extends Client with IdentityGuard {
          database: store,
          httpClient: line,
          shareKeysWith: ShareKeysWith.crossVerified,
-         roomPreviewLastEvents: {...shownTypes},
+         roomPreviewLastEvents: {...newsTypes},
          onSoftLogout: (client) => (client as MatrixClient)._renew(),
          // Until then a message counts as being sent and is tried again.
          sendTimelineEventTimeout: const Duration(days: 1),

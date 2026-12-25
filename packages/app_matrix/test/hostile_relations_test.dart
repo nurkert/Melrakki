@@ -114,6 +114,64 @@ void main() {
     );
   });
 
+  test('ends of polls that name each other in a circle end', () async {
+    const type = 'org.matrix.msc3381.poll.end';
+
+    /// So many ends, each about the next one, the last about the first.
+    List<Map<String, Object?>> circle(int count) {
+      final ends = [
+        for (var i = 0; i < count; i++) event(type, const {}, sender: bob),
+      ];
+      for (final (i, end) in ends.indexed) {
+        end['content'] = {
+          type: const <String, Object?>{},
+          'm.relates_to': {
+            'rel_type': 'm.reference',
+            'event_id': ends[(i + 1) % count]['event_id'],
+          },
+        };
+      }
+      return ends;
+    }
+
+    final (early, late) = (circle(2), circle(3));
+    var timeline = await chat([text('begin', sender: bob), ...early]);
+    server.pushRoom(
+      timeline: [
+        ...late,
+        text('after', sender: bob),
+      ],
+      unread: 1,
+    );
+    await timeline.message('after');
+    Future<void> check() async {
+      for (final ends in [early, late]) {
+        for (final (i, end) in ends.indexed) {
+          expect(
+            find(timeline, end['event_id']).content,
+            PollEndedContent(
+              pollId: '${ends[(i + 1) % ends.length]['event_id']}',
+            ),
+          );
+        }
+      }
+      await until(
+        account!.chatUpdates,
+        () => account!.chats,
+        (chats) =>
+            chats.isNotEmpty &&
+            chats.single.lastMessage?.content == const TextContent('after') &&
+            chats.single.unread == 1,
+      );
+    }
+
+    await check();
+    await account!.close();
+    account = await storage.openAccount(httpClient: server);
+    timeline = await account!.openTimeline(roomId);
+    await check();
+  });
+
   test('thousands of reactions are counted, few symbols shown', () async {
     final own = text('mine');
     final id = own['event_id'];

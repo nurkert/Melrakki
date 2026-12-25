@@ -81,7 +81,8 @@ class MessageDetailsDialog extends ConsumerWidget {
                           ),
                         ),
                 ),
-                if (message.content is TextContent)
+                if (saysSomething(message.content) &&
+                    message.content is! AttachmentContent)
                   note(switch (message.protection) {
                     Protection.none => texts.protectionNone,
                     Protection.unconfirmed => texts.protectionUnconfirmed,
@@ -149,7 +150,7 @@ class MessageDetailsDialog extends ConsumerWidget {
               : i == 0
               ? texts.versionFirst
               : texts.versionNumber(i + 1),
-          text: texts.content(version.content),
+          text: texts.contentInFull(version.content),
           note: texts.moment(context, version.time, now),
         ),
     ];

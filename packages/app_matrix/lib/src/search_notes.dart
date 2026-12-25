@@ -42,6 +42,11 @@ final class SearchNotes {
     'search_key',
   ];
 
+  /// How much of a message the index takes in. Raised when messages can be found
+  /// by something that was left out before:
+  /// 1: polls, stickers and what somebody calls a place.
+  static const _reading = 1;
+
   final Database _db;
 
   Future<void> install() => _db.transaction((t) async {
@@ -106,11 +111,34 @@ final class SearchNotes {
       await t.delete(table);
     }
     await t.insert('search_state', {'name': 'index', 'value': id});
-    await t.execute(
-      "INSERT INTO search_state SELECT 'backlog', coalesce(max(rowid), 0) + 1 "
-      'FROM box_events',
-    );
+    await _beginAgain(t);
   });
+
+  /// Lets everything be read once more if an older version of the app filled
+  /// the index. What can be found already stays there meanwhile.
+  Future<void> readAgain() => _db.transaction((t) async {
+    final rows = await t.query(
+      'search_state',
+      columns: ['value'],
+      where: "name = 'reading'",
+    );
+    if (rows.firstOrNull?['value'] case final int known
+        when known >= _reading) {
+      return;
+    }
+    await _beginAgain(t);
+  });
+
+  static Future<void> _beginAgain(Transaction t) async {
+    await t.execute(
+      'INSERT OR REPLACE INTO search_state '
+      "SELECT 'backlog', coalesce(max(rowid), 0) + 1 FROM box_events",
+    );
+    await t.insert('search_state', {
+      'name': 'reading',
+      'value': _reading,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
 
   /// How many rows of the backlog are left.
   Future<int> countBacklog() async {

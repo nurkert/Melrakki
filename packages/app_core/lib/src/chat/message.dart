@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'geo_point.dart';
 import 'names.dart';
 import 'values.dart';
 
 part 'attachment_content.dart';
+part 'place.dart';
+part 'poll.dart';
+part 'sticker.dart';
 
 enum Delivery {
   /// Stored here and on its way. Also while offline and after a restart.
@@ -15,6 +19,11 @@ enum Delivery {
 
 sealed class MessageContent {
   const MessageContent();
+
+  /// Whether somebody wants to hear of it. What is not news stands quietly in
+  /// the conversation: it is never unread, never the last message of a chat and
+  /// never in a notice.
+  bool get isNews => true;
 }
 
 /// Something new to send that is neither text nor file. Each kind stands beside

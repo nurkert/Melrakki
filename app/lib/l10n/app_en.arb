@@ -1686,5 +1686,49 @@
   "identityLimitedText": "Others can see that it is yours. It reads new messages only and confirms no other devices.",
   "identityLimitedLater": "Until then others may not be able to write to this device, your other devices cannot read what you write here, and what you write is marked as unconfirmed.",
   "identityLimitedChanged": "If you have just reset your account in another app, confirm this device by comparing it with that app. If not, somebody else may be using your account. Then change the account password first.",
-  "personElsewhere": "This device cannot confirm others. Compare on a device of your own."
+  "personElsewhere": "This device cannot confirm others. Compare on a device of your own.",
+  "contentPoll": "Poll: {question}",
+  "@contentPoll": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPollEnded": "Poll ended",
+  "contentPollEndedOf": "Poll ended: {question}",
+  "@contentPollEndedOf": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPollEndClaimed": "This message says that a poll has ended. That is not confirmed.",
+  "contentSticker": "Sticker",
+  "contentStickerNamed": "Sticker: {name}",
+  "@contentStickerNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPlace": "Location",
+  "contentPlaceAt": "Location: {place}",
+  "@contentPlaceAt": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPlaceLive": "Live location. {appName} cannot show this.",
+  "@contentPlaceLive": {
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  }
 }

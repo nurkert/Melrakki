@@ -323,6 +323,10 @@ void main() {
       'org.matrix.msc4075.rtc.notification',
     ]) {
       test('misses no $type', () async {
+        // The only one of them that needs no more than a body.
+        final content = type == 'm.sticker'
+            ? isA<StickerContent>()
+            : isA<UnsupportedContent>();
         final timeline = await chat([text('first', sender: bob)]);
         await account!.markRead(roomId, tellOthers: false);
         await timeline.shows((s) => s.readUpTo != null);
@@ -334,11 +338,11 @@ void main() {
         );
         // The count can be there a moment before the message.
         final chat_ = await listed(
-          (c) => c.unread == 1 && c.lastMessage?.content is UnsupportedContent,
+          (c) => c.unread == 1 && c.lastMessage?.content is! TextContent,
         );
-        expect(chat_.unread, 1);
+        expect(chat_.lastMessage!.content, content);
         final state = await timeline.shows((s) => s.messages.length == 2);
-        expect(state.messages.first.content, isA<UnsupportedContent>());
+        expect(state.messages.first.content, content);
         expect(state.canEdit(state.messages.first), isFalse);
       });
     }

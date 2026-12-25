@@ -158,6 +158,7 @@ final class SearchFeed {
       await _index.clear();
       await _notes.startOver(_index.id);
     } else {
+      await _notes.readAgain();
       await _notes.repeatHidden();
     }
     _backlog = await _notes.countBacklog();

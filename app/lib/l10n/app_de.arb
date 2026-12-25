@@ -951,5 +951,14 @@
   "identityLimitedText": "Andere sehen, dass es dir gehört. Es liest nur neue Nachrichten und bestätigt keine anderen Geräte.",
   "identityLimitedLater": "Bis dahin können andere diesem Gerät vielleicht nicht schreiben, deine anderen Geräte können nicht lesen, was du hier schreibst, und was du schreibst, gilt als unbestätigt.",
   "identityLimitedChanged": "Wenn du dein Konto gerade in einer anderen App zurückgesetzt hast, bestätige dieses Gerät durch einen Vergleich mit dieser App. Wenn nicht, benutzt vielleicht jemand anderes dein Konto. Ändere dann zuerst das Kontopasswort.",
-  "personElsewhere": "Dieses Gerät kann andere nicht bestätigen. Vergleiche auf einem eigenen Gerät."
+  "personElsewhere": "Dieses Gerät kann andere nicht bestätigen. Vergleiche auf einem eigenen Gerät.",
+  "contentPoll": "Umfrage: {question}",
+  "contentPollEnded": "Umfrage beendet",
+  "contentPollEndedOf": "Umfrage beendet: {question}",
+  "contentPollEndClaimed": "Laut dieser Nachricht ist eine Umfrage beendet. Das ist nicht bestätigt.",
+  "contentSticker": "Sticker",
+  "contentStickerNamed": "Sticker: {name}",
+  "contentPlace": "Standort",
+  "contentPlaceAt": "Standort: {place}",
+  "contentPlaceLive": "Live-Standort. Das kann {appName} nicht anzeigen."
 }
