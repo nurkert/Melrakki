@@ -106,12 +106,16 @@ void main() {
     Future<void> isGone(AppTester app) async {
       app.newAccount = () => FakeAccount(state: AccountState.signedOut);
       await app.unlock();
-      expect(stored(app, 'draft:a'), isNull);
+      expect(app.storedDrafts, isEmpty);
       expect(stored(app, 'open_chat'), isNull);
     }
 
     testWidgets('when the time after a hard logout is over', (tester) async {
       final app = await withDraft(tester);
+      expect(
+        app.storedDrafts.values.single['a'],
+        const Draft('a draft of Anna'),
+      );
       app.account.state = AccountState.ended;
       await app.settle();
       app.account.state = AccountState.signedOut;

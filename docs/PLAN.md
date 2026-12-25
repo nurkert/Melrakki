@@ -77,6 +77,7 @@ The product name may have to change, for example after a trademark objection. So
 
 - Melrakki and the Matrix SDK use separate database files in the same vault, each with its own schema version.
 - Every Melrakki record that is or may be shared between devices has a random stable ID, account ID, version, change time, device and deletion marker from the first schema. Left out are tables that can be made again from the messages or belong to one device for good: transcripts, the note of which thread a message is in, and the columns of the lanes. Tables for mail locations and queued mail changes are part of the first schema draft.
+- Drafts are the first of these records. There is one for each chat: its text, the message it answers or changes, its thread, and the new message that waits behind an edit. They have one home, the table for shared records; nothing of them is sent until the sync below is built. A deleted record keeps its row without the content, so that the deletion can be told to other devices. It holds the ID of the chat and goes with the account. Recordings and chosen files are not shared and stay outside.
 - All queries, searches, rules, notices and consents go through an account scope enforced in `app_vault`. Tests with two accounts check that nothing crosses. Version 1 shows one Matrix account and any number of mail accounts; the schema allows more.
 - Migrations are numbered, forward only and transactional. The number is given when a branch is merged, so that two branches never use the same one. An encrypted copy is kept until the first successful start. A build that meets a newer schema refuses to open it and changes nothing.
 - CI migrates an encrypted sample database from every released version. The search index may be rebuilt; drafts, rules, people and keys may not be lost.
@@ -553,7 +554,8 @@ The leitmotif is a branch graph. It answers two questions: which things run in p
 - **State sits at the live end:** unread count in the tab. A "your turn" mark comes later and only when it is certain.
 - **Gaps over six hours** break the lanes with a dashed section and a caption. Distance never represents time.
 - **When a lane's start has scrolled away,** its symbol stays at the top edge. Color is never the only cue.
-- **No reply tabs** where a chat has only one lane, and no graph at all where every lane has one message.
+- **No reply tabs and no graph** where a chat has only one lane. A thread with a single answer counts as none: it has a caption and a quote. From the second answer on it has its line and its tab, and keeps them while the chat is open.
+- **A thread rests** after three days without a message, and its tab goes. The next message opens it again. It never rests while it has unread messages, a draft, or something that waits to be sent, nor while the chat is open. It can be finished by hand, on this device only for now.
 - **Limits:** three columns on a phone, four on a desktop. Further lanes share one neutral "+N" column. A finished lane frees its column.
 
 ### Showing single lanes
@@ -571,7 +573,7 @@ Tests: every combination of up to four lanes keeps order and graph rules; no rec
 
 ### Deriving lanes
 
-Pure Dart in `streams`; membership, column and color are stored in the encrypted database.
+Pure Dart in `app_streams`, worked out from the messages each time a chat is opened. Stored are only the column a lane had on this device and the message after which the user finished it. The color follows from the column.
 
 | Lane | Identity |
 |---|---|
@@ -581,15 +583,30 @@ Pure Dart in `streams`; membership, column and color are stored in the encrypted
 | Mail topic | Root of `References` / `In-Reply-To`; the subject is only a fallback |
 | Order | Rule plus order number |
 
-Messages sort by timestamp plus event ID, frozen on arrival. A lane takes the lowest free column and keeps it. Loading older history never changes rows that already exist.
+Inside one room, messages keep the order of the server: receipts follow that order, and a false timestamp must not hide a message far above. Only where several rooms or mail meet, the time plus the event ID decides, frozen on arrival and never against the order inside one of them.
+
+A lane takes the lowest free column and keeps it. Loading older history never changes rows that already exist.
 
 Rules from prototype 9 and check C:
 
-- Each lane stores whether its first message is loaded. Until then it is drawn up to the oldest loaded row, so loading history changes nothing below.
+- Each lane knows whether its first message is loaded. Until then it is drawn up to the oldest loaded row, so loading history changes nothing below.
 - Column 0 belongs to the main service.
-- A late message older than its lane's start is placed right after that start. A late finish never cuts off later messages of the lane.
+- Where time decides the order, a late message older than its lane's start is placed right after that start. A late finish never cuts off later messages of the lane.
 - Threads are accepted in every room. "Reply in thread" is offered in bridged chats only where the room reports the `thread` capability or the profile names it: WhatsApp announcement groups, Facebook community chats and, to be checked in stage 2, Discord. Each Telegram topic is a room of its own.
 - The SDK drops unread counts per thread, so Melrakki counts them from the receipts. The server's own count can lag behind a first receipt.
+
+Rules of the lanes as built:
+
+- Only messages that arrive or change alter the rows that are there. A lane that opens for another reason has its tab at once, and its line begins at the next row: one that is found further up and has not rested or has unread messages, or a rested one in which something is being written.
+- Rows that were left in the main lane for this reason join their thread when the user changes which lanes are shown, or when its next message comes.
+- A draft or an unsent message alone holds a tab only as long as it is there. Sending it opens the lane.
+- A lane that the user finished has no tab until something newer comes, also after a gap in the sync. While something in it is unread, being written or waiting to be sent, the tab stays; what waited at that moment belongs to what is finished. If the chat is closed before it is sent, the device no longer knows that, and the lane opens again.
+- A message that arrives at the end opens its lane, however old it says it is. One that is put further up, or whose thread becomes known late, does so only if the lane had not rested when the chat was opened.
+- With hidden lanes the main lane always has its tab, so its unread messages are never out of sight.
+- Unread messages name a lane before one of them is loaded, so a busy chat does not hide it.
+- Lanes in the "+N" column stay there while the chat is open. A lane moves to another column only if its own was taken in the meantime.
+- A thread that is shown without the main lane keeps the message it answers.
+- At most 2,000 lanes are worked out for each open chat. The messages of further threads stay in the main lane.
 
 Rules from [prototype 14](prototypes/14-threads-and-holding.md):
 

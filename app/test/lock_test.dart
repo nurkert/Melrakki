@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:io';
 
+import 'package:app/src/chats/drafts.dart';
 import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app_core/app_core.dart';
@@ -203,6 +204,30 @@ void main() {
     await app.unlock();
     expect(find.text('a half draft'), findsOneWidget);
     expect(find.text('something secret'), findsOneWidget);
+  });
+
+  testWidgets('a draft keeps its thread and what waits behind an edit', (
+    tester,
+  ) async {
+    final app = await AppTester.create(tester);
+    await app.createVault();
+    app.newAccount = oneChat;
+    await app.start();
+    await app.unlock();
+    Drafts drafts() => (app.phase as Unlocked).content.read(draftsProvider);
+    drafts()
+      ..setThread('a', 'root')
+      ..keep('a', 'half a thought')
+      ..edit('a', 'm1', 'better words');
+    for (var i = 0; i < 2; i++) {
+      await app.lock();
+      await app.unlock();
+      expect(drafts().of('a'), 'better words');
+      expect(drafts().threadOf('a'), 'root');
+    }
+    drafts().clearTarget('a');
+    expect(drafts().of('a'), 'half a thought');
+    expect(drafts().sendTargetOf('a'), const SendTarget(threadId: 'root'));
   });
 
   testWidgets('locks when the computer locks, and also under a dialog', (

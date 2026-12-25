@@ -25,6 +25,7 @@ export 'src/chat/send_target.dart';
 export 'src/chat/timeline.dart';
 export 'src/chat/values.dart' show sameEntries, sameItems;
 export 'src/ids.g.dart';
+export 'src/lanes/lane.dart';
 export 'src/notices/news.dart';
 export 'src/notices/notice.dart';
 export 'src/notices/notice_keeper.dart';

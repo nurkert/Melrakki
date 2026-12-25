@@ -60,7 +60,7 @@ final class RecordingView {
 ///
 /// Nothing is ever sent by itself, and nothing is lost: whoever leaves the chat
 /// or locks the app finds the recording in that chat again. It lies in the
-/// vault with the drafts.
+/// vault.
 final recordingProvider = NotifierProvider<Recording, RecordingView>(
   Recording.new,
 );
