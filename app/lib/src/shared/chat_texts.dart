@@ -124,10 +124,12 @@ extension ChatTexts on AppLocalizations {
   /// What was found, with a word about what it is if that is no text. The
   /// second value is where [text] begins.
   (String, int) hit(MessageContent? content, String text) {
+    // As it is, also with a space at its end: its places count.
+    final own = '\u2068$text\u2069';
     final line = switch (content) {
-      PollContent() => contentPoll(_oneLine(text)),
-      StickerContent() => contentStickerNamed(_oneLine(text)),
-      PlaceContent() => contentPlaceAt(_oneLine(text)),
+      PollContent() => contentPoll(own),
+      StickerContent() => contentStickerNamed(own),
+      PlaceContent() => contentPlaceAt(own),
       _ => text,
     };
     return (line, line.lastIndexOf(text));

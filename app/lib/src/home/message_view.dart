@@ -133,6 +133,7 @@ class MessageView extends ConsumerWidget {
     };
     final isText = file != null || message.content is TextContent && !isGone;
     final isSaid = !isGone && saysSomething(message.content);
+    final isPlain = isText || isSaid && message.content.isNews;
     final isDeleted = isGone || message.content is RedactedContent;
     final refused = [
       for (final m in messages)
@@ -281,7 +282,7 @@ class MessageView extends ConsumerWidget {
           AppBubble(
             text: text,
             isMine: isMine,
-            isQuiet: !isText,
+            isQuiet: !isPlain,
             isLast: isLast,
             isPending: isSending || isGoing,
             isFocused: AppTimelineView.isFocused(context),
@@ -293,8 +294,14 @@ class MessageView extends ConsumerWidget {
                         ? null
                         : texts.author(quotedMessage),
                     text: quoted,
-                    isQuiet: quotedMessage?.content is! TextContent,
-                    onAccent: isMine && isText,
+                    isQuiet: switch (quotedMessage?.content) {
+                      TextContent() ||
+                      PollContent() ||
+                      StickerContent() ||
+                      PlaceContent() => false,
+                      _ => true,
+                    },
+                    onAccent: isMine && isPlain,
                     onPressed: () => actions.showAnswered(message),
                   ),
             media: isDeleted
