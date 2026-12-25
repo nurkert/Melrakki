@@ -349,6 +349,13 @@ Map<String, Object?> fullAnswer({String text = 'wanted'}) => {
         'content': {'media_previews': 'off', mark: true},
       },
       {
+        'type': 'io.element.msc4278.media_preview_config',
+        'content': {
+          'media_previews': {mark: true},
+          'invite_avatars': 'on',
+        },
+      },
+      {
         'type': 'org.example.data',
         'content': {'text': mark},
       },
@@ -609,6 +616,12 @@ void main() {
       expect(data.keys, unorderedEquals(keptAccountData));
       expect(data['m.direct'], {
         bob: [roomId],
+      });
+      expect(data['m.media_preview_config'], {'media_previews': 'off'});
+      // What is no word does not become "nothing was said".
+      expect(data['io.element.msc4278.media_preview_config'], {
+        'media_previews': 'off',
+        'invite_avatars': 'on',
       });
       final rules = data['m.push_rules']!['global']! as Map;
       List<Object?> ids(String kind) => [

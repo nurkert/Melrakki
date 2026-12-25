@@ -55,7 +55,8 @@ final class TimelineAttachments implements ChatAttachments {
   /// What a new message says besides its content. Fails if none can be sent.
   final Future<Map<String, Object?>> Function(SendTarget target) _prepare;
 
-  final _watchers = <MultiStreamController<AttachmentStatus>>{};
+  final _watchers =
+      <MultiStreamController<AttachmentStatus>, void Function()>{};
   var _isClosed = false;
 
   FileTransfers get _files => _client.files;
@@ -65,6 +66,9 @@ final class TimelineAttachments implements ChatAttachments {
 
   @override
   bool get loadsByItself => !isWithStrangers && allowsPreviews(_room);
+
+  /// As it was told last.
+  bool? _loadedByItself;
 
   /// Looks once into everything that is stored, and notes the answer: the
   /// message can be out of sight the next time.
@@ -83,11 +87,20 @@ final class TimelineAttachments implements ChatAttachments {
     return _files.store.addWrittenChat(_room.id).onError((_, _) {});
   }
 
-  /// The messages have changed.
+  /// The messages have changed, or what the account allows.
   void refresh() {
     if (isWithStrangers &&
         _index.messages.any((m) => m.delivery == Delivery.sent)) {
       unawaited(_setKnown());
+    }
+    final now = loadsByItself;
+    if (now == _loadedByItself) return;
+    final isFirst = _loadedByItself == null;
+    _loadedByItself = now;
+    if (!isFirst) {
+      for (final look in [..._watchers.values]) {
+        look();
+      }
     }
   }
 
@@ -163,7 +176,7 @@ final class TimelineAttachments implements ChatAttachments {
         final changes = _files.changes
             .where((key) => key == _key(messageId, part))
             .listen((_) => look());
-        _watchers.add(controller);
+        _watchers[controller] = () => unawaited(look());
         controller.onCancel = () {
           _watchers.remove(controller);
           return changes.cancel();
@@ -200,6 +213,8 @@ final class TimelineAttachments implements ChatAttachments {
       // Of the message itself, whatever an edit says.
       remotePart(event.content, part),
       isAsked: isAsked,
+      // It can have to wait for others first.
+      isAllowed: () => isAsked || loadsByItself,
     );
     return file == null ? null : _open(file, content, part);
   }
@@ -323,7 +338,7 @@ final class TimelineAttachments implements ChatAttachments {
 
   void close() {
     _isClosed = true;
-    for (final watcher in _watchers.toList()) {
+    for (final watcher in _watchers.keys.toList()) {
       unawaited(watcher.close());
     }
     _watchers.clear();

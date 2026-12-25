@@ -6,7 +6,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:app/src/chats/timeline_rows.dart';
-import 'package:app/src/messages/pass_on_dialog.dart';
+import 'package:app/src/messages/forward_dialog.dart';
 import 'package:app/src/messages/sticker_view.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
@@ -467,8 +467,8 @@ void main() {
     });
   });
 
-  group('sent on', () {
-    final dialog = find.byType(PassOnDialog);
+  group('forwarded', () {
+    final dialog = find.byType(ForwardDialog);
     final field = find.descendant(
       of: dialog,
       matching: find.byType(EditableText),
@@ -483,7 +483,7 @@ void main() {
 
     Future<void> openDialog(AppTester app) async {
       await openMenu(app);
-      await app.tap(find.text('Send on'));
+      await app.tap(find.text('Forward'));
       expect(dialog, findsOneWidget);
     }
 
@@ -667,7 +667,7 @@ void main() {
       await _decode(
         app,
         until: () =>
-            find.textContaining('cannot be sent on').evaluate().isNotEmpty,
+            find.textContaining('cannot be forwarded').evaluate().isNotEmpty,
       );
       expect(other.sentNew, isEmpty);
     });

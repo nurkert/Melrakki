@@ -539,9 +539,9 @@ If a bridge cannot do something, Melrakki does not show it there.
 
 Scheduled **mail** waits in the vault and needs a running, unlocked Melrakki; the dialog says so. If the time has passed, Melrakki asks before sending.
 
-**Stickers** are imported from files, taken over from a received one, or come from the Matrix image pack of a room or bridge. Own ones lie in the vault and not on the server, because the pictures of a Matrix pack are never encrypted. In an encrypted chat a sticker is sent encrypted. A received one can be sent on to any chat without a pack: it is drawn again and goes out as a new one. Own stickers are not shared between devices; the panel says so and saves a pack as a folder. Creating packs in rooms comes after 0.1.0.
+**Stickers** are imported from files, taken over from a received one, or come from the Matrix image pack of a room or bridge. Own ones lie in the vault and not on the server, because the pictures of a Matrix pack are never encrypted. In an encrypted chat a sticker is sent encrypted. A received one can be forwarded to any chat without a pack: it is drawn again and goes out as a new one. Own stickers are not shared between devices; the panel says so and saves a pack as a folder. Creating packs in rooms comes after 0.1.0.
 
-Whether a picture or a sticker of others loads by itself follows the stricter of two rules: ours, which never loads in chats with strangers, and the setting of the account (`m.media_preview_config`).
+Whether a picture or a sticker of others loads by itself follows the stricter of two rules: ours, which never loads in chats with strangers, and the setting of the account (`m.media_preview_config`, and its earlier name `io.element.msc4278.media_preview_config`, the only one that Element Web still writes). A value that is not known counts as no. This holds on a workplace device too.
 
 **GIFs** are uploaded as encrypted media in encrypted chats, so recipients never contact a provider. They come from files, the clipboard and the keyboard. GIF search is off until the user enters the address of a small proxy on their own server; the search service then sees only that server.
 

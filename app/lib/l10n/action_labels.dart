@@ -47,7 +47,7 @@ extension ActionLabels on AppLocalizations {
     AppAction.openAttachment => actionOpenAttachment,
     AppAction.saveAttachment => actionSaveAttachment,
     AppAction.shareAttachment => actionShareAttachment,
-    AppAction.passOn => actionPassOn,
+    AppAction.forward => actionForward,
     AppAction.zoomIn => actionZoomIn,
     AppAction.zoomOut => actionZoomOut,
     AppAction.zoomToFit => actionZoomToFit,

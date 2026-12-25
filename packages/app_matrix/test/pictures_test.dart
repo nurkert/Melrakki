@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import 'dart:convert';
+import 'dart:convert' hide Codec;
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui';
@@ -426,6 +426,65 @@ void main() {
       (await frame.timeout(const Duration(seconds: 10))).image.dispose();
       expect(isOpeningPicture, isFalse);
     }
+  });
+
+  test(
+    'one that fails, or many that are left at once, keep nobody waiting',
+    () async {
+      final film = emptyFilm(1000, 1000, frames: 3);
+      final cut = _File(
+        Uint8List.sublistView(film, 0, film.length ~/ 2),
+        AttachmentKind.picture,
+      );
+      final codecs = <Codec>[];
+      for (final file in [
+        for (var i = 0; i < 6; i++) ...[
+          cut,
+          _File(film, AttachmentKind.picture),
+        ],
+      ]) {
+        try {
+          codecs.add(await openPicture(file, longest: 64));
+        } on AccountException {
+          // It could not even be opened.
+        }
+      }
+      final frames = <Future<void>>[
+        for (final codec in codecs)
+          for (var i = 0; i < 3; i++)
+            codec.getNextFrame().then(
+              (f) => f.image.dispose(),
+              onError: (_) {},
+            ),
+      ];
+      for (final codec in codecs) {
+        codec.dispose();
+      }
+      await Future.wait(frames).timeout(const Duration(seconds: 20));
+      expect(isOpeningPicture, isFalse);
+      // Neither is a file that cannot be read any more.
+      final gone = _File(
+        film,
+        AttachmentKind.picture,
+        onRead: () =>
+            throw const AccountException.refused(RefusalReason.notFound),
+      );
+      await expectLater(openPicture(gone, longest: 64), throwsA(anything));
+      expect(isOpeningPicture, isFalse);
+    },
+  );
+
+  test('the frames of a film are as small as they are asked for', () async {
+    final codec = await openPicture(
+      _File(emptyFilm(2000, 1000, frames: 3), AttachmentKind.picture),
+      longest: 256,
+    );
+    for (var i = 0; i < 4; i++) {
+      final frame = await codec.getNextFrame();
+      expect((frame.image.width, frame.image.height), (256, 128));
+      frame.image.dispose();
+    }
+    codec.dispose();
   });
 
   test('a film is opened, and one picture after the other', () async {

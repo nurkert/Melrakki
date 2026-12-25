@@ -132,6 +132,9 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
 
   /// Somebody stopped what loaded by itself.
   bool _isStopped = false;
+
+  /// Whether it could come by itself when it was looked at last.
+  bool _couldCome = true;
   bool _isAtRest = false;
 
   AttachmentContent get _content => widget.message.content as AttachmentContent;
@@ -298,6 +301,9 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
             .attachments
             ?.loadsByItself ??
         true;
+    // The account allows it since then, or the chat is known by now.
+    if (loadsByItself && !_couldCome) _startLoading();
+    _couldCome = loadsByItself;
     // It comes by itself, a moment later.
     final comes = loadsByItself && !_isStopped && loadsUnasked(content, part);
     final isVideo = content.kind == AttachmentKind.video;
@@ -406,6 +412,7 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
             store: _store,
             file: moving,
             still: picture!.image,
+            pixels: _name!.longest,
             rounds: 3,
             onRest: () => setState(() => _isAtRest = true),
             builder: draw,

@@ -103,5 +103,7 @@ const keptAccountData = {
   'm.direct',
   'm.push_rules',
   'm.ignored_user_list',
+  // One setting, by the name that Element still uses as well.
   'm.media_preview_config',
+  'io.element.msc4278.media_preview_config',
 };

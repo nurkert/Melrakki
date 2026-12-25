@@ -14,6 +14,9 @@ import 'picture_store.dart';
 /// memory at a time, and only while somebody can see it: not below a dialog, not
 /// outside the part of a list that shows, not while the app is hidden.
 ///
+/// Only a few play at once, see [MovingPlaces]. One that comes back into view
+/// begins again, but its rounds and its time go on.
+///
 /// It never flashes more often than [FlashGuard] allows.
 class MovingPicture extends StatefulWidget {
   const MovingPicture({
@@ -21,10 +24,13 @@ class MovingPicture extends StatefulWidget {
     required this.store,
     required this.file,
     required this.still,
+    required this.pixels,
     this.rounds,
     this.longest,
     this.isPlaying = true,
+    this.isAsked = false,
     this.onRest,
+    this.onWait,
     required this.builder,
   });
 
@@ -34,13 +40,24 @@ class MovingPicture extends StatefulWidget {
   /// The first frame, until the next one is here.
   final ui.Image still;
 
+  /// Its frames are drawn with at most so many on a side.
+  final int pixels;
+
   /// After so many rounds it comes to rest. Null goes on.
   final int? rounds;
 
   /// It also comes to rest after this time, wherever it is then.
   final Duration? longest;
   final bool isPlaying;
+
+  /// Somebody wants to see this one, so it does not wait for others.
+  final bool isAsked;
+
+  /// Also if it cannot go on.
   final VoidCallback? onRest;
+
+  /// Whether it stands still until others have played.
+  final ValueChanged<bool>? onWait;
   final Widget Function(ui.Image image) builder;
 
   @override
@@ -48,7 +65,7 @@ class MovingPicture extends StatefulWidget {
 }
 
 class _MovingPictureState extends State<MovingPicture> {
-  final _guard = FlashGuard();
+  FlashGuard? _guard;
   late final AppLifecycleListener _lifecycle;
   ui.Codec? _codec;
   ui.Image? _image;
@@ -57,6 +74,11 @@ class _MovingPictureState extends State<MovingPicture> {
   ui.Image? _held;
   Timer? _timer;
   int _shown = 0;
+  int? _frames;
+
+  /// Its next frame could not be read.
+  bool _isBroken = false;
+  bool _isWaiting = false;
 
   /// How long it has played, without what it stood still.
   Duration _time = Duration.zero;
@@ -70,7 +92,8 @@ class _MovingPictureState extends State<MovingPicture> {
       mounted && widget.isPlaying && _isVisible && !_isHidden && _isInView;
 
   bool get _isAtRest {
-    final frames = _codec?.frameCount;
+    final frames = _frames;
+    if (_isBroken) return true;
     if (widget.longest case final longest? when _time >= longest) return true;
     final rounds = widget.rounds;
     return rounds != null && frames != null && _shown > rounds * frames;
@@ -136,26 +159,77 @@ class _MovingPictureState extends State<MovingPicture> {
     });
   }
 
+  /// As large as it is on the screen, also where it was made larger there.
+  Size? get _size {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    ).size;
+  }
+
+  void _setWaiting({required bool isWaiting}) {
+    if (isWaiting == _isWaiting) return;
+    _isWaiting = isWaiting;
+    // It can be told while the list is built.
+    scheduleMicrotask(() {
+      if (mounted) widget.onWait?.call(_isWaiting);
+    });
+  }
+
+  /// Gives back what it holds. The last frame stays.
+  void _leave() {
+    if (_isLoading) return;
+    widget.store.places.leave(_onPlace);
+    _codec?.dispose();
+    _codec = null;
+  }
+
+  void _onPlace() => unawaited(_next());
+
   Future<void> _next() async {
-    if (!_isMoving || _isLoading || _isAtRest || (_timer?.isActive ?? false)) {
-      return;
+    if (_isLoading || (_timer?.isActive ?? false)) return;
+    if (!_isMoving || _isAtRest) {
+      _setWaiting(isWaiting: false);
+      return _leave();
     }
+    final hasPlace = widget.store.places.take(
+      _onPlace,
+      isAsked: widget.isAsked,
+    );
+    _setWaiting(isWaiting: !hasPlace);
+    if (!hasPlace) return;
     _isLoading = true;
     final ground = AppTheme.of(context).colors.window;
-    final codec = _codec ??= await widget.store.frames(widget.file);
+    final codec = _codec ??= await widget.store.frames(
+      widget.file,
+      longest: widget.pixels,
+    );
     if (!mounted) return codec?.dispose();
+    _frames ??= codec?.frameCount;
+    final guard = _guard ??= FlashGuard(
+      side: FlashGuard.sideFor(_size ?? Size.zero),
+    );
     ui.FrameInfo? frame;
     FrameLook? look;
     try {
       frame = await codec?.getNextFrame();
-      if (frame != null) look = await lookOf(frame.image, ground);
+      if (frame != null && mounted) {
+        look = await lookOf(frame.image, ground, side: guard.side);
+      }
     } catch (_) {
       // It stays at the last one.
     }
     _isLoading = false;
-    if (frame == null) return;
-    if (!mounted || look == null) return frame.image.dispose();
-    final wait = _guard.waitFor(look, at: _time);
+    if (!mounted) return frame?.image.dispose();
+    if (frame == null || look == null) {
+      frame?.image.dispose();
+      _isBroken = true;
+      _leave();
+      return widget.onRest?.call();
+    }
+    final wait = guard.waitFor(look, at: _time, shown: _size);
     if (wait == Duration.zero) return _show(frame, look);
     _held = frame.image;
     _timer = Timer(wait, () {
@@ -166,21 +240,30 @@ class _MovingPictureState extends State<MovingPicture> {
   }
 
   void _show(ui.FrameInfo frame, FrameLook look) {
-    _guard.show(look, at: _time);
+    _guard!.show(look, at: _time);
     setState(() {
       _image?.dispose();
       _image = frame.image;
     });
     _shown++;
     // Many say nothing and mean "as usual".
-    final time = frame.duration * 4 < AppDurations.press
+    var time = frame.duration * 4 < AppDurations.press
         ? AppDurations.press
         : frame.duration;
-    if (_isAtRest) return widget.onRest?.call();
+    // One frame can say that it stands for minutes.
+    if (widget.longest case final longest? when _time + time > longest) {
+      time = longest - _time;
+    }
+    if (_isAtRest) return _rest();
     _timer = Timer(time, () {
       _time += time;
-      _isAtRest ? widget.onRest?.call() : unawaited(_next());
+      _isAtRest ? _rest() : unawaited(_next());
     });
+  }
+
+  void _rest() {
+    _leave();
+    widget.onRest?.call();
   }
 
   @override
@@ -188,6 +271,7 @@ class _MovingPictureState extends State<MovingPicture> {
     _list?.removeListener(_onScroll);
     _lifecycle.dispose();
     _timer?.cancel();
+    widget.store.places.leave(_onPlace);
     _codec?.dispose();
     _image?.dispose();
     _held?.dispose();

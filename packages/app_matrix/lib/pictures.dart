@@ -250,8 +250,8 @@ String _withExtension(String name, String type) {
   return '${start.isEmpty ? 'picture' : start}${extensions.first}';
 }
 
-/// Opens a picture that was received, at most [longest] pixels on a side. The
-/// frames of an animation keep their size. The caller has to dispose the result.
+/// Opens a picture that was received, at most [longest] pixels on a side, as is
+/// every frame of an animation. The caller has to dispose the result.
 /// Fails if [file] is not a picture, or one that is too large to be drawn.
 ///
 /// Whatever is on the screen, only one picture is opened or decoded at a time.
@@ -281,7 +281,7 @@ Future<Codec> openPicture(
         codec.dispose();
         throw _refused;
       }
-      return _CodecInTurn(codec);
+      return _CodecInTurn(codec, longest);
     } catch (_) {
       throw _refused;
     }
@@ -364,11 +364,22 @@ Future<T> _inTurn<T>(Future<T> Function() work) async {
   }
 }
 
-/// Flutter decodes a picture only when its frame is asked for.
+final class _SmallFrame implements FrameInfo {
+  _SmallFrame(this.image, this.duration);
+
+  @override
+  final Image image;
+  @override
+  final Duration duration;
+}
+
+/// Flutter decodes a picture only when its frame is asked for, and those of an
+/// animation always in their full size.
 final class _CodecInTurn implements Codec {
-  _CodecInTurn(this._codec);
+  _CodecInTurn(this._codec, this._longest);
 
   final Codec _codec;
+  final int _longest;
   var _isDisposed = false;
   var _isReading = false;
 
@@ -383,7 +394,15 @@ final class _CodecInTurn implements Codec {
     if (_isDisposed) throw StateError('Disposed');
     _isReading = true;
     try {
-      return await _codec.getNextFrame();
+      final frame = await _codec.getNextFrame();
+      final FrameInfo(:image, :duration) = frame;
+      final largest = max(image.width, image.height);
+      if (largest <= _longest) return frame;
+      try {
+        return _SmallFrame(await _smaller(image, _longest / largest), duration);
+      } finally {
+        image.dispose();
+      }
     } finally {
       _isReading = false;
       if (_isDisposed) _codec.dispose();

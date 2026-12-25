@@ -84,7 +84,7 @@ const _message = [
     AppAction.openAttachment,
     AppAction.saveAttachment,
     AppAction.shareAttachment,
-    AppAction.passOn,
+    AppAction.forward,
     AppAction.zoomIn,
     AppAction.zoomOut,
     AppAction.zoomToFit,

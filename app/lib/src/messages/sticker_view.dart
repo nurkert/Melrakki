@@ -18,7 +18,14 @@ import '../shared/chat_texts.dart';
 
 /// Whether a sticker can move and does now, for its view and its menu. It
 /// belongs to the message, by the key that the message keeps.
-typedef StickerMotion = ({bool isMoving, bool isPlaying, int asked});
+///
+/// While it [isWaiting] others play first.
+typedef StickerMotion = ({
+  bool isMoving,
+  bool isPlaying,
+  bool isWaiting,
+  int asked,
+});
 
 final stickerMotionProvider = NotifierProvider.autoDispose
     .family<StickerMoves, StickerMotion, ({String chatId, String messageKey})>(
@@ -27,25 +34,38 @@ final stickerMotionProvider = NotifierProvider.autoDispose
 
 final class StickerMoves extends Notifier<StickerMotion> {
   @override
-  StickerMotion build() => (isMoving: false, isPlaying: false, asked: 0);
+  StickerMotion build() =>
+      (isMoving: false, isPlaying: false, isWaiting: false, asked: 0);
+
+  void _set({required bool isPlaying, bool isWaiting = false, int more = 0}) =>
+      state = (
+        isMoving: true,
+        isPlaying: isPlaying,
+        isWaiting: isWaiting,
+        asked: state.asked + more,
+      );
 
   /// Its picture has several frames. It plays by itself once.
   void found() {
-    if (state.isMoving) return;
-    state = (isMoving: true, isPlaying: true, asked: 0);
+    if (!state.isMoving) _set(isPlaying: true);
   }
 
-  void rest() => state = (isMoving: true, isPlaying: false, asked: state.asked);
+  void rest() => _set(isPlaying: false);
 
-  void toggle({required bool isPlaying}) => state = isPlaying
-      ? (isMoving: true, isPlaying: false, asked: state.asked)
-      : (isMoving: true, isPlaying: true, asked: state.asked + 1);
+  void wait({required bool isWaiting}) =>
+      _set(isPlaying: state.isPlaying, isWaiting: isWaiting);
+
+  void toggle({required bool isPlaying}) =>
+      _set(isPlaying: !isPlaying, more: isPlaying ? 0 : 1);
 }
 
 extension StickerPlaying on StickerMotion {
   /// Without motion on this device only what somebody asked for plays.
-  bool plays({required bool reduceMotion}) =>
+  bool wants({required bool reduceMotion}) =>
       isPlaying && (asked > 0 || !reduceMotion);
+
+  bool plays({required bool reduceMotion}) =>
+      wants(reduceMotion: reduceMotion) && !isWaiting;
 }
 
 /// The [sticker] of a [message] as it stands in the conversation, without a
@@ -96,12 +116,16 @@ class _StickerViewState extends ConsumerState<StickerView> {
   OpenedPicture? _picture;
   PictureName? _name;
   PictureRequest? _request;
+  Alignment? _corner;
 
   /// Its bytes are no picture that can be drawn here.
   bool _isNone = false;
 
   /// Somebody stopped what loaded by itself.
   bool _isStopped = false;
+
+  /// Whether it could come by itself when it was looked at last.
+  bool _couldCome = true;
 
   /// Its preview is never asked for: a sticker is small anyway, and nobody
   /// encrypts the preview of a server.
@@ -123,7 +147,7 @@ class _StickerViewState extends ConsumerState<StickerView> {
     if (old.messageKey == widget.messageKey) return;
     _request?.cancel();
     _picture?.dispose();
-    _picture = _name = _request = null;
+    _picture = _name = _request = _corner = null;
     _isNone = _isStopped = false;
     _startLoading();
   }
@@ -167,6 +191,7 @@ class _StickerViewState extends ConsumerState<StickerView> {
     void show(OpenedPicture? picture) {
       if (picture?.isMoving ?? false) {
         ref.read(_motion.notifier).found();
+        unawaited(_findCorner(picture!.image.clone()));
       }
       setState(() {
         _isNone = picture == null;
@@ -185,6 +210,12 @@ class _StickerViewState extends ConsumerState<StickerView> {
     );
   }
 
+  Future<void> _findCorner(ui.Image image) async {
+    final corner = await AppSticker.cornerOf(image, Directionality.of(context));
+    image.dispose();
+    if (mounted) setState(() => _corner = corner);
+  }
+
   NotifierProvider<StickerMoves, StickerMotion> get _motion =>
       stickerMotionProvider((
         chatId: widget.chatId,
@@ -200,14 +231,19 @@ class _StickerViewState extends ConsumerState<StickerView> {
     final file = status?.file;
     if (file != null) _show(file);
     final picture = _picture;
+    final loadsByItself =
+        ref
+            .read(timelineProvider(widget.chatId).notifier)
+            .attachments
+            ?.loadsByItself ??
+        true;
+    // The account allows it since then, or the chat is known by now.
+    if (loadsByItself && !_couldCome) _startLoading();
+    _couldCome = loadsByItself;
     final comes =
         !_isStopped &&
-        loadsUnasked(content, AttachmentPart.full) &&
-        (ref
-                .read(timelineProvider(widget.chatId).notifier)
-                .attachments
-                ?.loadsByItself ??
-            true);
+        loadsByItself &&
+        loadsUnasked(content, AttachmentPart.full);
     final problem = file == null ? status?.problem : null;
     final progress = status?.progress;
     final note = _note(
@@ -245,6 +281,7 @@ class _StickerViewState extends ConsumerState<StickerView> {
             )
           : null,
       isResting: isMoving && !plays,
+      corner: _corner,
       label: plays ? texts.stickerStop : texts.stickerPlay,
       onPressed: isMoving
           ? () => ref.read(_motion.notifier).toggle(isPlaying: plays)
@@ -259,10 +296,14 @@ class _StickerViewState extends ConsumerState<StickerView> {
       store: _store,
       file: file,
       still: picture.image,
+      pixels: _name!.longest,
       rounds: reduceMotion ? 1 : 3,
       longest: AppDurations.wait * 2,
-      isPlaying: plays,
+      isPlaying: motion.wants(reduceMotion: reduceMotion),
+      isAsked: motion.asked > 0,
       onRest: () => ref.read(_motion.notifier).rest(),
+      onWait: (isWaiting) =>
+          ref.read(_motion.notifier).wait(isWaiting: isWaiting),
       builder: draw,
     );
   }

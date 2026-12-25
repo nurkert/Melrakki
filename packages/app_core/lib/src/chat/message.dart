@@ -27,8 +27,8 @@ sealed class MessageContent {
   bool get isNews => true;
 }
 
-/// Something new to send that is neither text nor attachment. Each kind stands beside
-/// the [MessageContent] that it becomes, in a part of this library.
+/// Something new to send that is neither text nor attachment. Each kind stands
+/// beside the [MessageContent] that it becomes, in a part of this library.
 sealed class NewContent {
   const NewContent();
 }

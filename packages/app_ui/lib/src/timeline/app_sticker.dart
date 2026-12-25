@@ -20,6 +20,7 @@ class AppSticker extends StatelessWidget {
     this.image,
     this.middle,
     this.isResting = false,
+    this.corner,
     this.label,
     this.onPressed,
   });
@@ -35,6 +36,10 @@ class AppSticker extends StatelessWidget {
 
   /// It can move and does not now.
   final bool isResting;
+
+  /// Where the sign for that sits in the picture, see [cornerOf]. Null while
+  /// nobody knows it.
+  final Alignment? corner;
 
   /// What a press does, for a screen reader.
   final String? label;
@@ -57,8 +62,64 @@ class AppSticker extends StatelessWidget {
     return Size(side(pixels.width), side(pixels.height));
   }
 
+  /// The place on the outline of what is drawn in [image] that is furthest to
+  /// the top and the end. Most stickers have a wide empty edge, where a sign
+  /// would stand apart from them.
+  static Future<Alignment> cornerOf(
+    ui.Image image,
+    TextDirection direction,
+  ) async {
+    const side = 24;
+    final isMirrored = direction == TextDirection.rtl;
+    final recorder = ui.PictureRecorder();
+    final small = Offset.zero & const Size.square(side + 0.0);
+    Canvas(recorder).drawImageRect(
+      image,
+      Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
+      small,
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+    final picture = recorder.endRecording();
+    final drawn = await picture.toImage(side, side);
+    picture.dispose();
+    final data = await drawn.toByteData();
+    drawn.dispose();
+    int? best;
+    var corner = Alignment(isMirrored ? -1 : 1, -1);
+    for (var y = 0; y < side; y++) {
+      for (var x = 0; x < side; x++) {
+        if (data!.getUint8((y * side + x) * 4 + 3) < 128) continue;
+        final far = (isMirrored ? side - 1 - x : x) - y;
+        if (best != null && far <= best) continue;
+        best = far;
+        corner = Alignment((2 * x + 1) / side - 1, (2 * y + 1) / side - 1);
+      }
+    }
+    return corner;
+  }
+
+  /// Its middle is at [corner] of what is drawn, but it stays inside.
+  Offset _signIn(ui.Image image, Alignment corner) {
+    final drawn = Alignment.center.inscribe(
+      applyBoxFit(
+        BoxFit.contain,
+        Size(image.width.toDouble(), image.height.toDouble()),
+        size,
+      ).destination,
+      Offset.zero & size,
+    );
+    final middle = corner.withinRect(drawn);
+    double at(double middle, double side) =>
+        (middle - _Sign.size / 2).clamp(0, side - _Sign.size);
+    return Offset(at(middle.dx, size.width), at(middle.dy, size.height));
+  }
+
   @override
   Widget build(BuildContext context) {
+    final sign = switch ((image, corner)) {
+      (final image?, final corner?) when isResting => _signIn(image, corner),
+      _ => null,
+    };
     final picture = SizedBox.fromSize(
       size: size,
       child: Stack(
@@ -66,13 +127,8 @@ class AppSticker extends StatelessWidget {
         children: [
           AppPicture(image: image, isCut: false, hasGround: false),
           if (middle != null) Center(child: middle),
-          if (isResting)
-            // Reactions reach up from below.
-            PositionedDirectional(
-              top: 4,
-              end: 4,
-              child: AppPictureTag(icon: AppIcons.play),
-            ),
+          if (sign != null)
+            Positioned(left: sign.dx, top: sign.dy, child: const _Sign()),
         ],
       ),
     );
@@ -90,6 +146,35 @@ class AppSticker extends StatelessWidget {
           onTap: onPressed,
           child: picture,
         ),
+      ),
+    );
+  }
+}
+
+/// Says that a sticker can move. It is seen on every ground: the ring sets it
+/// apart from the picture, and the disk from what is behind that.
+class _Sign extends StatelessWidget {
+  const _Sign();
+
+  static const size = 28.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppTheme.of(context);
+    final colors = theme.colors;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: colors.text,
+        borderRadius: theme.radius(AppRadii.full),
+        border: Border.all(color: colors.window, width: 2),
+      ),
+      child: AppIcon(
+        AppIcons.play,
+        size: AppTextSizes.body,
+        color: colors.window,
       ),
     );
   }

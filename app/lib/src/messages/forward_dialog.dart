@@ -15,11 +15,11 @@ import '../shared/chat_texts.dart';
 import '../shared/failure_text.dart';
 import 'sticker_view.dart';
 
-/// Sends the sticker of a message on to a chat, as a new one of the user: first
+/// Forwards the sticker of a message to a chat, as a new one of the user: first
 /// the question where to, then a look at it and at that chat. Nothing is kept
 /// of who sent it before, and nothing is sent before the last press.
-class PassOnDialog extends ConsumerStatefulWidget {
-  const PassOnDialog({
+class ForwardDialog extends ConsumerStatefulWidget {
+  const ForwardDialog({
     super.key,
     required this.chatId,
     required this.messageKey,
@@ -34,10 +34,10 @@ class PassOnDialog extends ConsumerStatefulWidget {
   final ValueChanged<Chat>? onSent;
 
   @override
-  ConsumerState<PassOnDialog> createState() => _PassOnDialogState();
+  ConsumerState<ForwardDialog> createState() => _ForwardDialogState();
 }
 
-class _PassOnDialogState extends ConsumerState<PassOnDialog> {
+class _ForwardDialogState extends ConsumerState<ForwardDialog> {
   final _search = TextEditingController();
   Chat? _to;
 
@@ -94,27 +94,55 @@ class _PassOnDialogState extends ConsumerState<PassOnDialog> {
     });
   }
 
+  /// As it is now. Null once the user is not in it any more.
+  static Chat? _in(List<Chat> chats, Chat chosen) =>
+      chats.where((c) => c.id == chosen.id).firstOrNull;
+
+  /// Why it cannot go to [to] now.
+  String? _reasonAgainst(Chat to, AppLocalizations texts) {
+    final view = ref.read(timelineProvider(to.id));
+    if (_in(ref.read(chatsProvider), to) == null) {
+      return texts.forwardNotAllowed;
+    }
+    if (_sticker == null) return texts.forwardGone;
+    if (!view.isOpen) {
+      final failure = view.loadFailure;
+      return failure == null ? null : texts.failure(failure);
+    }
+    if (view.changedIdentities.isNotEmpty) {
+      return texts.failure(AccountFailure.identityChanged);
+    }
+    return view.state.rights.canSendStickers ? null : texts.forwardNotAllowed;
+  }
+
   /// Returns what went wrong.
   Future<String?> _trySend(Chat to, AppLocalizations texts) async {
     final controller = ref.read(timelineProvider(to.id).notifier);
     if (_ready == null) {
       final sticker = _sticker;
-      if (sticker == null) return texts.passOnGone;
+      if (sticker == null) return texts.forwardGone;
       final file = await ref
           .read(attachmentStatusProvider(_place).notifier)
           .load();
-      if (file == null) return texts.passOnNotReady;
+      if (file == null) return texts.forwardNotReady;
       try {
         _ready = await preparedSticker(file, name: sticker.name);
       } on AccountException catch (e) {
+        if (e.reason == RefusalReason.notFound) return texts.forwardNotReady;
         return e.failure == AccountFailure.refused
-            ? texts.passOnNotPossible
+            ? texts.forwardNotPossible
             : texts.failure(e.failure);
       }
-      if (!mounted) return texts.passOnGone;
+      if (!mounted) return texts.forwardGone;
     }
-    // Deleted while somebody was choosing.
-    if (_sticker == null) return texts.passOnGone;
+    // Loading and drawing it takes a while, and somebody was choosing before.
+    if (_reasonAgainst(to, texts) case final reason?) return reason;
+    final now = _in(ref.read(chatsProvider), to)!;
+    if (to.isEncrypted && !now.isEncrypted) {
+      // The next press knows it.
+      _to = now;
+      return texts.forwardChanged;
+    }
     final ready = _ready!;
     _ready = null;
     final failure = await controller.sendApart(ready);
@@ -168,13 +196,13 @@ class _PassOnDialogState extends ConsumerState<PassOnDialog> {
     final namesakes = ref.watch(namesakesProvider);
     return AppDialogPage(
       key: const ValueKey('chats'),
-      title: texts.passOnTitle,
+      title: texts.forwardTitle,
       isList: true,
       head: Padding(
         padding: const EdgeInsets.fromLTRB(26, 8, 26, 4),
         child: AppSearchField(
           controller: _search,
-          label: texts.passOnSearch,
+          label: texts.forwardSearch,
           clearLabel: texts.searchClear,
           touch: isTouchPlatform,
           autofocus: !isTouchPlatform,
@@ -193,7 +221,7 @@ class _PassOnDialogState extends ConsumerState<PassOnDialog> {
               child: Semantics(
                 liveRegion: true,
                 child: Text(
-                  texts.passOnNothing,
+                  texts.forwardNothing,
                   style: theme.text(
                     AppTextSizes.small,
                     color: theme.colors.textMuted,
@@ -229,29 +257,16 @@ class _PassOnDialogState extends ConsumerState<PassOnDialog> {
     final theme = AppTheme.of(context);
     final quiet = theme.text(AppTextSizes.small, color: theme.colors.textMuted);
     // As it is now, not as it was when it was chosen.
-    final chat = ref
-        .watch(chatsProvider)
-        .where((c) => c.id == chosen.id)
-        .firstOrNull;
+    final chat = _in(ref.watch(chatsProvider), chosen);
     final view = ref.watch(timelineProvider(chosen.id));
     final sticker = _sticker;
     final address = ref.watch(namesakesProvider)[chosen.id];
-    final reason = chat == null
-        ? texts.passOnNotAllowed
-        : sticker == null
-        ? texts.passOnGone
-        : !view.isOpen
-        ? (view.loadFailure == null ? null : texts.failure(view.loadFailure!))
-        : view.changedIdentities.isNotEmpty
-        ? texts.failure(AccountFailure.identityChanged)
-        : !view.state.rights.canSendStickers
-        ? texts.passOnNotAllowed
-        : null;
+    final reason = _reasonAgainst(chosen, texts);
     final canSend = reason == null && view.isOpen;
     final problem = _problem ?? reason;
     return AppDialogPage(
       key: const ValueKey('look'),
-      title: texts.passOnTitle,
+      title: texts.forwardTitle,
       actions: [
         AppButton(
           label: texts.send,
@@ -303,11 +318,16 @@ class _PassOnDialogState extends ConsumerState<PassOnDialog> {
             AppNotice(
               icon: AppIcon(AppIcons.warning),
               tone: AppNoticeTone.warning,
-              text: texts.passOnUnencrypted,
+              text: texts.forwardUnencrypted,
             ),
             const SizedBox(height: 12),
           ],
-          Text(texts.passOnNote, style: quiet),
+          Text(
+            sticker == null || sticker.name.isEmpty
+                ? texts.forwardNote
+                : texts.forwardNoteNamed(foreignName(sticker.name)),
+            style: quiet,
+          ),
           if (problem != null) ...[
             const SizedBox(height: 14),
             Semantics(

@@ -25,7 +25,7 @@ void main() {
 
   setUpAll(loadLibrary);
 
-  test('Element shows our stickers, and we show and pass on those in its '
+  test('Element shows our stickers, and we show and forward those in its '
       'form', () async {
     final alice = await signedIn(await register('alice'));
     await alice.createIdentity();

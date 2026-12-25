@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Stickers in every state and the way to send one on, in the looks of
+// Stickers in every state and the way to forward one, in the looks of
 // screens_test.dart, which also says how to see the pictures.
 import 'package:app/l10n/generated/app_localizations.dart';
-import 'package:app/src/messages/pass_on_dialog.dart';
+import 'package:app/src/messages/forward_dialog.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
@@ -56,7 +56,7 @@ void main() {
       await app.showMirrored(
         UncontrolledProviderScope(
           container: opened,
-          child: PassOnDialog(
+          child: ForwardDialog(
             chatId: talk.account.chats.first.id,
             messageKey: talk.timeline.state.messages.single.key,
           ),
@@ -229,7 +229,7 @@ void _stickers(Look look) {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('sent on', variant: platform, (tester) async {
+    testWidgets('forwarded', variant: platform, (tester) async {
       final app = await open(
         tester,
         () async => [
@@ -242,13 +242,13 @@ void _stickers(Look look) {
       );
       await openMenu(tester);
       await app.settle();
-      await tester.ensureVisible(find.text(texts.passOn));
+      await tester.ensureVisible(find.text(texts.forward));
       await app.settle();
-      await app.tap(find.text(texts.passOn));
+      await app.tap(find.text(texts.forward));
       await app.picture('stickers-4-where-${look.name}');
       await app.tap(
         find.descendant(
-          of: find.byType(PassOnDialog),
+          of: find.byType(ForwardDialog),
           matching: find.textContaining(t('Town square', 'Marktplatz')),
         ),
       );

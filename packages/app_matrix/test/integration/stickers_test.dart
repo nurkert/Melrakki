@@ -36,7 +36,7 @@ void main() {
         .file!;
   }
 
-  test('one is passed on, encrypted anew, and nobody sees it', () async {
+  test('one is forwarded, encrypted anew, and nobody sees it', () async {
     final alice = await signedIn(await register('alice'));
     await alice.createIdentity();
     final bob = await signedIn(await register('bob'));

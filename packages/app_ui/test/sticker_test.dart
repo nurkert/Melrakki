@@ -5,6 +5,16 @@ import 'package:app_ui/app_ui.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// A picture of 100 by 100 in which only [figure] is drawn.
+Future<ui.Image> _drawn(Rect figure) async {
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder).drawRect(figure, Paint());
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(100, 100);
+  picture.dispose();
+  return image;
+}
+
 void main() {
   test('the room of a sticker comes from what is said about it', () {
     Size of(double w, double h, {double widest = 160}) =>
@@ -50,21 +60,27 @@ void main() {
     final semantics = tester.ensureSemantics();
     var presses = 0;
     const size = Size(120, 80);
+    final image = (await tester.runAsync(
+      () => _drawn(const Rect.fromLTWH(20, 30, 40, 40)),
+    ))!;
+    addTearDown(image.dispose);
     await pump(tester, const AppSticker(size: size));
     expect(tester.getSize(find.byType(AppSticker)), size);
-    expect(find.byType(AppPictureTag), findsNothing);
+    expect(find.byType(AppIcon), findsNothing);
     expect(find.semantics.byAction(ui.SemanticsAction.tap), findsNothing);
     await pump(
       tester,
       AppSticker(
         size: size,
+        image: image,
         isResting: true,
+        corner: Alignment.topRight,
         label: 'Play',
         onPressed: () => presses++,
       ),
     );
     expect(tester.getSize(find.byType(AppSticker)), size);
-    expect(find.byType(AppPictureTag), findsOneWidget);
+    expect(find.byType(AppIcon), findsOneWidget);
     await tester.tap(find.byType(AppSticker));
     expect(
       tester.getSemantics(find.bySemanticsLabel('Play')),
@@ -72,6 +88,62 @@ void main() {
     );
     expect(presses, 1);
     semantics.dispose();
+  });
+
+  testWidgets('the sign for playing sits on the figure, whatever is empty', (
+    tester,
+  ) async {
+    const room = Size(160, 160);
+    for (final direction in TextDirection.values) {
+      for (final figure in [
+        const Rect.fromLTWH(0, 0, 100, 100),
+        const Rect.fromLTWH(20, 40, 40, 40),
+        const Rect.fromLTWH(70, 80, 20, 10),
+        const Rect.fromLTWH(5, 90, 90, 8),
+      ]) {
+        final corner = (await tester.runAsync(() async {
+          final image = await _drawn(figure);
+          final corner = await AppSticker.cornerOf(image, direction);
+          image.dispose();
+          return corner;
+        }))!;
+        final image = (await tester.runAsync(() => _drawn(figure)))!;
+        await pump(
+          tester,
+          AppSticker(size: room, image: image, isResting: true, corner: corner),
+          direction: direction,
+        );
+        final place = tester.getRect(find.byType(AppSticker));
+        final sign = tester.getRect(find.byType(AppIcon));
+        final drawn = Rect.fromLTWH(
+          figure.left * 1.6,
+          figure.top * 1.6,
+          figure.width * 1.6,
+          figure.height * 1.6,
+        ).shift(place.topLeft);
+        expect(
+          drawn.inflate(2).contains(sign.center),
+          isTrue,
+          reason: '$figure',
+        );
+        expect(place.contains(sign.topLeft), isTrue);
+        expect(place.contains(sign.bottomRight), isTrue);
+        final isAtEnd = direction == TextDirection.ltr
+            ? sign.center.dx > drawn.center.dx
+            : sign.center.dx < drawn.center.dx;
+        expect(isAtEnd, isTrue, reason: '$figure $direction');
+        await tester.pumpWidget(const SizedBox());
+        image.dispose();
+      }
+      // One without anything to see.
+      final empty = (await tester.runAsync(() async {
+        final image = await _drawn(Rect.zero);
+        final corner = await AppSticker.cornerOf(image, direction);
+        image.dispose();
+        return corner;
+      }))!;
+      expect(empty.y, -1);
+    }
   });
 
   testWidgets('the note in its place has a way out for a finger', (

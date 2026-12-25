@@ -26,7 +26,7 @@ import '../media/playing.dart';
 import '../media/recording.dart';
 import '../media/sound_views.dart';
 import '../media/voice_field.dart';
-import '../messages/pass_on_dialog.dart';
+import '../messages/forward_dialog.dart';
 import '../messages/sticker_view.dart';
 import '../people/chat_dialog.dart';
 import '../people/matrix_link_dialog.dart';
@@ -478,7 +478,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       AppAction.shareAttachment: system.canShare
           ? on(focused, _hasFile, (m) => _handOut(m, WayOut.share))
           : null,
-      AppAction.passOn: on(focused, _isSticker, _passOn),
+      AppAction.forward: on(focused, _isSticker, _forward),
       AppAction.searchChat: _openFinder,
       AppAction.nextHit: finder?.hasOlder ?? false ? _finder.older : null,
       AppAction.previousHit: finder?.hasNewer ?? false ? _finder.newer : null,
@@ -982,8 +982,8 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     ),
   );
 
-  void _passOn(Message message) => _open(
-    PassOnDialog(
+  void _forward(Message message) => _open(
+    ForwardDialog(
       chatId: widget.chatId,
       messageKey: message.key,
       onSent: (chat) {
@@ -991,9 +991,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         if (chat.id == widget.chatId) return onStored();
         final texts = AppLocalizations.of(context);
         say(
-          texts.passOnDone(foreignName(texts.chatName(chat))),
+          texts.forwardDone(foreignName(texts.chatName(chat))),
           way: (
-            label: texts.passOnShow,
+            label: texts.forwardShow,
             go: () => ref.read(openChatProvider.notifier).open(chat.id),
           ),
         );
@@ -1554,7 +1554,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           ?_loadSticker(message),
           ?_playSticker(message),
           if (_isSticker(message))
-            entry(texts.passOn, AppIcons.forward, _passOn),
+            entry(texts.forward, AppIcons.forward, _forward),
           if (_hasFile(message)) ...[
             entry(texts.attachmentOpen, AppIcons.enlarge, openAttachment),
             if (system.canSave && here.length < 2)

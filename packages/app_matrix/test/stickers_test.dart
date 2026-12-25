@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -231,8 +232,68 @@ void main() {
       expect(await loadsWith(7, null), isFalse);
       expect(await loadsWith(null, null), isTrue);
       expect(await loadsWith('off', null, key: olderSetting), isFalse);
-      // The accepted key counts where both are there.
-      expect(await loadsWith('on', null), isTrue);
+      // Element writes only the older one, so the stricter of both counts.
+      expect(await loadsWith('on', null), isFalse);
+      expect(await loadsWith('on', null, key: olderSetting), isTrue);
+      expect(await loadsWith('private', 'off', key: olderSetting), isFalse);
+      expect(await loadsWith(<Object?>['on'], null), isFalse);
+      expect(await loadsWith('ON', null), isFalse);
+      expect(await loadsWith('', null), isFalse);
+    });
+
+    test('a change is told at once, and what still waits stays away', () async {
+      final all = [for (var i = 0; i < 9; i++) sticker(png(20 + i))];
+      final timeline = await chat(all);
+      var told = 0;
+      final watching = timeline.attachments
+          .watch(idOf(all.last), full)
+          .listen((_) => told++);
+      addTearDown(watching.cancel);
+      final gate = Completer<void>();
+      server.overrides[download] = (call) async {
+        await gate.future;
+        return (404, {'errcode': 'M_NOT_FOUND'});
+      };
+      for (final one in all) {
+        unawaited(timeline.attachments.loadUnasked(idOf(one), full));
+      }
+      await settled();
+      // Four at once.
+      expect(server.called('/media/'), hasLength(4));
+      final before = told;
+      server.pushAccountData(setting, {'media_previews': 'off'});
+      server.pushRoom(timeline: [text('later', sender: bob)]);
+      await timeline.message('later');
+      await settled();
+      expect(told, greaterThan(before));
+      gate.complete();
+      await settled();
+      expect(server.called('/media/'), hasLength(4));
+      server.overrides.clear();
+      // It is no fault, and can be loaded by a click.
+      final file = await timeline.attachments.load(idOf(all.last), full);
+      expect(await file!.readAll(), png(28));
+    });
+
+    test('the setting is kept over a restart', () async {
+      final fox = sticker(png(20));
+      await chat([fox]);
+      server.push({
+        'account_data': {
+          'events': [
+            {
+              'type': olderSetting,
+              'content': {'media_previews': 'off'},
+            },
+          ],
+        },
+      });
+      server.pushRoom(timeline: [text('later', sender: bob)]);
+      await (await account!.openTimeline(roomId)).message('later');
+      server.goOffline();
+      final again = await restart();
+      expect(again.attachments.isWithStrangers, isFalse);
+      expect(again.attachments.loadsByItself, isFalse);
     });
 
     test('it holds for pictures as well', () async {
