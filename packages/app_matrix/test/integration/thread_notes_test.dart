@@ -8,13 +8,13 @@ import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:app_matrix/src/matrix_client.dart';
 import 'package:app_matrix/src/search_notes.dart';
+import 'package:app_matrix/src/thread_notes.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/encryption.dart';
 import 'package:matrix/matrix.dart';
 
 import '../support/homeserver.dart';
 import '../support/storage.dart';
-import '../support/thread_notes.dart';
 
 /// Whether the thread of a message is still known after it was deleted:
 /// sh tool/with_homeserver.sh sh tool/check_app.sh
@@ -30,7 +30,6 @@ void main() {
   late List<Storage> storages;
   late MatrixAccount alice;
 
-  /// Signs Alice in and puts the notes into her database.
   setUp(() async {
     storage = await Storage.temporary();
     storages = [storage];
@@ -43,16 +42,6 @@ void main() {
     });
     await alice.signInAs(await register('alice'));
     await alice.createIdentity();
-    await alice.close();
-    // The tables of the SDK are there now.
-    await storage.inspect('matrix', (db) async {
-      await installThreadNotes(db);
-      expect(await db.rawQuery('PRAGMA recursive_triggers'), [
-        {'recursive_triggers': 0},
-      ]);
-    });
-    alice = await storage.openAccount();
-    await alice.reaches(AccountState.online);
   });
 
   MatrixClient client() => alice.sdkClient! as MatrixClient;
@@ -71,6 +60,16 @@ void main() {
         partsOfKey(row['k']! as String)!.eventId: row['root']! as String,
     },
   );
+
+  /// Forgets them and makes them again from the rows, as for a database that is
+  /// older than the notes.
+  Future<void> noteAgain(Storage storage) =>
+      storage.inspect('matrix', (db) async {
+        await ThreadNotes.remove(db);
+        final again = ThreadNotes(() => db);
+        await again.install();
+        await again.noteAllOlder();
+      });
 
   Future<Storage> killed() async {
     final copy = storage.snapshot();
@@ -252,10 +251,7 @@ void main() {
 
     // The same from the rows alone, for a database that is older than the
     // notes: all but the deleted ones.
-    await last.inspect('matrix', (db) async {
-      await db.delete('thread_events');
-      await noteStoredThreads(db);
-    });
+    await noteAgain(last);
     expect(await notes(last), {
       for (final MapEntry(:key, :value) in threads.entries)
         if (!deleted.contains(key)) key: value,
@@ -361,13 +357,13 @@ void main() {
             (await stored(message)).type == EventTypes.Message ? true : null,
       );
     }
-    // The row alone puts the last one into a thread too. The server does not,
-    // and refuses to read it there.
-    expect(await notes(await killed()), {
-      after: root,
-      late: root,
-      inside: root,
-    });
+    // The last one stays in the main lane, also when it is open. The server
+    // sees it there too, and refuses to read it in the thread.
+    expect(await notes(await killed()), {after: root, late: root});
+    expect(
+      (await stored(inside)).content.keys,
+      isNot(contains('m.relates_to')),
+    );
     Future<int> receipt(String event, String thread) async =>
         (await dan.request(
           'POST',
@@ -382,11 +378,8 @@ void main() {
 
     // The same rows in a database that is older than the notes.
     final old = await killed();
-    await old.inspect('matrix', (db) async {
-      await db.delete('thread_events');
-      await noteStoredThreads(db);
-    });
-    expect(await notes(old), {after: root, late: root, inside: root});
+    await noteAgain(old);
+    expect(await notes(old), {after: root, late: root});
 
     // And it still opens and goes on.
     await alice.close();
