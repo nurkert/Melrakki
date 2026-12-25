@@ -113,6 +113,21 @@ private struct Limit {
   }
 }
 
+/// A jump that is on its way.
+private final class Jump {
+  let time: CMTime
+  let tolerance: CMTime
+  let done: () -> Void
+  var asked = 0
+  var isDone = false
+
+  init(time: CMTime, tolerance: CMTime, done: @escaping () -> Void) {
+    self.time = time
+    self.tolerance = tolerance
+    self.done = done
+  }
+}
+
 /// One AVPlayer. Everything here runs on the main thread, apart from
 /// `copyPixelBuffer`, which Flutter calls on its raster thread.
 private final class Player: NSObject, FlutterTexture {
@@ -224,11 +239,36 @@ private final class Player: NSObject, FlutterTexture {
     let time = CMTime(value: CMTimeValue(milliseconds), timescale: 1000)
     // Exact for sound; at most a tenth of a second off for pictures.
     let tolerance = item.presentationSize == .zero ? CMTime.zero : CMTime(value: 1, timescale: 10)
-    player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] _ in
+    let jump = Jump(time: time, tolerance: tolerance) { [weak self] in
+      self?.look(for: 2)
+      done()
+    }
+    ask(jump)
+    askAgain(jump)
+  }
+
+  private func ask(_ jump: Jump) {
+    jump.asked += 1
+    let number = jump.asked
+    player.seek(to: jump.time, toleranceBefore: jump.tolerance, toleranceAfter: jump.tolerance) {
+      finished in
       DispatchQueue.main.async {
-        self?.look(for: 2)
-        done()
+        // Asked again, the first one only says that it was broken off.
+        if jump.isDone || (!finished && number < jump.asked) { return }
+        jump.isDone = true
+        jump.done()
       }
+    }
+  }
+
+  /// After a pause, AVPlayer sometimes goes to the place and never says so: on a
+  /// slow Mac after about one jump of sixty, and then nothing plays any more. It
+  /// answers when it is asked once more. Only once, so that a long way to a
+  /// picture is not begun again and again, and not while bytes are awaited.
+  private func askAgain(_ jump: Jump) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+      guard let self, !self.isOver, !jump.isDone else { return }
+      if self.loader.isIdle { self.ask(jump) } else { self.askAgain(jump) }
     }
   }
 
@@ -342,15 +382,26 @@ private final class Player: NSObject, FlutterTexture {
     // already set. A real pause has none.
     case .paused where isWanted && isReady && player.rate == 0:
       if player.automaticallyWaitsToMinimizeStalling {
-        // Not by us, so by a call or by headphones that were taken off.
-        pause()
-        send("paused")
+        lookForPause()
       } else {
         // Ran dry before it began.
         player.automaticallyWaitsToMinimizeStalling = true
         player.rate = speed
       }
     default: break
+    }
+  }
+
+  /// Not by us, so by a call or by headphones that were taken off, but only if
+  /// it stays. A pause of ours that is followed by play at once is carried out
+  /// late, and then AVPlayer goes on by itself a moment later.
+  private func lookForPause() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+      guard let self, !self.isOver, self.isWanted, self.player.rate == 0,
+        self.player.timeControlStatus == .paused
+      else { return }
+      self.pause()
+      self.send("paused")
     }
   }
 
@@ -458,6 +509,9 @@ private final class Loader: NSObject, AVAssetResourceLoaderDelegate {
   private let channel: FlutterMethodChannel
   private var waiting: Set<AVAssetResourceLoadingRequest> = []
   private var isOver = false
+
+  /// Whether AVFoundation waits for nothing from us.
+  var isIdle: Bool { waiting.isEmpty }
 
   init(id: Int, length: Int64, type: String, channel: FlutterMethodChannel) {
     self.id = id
