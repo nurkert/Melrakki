@@ -13,6 +13,7 @@ import '../media/heard_voices.dart';
 import '../media/message_media.dart';
 import '../media/sound_views.dart';
 import '../messages/place_view.dart';
+import '../messages/sticker_view.dart';
 import '../shared/chat_texts.dart';
 import '../shared/links.dart';
 
@@ -139,6 +140,10 @@ class MessageView extends ConsumerWidget {
       final PlaceContent content when !isGone => content,
       _ => null,
     };
+    final sticker = switch (message.content) {
+      final StickerContent content when !isGone => content,
+      _ => null,
+    };
     final isText = file != null || message.content is TextContent && !isGone;
     final isSaid = !isGone && saysSomething(message.content);
     final isPlain = isText || isSaid && message.content.isNews;
@@ -176,8 +181,12 @@ class MessageView extends ConsumerWidget {
     final origin = isSaid && message.protection == Protection.restored
         ? texts.messageRestored
         : null;
+    // The sticker itself has no room for these words.
+    final open = sticker?.picture.cameUnencrypted ?? false
+        ? texts.attachmentUnencrypted
+        : null;
     final problems = {
-      if (file != null)
+      if (file != null || sticker != null)
         for (final m in refused)
           m: ref
               .watch(
@@ -195,7 +204,7 @@ class MessageView extends ConsumerWidget {
         if (problem == AttachmentProblem.tooLarge) m,
     ];
     final state = failed
-        ? file == null
+        ? problems[refused.first] == null
               ? texts.sendFailed
               : texts.sendProblem(problems[refused.first])
         : isGoing
@@ -260,13 +269,13 @@ class MessageView extends ConsumerWidget {
       texts.personNames(readers.map((r) => r.person), shared: sharedNames),
     );
     final note = AppMessageNote(
-      text: [state ?? time, ?doubt, ?hidden, ?origin].join(' · '),
-      icon: failed || doubt != null || hidden != null
+      text: [state ?? time, ?doubt, ?hidden, ?origin, ?open].join(' · '),
+      icon: failed || doubt != null || hidden != null || open != null
           ? AppIcons.warning
           : state != null
           ? AppIcons.clock
           : null,
-      warns: failed || doubt != null || hidden != null,
+      warns: failed || doubt != null || hidden != null || open != null,
       atEnd: isMine,
       actions: [
         if (failed)
@@ -296,8 +305,8 @@ class MessageView extends ConsumerWidget {
           if (row.startsDay) AppDayLabel(texts.day(message.time, now)),
           if (startsNew) AppNewLabel(texts.newMessages),
           AppBubble(
-            // A place stands above it, in a card.
-            text: place == null ? text : '',
+            // A place stands above it, in a card, and a sticker is a picture.
+            text: place == null && sticker == null ? text : '',
             isMine: isMine,
             isQuiet: !isPlain,
             isLast: isLast,
@@ -318,7 +327,7 @@ class MessageView extends ConsumerWidget {
                       PlaceContent() => false,
                       _ => true,
                     },
-                    onAccent: isMine && isPlain,
+                    onAccent: isMine && isPlain && sticker == null,
                     onPressed: () => actions.showAnswered(message),
                   ),
             media: isDeleted
@@ -331,6 +340,8 @@ class MessageView extends ConsumerWidget {
                     found: marksFrom(0),
                     onOpen: () => actions.openPlace(place),
                   )
+                : sticker != null
+                ? stickerMedia(message, sticker, chatId: chatId)
                 : mediaOf(
                     row,
                     chatId: chatId,
@@ -354,7 +365,7 @@ class MessageView extends ConsumerWidget {
             mark: mark,
             onMark: edit == null ? null : () => actions.openDetails(message),
             found: [
-              if (place == null)
+              if (place == null && sticker == null)
                 if (ChatTexts.wordsIn(message.content) case final words?
                     when text.contains(words))
                   ...marksFrom(text.lastIndexOf(words)),
@@ -426,6 +437,7 @@ class MessageView extends ConsumerWidget {
               ?doubt,
               ?hidden,
               ?origin,
+              ?open,
             ].join('. '),
             reactions: reactions.isEmpty
                 ? null
@@ -500,7 +512,8 @@ class MessageView extends ConsumerWidget {
   /// How far the first one is that is on its way. Files take a while.
   String _sending(WidgetRef ref, AppLocalizations texts) {
     for (final m in row.messages) {
-      if (m.delivery != Delivery.sending || m.content is! AttachmentContent) {
+      if (m.delivery != Delivery.sending ||
+          m.content is! AttachmentContent && m.content is! StickerContent) {
         continue;
       }
       final status = ref.watch(

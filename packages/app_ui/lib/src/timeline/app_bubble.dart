@@ -33,6 +33,7 @@ final class AppBubbleMedia {
     this.isFlush = false,
     this.speaks = false,
     this.fades = false,
+    this.isBare = false,
   });
 
   /// How wide it is where at most [widest] is free. The bubble is as wide.
@@ -52,6 +53,10 @@ final class AppBubbleMedia {
   /// Whether the bubble is paler until the server has the message, as with a
   /// text. Pictures and files show by themselves how far they are.
   final bool fades;
+
+  /// Whether it stands without a bubble, as a sticker does. It is as large as
+  /// it wants to be then, and has no text.
+  final bool isBare;
 }
 
 /// One message.
@@ -481,6 +486,31 @@ class _AppBubbleLookState extends State<AppBubbleLook> {
       _text(small, foundTextStyle(theme)),
       style: theme.text(AppTextSizes.body, color: color),
     );
+    if (media != null && media.isBare) {
+      return LayoutBuilder(
+        builder: (context, box) => Column(
+          crossAxisAlignment: isMine
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (quote != null)
+              ExcludeSemantics(
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: colors.bubbleTheirs,
+                    borderRadius: BorderRadius.all(corner),
+                  ),
+                  child: quote,
+                ),
+              ),
+            media.builder(context, media.width(box.maxWidth)),
+          ],
+        ),
+      );
+    }
     if (media != null) {
       final hasText =
           widget.bubble.text.isNotEmpty || widget.bubble.mark != null;

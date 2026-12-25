@@ -1798,5 +1798,29 @@
   "identityLimitedText": "Others can see that it is yours. It reads new messages only and confirms no other devices.",
   "identityLimitedLater": "Until then others may not be able to write to this device, your other devices cannot read what you write here, and what you write is marked as unconfirmed.",
   "identityLimitedChanged": "If you have just reset your account in another app, confirm this device by comparing it with that app. If not, somebody else may be using your account. Then change the account password first.",
-  "personElsewhere": "This device cannot confirm others. Compare on a device of your own."
+  "personElsewhere": "This device cannot confirm others. Compare on a device of your own.",
+  "stickerPlay": "Play sticker",
+  "stickerStop": "Stop sticker",
+  "stickerNotShown": "This picture cannot be shown here.",
+  "actionPassOn": "Send sticker on",
+  "passOn": "Send on",
+  "passOnTitle": "Send sticker on",
+  "passOnTo": "Send to",
+  "passOnSearch": "Search chats",
+  "passOnNothing": "No chat matches.",
+  "passOnNote": "It goes out as a new sticker from you. Nobody sees where you have it from.",
+  "passOnUnencrypted": "This chat is not encrypted. The server and everyone on the way can see the sticker.",
+  "passOnNotAllowed": "You cannot send stickers in this chat.",
+  "passOnNotReady": "The sticker is not here. It could not be loaded.",
+  "passOnNotPossible": "This sticker cannot be sent on. It is too large, or of a kind that cannot be cleaned of hidden details here.",
+  "passOnGone": "The sticker was deleted.",
+  "passOnDone": "Sticker goes to {name}",
+  "@passOnDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "passOnShow": "Show"
 }

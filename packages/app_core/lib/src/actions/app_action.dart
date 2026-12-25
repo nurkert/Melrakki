@@ -79,6 +79,7 @@ enum AppAction {
   openAttachment(ActionGroup.message, 'alt+V', apple: 'primary+Y'),
   saveAttachment(ActionGroup.message, 'primary+S'),
   shareAttachment(ActionGroup.message, 'primary+shift+S'),
+  passOn(ActionGroup.message, 'alt+shift+F', apple: 'primary+alt+shift+F'),
   zoomIn(ActionGroup.message, 'primary++'),
   zoomOut(ActionGroup.message, 'primary+-'),
   zoomToFit(ActionGroup.message, 'primary+0'),

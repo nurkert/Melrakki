@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
 
@@ -131,6 +132,7 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
 
   static const everything = ChatRights(
     canSend: true,
+    canSendStickers: true,
     canReact: true,
     canDeleteOwn: true,
     canDeleteOthers: true,
@@ -546,6 +548,9 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
   /// What was sent with [sendNew], in this order.
   final sentNew = <NewContent>[];
 
+  /// The pictures of the stickers among them.
+  final sentStickers = <Uint8List>[];
+
   @override
   Future<void> sendNew(
     NewContent content, {
@@ -554,19 +559,37 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     final answered = _requireSendable(target);
     await storing;
     await call('sendNew ${content.runtimeType}${toldOf(target)}');
+    require(content is! NewSticker || content.picture.isCleaned);
+    require(content is! NewSticker || state.rights.canSendStickers);
     sentNew.add(content);
-    receive(
-      message(
-        '',
-        content: switch (content) {
-          NewPlace(:final point) => PlaceContent(point: point),
-        },
-        sender: anna,
-        delivery: Delivery.sending,
-        replyTo: answered == null ? null : reference(answered.id),
-        threadId: target.threadId,
-      ),
+    final own = message(
+      '',
+      content: switch (content) {
+        NewPlace(:final point) => PlaceContent(point: point),
+        NewSticker(:final name, :final picture) => StickerContent(
+          name: name,
+          picture: AttachmentContent(
+            kind: AttachmentKind.picture,
+            name: '',
+            size: picture.size,
+            width: picture.width,
+            height: picture.height,
+          ),
+        ),
+      },
+      sender: anna,
+      delivery: Delivery.sending,
+      replyTo: answered == null ? null : reference(answered.id),
+      threadId: target.threadId,
     );
+    if (content case NewSticker(:final picture)) {
+      final bytes = BytesBuilder();
+      await picture.bytes.forEach(bytes.add);
+      final file = FakeFile(bytes.takeBytes(), kind: AttachmentKind.picture);
+      sentStickers.add(file.bytes);
+      attachments.add(own, AttachmentPart.full, file, isHere: true);
+    }
+    receive(own);
     _settle();
     _show();
   }

@@ -987,5 +987,22 @@
   "identityLimitedText": "Andere sehen, dass es dir gehört. Es liest nur neue Nachrichten und bestätigt keine anderen Geräte.",
   "identityLimitedLater": "Bis dahin können andere diesem Gerät vielleicht nicht schreiben, deine anderen Geräte können nicht lesen, was du hier schreibst, und was du schreibst, gilt als unbestätigt.",
   "identityLimitedChanged": "Wenn du dein Konto gerade in einer anderen App zurückgesetzt hast, bestätige dieses Gerät durch einen Vergleich mit dieser App. Wenn nicht, benutzt vielleicht jemand anderes dein Konto. Ändere dann zuerst das Kontopasswort.",
-  "personElsewhere": "Dieses Gerät kann andere nicht bestätigen. Vergleiche auf einem eigenen Gerät."
+  "personElsewhere": "Dieses Gerät kann andere nicht bestätigen. Vergleiche auf einem eigenen Gerät.",
+  "stickerPlay": "Sticker abspielen",
+  "stickerStop": "Sticker anhalten",
+  "stickerNotShown": "Dieses Bild lässt sich hier nicht anzeigen.",
+  "actionPassOn": "Sticker weiterschicken",
+  "passOn": "Weiterschicken",
+  "passOnTitle": "Sticker weiterschicken",
+  "passOnTo": "Senden an",
+  "passOnSearch": "Unterhaltungen suchen",
+  "passOnNothing": "Keine Unterhaltung passt.",
+  "passOnNote": "Er geht als neuer Sticker von dir hinaus. Niemand sieht, woher du ihn hast.",
+  "passOnUnencrypted": "Diese Unterhaltung ist nicht verschlüsselt. Der Server und alle auf dem Weg können den Sticker sehen.",
+  "passOnNotAllowed": "In dieser Unterhaltung kannst du keine Sticker senden.",
+  "passOnNotReady": "Der Sticker ist nicht hier. Er konnte nicht geladen werden.",
+  "passOnNotPossible": "Dieser Sticker lässt sich nicht weiterschicken. Er ist zu groß oder von einer Art, die sich hier nicht von versteckten Angaben befreien lässt.",
+  "passOnGone": "Der Sticker wurde gelöscht.",
+  "passOnDone": "Sticker geht an {name}",
+  "passOnShow": "Anzeigen"
 }

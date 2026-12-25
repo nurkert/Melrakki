@@ -41,10 +41,18 @@ bool _isSameDay(Message a, Message b) {
   return x.year == y.year && x.month == y.month && x.day == y.day;
 }
 
+/// Its file came without encryption into a chat that has it.
+bool _isOpenSticker(MessageContent content) => switch (content) {
+  StickerContent(:final picture) => picture.cameUnencrypted,
+  _ => false,
+};
+
 /// Something below the message needs its own line.
 bool _isExplained(Message message) =>
     message.delivery == Delivery.failed ||
     (message.edit?.hidesNewer ?? false) ||
+    // A file says it on itself.
+    _isOpenSticker(message.content) ||
     message.pending.any((p) => p.delivery == Delivery.failed);
 
 // What has to be explained about a message stands below it, so the block ends
