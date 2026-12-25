@@ -101,7 +101,7 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - The month always has six weeks, so nothing below it moves. Today has a point below its number, the chosen day a filled circle and bold digits. What is too early or too late is pale and cannot be chosen, and the arrows end with the last possible month, which says why.
 - All days are one stop for the Tab key. The arrow keys, Page Up and Page Down, Home and End move and choose at once; the arrows follow the direction of reading. A screen reader hears the weekday, the date, "today" and "not possible".
 - The language and the system decide between 12 and 24 hours, the region about the first day of the week. With 12 hours "AM" and "PM" stand beside the field and hold for what does not say it itself.
-- Below the field stands quietly what it takes, also while it is empty. A warning takes that place half a second after the last key and says what is possible, so the days do not move. On a phone it stays above the keyboard.
+- Below the field stands quietly what it takes, also while it is empty. A warning takes that place half a second after the last key and says what is possible, so the days stay where they are unless it needs a second line. On a phone it stays above the keyboard.
 - When the clocks change, a time that is missing becomes the one after the change, and of two equal ones the first counts. Both are said in a sentence. The time that was meant comes back with the next day that has it.
 - A time that passes while somebody hesitates is refused at once. No other day or time is ever chosen for them. If the device comes to another zone, a moment that was set before stays and shows its time there, and a typed time means the new zone.
 
