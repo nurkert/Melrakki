@@ -441,8 +441,10 @@ const Map<String, Map<String, KeptTable>> keptTables = {
       },
     ),
     'ended_session': (
-      why: 'to say so and offer the same account again',
-      goes: 'at the next sign-in, or when it is dismissed',
+      why: 'to finish deleting if the program is killed meanwhile',
+      goes:
+          'with everything else in that same step; then only the memory of '
+          'the program knows who it was',
       columns: {
         'user_id': 'the account',
         'server': 'its server',
