@@ -217,6 +217,8 @@ final class TimelinePolls implements ChatPolls {
         }
         final isAll = isLast && isWhole && seen.length <= mostVotes;
         if (isAll) _index.keepVotes(id, seen);
+        // Counting takes a turn of its own.
+        await Future<void>.delayed(Duration.zero);
         return isAll;
       }
       // It would go round in a circle.
