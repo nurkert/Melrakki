@@ -69,11 +69,19 @@ void main() {
   Future<void> until(
     bool Function() isDone, {
     Duration limit = const Duration(seconds: 10),
-    String? reason,
+    String reason = '',
+    MediaPlayer? player,
   }) async {
     final watch = Stopwatch()..start();
     while (!isDone()) {
-      if (watch.elapsed > limit) fail('too slow: ${reason ?? ''}');
+      if (watch.elapsed > limit) {
+        final state = player == null
+            ? ''
+            : ', ${player.phase.name}, ${player.problem}, plays: '
+                  '${player.isPlaying}, waits: ${player.isBuffering}, ended: '
+                  '${player.hasEnded}';
+        fail('too slow: $reason$state');
+      }
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
   }
@@ -156,6 +164,7 @@ void main() {
         await until(
           () => player.position.value.inMilliseconds != to,
           reason: '$type at $to',
+          player: player,
         );
         await player.pause();
         expect(
