@@ -259,11 +259,12 @@ abstract interface class ChatAccount {
   Map<String, Draft> get drafts;
 
   /// Holds at once and completes once it is stored, a moment later. Null or an
-  /// empty draft deletes it. Can be called for every letter.
-  Future<void> saveDraft(String chatId, Draft? draft);
+  /// empty draft deletes it. Can be called for every letter. What [isUrgent] is
+  /// stored without the pause.
+  Future<void> saveDraft(String chatId, Draft? draft, {bool isUrgent = false});
 
   /// The chats whose draft was changed by something else than [saveDraft], such
-  /// as leaving the chat.
+  /// as leaving the chat. If others remove the user, the draft stays.
   Stream<String> get draftChanges;
 
   /// Takes over the [drafts] that an earlier version of the app kept elsewhere.

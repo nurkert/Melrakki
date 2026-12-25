@@ -352,7 +352,13 @@ void main() {
       drafts.keep('a', 'half a thought');
       final told = <String>[];
       drafts.changes.listen(told.add);
+      // Others may take the chat away, but not the text.
       await account.removeChat('a');
+      await pumpEventQueue();
+      expect(told, isEmpty);
+      expect(drafts.of('a'), 'half a thought');
+      account.chats = [chat('a')];
+      await account.leave('a');
       await pumpEventQueue();
       expect(told, ['a']);
       expect(drafts.of('a'), isEmpty);
@@ -368,6 +374,23 @@ void main() {
       // Nobody can write now, and nothing may be lost by trying.
       drafts.keep('a', '');
       expect(drafts.all, hasLength(2));
+    });
+
+    test('are stored at once after sending, and not while typing', () {
+      const edit = (use: DraftUse.edit, messageId: 'm1');
+      drafts
+        ..keep('a', 'first')
+        ..edit('a', 'm1', 'old words');
+      expect(account.urgentDrafts, isEmpty);
+      drafts.onSent('a', 'first', null);
+      expect(account.urgentDrafts, ['a']);
+      drafts.onSent('a', 'old words', edit);
+      expect(account.urgentDrafts, ['a', 'a']);
+      drafts
+        ..keep('b', 'second')
+        ..onSent('b', 'second', null);
+      expect(account.urgentDrafts, ['a', 'a', 'b']);
+      expect(account.drafts, isEmpty);
     });
 
     test('let go only of what was sent', () {

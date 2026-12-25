@@ -192,6 +192,7 @@ final class MatrixAccount implements ChatAccount {
     if (client.isLogged()) return _started(client);
     // In case it could not be deleted when the user signed out.
     unawaited(search.clear());
+    await _work.clear().onError((_, _) {});
   }
 
   Future<MatrixClient> _newClient() async {
@@ -1086,8 +1087,13 @@ final class MatrixAccount implements ChatAccount {
   };
 
   @override
-  Future<void> saveDraft(String chatId, Draft? draft) =>
-      quietly(() async => _work.saveDraft(_writer, chatId, draft));
+  Future<void> saveDraft(
+    String chatId,
+    Draft? draft, {
+    bool isUrgent = false,
+  }) => quietly(
+    () async => _work.saveDraft(_writer, chatId, draft, isUrgent: isUrgent),
+  );
 
   @override
   Stream<String> get draftChanges => _work.shared.changes

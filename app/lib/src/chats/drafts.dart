@@ -36,7 +36,7 @@ final class Drafts {
     Draft(:final behind) => behind ?? Draft('', threadId: _threads[chatId]),
   };
 
-  void _save(String chatId, Draft draft) {
+  void _save(String chatId, Draft draft, {bool isUrgent = false}) {
     if (draft.editOf == null) {
       draft.threadId == null
           ? _threads.remove(chatId)
@@ -44,7 +44,7 @@ final class Drafts {
     }
     // The text is still in memory if this fails, and the next change tries
     // again.
-    _account.saveDraft(chatId, draft).ignore();
+    _account.saveDraft(chatId, draft, isUrgent: isUrgent).ignore();
   }
 
   String of(String chatId) => _of(chatId).text;
@@ -91,9 +91,9 @@ final class Drafts {
   }
 
   /// Leaves an edit in the field as it is.
-  void _saveNew(String chatId, Draft next) {
+  void _saveNew(String chatId, Draft next, {bool isUrgent = false}) {
     final now = _of(chatId);
-    if (now.editOf == null) return _save(chatId, next);
+    if (now.editOf == null) return _save(chatId, next, isUrgent: isUrgent);
     next.threadId == null
         ? _threads.remove(chatId)
         : _threads[chatId] = next.threadId!;
@@ -104,6 +104,7 @@ final class Drafts {
         editOf: now.editOf,
         behind: next == const Draft('') ? null : next,
       ),
+      isUrgent: isUrgent,
     );
   }
 
@@ -193,11 +194,12 @@ final class Drafts {
 
   /// [text] is a message now, so it is no draft any more. This is said where
   /// the message is stored, because the field may be gone by then: the chat was
-  /// closed, or the app is locking.
+  /// closed, or the app is locking. It is stored without a pause: if the app is
+  /// killed now, the text must not wait in the field to be sent again.
   void onSent(String chatId, String text, DraftTarget? target) {
     final next = _newIn(chatId);
     if (target?.use == DraftUse.edit) {
-      if (targetOf(chatId) == target) _save(chatId, next);
+      if (targetOf(chatId) == target) _save(chatId, next, isUrgent: true);
     } else {
       // Editing can have begun meanwhile.
       _saveNew(
@@ -207,6 +209,7 @@ final class Drafts {
           replyTo: next.replyTo == target?.messageId ? null : next.replyTo,
           threadId: next.threadId,
         ),
+        isUrgent: true,
       );
     }
     _tell(chatId);

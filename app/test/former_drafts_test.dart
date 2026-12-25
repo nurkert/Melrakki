@@ -292,6 +292,24 @@ void main() {
     expect(find.text('half a thought'), findsOneWidget);
   });
 
+  testWidgets('those of another account are not taken over', (tester) async {
+    final app = await AppTester.create(tester);
+    await app.createVault();
+    app.newAccount = () => FakeAccount(chats: [chat('a', name: 'Ben Brandt')]);
+    await app.start();
+    await app.unlock();
+    (app.phase as Unlocked).content.read(localStoreProvider)
+      ..['draft:a'] = 'of somebody else'
+      ..['account'] = '@other:example.test'
+      ..['open_chat'] = 'a';
+    await app.lock();
+    await app.unlock();
+    expect(app.account.calls, isNot(contains('moveDrafts')));
+    expect(app.account.drafts, isEmpty);
+    final store = (app.phase as Unlocked).content.read(localStoreProvider);
+    expect(store.names('draft'), isEmpty);
+  });
+
   testWidgets('the app does not open without them', (tester) async {
     final app = await AppTester.create(tester);
     await app.createVault();
