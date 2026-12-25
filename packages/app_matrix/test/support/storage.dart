@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:app_vault/testing.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:http/http.dart' as http;
 import 'package:sqflite_common/sqlite_api.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
@@ -85,12 +86,32 @@ final class Storage {
   }
 
   /// What would be left if the program was killed now.
+  ///
+  /// The databases write on threads of their own. If one of them did so during
+  /// the copy, its parts do not fit together, and it is made again.
   Storage snapshot() {
-    final copy = Directory.systemTemp.createTempSync('matrix-');
-    for (final file in directory.listSync().whereType<File>()) {
-      file.copySync('${copy.path}/${file.uri.pathSegments.last}');
+    Map<String, (int, DateTime)> state() => {
+      for (final file in directory.listSync().whereType<File>())
+        if (file.statSync() case final stat
+            when stat.type != FileSystemEntityType.notFound)
+          file.path: (stat.size, stat.modified),
+    };
+
+    for (var i = 0; i < 100; i++) {
+      final before = state();
+      final copy = Directory.systemTemp.createTempSync('matrix-');
+      try {
+        for (final path in before.keys) {
+          File(path)
+              .copySync('${copy.path}/${File(path).uri.pathSegments.last}');
+        }
+        if (mapEquals(before, state())) return Storage(copy, key);
+      } on PathNotFoundException {
+        // A journal that is gone again.
+      }
+      copy.deleteSync(recursive: true);
     }
-    return Storage(copy, key);
+    throw StateError('The databases are never quiet');
   }
 
   /// Runs [work] on a file while no account is open.
@@ -142,9 +163,18 @@ Future<T> until<T>(
   T Function() current,
   bool Function(T value) matches, {
   Duration timeout = const Duration(seconds: 30),
+  String Function(T value)? describe,
 }) async {
   // Listens first, so that no change in between is missed.
-  final next = stream.firstWhere(matches).timeout(timeout);
+  final next = stream
+      .firstWhere(matches)
+      .timeout(
+        timeout,
+        onTimeout: () => throw TimeoutException(
+          'Still ${describe?.call(current()) ?? current()}',
+          timeout,
+        ),
+      );
   if (matches(current())) {
     next.ignore();
     return current();
@@ -172,7 +202,19 @@ extension ComparisonWaiting on IdentityComparison {
 
 extension TimelineWaiting on ChatTimeline {
   Future<TimelineState> shows(bool Function(TimelineState state) matches) =>
-      until(states, () => state, matches);
+      until(
+        states,
+        () => state,
+        matches,
+        describe: (s) => [
+          for (final m in s.messages)
+            '${switch (m.content) {
+              TextContent(:final text) => text,
+              AttachmentContent(:final name) => name,
+              final other => other.runtimeType,
+            }} ${m.delivery?.name}',
+        ].join(', '),
+      );
 
   /// The message with [text], once its delivery is [delivery].
   Future<Message> message(String text, [Delivery? delivery]) async {
