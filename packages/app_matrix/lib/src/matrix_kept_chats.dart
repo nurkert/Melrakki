@@ -52,11 +52,14 @@ final class MatrixKeptChats implements KeptChats {
   /// Those who wait until a chat is there.
   final _adding = <String, Completer<void>>{};
 
-  /// Chats that are being left from here, which ends with their removal.
+  /// Chats that are being left or taken out from here.
   final _leaving = <String>{};
   Future<void> _turn = Future.value();
   var _isFetching = false;
   var _hasNewAnswer = false;
+
+  /// Whether something of a chat that was taken out can still be stored.
+  var _isUntidy = false;
 
   void close() => unawaited(_changes.close());
 
@@ -94,29 +97,36 @@ final class MatrixKeptChats implements KeptChats {
     if (!isChatId(chatId) || chatId.contains('|')) {
       throw const AccountException.refused(RefusalReason.invalidInput);
     }
-    if (_trust.isFetched(chatId)) return;
-    final arrival = _adding[chatId] ??= Completer()..future.ignore();
-    try {
+    // After what was asked for before, which can be its removal.
+    final arrival = await _inTurn(() async {
+      if (_trust.isFetched(chatId)) return null;
       await _enter(client, chatId);
+      return _adding[chatId] ??= Completer()..future.ignore();
+    });
+    if (arrival == null) return;
+    try {
       await arrival.future.timeout(_patience);
     } catch (_) {
-      // What only came late is kept.
-      if (!_trust.isFetched(chatId)) await _inTurn(() => _drop(chatId));
+      await _inTurn(() async {
+        // What only came late is kept, and what is asked for again as well.
+        final isLast = (_adding[chatId] ?? arrival) == arrival;
+        if (isLast && !_trust.isFetched(chatId)) await _drop(chatId);
+      });
       rethrow;
     } finally {
-      _adding.remove(chatId);
+      if (_adding[chatId] == arrival) _adding.remove(chatId);
     }
   });
 
-  /// Chooses a chat and has it fetched once the server answers for it.
-  Future<void> _enter(MatrixClient client, String chatId) => _inTurn(() async {
+  /// Chooses a chat, to be fetched once the server answers for it.
+  Future<void> _enter(MatrixClient client, String chatId) async {
     if (_limits.allows(chatId)) return;
     await _trust.keepChat(chatId, isFetched: false);
     _choose(client, {..._limits.chosen, chatId});
-  });
+  }
 
   /// A chat that was created or joined from here is chosen by that.
-  Future<void> onEntered(RoomId id) => _enter(_signedIn(), id);
+  Future<void> onEntered(RoomId id) => _inTurn(() => _enter(_signedIn(), id));
 
   /// After each answer of the server. An answer that was asked for before a
   /// chat was chosen says nothing about it, and what was written meanwhile
@@ -138,21 +148,32 @@ final class MatrixKeptChats implements KeptChats {
   }
 
   /// Nobody waits for a server that does not answer.
-  void onUnreachable() {
+  void onUnreachable() => _endAll(AccountFailure.unreachable);
+
+  /// Before the session ends here, which takes the choice out of the memory:
+  /// what is deleted until then goes by it.
+  Future<void> finish() async {
+    _endAll(AccountFailure.cancelled);
+    await _turn;
+  }
+
+  void _endAll(AccountFailure failure) {
     for (final id in [..._adding.keys]) {
-      _end(id, const AccountException(AccountFailure.unreachable));
+      _end(id, AccountException(failure));
     }
   }
 
   Future<void> _fetchAdded() async {
     final client = _signedIn();
+    if (_isUntidy) await _inTurn(_tidy);
     for (final id in [..._limits.chosen]) {
       if (_trust.isFetched(id) || !client.askedFor.contains(id)) continue;
       try {
         final isStored = await client.fetchChosen(id);
         if (isStored == null) {
+          _end(id, const AccountException.refused(RefusalReason.notFound));
           await _inTurn(() => _drop(id));
-          throw const AccountException.refused(RefusalReason.notFound);
+          continue;
         }
         // The next answer tries again.
         if (!isStored) continue;
@@ -169,8 +190,8 @@ final class MatrixKeptChats implements KeptChats {
   }
 
   void _end(String chatId, [Exception? failure]) {
-    final waiting = _adding[chatId];
-    if (waiting == null || waiting.isCompleted) return;
+    final waiting = _adding.remove(chatId);
+    if (waiting == null) return;
     failure == null
         ? waiting.complete()
         : waiting.completeError(
@@ -196,7 +217,7 @@ final class MatrixKeptChats implements KeptChats {
   @override
   Future<void> remove(String chatId, {bool loseUnsent = false}) => quietly(
     () => _inTurn(() async {
-      if (!_limits.allows(chatId)) return;
+      if (!_limits.allows(chatId)) return _tidy();
       if (!loseUnsent && !(await unsentIn(chatId)).isEmpty) {
         throw const AccountException(AccountFailure.unsentMessages);
       }
@@ -228,11 +249,30 @@ final class MatrixKeptChats implements KeptChats {
     if (!_limits.allows(chatId)) return;
     final client = _signedIn();
     await _trust.dropChat(chatId);
+    _end(chatId, const AccountException(AccountFailure.cancelled));
     await _close(chatId);
-    await client.forgetChosen(chatId);
+    // The SDK tells of it as if the user had left, see [onLeft].
+    _leaving.add(chatId);
+    try {
+      await client.forgetChosen(chatId);
+    } finally {
+      _leaving.remove(chatId);
+    }
+    _isUntidy = true;
     _choose(client, {..._limits.chosen}..remove(chatId));
-    await client.cutLists();
+    client.dropOthers();
+    _publish();
+    await _tidy();
+  }
+
+  /// Deletes what is left of chats that are not chosen any more. If it fails,
+  /// it is tried again: with the next answer of the server, when the user asks
+  /// again, and at the next start.
+  Future<void> _tidy() async {
+    if (!_isUntidy) return;
+    await _signedIn().cutLists();
     await _sweep.others();
+    _isUntidy = false;
     _publish();
   }
 }

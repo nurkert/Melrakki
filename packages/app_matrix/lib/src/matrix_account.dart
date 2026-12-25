@@ -339,6 +339,7 @@ final class MatrixAccount implements ChatAccount {
   }
 
   void _onSync(SyncUpdate update) {
+    _client?.dropOthers();
     // What it notes is in memory at once.
     unawaited(directory.onSync(update));
     keptChats?.onLeft(update.rooms?.leave?.keys ?? const []);
@@ -976,6 +977,7 @@ final class MatrixAccount implements ChatAccount {
 
   /// Closes everything that shows or changes messages.
   Future<void> _stop() async {
+    await keptChats?.finish();
     for (final timeline in _timelines.toList()) {
       await timeline.close();
     }

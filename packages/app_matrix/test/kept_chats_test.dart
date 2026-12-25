@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
@@ -9,6 +10,7 @@ import 'package:app_matrix/src/file_store.dart';
 import 'package:app_matrix/src/matrix_client.dart';
 import 'package:app_matrix/src/trust_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:matrix/matrix.dart' hide Visibility;
 
 import 'support/fake_device.dart';
 import 'support/fake_server.dart';
@@ -588,6 +590,314 @@ void main() {
     while ((await storage.traces('badger')).isNotEmpty) {
       await settled();
     }
+  });
+
+  /// Taken out, and nothing of it is anywhere, now and after a restart.
+  Future<void> expectGone() async {
+    expect(kept().chosen, isNot(contains(added)));
+    expect(shown(), isNot(contains(added)));
+    expect(await storage.traces(mark), isEmpty);
+    await settled();
+    expect(shown(), isNot(contains(added)));
+    expect(client().getRoomById(const RoomId(added)), isNull);
+    expect(await storage.traces(mark), isEmpty);
+  }
+
+  test('a removal that failed is not called done the next time', () async {
+    await fill();
+    await close();
+    final filled = storage;
+    for (final (name, table) in [
+      ('matrix', 'box_events'),
+      ('matrix', 'box_inbound_group_session'),
+      ('matrix_trust', 'kept_keys'),
+      ('matrix_work', 'shared'),
+      ('matrix_files', 'files'),
+    ]) {
+      storage = filled.snapshot();
+      final free = await storage.jam(name, table);
+      await open();
+      await account!.reaches(AccountState.online);
+      for (var i = 0; i < 2; i++) {
+        await expectLater(
+          kept().remove(added, loseUnsent: true),
+          throwsA(isA<AccountException>()),
+          reason: '$table, try $i',
+        );
+      }
+      expect(await storage.traces(mark), isNotEmpty, reason: table);
+      await free();
+      await kept().remove(added, loseUnsent: true);
+      expect(await storage.traces(mark), isEmpty, reason: table);
+      expect(shown(), [roomId]);
+      await close();
+      storage.delete();
+    }
+    storage = filled;
+  });
+
+  test('news on their way do not bring a chat back', () async {
+    await fill();
+    // Everything that writes waits for this.
+    final hold = Completer<void>();
+    final held = client().store.transaction(() => hold.future);
+    final removing = kept().remove(added, loseUnsent: true);
+    final arrived = client().onSyncStatus.stream.firstWhere(
+      (s) => s.status == SyncStatus.processing,
+    );
+    server.pushOther('join', added, {
+      'timeline': {
+        'events': [text('$mark late', sender: dan)],
+        'limited': false,
+      },
+    });
+    await arrived;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    hold.complete();
+    await held;
+    await removing;
+    await expectGone();
+  });
+
+  test('added and taken out in every order', () async {
+    await signIn();
+    await kept().add(roomId);
+    Future<Object?> outcome(Future<void> work) => work
+        .then<Object?>((_) => null, onError: (Object e) => e)
+        .timeout(const Duration(seconds: 20));
+
+    // Taken out while it is fetched: nobody is left waiting.
+    final usual = server.overrides['/sync']!;
+    final asks = Completer<void>();
+    final answers = Completer<void>();
+    server.overrides['/sync'] = (call) async {
+      if (filterOf(call) != null && !asks.isCompleted) {
+        asks.complete();
+        await answers.future;
+      }
+      return usual(call);
+    };
+    final adding = outcome(kept().add(added));
+    await asks.future;
+    await kept().remove(added, loseUnsent: true);
+    expect(await adding, isA<AccountException>());
+    answers.complete();
+    await expectGone();
+
+    // Chosen again before the removal is over.
+    await kept().add(added);
+    final removing = kept().remove(added, loseUnsent: true);
+    final again = outcome(kept().add(added));
+    await removing;
+    expect(await again, isNull);
+    expect(kept().chosen, {roomId, added});
+    expect(shown(), contains(added));
+    expect(await storage.traces('$mark one'), isNotEmpty);
+
+    // And all of it at once, ending with a removal.
+    final all = [
+      for (var i = 0; i < 5; i++) ...[
+        outcome(kept().remove(added, loseUnsent: true)),
+        outcome(kept().add(added)),
+      ],
+      outcome(kept().remove(added, loseUnsent: true)),
+    ];
+    await Future.wait(all);
+    await expectGone();
+    expect(shown(), [roomId]);
+  });
+
+  /// Messages of the user that do not get out.
+  Future<ChatTimeline> holdBack() async {
+    server.overrides['/rooms/${Uri.encodeComponent(added)}/send/'] = (_) =>
+        throw const SocketException('invented');
+    final timeline = await account!.openTimeline(added);
+    await timeline.send('$mark unsent');
+    await timeline.message('$mark unsent', Delivery.sending);
+    return timeline;
+  }
+
+  test('what waits in a chat never goes out once it is taken out', () async {
+    await fill();
+    final timeline = await holdBack();
+    await timeline.attachments.send([
+      NewAttachment(
+        kind: AttachmentKind.file,
+        name: '$mark.txt',
+        bytes: Stream.value(utf8.encode('$mark in the file')),
+      ),
+    ]);
+    expect((await kept().unsentIn(added)).messages, 2);
+    await kept().remove(added, loseUnsent: true);
+    await expectGone();
+    server.overrides.remove('/rooms/${Uri.encodeComponent(added)}/send/');
+    server.calls.clear();
+    // Nor when the chat comes back.
+    await kept().add(added);
+    expect((await kept().unsentIn(added)).isEmpty, isTrue);
+    await Future<void>.delayed(const Duration(seconds: 3));
+    await close();
+    await open();
+    await account!.reaches(AccountState.online);
+    await settled();
+    expect((await kept().unsentIn(added)).isEmpty, isTrue);
+    expect(server.calls.where((c) => c.path.contains('/send/m.room')), isEmpty);
+    expect(await storage.traces('$mark unsent'), isEmpty);
+    expect(await storage.traces('$mark in the file'), isEmpty);
+    // A new one is counted alone.
+    server.goOffline();
+    final next = await account!.openTimeline(added);
+    await next.send('$mark new');
+    expect((await kept().unsentIn(added)).messages, 1);
+  });
+
+  test('taken out while a file is on its way', () async {
+    await fill();
+    server.readsUploads = false;
+    final timeline = await account!.openTimeline(added);
+    await timeline.attachments.send([
+      NewAttachment(
+        kind: AttachmentKind.file,
+        name: '$mark.txt',
+        bytes: Stream.value(utf8.encode('$mark in the file' * 1000)),
+      ),
+    ]);
+    // Another file is still being read.
+    final slow = StreamController<List<int>>();
+    addTearDown(slow.close);
+    slow.add(utf8.encode('$mark slow' * 1000));
+    final reading = timeline.attachments
+        .send([
+          NewAttachment(
+            kind: AttachmentKind.file,
+            name: '$mark slow.txt',
+            bytes: slow.stream,
+          ),
+        ])
+        .then((_) {}, onError: (_) {});
+    await kept().remove(added, loseUnsent: true);
+    slow.add(utf8.encode('$mark slower' * 100000));
+    unawaited(slow.close());
+    await reading.timeout(const Duration(seconds: 20));
+    await expectGone();
+    expect(server.calls.where((c) => c.path.contains('/send/')), isEmpty);
+  });
+
+  test('taken out while the search, an edit and older pages run', () async {
+    await fill();
+    final timeline = await account!.openTimeline(added);
+    final late = Completer<void>();
+    server.overrides['/rooms/${Uri.encodeComponent(added)}/messages'] =
+        (_) async {
+          await late.future;
+          return (
+            200,
+            {
+              'start': 'before',
+              'end': 'further',
+              'chunk': [text('$mark older', sender: dan)],
+            },
+          );
+        };
+    final older = timeline.loadOlder().then((_) {}, onError: (_) {});
+    final search = account!.search
+        .find(SearchQuery(mark))
+        .then((_) {}, onError: (_) {});
+    final removing = kept().remove(added, loseUnsent: true);
+    late.complete();
+    await Future.wait([older, search, removing]);
+    await expectGone();
+    expect((await account!.search.find(SearchQuery(mark))).hits, isEmpty);
+  });
+
+  test('locked at any moment of a removal', () async {
+    await fill();
+    await close();
+    final filled = storage;
+    final before = await storage.traces('badger');
+    var gone = 0;
+    for (final wait in [0, 1, 2, 4, 8, 12, 16, 24, 32, 64]) {
+      storage = filled.snapshot();
+      server.isOnline = true;
+      await open();
+      await account!.reaches(AccountState.online);
+      unawaited(
+        kept().remove(added, loseUnsent: true).then((_) {}, onError: (_) {}),
+      );
+      await Future<void>.delayed(Duration(milliseconds: wait));
+      await close();
+      server.isOnline = false;
+      await open();
+      if (kept().chosen.contains(added)) {
+        expect(shown(), contains(added), reason: '$wait ms');
+      } else {
+        gone++;
+        expect(await storage.traces(mark), isEmpty, reason: '$wait ms');
+      }
+      // The other one is as it was, also what is known of its people.
+      expect(shown(), contains(roomId), reason: '$wait ms');
+      expect(await storage.traces('badger'), before, reason: '$wait ms');
+      await close();
+      storage.delete();
+    }
+    expect(gone, greaterThan(0));
+    storage = filled;
+  });
+
+  test('locked or signed out while a chat is added or taken out', () async {
+    await fill();
+    unawaited(
+      kept().remove(added, loseUnsent: true).then((_) {}, onError: (_) {}),
+    );
+    await close();
+    await open();
+    await account!.reaches(AccountState.online);
+    await settled();
+    if (kept().chosen.contains(added)) {
+      await kept().remove(added, loseUnsent: true);
+    }
+    await expectGone();
+    // The other one is as it was.
+    expect(shown(), [roomId]);
+    expect(await storage.traces('badger one'), isNotEmpty);
+    expect(account!.draftOf(roomId)!.text, 'badger draft');
+    unawaited(kept().add(added).then((_) {}, onError: (_) {}));
+    await account!.signOut(loseKeys: true);
+    expect(account!.state, AccountState.signedOut);
+    for (final word in [mark, 'badger', roomId]) {
+      expect(await storage.traces(word), isEmpty, reason: word);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(kept().chosen, isEmpty);
+    expect(await storage.traces(mark), isEmpty);
+  });
+
+  test('put out of a chat by others', () async {
+    await fill();
+    server.pushOther('leave', added, {
+      'timeline': {
+        'events': [
+          event(
+            'm.room.member',
+            {'membership': 'leave', 'reason': 'invented'},
+            sender: dan,
+            stateKey: userId,
+          ),
+        ],
+      },
+    });
+    await until(kept().changes, () => kept().chosen, (c) => c.length == 1);
+    await settled();
+    expect(shown(), [roomId]);
+    // That and the draft is told once, as on every device, and goes when it is
+    // dismissed.
+    final ending = account!.directory.entries.endings.single;
+    expect(ending.chatId, added);
+    await account!.directory.dismissEnding(added);
+    await account!.saveDraft(added, null);
+    await close();
+    await open();
+    expect(await storage.traces(mark), isEmpty);
   });
 
   test('a session that the server ends leaves nothing', () async {

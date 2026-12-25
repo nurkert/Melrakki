@@ -261,11 +261,6 @@ final class SharedStore {
         if (goes(place, _rows[place]?.record.stamp)) place,
     ];
     if (places.isEmpty) return;
-    for (final place in places) {
-      _rows.remove(place);
-      _unreadable.remove(place);
-      _unwritten.remove(place);
-    }
     await flush(
       within: (t) async {
         for (final (:accountId, :kind, :key) in places) {
@@ -277,6 +272,12 @@ final class SharedStore {
         }
       },
     );
+    // Only now: if it fails, the next time has to find them again.
+    for (final place in places) {
+      _rows.remove(place);
+      _unreadable.remove(place);
+      _unwritten.remove(place);
+    }
     places.forEach(_changes.add);
   }
 

@@ -683,7 +683,7 @@ final class MatrixClient extends Client with IdentityGuard {
         isAnswer: true,
       );
       final cut = update.rooms!.join![chatId];
-      if (cut == null) return null;
+      if (cut == null) return false; // taken out meanwhile
       // Something newer of it can be here already, without what was before.
       cut.timeline = TimelineUpdate(
         events: cut.timeline?.events,
@@ -720,6 +720,12 @@ final class MatrixClient extends Client with IdentityGuard {
       wipe: true,
     );
     await applyLeave(room);
+  }
+
+  /// Takes chats that are not chosen out of the memory. News that were on their
+  /// way when the choice changed can bring one back there, but not to the disk.
+  void dropOthers() {
+    if (limits != null) rooms.removeWhere(_refusesChat);
   }
 
   /// Cuts the lists of the account down to the chats that are chosen now.
