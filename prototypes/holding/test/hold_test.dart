@@ -223,7 +223,7 @@ void main() {
       expect(tally.moved, greaterThan(0), reason: 'the check sees movement');
     }, variant: TargetPlatformVariant.only(platform));
 
-    testWidgets('in a fling: $name', (tester) async {
+    Future<_Tally> inFling(WidgetTester tester, {required bool holds}) async {
       // The same fling runs beside it in a list that does not change.
       prepare(tester, 2);
       final tally = _Tally();
@@ -286,18 +286,24 @@ void main() {
         final kind = talk.change();
         final held = near.where(talk.ids.toSet().contains).firstOrNull;
         view.update(() {
-          view.controller.hold(part: bubbleIn);
+          if (holds) view.controller.hold(part: bubbleIn);
           view.ids = talk.ids;
         });
         if (held == null) tally.nothingLeft++;
         var most = 0.0;
         var atEnd = false;
         var before2 = 0.0;
+        var isLost = false;
         for (var i = 0; i < 40 && held != null; i++) {
           final (was, other) = (view.topOf(held), still.position.pixels);
           await tester.pump(frame);
           final now = view.topOf(held);
-          if (now == null) break; // Scrolled far out of the view.
+          final wanted = before[held]! + still.position.pixels - from;
+          if (now == null) {
+            // Scrolled far out of the view, or thrown out of it.
+            if (wanted > 0 && wanted < size.height) isLost = true;
+            break;
+          }
           final position = view.position;
           atEnd |=
               position.pixels <= position.minScrollExtent ||
@@ -317,8 +323,7 @@ void main() {
             }
             break;
           }
-          final expected = before[held]! + still.position.pixels - from;
-          final off = now - expected;
+          final off = now - wanted;
           most = max(most, off.abs());
           if (i == 0) tally.atOnce = max(tally.atOnce, off.abs());
           tally.inOneFrame = max(tally.inOneFrame, (off - before2).abs());
@@ -336,15 +341,28 @@ void main() {
           ..count(kind)
           ..most = max(tally.most, most);
         if (atEnd) tally.stopped++;
+        if (isLost) tally.lost++;
         if (most > 0.001) tally.moved++;
       }
       debugPrint(
-        'FLING $name: $tally; ${slowest.round()} to ${fastest.round()} px/s, '
+        '${holds ? 'FLING' : 'FLING TODAY'} $name: $tally; ${slowest.round()} to ${fastest.round()} px/s, '
         '$frames frames compared; in the frame of the change at most '
         '${tally.atOnce.toStringAsFixed(6)} px, added in one frame at most '
         '${tally.inOneFrame.toStringAsFixed(6)} px',
       );
+      return tally;
+    }
+
+    testWidgets('in a fling: $name', (tester) async {
+      final tally = await inFling(tester, holds: true);
+      expect(tally.lost, 0);
       expect(tally.most, lessThanOrEqualTo(1));
+    }, variant: TargetPlatformVariant.only(platform));
+
+    testWidgets('in a fling, as the view does today: $name', (tester) async {
+      final tally = await inFling(tester, holds: false);
+      expect(tally.moved, greaterThan(0), reason: 'the check sees movement');
+      expect(tally.lost, greaterThan(0), reason: 'the check sees a loss');
     }, variant: TargetPlatformVariant.only(platform));
   }
 }
