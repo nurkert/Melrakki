@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:math';
 
 import 'package:app_core/app_core.dart';
 import 'package:meta/meta.dart';
@@ -25,6 +26,8 @@ final class EncryptedSearchIndex implements SearchIndex {
 
   /// As much as a statement for the database takes at once.
   static const _step = 20;
+
+  static final _random = Random();
 
   final Future<Database> Function() _replace;
   late Database _db;
@@ -281,7 +284,7 @@ final class EncryptedSearchIndex implements SearchIndex {
     final result = <int>[];
     for (final position in wanted) {
       var end = position;
-      var jump = near;
+      var reach = near;
       while (true) {
         var free = end;
         while (free > end - near && taken.contains(free)) {
@@ -292,9 +295,10 @@ final class EncryptedSearchIndex implements SearchIndex {
           result.add(free);
           break;
         }
-        // Farther each time: any number can claim the same moment.
-        end -= jump;
-        jump *= 2;
+        // Any number can claim the same moment. So it looks at a random place
+        // before it, and twice as far back each time: soon most are free there.
+        if (reach < 1 << 31) reach *= 2;
+        end = position - _random.nextInt(reach);
         await look([end]);
       }
     }
