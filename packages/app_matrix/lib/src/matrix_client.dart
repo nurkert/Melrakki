@@ -1222,7 +1222,9 @@ final class MatrixClient extends Client with IdentityGuard {
 
   /// [content] of a new message as the server may have it before its time:
   /// encrypted where the chat is, with its files sent. It uses up a number of
-  /// the message key, so the result is kept and handed over as it is.
+  /// the message key, so the result is kept and handed over as it is. So in a
+  /// thread it names the message that is the last one there now, not at its
+  /// time.
   ///
   /// Not for edits and reactions.
   Future<SealedMessage> sealForLater(

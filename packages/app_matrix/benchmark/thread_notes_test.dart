@@ -18,6 +18,9 @@ import '../test/support/storage.dart';
 ///
 ///     flutter test --no-pub benchmark/thread_notes_test.dart
 ///
+/// How long a step takes depends on what else the computer does, also outside
+/// of our checks: compare with an older version in the same run.
+///
 /// Tests run as JIT code. Whether a frame is late only a profile build can say.
 const _count = 100000;
 const _batch = 1000;
@@ -82,9 +85,15 @@ String _report(String name, List<int> micros) {
 void main() {
   setUpAll(loadLibrary);
 
-  // Every 500th message is nearly as long as a server allows.
-  for (final hasHuge in [false, true]) {
-    test('the pass over old messages${hasHuge ? ', some huge' : ''}', () async {
+  // Huge is nearly as long as a server allows. The pass goes from the newest to
+  // the oldest, so in the last case its steps have grown when they meet them.
+  final cases = <String, bool Function(int)>{
+    'none huge': (_) => false,
+    'every 500th huge': (i) => i % 500 == 0,
+    '1,000 huge in a row': (i) => i >= 80000 && i < 81000,
+  };
+  for (final MapEntry(key: name, value: isHuge) in cases.entries) {
+    test('the pass over old messages, $name', () async {
       final storage = await Storage.temporary();
       addTearDown(storage.delete);
       final db = await storage.open('matrix');
@@ -98,7 +107,7 @@ void main() {
         for (var j = i; j < i + _batch; j++) {
           batch.insert('box_events', {
             'k': '!room${j % 200}:example.test|\$event$j',
-            'v': _row(random, j, isHuge: hasHuge && j % 500 == 0),
+            'v': _row(random, j, isHuge: isHuge(j)),
           });
         }
         await batch.commit(noResult: true);

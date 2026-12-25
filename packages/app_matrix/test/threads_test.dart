@@ -363,6 +363,129 @@ void main() {
     });
   });
 
+  group('a first message that is an own one', () {
+    final start = '/rooms/${Uri.encodeComponent(roomId)}/send/';
+
+    test('has its new ID in answers that still wait', () async {
+      final timeline = await chat([text('before', sender: bob)]);
+      server.goOffline();
+      await timeline.send('root');
+      final root = await timeline.message('root', Delivery.sending);
+      await timeline.send('answer', target: SendTarget(threadId: root.id));
+      expect(
+        (await timeline.message('answer', Delivery.sending)).threadId,
+        root.id,
+      );
+      server.overrides[start] = (call) => call.body['body'] == 'root'
+          ? (200, {'event_id': r'$accepted'})
+          : (502, 'no');
+      server.isOnline = true;
+      await timeline.message('root', Delivery.sent);
+      await timeline.shows(
+        (s) => s.messages.any(
+          (m) =>
+              m.content == const TextContent('answer') &&
+              m.threadId == r'$accepted',
+        ),
+      );
+      expect(
+        (await timeline.message('answer', Delivery.sending)).threadId,
+        r'$accepted',
+      );
+    });
+
+    test('and its answer can be answered before they come back', () async {
+      final timeline = await chat(
+        [text('before', sender: bob)],
+        state: [encryption()],
+      );
+      server.goOffline();
+      await timeline.send('root');
+      final root = await timeline.message('root', Delivery.sending);
+      await timeline.send('answer', target: SendTarget(threadId: root.id));
+      await timeline.message('answer', Delivery.sending);
+      server.isOnline = true;
+      final sentRoot = await timeline.message('root', Delivery.sent);
+      final answer = await timeline.message('answer', Delivery.sent);
+      await timeline.send(
+        'real',
+        target: SendTarget(replyTo: answer.id, threadId: sentRoot.id),
+      );
+      final real = await timeline.message('real', Delivery.sent);
+      expect((real.threadId, real.replyTo?.id), (sentRoot.id, answer.id));
+      expect(
+        relationIn(sent().last),
+        threadRelation(sentRoot.id, answers: answer.id, isFallingBack: false),
+      );
+    });
+
+    for (final isEdited in [false, true]) {
+      test('takes its answers along when it is sent again'
+          '${isEdited ? ' with other words' : ''}', () async {
+        final timeline = await chat([text('before', sender: bob)]);
+        var isRefused = true;
+        var count = 0;
+        server.overrides[start] = (call) => isRefused
+            ? (400, {'errcode': 'M_UNKNOWN', 'error': 'invented'})
+            : (200, {'event_id': '\$accepted${count++}'});
+        server.goOffline();
+        await timeline.send('root');
+        final root = await timeline.message('root', Delivery.sending);
+        final target = SendTarget(threadId: root.id);
+        await timeline.send('first', target: target);
+        await timeline.send('second', target: target);
+        server.isOnline = true;
+        for (final body in ['root', 'first', 'second']) {
+          await timeline.message(body, Delivery.failed);
+        }
+        // Without its first message no answer leaves.
+        expect({for (final call in sent()) call.body['body']}, {'root'});
+        server.calls.clear();
+        isRefused = false;
+        isEdited
+            ? await timeline.edit(root.id, 'root, changed')
+            : await timeline.retry(root.id);
+        await timeline.message('second', Delivery.sent);
+        expect(
+          [for (final call in sent()) call.body['body']],
+          [isEdited ? 'root, changed' : 'root', 'first', 'second'],
+        );
+        expect(sent().skip(1).map(relationIn), [
+          for (final last in [r'$accepted0', r'$accepted1'])
+            threadRelation(r'$accepted0', answers: last, isFallingBack: true),
+        ]);
+      });
+    }
+
+    test('is known by its first ID when it is far up', () async {
+      final timeline = await chat([text('before', sender: bob)]);
+      server.goOffline();
+      await timeline.send('root');
+      final first = await timeline.message('root', Delivery.sending);
+      server.isOnline = true;
+      final root = await timeline.message('root', Delivery.sent);
+      expect(root.id, isNot(first.id));
+      final last = text('last', sender: bob);
+      server.pushRoom(
+        timeline: [
+          for (var i = 0; i < 45; i++) text('$i', sender: bob),
+          last,
+        ],
+      );
+      await arrives(timeline, idOf(last));
+      await close();
+      final again = await open();
+      expect(again.state.messages.any((m) => m.id == root.id), isFalse);
+      // As from a draft that was written while it waited.
+      await again.send('late', target: SendTarget(threadId: first.id));
+      expect((await again.message('late', Delivery.sent)).threadId, root.id);
+      expect(
+        relationIn(sent().last),
+        threadRelation(root.id, answers: root.id, isFallingBack: true),
+      );
+    });
+  });
+
   group('in a chat that is bridged', () {
     Map<String, Object?> features(Object? content) => event(
       'com.beeper.room_features',
@@ -596,6 +719,11 @@ void main() {
         relationIn(sent().single),
         threadRelation(idOf(root), answers: r'$far', isFallingBack: false),
       );
+      // None can begin there, and that is known before the server says it.
+      await expectLater(
+        timeline.send('below', target: const SendTarget(threadId: r'$far')),
+        failsWith(AccountFailure.refused),
+      );
     });
 
     test('everything odd stands in the main lane', () async {
@@ -748,6 +876,41 @@ void main() {
       expect(await notes(), noted);
       await close();
       expect(threads(await open()), expected);
+      expect(await notes(), noted);
+      await close();
+
+      // An earlier version stored the inner relation with the opened message.
+      final kept = {
+        idOf(messages['inside']!): here,
+        idOf(messages['answer inside']!): {
+          'm.in_reply_to': {'event_id': idOf(root)},
+        },
+      };
+      await storage.inspect('matrix', (db) async {
+        await ThreadNotes.remove(db);
+        for (final MapEntry(key: id, value: relation) in kept.entries) {
+          final rows = await db.query('box_events', where: "k LIKE '%|$id'");
+          final row = jsonDecode(rows.single['v']! as String) as Map;
+          expect(row['original_source'], isNotNull);
+          (row['content'] as Map)['m.relates_to'] = relation;
+          await db.update('box_events', {
+            'v': jsonEncode(row),
+          }, where: "k LIKE '%|$id'");
+        }
+      });
+      final old = await open();
+      expect(threads(old), expected);
+      expect(find(old, idOf(messages['answer inside']!)).replyTo, isNull);
+      for (var i = 0; i < 500; i++) {
+        if ((await notes()).length >= noted.length) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      // And when such a row is written again.
+      await close();
+      await storage.inspect(
+        'matrix',
+        (db) => db.execute('UPDATE box_events SET v = v'),
+      );
       expect(await notes(), noted);
     });
   });

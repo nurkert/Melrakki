@@ -49,13 +49,20 @@ String withoutQuote(String text) {
 bool isEventId(Object? id) =>
     id is String && id.length > 1 && id.length <= 255 && id.startsWith(r'$');
 
-/// What a message says about another one. Never encrypted.
-Map<String, Object?>? _relationOf(Map<String, Object?> content) =>
+/// What a message says about another one. Never encrypted: of an opened message
+/// only what stood outside counts. New ones are stored without the other, but
+/// an earlier version kept it.
+Map<String, Object?>? _relationOf(MatrixEvent event) {
+  final source = event is Event ? event.originalSource ?? event : event;
+  return _relationIn(source.content);
+}
+
+Map<String, Object?>? _relationIn(Map<String, Object?> content) =>
     content.tryGetMap<String, Object?>('m.relates_to');
 
 /// The message that [event] belongs to with a relation of [type].
 String? relatedTo(MatrixEvent event, String type) {
-  final relation = _relationOf(event.content);
+  final relation = _relationOf(event);
   final id = relation?['event_id'];
   return relation?['rel_type'] == type && id is String && id.isNotEmpty
       ? id
@@ -75,7 +82,7 @@ String? threadOf(MatrixEvent event) {
 
 /// The message that [event] answers.
 String? answeredBy(MatrixEvent event) {
-  final relation = _relationOf(event.content);
+  final relation = _relationOf(event);
   // Every message of a thread names the one before it, for older apps.
   if (relation?['is_falling_back'] == true) return null;
   final id = relation?.tryGetMap<String, Object?>('m.in_reply_to')?['event_id'];
@@ -89,7 +96,7 @@ String sameSymbol(String symbol) => symbol.replaceAll('\uFE0F', '');
 /// The symbol of a reaction, or null for one that cannot be shown. Some apps
 /// and bridges allow short words.
 String? symbolOf(Event event) {
-  final key = _relationOf(event.content)?['key'];
+  final key = _relationOf(event)?['key'];
   if (key is! String || key.length > 64) return null;
   return key.trim().isEmpty || key.contains(_invisible) ? null : key;
 }
@@ -110,7 +117,7 @@ bool isSingleSymbol(String symbol) =>
 /// Whether nothing but a reaction is in [body]. It is the only thing that goes
 /// to an encrypted chat in plain text, as in every Matrix app.
 bool isBareReaction(Map<String, Object?> body) {
-  final relation = _relationOf(body);
+  final relation = _relationIn(body);
   final key = relation?['key'];
   return body.length == 1 &&
       relation != null &&

@@ -990,7 +990,13 @@ final class MessageIndex {
   String? threadRoot(String id) {
     final now = _now(id);
     final entry = _entries[now];
-    if (entry == null) return isEventId(now) ? now : null;
+    if (entry == null) {
+      final known = _fetched[now]?.event;
+      final isWrong =
+          known != null &&
+          (_kindOf(known) != _Kind.message || threadOf(known) != null);
+      return isEventId(now) && !isWrong ? now : null;
+    }
     return entry.kind == _Kind.message && entry.thread == null ? now : null;
   }
 
@@ -1014,6 +1020,21 @@ final class MessageIndex {
       for (final entry in _ownRelations(ids))
         if (!entry.status.isSent) entry.event,
   ];
+
+  /// Own messages in the thread that [id] begins which the server has not
+  /// accepted, oldest first, each with its own changes.
+  List<Event> unsentInThread(String id) {
+    final waiting = [
+      for (final entry in _ownRelations(_threads[_now(id)]))
+        if (!entry.status.isSent) entry,
+    ]..sort((a, b) => b.position.compareTo(a.position));
+    return [
+      for (final entry in waiting) ...[
+        entry.event,
+        ...unsentRelations(entry.event.eventId),
+      ],
+    ];
+  }
 
   Iterable<_Entry> _ownRelations(Set<String>? ids) => (ids ?? const {})
       .map((id) => _entries[id])

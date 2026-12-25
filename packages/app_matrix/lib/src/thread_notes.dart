@@ -13,14 +13,24 @@ import 'untrusted.dart';
 /// is open and for one that cannot be read.
 const _relation = r'$.content."m.relates_to"';
 
+/// Where an opened message keeps what stood outside its encryption.
+const _outside = r'$.original_source.content';
+
 /// Never raises: that would refuse the row and stop the account from syncing.
 /// SQLite reads no JSON of more than 1,000 levels, and anybody can send that.
-/// CASE, because the order within AND is not promised.
+/// CASE, because the order within AND is not promised. Most rows are in no
+/// thread, which is told without reading their JSON.
+///
+/// The last line is for what an earlier version stored: an opened message whose
+/// relation stood only inside, which does not count, see [threadOf].
 String _isInThread(String row) =>
-    'CASE WHEN json_valid($row.v) THEN '
+    "CASE WHEN instr($row.v, 'm.thread') = 0 THEN 0 "
+    'WHEN json_valid($row.v) THEN '
     "json_extract($row.v, '$_relation.rel_type') = 'm.thread' "
     "AND json_type($row.v, '$_relation.event_id') = 'text' "
     "AND json_extract($row.v, '$_relation.event_id') GLOB '\$?*' "
+    "AND (json_type($row.v, '$_outside') IS NULL "
+    "OR json_type($row.v, '$_outside.\"m.relates_to\"') IS NOT NULL) "
     'ELSE 0 END';
 
 /// The thread of every stored message, in the database of the messages: a
@@ -44,7 +54,10 @@ final class ThreadNotes {
     milliseconds: Platform.isIOS || Platform.isAndroid ? 20 : 4,
   );
   static const _wantedStep = Duration(milliseconds: 4);
-  static const _mostRows = 400;
+
+  /// Few enough that a step stays short when many long messages follow short
+  /// ones.
+  static const _mostRows = 100;
 
   /// The database, as long as the session may use it.
   final Database Function() _open;

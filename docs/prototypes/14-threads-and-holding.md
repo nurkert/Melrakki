@@ -51,7 +51,7 @@ Sent in two ways: with the SDK's `sendTextEvent(threadRootEventId:, threadLastEv
 
 **A late key:** the note exists before the message can be opened, and stays afterwards.
 
-**A relation only inside the encryption** is noted as soon as the message is opened. The server never saw it, counts the message for the main lane and refuses a receipt for the thread with 400. **Rule: for an encrypted message only the relation outside counts.** The trigger alone cannot tell the difference, so piece 10 takes the inner one away before the message is stored.
+**A relation only inside the encryption** is noted as soon as the message is opened. The server never saw it, counts the message for the main lane and refuses a receipt for the thread with 400. **Rule: for an encrypted message only the relation outside counts.** The trigger alone cannot tell the difference, so piece 10 takes the inner one away before the message is stored. In a row that an earlier version stored with it, the relation in `original_source` decides.
 
 ## T3: receipts for a thread and for all
 
@@ -222,6 +222,7 @@ What we saw, judged by a program and not yet by a person:
 - **After a deletion, only our own note tells the thread.** In Element the deleted message turned up in the main lane.
 - **A fault of Element 1.12.36:** if a message of the open thread is deleted, its next edit or deletion often is not sent ("Cannot read properties of undefined (reading 'isState')" in its log). The test loads the page anew there.
 - **The pass over 100,000 stored rows** takes 9.4 s on the Mac, in about 1,000 steps. The interface was never held up for more than 2.8 ms, the database for at most 14.7 ms, with every 500th message near the size limit. Measured as a test, not in a release build and not on a phone.
+- **These times depend on the computer and on the messages.** Measured again on the same Mac while other programs used it, also with 1,000 messages near the limit in a row: 18 to 21 s in all, the interface held up for at most 15.2 ms, one database step for at most 24.6 ms. The older code needed up to 35.1 ms for a step in the same run. So the 16 ms hold for the interface, but not for every step in the database, for which other messages wait.
 - **The triggers:** 20 messages are written in 1.2 ms instead of 0.7 ms (median).
 
 ## What keeps guarding this

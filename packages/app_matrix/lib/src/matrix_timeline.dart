@@ -511,7 +511,7 @@ final class MatrixTimeline implements ChatTimeline {
         await _client.post(_room, {
           'msgtype': MessageTypes.Text,
           'body': text,
-          ..._prepareSending(target),
+          ...await _prepareSending(target),
         });
       });
 
@@ -523,19 +523,28 @@ final class MatrixTimeline implements ChatTimeline {
     final event = eventFor(content);
     await _client.post(_room, {
       ...event.content,
-      ..._prepareSending(target),
+      ...await _prepareSending(target),
     }, type: event.type);
   });
 
   /// What every new message says besides its content. Fails if none can be sent.
   /// The only place that says what a new message answers and where it stands.
-  Map<String, Object?> _prepareSending(SendTarget target) {
+  Future<Map<String, Object?>> _prepareSending(SendTarget target) async {
+    final SendTarget(:replyTo) = target;
+    var threadId = target.threadId;
+    if (threadId != null &&
+        !isEventId(threadId) &&
+        _index.message(threadId) == null) {
+      // A draft can still name an own message by the ID that it had before it
+      // was sent, and that message is far up now.
+      _requireOpen();
+      threadId = await _client.sentIdOf(_room, threadId) ?? threadId;
+    }
     _requireKnownIdentities();
     // A text for a thread never goes to the main lane instead.
-    if (!_rights.canSend || target.threadId != null && !_rights.sendsThreads) {
+    if (!_rights.canSend || threadId != null && !_rights.sendsThreads) {
       throw const AccountException.refused(RefusalReason.notAllowed);
     }
-    final SendTarget(:replyTo, :threadId) = target;
     final answered = replyTo == null ? null : _index.answerable(replyTo);
     if (replyTo != null && answered == null) throw _refused;
     final root = threadId == null ? null : _index.threadRoot(threadId);
@@ -600,6 +609,7 @@ final class MatrixTimeline implements ChatTimeline {
         : {'msgtype': event.messageType, 'body': text};
     final unsent = _index.unsentRelations(messageId, onlyEdits: true);
     if (event.status.isError) {
+      final below = _index.unsentInThread(messageId);
       // Nobody has the first text.
       await _client.postAgain(
         event,
@@ -609,7 +619,8 @@ final class MatrixTimeline implements ChatTimeline {
           ...edited,
         },
       );
-      return _cancelAll(unsent);
+      await _cancelAll(unsent);
+      return _postFailedAgain(below);
     }
     final isSame = switch (message.content) {
       AttachmentContent(:final caption) => caption == text,
@@ -773,10 +784,13 @@ final class MatrixTimeline implements ChatTimeline {
     _requireKnownIdentities();
     final event = await _unsent(id);
     if (event == null || !event.status.isError) return;
-    final changes = _index.unsentRelations(id);
+    final others = [
+      ..._index.unsentRelations(id),
+      ..._index.unsentInThread(id),
+    ];
     await _client.postAgain(event);
     // They failed because of the message.
-    await _postFailedAgain(changes);
+    await _postFailedAgain(others);
   });
 
   Future<void> _postFailedAgain(List<Event> events) async {
