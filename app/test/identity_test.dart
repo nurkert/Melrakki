@@ -346,7 +346,8 @@ void main() {
     expect(comparison.calls, ['answer true']);
     comparison.state = ComparisonState.confirmed;
     await app.settle();
-    expect(find.textContaining('Both devices are yours'), findsOneWidget);
+    // The other one has the secrets, so it asks whose this one is.
+    expect(find.textContaining('may now ask whose'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await app.settle();
     expect(dialog, findsNothing);
@@ -589,6 +590,7 @@ void main() {
           isThis: isThis,
           isConfirmed: isOk,
           canCompare: true,
+          isFull: isOk && !isThis,
         );
     identity
       ..known = [
@@ -624,6 +626,169 @@ void main() {
     expect(identity.approved, 'invented');
     expect(find.textContaining('Name of LAPTOP'), findsNothing);
     expect(find.textContaining('Name of THIS'), findsOneWidget);
+  });
+
+  /// Opens the question whose device it is, right after a comparison that the
+  /// other device has asked for.
+  Future<(AppTester, FakeComparison)> question(WidgetTester tester) async {
+    final (app, identity) = await open(tester, allDone);
+    final comparison = FakeComparison(state: ComparisonState.asked);
+    identity.ask(comparison);
+    await app.settle();
+    await app.press('Accept');
+    comparison.state = ComparisonState.comparing;
+    await app.settle();
+    await app.press('They are the same');
+    comparison
+      ..calls.clear()
+      ..asksOwner = true
+      ..state = ComparisonState.confirmed;
+    await app.settle();
+    expect(find.text('Whose device is this?'), findsOneWidget);
+    return (app, comparison);
+  }
+
+  AppButton done(WidgetTester tester) =>
+      tester.widget(find.widgetWithText(AppButton, 'Done'));
+
+  for (final (how, leave) in <(String, Future<void> Function(AppTester))>[
+    ('Esc', (app) => app.tester.sendKeyEvent(LogicalKeyboardKey.escape)),
+    ('the close button', (app) => app.tap(find.bySemanticsLabel('Close').last)),
+    ('a click beside it', (app) => app.tester.tapAt(const Offset(5, 400))),
+    (
+      'the way back of the system',
+      (app) async => app.tester.binding.handlePopRoute(),
+    ),
+    ('the lock', (app) => app.lock()),
+  ]) {
+    testWidgets('the question whose device it is ends by $how without a yes', (
+      tester,
+    ) async {
+      final (app, comparison) = await question(tester);
+      // Even if it was chosen, but not said.
+      await app.tap(find.text('Mine'));
+      await leave(app);
+      await app.settle();
+      expect(dialog, findsNothing);
+      expect(comparison.calls, isNot(contains(startsWith('setOwner'))));
+    });
+  }
+
+  testWidgets('no key answers whose device it is by accident', (tester) async {
+    final (app, comparison) = await question(tester);
+    expect(
+      tester.widget<AppChoices<bool>>(find.byType(AppChoices<bool>)).value,
+      isNull,
+    );
+    expect(done(tester).onPressed, isNull);
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await app.settle();
+    }
+    // It is still open, and nothing is chosen.
+    expect(done(tester).onPressed, isNull);
+    expect(comparison.calls, isEmpty);
+    // What a yes gives away.
+    expect(
+      find.textContaining('your older messages and can confirm'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Other Matrix apps'), findsOneWidget);
+
+    await app.tap(find.text('Somebody else manages it'));
+    await app.press('Done');
+    expect(comparison.calls, ['setOwner false', 'cancel']);
+    expect(dialog, findsNothing);
+  });
+
+  testWidgets('a yes to whose device it is takes two steps', (tester) async {
+    final (app, comparison) = await question(tester);
+    await app.tap(find.text('Mine'));
+    expect(comparison.calls, isEmpty);
+    comparison.failure = AccountFailure.wrongState;
+    await app.press('Done');
+    // It did not work, and can be tried again.
+    expect(find.byType(AppNotice), findsWidgets);
+    expect(comparison.calls, isEmpty);
+    await app.press('Done');
+    expect(comparison.calls, ['setOwner true', 'cancel']);
+    expect(dialog, findsNothing);
+  });
+
+  testWidgets('the list says whose a device is and takes it back', (
+    tester,
+  ) async {
+    final (app, identity) = await open(tester, allDone);
+    OwnDevice device(
+      String id, {
+      bool isFull = false,
+      bool asksOwner = false,
+      bool isThis = false,
+    }) => OwnDevice(
+      id: id,
+      name: 'Name of $id',
+      lastUse: null,
+      isThis: isThis,
+      isConfirmed: true,
+      canCompare: !isThis,
+      isFull: isFull,
+      asksOwner: asksOwner,
+    );
+    identity.known = [
+      device('THIS', isThis: true),
+      device('PHONE', isFull: true),
+      device('WORK', asksOwner: true),
+      device('OTHER'),
+    ];
+    await app.tap(find.bySemanticsLabel('Account'));
+    await app.press('Devices');
+    expect(find.text('Confirmed · yours'), findsOneWidget);
+    expect(
+      find.text('Confirmed · only new messages from here'),
+      findsOneWidget,
+    );
+    expect(find.text('Confirmed · not compared here'), findsOneWidget);
+    expect(find.widgetWithText(AppButton, 'Compare'), findsOneWidget);
+    // One for each of the other three, and the one of the account behind them.
+    expect(find.widgetWithText(AppButton, 'Sign out'), findsNWidgets(4));
+
+    // Taken back, but not by Enter.
+    await app.press('Not mine any more');
+    expect(find.textContaining('cannot be taken back'), findsOneWidget);
+    expect(find.textContaining('Name of PHONE'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await app.settle();
+    expect(identity.calls, ['devices']);
+    await app.press('Not mine any more');
+    await app.press('Not mine any more');
+    expect(identity.calls, ['devices', 'setOwner PHONE false', 'devices']);
+    expect(find.text('Confirmed · yours'), findsNothing);
+
+    // And the question again, without another comparison.
+    identity.calls.clear();
+    final asks = find.widgetWithText(AppButton, 'Whose device is this?');
+    expect(asks, findsNWidgets(2));
+    await app.tap(asks.last);
+    expect(find.textContaining('Name of WORK'), findsOneWidget);
+    expect(done(tester).onPressed, isNull);
+    await app.tap(find.text('Mine'));
+    await app.press('Cancel');
+    expect(identity.calls, isEmpty);
+    await app.tap(asks.last);
+    // What was chosen before is gone.
+    expect(done(tester).onPressed, isNull);
+    await app.tap(find.text('Mine'));
+    await app.press('Done');
+    expect(identity.calls, ['setOwner WORK true', 'devices']);
+    expect(find.text('Confirmed · yours'), findsOneWidget);
+
+    // Without the secrets nothing can be decided here.
+    identity.status = const IdentityStatus(state: IdentityState.confirmed);
+    await app.settle();
+    expect(asks, findsNothing);
+    expect(find.widgetWithText(AppButton, 'Not mine any more'), findsNothing);
+    expect(find.widgetWithText(AppButton, 'Compare'), findsNothing);
   });
 
   testWidgets('the title of a chat leads to the other person', (tester) async {

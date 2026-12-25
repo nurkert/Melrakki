@@ -9,7 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../chats/session_providers.dart';
 import '../shared/failure_text.dart';
+import 'identity_providers.dart';
 import 'identity_texts.dart';
+import 'owner_question.dart';
 
 Future<void> showComparison(
   BuildContext context,
@@ -20,20 +22,24 @@ Future<void> showComparison(
   builder: (_) => ComparisonDialog(comparison),
 );
 
-/// Leads through one comparison. Closing it ends the comparison.
-class ComparisonDialog extends StatefulWidget {
+/// Leads through one comparison. Closing it ends the comparison. Closing the
+/// question whose device it is leaves it without an answer, which gives nothing.
+class ComparisonDialog extends ConsumerStatefulWidget {
   const ComparisonDialog(this.comparison, {super.key});
 
   final IdentityComparison comparison;
 
   @override
-  State<ComparisonDialog> createState() => _ComparisonDialogState();
+  ConsumerState<ComparisonDialog> createState() => _ComparisonDialogState();
 }
 
-class _ComparisonDialogState extends State<ComparisonDialog> {
+class _ComparisonDialogState extends ConsumerState<ComparisonDialog> {
   late final StreamSubscription<void> _states;
   bool _isBusy = false;
   AccountFailure? _failure;
+
+  /// What the user has chosen, but not said yet.
+  bool? _isMine;
 
   IdentityComparison get _comparison => widget.comparison;
 
@@ -64,11 +70,23 @@ class _ComparisonDialogState extends State<ComparisonDialog> {
     });
   }
 
+  Future<void> _setOwner(bool isMine) async {
+    await _run(() => _comparison.setOwner(isMine: isMine));
+    // It may have been closed meanwhile.
+    if (!mounted || _failure != null) return;
+    if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
     final theme = AppTheme.of(context);
     final state = _comparison.state;
+    final asksOwner =
+        state == ComparisonState.confirmed && _comparison.asksOwner;
+    final lacksSecrets = !ref.watch(
+      identityStatusProvider.select((status) => status.isComplete),
+    );
     final user = foreignId(_comparison.userId);
     final isOwn = _comparison.isOwnDevice;
     final hasPictures = _comparison.pictures.isNotEmpty;
@@ -80,7 +98,13 @@ class _ComparisonDialogState extends State<ComparisonDialog> {
         hasPictures ? texts.comparePictures : texts.compareNumbers,
       ComparisonState.checking => texts.compareChecking,
       ComparisonState.confirmed =>
-        isOwn ? texts.compareDoneDevice : texts.compareDonePerson(user),
+        !isOwn
+            ? texts.compareDonePerson(user)
+            : asksOwner
+            ? texts.ownerCompared
+            : lacksSecrets
+            ? texts.compareDoneWaiting
+            : texts.compareDoneDevice,
       ComparisonState.cancelled => texts.compareCancelled,
       ComparisonState.mismatch => texts.compareMismatch,
     };
@@ -88,7 +112,9 @@ class _ComparisonDialogState extends State<ComparisonDialog> {
     void answer({required bool isSame}) =>
         unawaited(_run(() => _comparison.answer(isSame: isSame)));
     return AppDialog(
-      title: texts.compareTitle,
+      // The question begins at its top, also if the pictures were scrolled.
+      key: ValueKey(asksOwner),
+      title: asksOwner ? texts.ownerTitle : texts.compareTitle,
       closeLabel: texts.close,
       actions: switch (state) {
         ComparisonState.asked => [
@@ -114,6 +140,18 @@ class _ComparisonDialogState extends State<ComparisonDialog> {
             kind: AppButtonKind.primary,
             busy: _isBusy,
             onPressed: () => answer(isSame: true),
+          ),
+        ],
+        // Nothing has the keyboard, so that Enter answers nothing.
+        _ when asksOwner => [
+          AppButton(
+            label: texts.identityDone,
+            kind: AppButtonKind.primary,
+            busy: _isBusy,
+            onPressed: switch (_isMine) {
+              null => null,
+              final isMine => () => unawaited(_setOwner(isMine)),
+            },
           ),
         ],
         _ => [
@@ -142,6 +180,15 @@ class _ComparisonDialogState extends State<ComparisonDialog> {
                 child: Text(text, style: theme.text(AppTextSizes.body)),
               ),
             ),
+          if (asksOwner) ...[
+            const SizedBox(height: 14),
+            OwnerQuestion(
+              isMine: _isMine,
+              onChanged: _isBusy
+                  ? null
+                  : (isMine) => setState(() => _isMine = isMine),
+            ),
+          ],
           if (state == ComparisonState.comparing) ...[
             const SizedBox(height: 16),
             hasPictures
