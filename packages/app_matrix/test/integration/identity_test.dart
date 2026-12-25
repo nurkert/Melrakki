@@ -12,6 +12,7 @@ import 'package:matrix/matrix.dart';
 
 import '../support/homeserver.dart';
 import '../support/matchers.dart';
+import '../support/meddler.dart';
 import '../support/storage.dart';
 
 /// Against a real server: sh tool/with_homeserver.sh sh tool/check_app.sh
@@ -41,12 +42,16 @@ void main() {
     storages.clear();
   });
 
-  Future<MatrixAccount> signIn(String user, {Storage? storage}) async {
+  Future<MatrixAccount> signIn(
+    String user, {
+    Storage? storage,
+    Meddler? line,
+  }) async {
     if (storage == null) {
       storage = await Storage.temporary();
       storages.add(storage);
     }
-    final account = await storage.openAccount();
+    final account = await storage.openAccount(httpClient: line);
     accounts.add(account);
     await account.signInAs(user);
     await account.reaches(AccountState.online);
@@ -598,6 +603,41 @@ void main() {
     expect(alice.identityKey, tablet.identityKey);
   });
 
+  test('an account can close while a comparison asks for secrets', () async {
+    final name = await register('alice');
+    final other = await otherOf(name);
+    final key = await other.initCryptoIdentity();
+    final line = Meddler();
+    final alice = await signIn(name, line: line);
+    await alice.ownIdentity.reaches(IdentityState.unconfirmed);
+    await alice.ownIdentity.confirmWithKey(key);
+    await alice.ownIdentity.shows((s) => s.isComplete);
+    final client = alice.sdkClient!;
+    final encryption = client.encryption!;
+    await encryption.ssss.periodicallyRequestMissingCache();
+    await encryption.ssss.clearCache();
+
+    final isAsking = Completer<void>();
+    final isClosed = Completer<void>();
+    line.holds = (request) {
+      if (!request.path.startsWith('/sendToDevice/')) return null;
+      if (!isAsking.isCompleted) isAsking.complete();
+      return isClosed.future;
+    };
+    // What the SDK does after a comparison. An error that nobody catches fails
+    // this test.
+    unawaited(
+      KeyVerification(
+        encryption: encryption,
+        userId: client.userID!,
+      ).maybeRequestSSSSSecrets(),
+    );
+    await isAsking.future;
+    await alice.close();
+    isClosed.complete();
+    await Future<void>.delayed(const Duration(seconds: 1));
+  });
+
   test('missing secrets come with another comparison', () async {
     final name = await register('alice');
     final other = await otherOf(name);
@@ -607,6 +647,10 @@ void main() {
     await alice.ownIdentity.reaches(IdentityState.unconfirmed);
     await alice.ownIdentity.confirmWithKey(key);
     await alice.ownIdentity.shows((s) => s.isComplete);
+
+    // This device also asks for missing secrets by itself, but only once in 15
+    // minutes. Now nothing is missing, so then only a comparison brings them.
+    await alice.sdkClient!.encryption!.ssss.periodicallyRequestMissingCache();
 
     // The other app chooses a new recovery key for the same identity.
     final ssss = other.encryption!.ssss;
@@ -624,9 +668,11 @@ void main() {
     await ssss.setDefaultKeyId(fresh.keyId);
     // The secrets change one after the other. A sync in between finds none that
     // one key opens.
-    final status = await alice.ownIdentity.shows(
-      (s) => !s.hasSecrets && s.takesKey,
-    );
+    await alice.ownIdentity.shows((s) => !s.hasSecrets && s.takesKey);
+    // Nothing brings them meanwhile.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final status = alice.ownIdentity.status;
+    expect(status.hasSecrets, isFalse);
     expect(status.state, IdentityState.confirmed);
     expect(status.lacksRecovery, isFalse);
 
@@ -639,6 +685,7 @@ void main() {
       'the pictures',
       () async => request.state == KeyVerificationState.askSas ? true : null,
     );
+    expect(alice.ownIdentity.status.hasSecrets, isFalse);
     await request.acceptSas();
     await started.answer(isSame: true);
     await started.reaches(ComparisonState.confirmed);

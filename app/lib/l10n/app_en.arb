@@ -1567,6 +1567,50 @@
   "ownerTakeBack": "Not mine any more",
   "ownerTakeBackTitle": "Not yours any more?",
   "ownerTakeBackText": "From now on it gets no older messages and no keys from here. What it already has cannot be taken back: with that it can go on reading older messages and confirm devices in your name. Your other devices may still count it as yours. If you no longer trust it, sign it out.",
+  "contentPoll": "Poll: {question}",
+  "@contentPoll": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPollEnded": "Poll ended",
+  "contentPollEndedOf": "Poll ended: {question}",
+  "@contentPollEndedOf": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPollEndClaimed": "This message says that a poll has ended. That is not confirmed.",
+  "contentSticker": "Sticker",
+  "contentStickerNamed": "Sticker: {name}",
+  "@contentStickerNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPlace": "Location",
+  "contentPlaceAt": "Location: {place}",
+  "@contentPlaceAt": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "contentPlaceLive": "Live location. {appName} cannot show this.",
+  "@contentPlaceLive": {
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
   "momentDay": "Day",
   "momentTime": "Time",
   "momentEarlierMonth": "Previous month",
@@ -1679,56 +1723,80 @@
   "barChangeNotSaved": "Change not saved",
   "barNotSaved": "Not saved",
   "barEnded": "The recording has ended",
-  "identityNoneTitle": "Your account has no identity yet",
-  "identityElsewhere": "Set it up on a device of your own. Then compare that device with this one.",
-  "identityLimitedText": "Others can see that it is yours. It reads new messages only and confirms no other devices.",
-  "identityLimitedLater": "Until then others may not be able to write to this device, your other devices cannot read what you write here, and what you write is marked as unconfirmed.",
-  "identityLimitedChanged": "If you have just reset your account in another app, confirm this device by comparing it with that app. If not, somebody else may be using your account. Then change the account password first.",
-  "personElsewhere": "This device cannot confirm others. Compare on a device of your own.",
-  "contentPoll": "Poll: {question}",
-  "@contentPoll": {
+  "actionShareLocation": "Send a place",
+  "placeOther": "Place",
+  "placeWithin": "within {distance}",
+  "@placeWithin": {
     "placeholders": {
-      "question": {
+      "distance": {
         "type": "String"
       }
     }
   },
-  "contentPollEnded": "Poll ended",
-  "contentPollEndedOf": "Poll ended: {question}",
-  "@contentPollEndedOf": {
+  "placeAsOf": "as of {time}",
+  "@placeAsOf": {
     "placeholders": {
-      "question": {
+      "time": {
         "type": "String"
       }
     }
   },
-  "contentPollEndClaimed": "This message says that a poll has ended. That is not confirmed.",
-  "contentSticker": "Sticker",
-  "contentStickerNamed": "Sticker: {name}",
-  "@contentStickerNamed": {
+  "placeOpen": "Open in maps",
+  "placeOpenText": "This leaves {appName}. {map} then knows which place you look at.",
+  "@placeOpenText": {
     "placeholders": {
-      "name": {
+      "appName": {
+        "type": "String"
+      },
+      "map": {
         "type": "String"
       }
     }
   },
-  "contentPlace": "Location",
-  "contentPlaceAt": "Location: {place}",
-  "@contentPlaceAt": {
+  "placeMapApp": "Your app for maps",
+  "placeCopy": "Copy coordinates",
+  "placeField": "Coordinates",
+  "placeHint": "As numbers with a fraction, or as degrees with minutes and seconds.",
+  "placeChoice": "How exactly?",
+  "placeExact": "Exact place",
+  "placeExactHint": "To about a metre",
+  "placeArea": "Approximate area",
+  "placeAreaHint": "Within about a kilometre",
+  "placeNote": "It is sent as a place, not as where you are.",
+  "placeUnencrypted": "This chat is not encrypted. The server and everyone on the way can read the place.",
+  "placeOneNumber": "One number is still missing. A place needs one for north or south, then one for east or west.",
+  "placeCommas": "The commas can be read in more than one way. Write a point inside the numbers and one comma between them.",
+  "placeLatitude": "North and south go up to 90 degrees. That number comes first.",
+  "placeLongitude": "East and west go up to 180 degrees.",
+  "placeMinutes": "Minutes and seconds go up to 59.",
+  "placeDirections": "The directions do not fit together. Write N or S after the one number and E or W after the other, without a minus sign.",
+  "placeLetterO": "O can mean east or west. Write E or W.",
+  "placeLink": "Links are not opened here. Type the two numbers of the place.",
+  "placeUnclear": "This is not clearly one place. Write it like {example} or {other}.",
+  "@placeUnclear": {
+    "placeholders": {
+      "example": {
+        "type": "String"
+      },
+      "other": {
+        "type": "String"
+      }
+    }
+  },
+  "placeOtherAt": "Place: {place}",
+  "@placeOtherAt": {
     "placeholders": {
       "place": {
         "type": "String"
       }
     }
   },
-  "contentPlaceLive": "Live location. {appName} cannot show this.",
-  "@contentPlaceLive": {
-    "placeholders": {
-      "appName": {
-        "type": "String"
-      }
-    }
-  },
+  "identityNoneTitle": "Your account has no identity yet",
+  "identityElsewhere": "Set it up on a device of your own. Then compare that device with this one.",
+  "identityLimitedText": "Others can see that it is yours. It reads new messages only and confirms no other devices.",
+  "identityLimitedLater": "Until then others may not be able to write to this device, your other devices cannot read what you write here, and what you write is marked as unconfirmed.",
+  "identityLimitedChanged": "If you have just reset your account in another app, confirm this device by comparing it with that app. If not, somebody else may be using your account. Then change the account password first.",
+  "personElsewhere": "This device cannot confirm others. Compare on a device of your own.",
   "workplaceSweep": "While {appName} is locked or closed, nothing can be deleted. It happens as soon as you open it.",
   "@workplaceSweep": {
     "placeholders": {

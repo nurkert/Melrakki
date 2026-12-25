@@ -1266,7 +1266,21 @@ void main() {
             ),
         isEmpty,
       );
-      await client.getAccountData(const UserId(userId), 'm.direct');
+      // Control: another one goes out. This server has none of it.
+      await expectLater(
+        client.getAccountData(const UserId(userId), 'm.direct'),
+        throwsA(
+          isA<MatrixException>().having(
+            (e) => e.errcode,
+            'code',
+            'M_NOT_FOUND',
+          ),
+        ),
+      );
+      expect(
+        server.calls.where((c) => c.path.endsWith('/account_data/m.direct')),
+        isNotEmpty,
+      );
     });
 
     for (final (profile, isOut) in [

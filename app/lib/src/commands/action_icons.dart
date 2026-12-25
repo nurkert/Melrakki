@@ -44,6 +44,7 @@ AppIconData iconOf(AppAction action) => switch (action) {
   AppAction.retryFailed || AppAction.undo => AppIcons.retry,
   AppAction.takeBackFailed || AppAction.closeWindow => AppIcons.close,
   AppAction.recordVoiceMessage => AppIcons.mic,
+  AppAction.shareLocation => AppIcons.place,
   AppAction.playVoiceMessage => AppIcons.play,
   AppAction.playbackSpeed => AppIcons.clock,
   AppAction.showPlaying => AppIcons.sound,

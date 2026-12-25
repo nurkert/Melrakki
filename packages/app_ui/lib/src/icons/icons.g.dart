@@ -550,6 +550,28 @@ abstract final class AppIcons {
       fill: false,
     ),
   ]);
+  static final place = AppIconData('place', [
+    IconLayer(
+      Path()
+        ..moveTo(12, 20.5)
+        ..cubicTo(16.1, 15.8, 18.2, 12.6, 18.2, 9.9)
+        ..arcToPoint(
+          const Offset(5.8, 9.9),
+          radius: const Radius.elliptical(6.2, 6.2),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..cubicTo(5.8, 12.6, 7.9, 15.8, 12, 20.5)
+        ..close(),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..addOval(Rect.fromCircle(center: const Offset(12, 9.9), radius: 2.2)),
+      fill: false,
+    ),
+  ]);
   static final unread = AppIconData('unread', [
     IconLayer(
       Path()

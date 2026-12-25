@@ -85,6 +85,11 @@ void main() {
     account.chatUpdates,
     () => account.chats,
     (chats) => chats.any(test),
+    describe: (chats) => [
+      for (final c in chats)
+        '${c.unread} unread, ${c.mentions} mentions, marked: '
+            '${c.isMarkedUnread}, last ${c.lastMessage?.content}',
+    ].join('; '),
   )).firstWhere(test);
 
   /// All that the server has of a chat.

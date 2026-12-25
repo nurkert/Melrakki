@@ -31,7 +31,9 @@ abstract interface class ComposerActions {
   /// Loads the message that the text is about.
   void findTarget(DraftTarget target);
   void showMessage(Message message);
-  void attach(Rect place);
+
+  /// Shows what can be sent besides a text.
+  void openAttachMenu(Rect place);
   Future<bool> pasteFiles();
 
   /// Something of the user is in the chat now.
@@ -338,7 +340,7 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
             onPaste: actions.pasteFiles,
             child: AppComposer(
               voice: voice,
-              onAttach: widget.canAttach ? actions.attach : null,
+              onAttach: widget.canAttach ? actions.openAttachMenu : null,
               attachLabel: texts.attachButton,
               attachShortcut: isTouchPlatform
                   ? const []

@@ -49,6 +49,7 @@ enum AppAction {
   ),
   attachFiles(ActionGroup.conversation, 'primary+O'),
   recordVoiceMessage(ActionGroup.conversation, 'primary+shift+R'),
+  shareLocation(ActionGroup.conversation, 'primary+shift+O'),
   searchChat(ActionGroup.conversation, 'primary+F'),
   nextHit(ActionGroup.conversation, 'primary+G'),
   previousHit(ActionGroup.conversation, 'primary+shift+G'),

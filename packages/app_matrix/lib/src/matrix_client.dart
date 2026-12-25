@@ -1758,14 +1758,35 @@ final class MatrixClient extends Client with IdentityGuard {
   @override
   Future<void> handleSync(SyncUpdate sync, {Direction? direction}) async {
     sync = limits?.cut(sync) ?? sync;
-    for (final update in sync.rooms?.join?.values ?? <JoinedRoomUpdate>[]) {
-      update.timeline?.events?.removeWhere(
-        (e) => _cancelled.contains(e.eventId),
-      );
+    for (final MapEntry(key: id, value: update)
+        in (sync.rooms?.join ?? const <String, JoinedRoomUpdate>{}).entries) {
+      final events = update.timeline?.events;
+      if (events == null) continue;
+      events.removeWhere((e) => _cancelled.contains(e.eventId));
+      for (final event in events.toList()) {
+        if (await _hasComeBack(id, event)) events.remove(event);
+      }
     }
     _countNews(sync);
     await super.handleSync(sync, direction: direction);
     await _forgetLeft(sync);
+  }
+
+  /// Whether [event] only says that a message was sent which a sync has brought
+  /// already. Open timelines would take it for the newer one. It is as it was
+  /// written here: without the addresses of its files, and an edit of it would
+  /// have none either.
+  Future<bool> _hasComeBack(String chatId, MatrixEvent event) async {
+    final unsigned = event.unsigned;
+    if (unsigned?[messageSendingStatusKey] != EventStatus.sent.intValue) {
+      return false;
+    }
+    final room = getRoomById(RoomId(chatId));
+    if (room == null) return false;
+    final known = await store.getEventById(event.eventId, room);
+    return known != null &&
+        known.status.isSynced &&
+        known.transactionId == unsigned?['transaction_id'];
   }
 
   /// The SDK deletes only the messages.

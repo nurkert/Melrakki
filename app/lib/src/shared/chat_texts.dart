@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
 import '../media/attachment_texts.dart';
+import '../place/place_texts.dart';
 import 'chat_names.dart';
 import 'failure_text.dart';
 
@@ -90,25 +91,30 @@ extension ChatTexts on AppLocalizations {
     PollEndedContent() => contentPollEnded,
     StickerContent(:final name) =>
       name.isEmpty ? contentSticker : contentStickerNamed(_oneLine(name)),
-    PlaceContent() => contentPlace,
+    PlaceContent(:final isOwnPlace) => isOwnPlace ? contentPlace : placeOther,
     LivePlaceContent() => contentPlaceLive(Brand.shortName),
     RedactedContent() => contentDeleted,
     UndecryptableContent() => contentLocked,
     UnsupportedContent() => contentUnsupported(Brand.shortName),
   };
 
-  /// The same in the conversation, with the coordinates of a place. What its
-  /// sender calls it stands after them and can be false.
+  /// The same in the conversation, with the coordinates of a place and how exact
+  /// they are. What its sender calls it stands after them and can be false.
   String contentInFull(MessageContent content) => switch (content) {
-    PlaceContent(:final point, :final description) => contentPlaceAt(
+    final PlaceContent place => _placeAt(
+      place,
       [
-        // Numbers with a sign would be turned in Arabic, for example.
-        '\u2066${point.coordinates}\u2069',
-        if (description != null) _oneLine(description),
+        placeCoordinates(place.point),
+        ?placeAccuracy(place.point),
+        if (place.description case final name?) _oneLine(name),
       ].join(' · '),
     ),
     _ => this.content(content),
   };
+
+  /// "Location" only for where somebody says they are, "Place" for any other.
+  String _placeAt(PlaceContent place, String words) =>
+      place.isOwnPlace ? contentPlaceAt(words) : placeOtherAt(words);
 
   /// The words of the sender that stand somewhere in [contentInFull]. Null if
   /// all of it is from this app.
@@ -129,7 +135,7 @@ extension ChatTexts on AppLocalizations {
     final line = switch (content) {
       PollContent() => contentPoll(own),
       StickerContent() => contentStickerNamed(own),
-      PlaceContent() => contentPlaceAt(own),
+      final PlaceContent place => _placeAt(place, own),
       _ => text,
     };
     return (line, line.lastIndexOf(text));
