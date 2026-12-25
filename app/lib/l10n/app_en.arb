@@ -83,7 +83,7 @@
   "lockUnexpected": "That did not work. Nothing was changed. Try again.",
   "lockErase": "Erase everything",
   "eraseTitle": "Erase everything on this device?",
-  "eraseText": "Do this only if you have neither the passphrase nor the recovery key. Messages and keys stored here are gone for good. What is stored nowhere else cannot be brought back. Your account on the server stays.",
+  "eraseText": "Do this only if you have neither the passphrase nor the recovery key, or if you want to start again here. Messages and keys stored here are gone for good. What is stored nowhere else cannot be brought back. Your account on the server stays.",
   "eraseWord": "ERASE",
   "eraseField": "Type {word} to confirm",
   "eraseFailed": "Not everything could be erased. The keys go first, so try again to remove the rest.",
@@ -1567,6 +1567,28 @@
   "ownerTakeBack": "Not mine any more",
   "ownerTakeBackTitle": "Not yours any more?",
   "ownerTakeBackText": "From now on it gets no older messages and no keys from here. What it already has cannot be taken back: with that it can go on reading older messages and confirm devices in your name. Your other devices may still count it as yours. If you no longer trust it, sign it out.",
+  "workplaceBegin": "Somebody else manages this device",
+  "workplaceTitle": "A device somebody else manages",
+  "workplaceText": "For a device from work or one you borrow. {appName} locks here once you have not used it for a minute, even if you go on working in other programs.",
+  "workplaceUnfinishedTitle": "Not finished yet",
+  "workplaceUnfinishedText": "So far {appName} stores everything here, as on a device of your own, and deletes nothing by itself. Your choice below does nothing yet. Once this is finished, {appName} will no longer open what you set up now; you then have to erase it and start again. Do not sign in with an account that matters to you.",
+  "workplaceDays": "How long should messages stay here?",
+  "workplaceKept": "{days, plural, =1{1 day} other{{days} days}}",
+  "@workplaceKept": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "workplaceLimit": "Somebody who controls this device while {appName} is open can read along and act as you.",
+  "workplaceFixed": "You cannot change this later. To start again, choose “{forgotten}” on the lock screen and then “{erase}”.",
+  "@workplaceFixed": {
+    "placeholders": {
+      "forgotten": {},
+      "erase": {}
+    }
+  },
   "actionShowBars": "Show everything above the field",
   "barsMore": "+{count}",
   "@barsMore": {

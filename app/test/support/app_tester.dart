@@ -3,10 +3,12 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:app/l10n/generated/app_localizations.dart';
 import 'package:app/src/app.dart';
 import 'package:app/src/media/file_drops.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
+import 'package:app/src/start/local_store.dart';
 import 'package:app/src/start/system_links.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/pictures.dart' show isOpeningPicture;
@@ -20,6 +22,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common/sqlite_api.dart';
 
 import 'fake_account.dart';
 import 'fake_browser.dart';
@@ -101,7 +104,15 @@ final class AppTester {
 
   /// Null is the real one.
   Duration Function()? uptime;
-  LockPolicy policy = LockPolicy.personal;
+  DateTime Function()? clock;
+  Stopwatch Function() newStopwatch = Stopwatch.new;
+
+  /// Null is the one of the profile.
+  LockPolicy? policy;
+
+  /// Whether the first page offers the workplace profile. Not in released
+  /// builds, so not here either.
+  bool offersWorkplace = false;
   ProviderContainer? container;
 
   /// What the runner says about the window. The default on a Mac has the
@@ -128,19 +139,23 @@ final class AppTester {
       testVault(vaultFolder, deviceKeys: deviceKeys, now: () => now());
 
   /// Creates a vault without the screens and returns its recovery key.
-  Future<String> createVault({bool deviceSlot = false}) async =>
-      (await tester.runAsync(() async {
-        final vault = await _vault();
-        final key = vault.newRecoveryKey();
-        final session = await vault.create(
-          recoveryKey: key.confirm(key.text)!,
-          passphrase: testPassphrase,
-          deviceSlot: deviceSlot,
-        );
-        await session.lock();
-        await vault.release();
-        return key.text;
-      }))!;
+  /// Without [fill] it is like one that was used before there were profiles.
+  Future<String> createVault({
+    bool deviceSlot = false,
+    Future<void> Function(Database main)? fill,
+  }) async => (await tester.runAsync(() async {
+    final vault = await _vault();
+    final key = vault.newRecoveryKey();
+    final session = await vault.create(
+      recoveryKey: key.confirm(key.text)!,
+      passphrase: testPassphrase,
+      deviceSlot: deviceSlot,
+      fill: fill ?? LocalStore.open,
+    );
+    await session.lock();
+    await vault.release();
+    return key.text;
+  }))!;
 
   Future<void> start({
     Locale locale = const Locale('en'),
@@ -199,28 +214,17 @@ final class AppTester {
                 drops: drops,
                 openPlayer: sound?.open ?? AppPlayer.new,
                 uptime: () => (uptime ?? timeSinceBoot)(),
+                now: () => (clock ?? DateTime.now)(),
+                newStopwatch: newStopwatch,
                 policy: policy,
+                offersWorkplace: offersWorkplace,
                 computerLocks: computerLocks.stream,
                 suspendsInBackground: suspendsInBackground,
               ),
         ),
       ],
     );
-    await tester.pumpWidget(
-      RepaintBoundary(
-        key: _boundary,
-        child: UncontrolledProviderScope(
-          container: container!,
-          child: DefaultTextStyle(
-            // Without a font of its own, a text in a test is drawn as boxes.
-            style: Platform.environment['PICTURES'] == null
-                ? const TextStyle()
-                : _pictureStyle,
-            child: App(locale: locale),
-          ),
-        ),
-      ),
-    );
+    await _show(App(locale: locale));
     // Files are not read in the time of a test.
     await tester.runAsync(
       () => precacheImage(
@@ -229,6 +233,40 @@ final class AppTester {
       ),
     );
     await until(() => phase is! Starting);
+  }
+
+  Future<void> _show(Widget child) => tester.pumpWidget(
+    RepaintBoundary(
+      key: _boundary,
+      child: UncontrolledProviderScope(
+        container: container!,
+        child: DefaultTextStyle(
+          // Without a font of its own, a text in a test is drawn as boxes.
+          style: Platform.environment['PICTURES'] == null
+              ? const TextStyle()
+              : _pictureStyle,
+          child: child,
+        ),
+      ),
+    ),
+  );
+
+  /// Shows [screen] alone and from right to left, after [start]. No language
+  /// of the app is written that way yet.
+  Future<void> showMirrored(Widget screen) async {
+    await _show(
+      WidgetsApp(
+        color: AppColors.light.accent,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        debugShowCheckedModeBanner: false,
+        builder: (_, _) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AppTheme(child: Overlay.wrap(child: screen)),
+        ),
+      ),
+    );
+    await settle();
   }
 
   /// Lets files and the vault work until [condition] holds, then settles.
