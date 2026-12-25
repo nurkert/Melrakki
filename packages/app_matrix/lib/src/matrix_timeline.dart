@@ -11,6 +11,7 @@ import 'matrix_client.dart';
 import 'message_index.dart';
 import 'new_content.dart';
 import 'quiet.dart';
+import 'room_threads.dart';
 import 'timeline_attachments.dart';
 import 'untrusted.dart';
 import 'work_store.dart';
@@ -256,8 +257,12 @@ final class MatrixTimeline implements ChatTimeline {
   ChatRights get _rights {
     if (!_isMember) return const ChatRights();
     final canDelete = _room.canSendEvent(EventTypes.Redaction);
+    final canSend = _room.canSendDefaultMessages;
+    final hasThreads = canSend && takesThreads(_room);
     return ChatRights(
-      canSend: _room.canSendDefaultMessages,
+      canSend: canSend,
+      canStartThread: hasThreads,
+      sendsThreads: hasThreads,
       canReact: _room.canSendEvent(EventTypes.Reaction),
       canDeleteOwn: canDelete,
       canDeleteOthers: canDelete && _room.canRedact,
@@ -530,9 +535,17 @@ final class MatrixTimeline implements ChatTimeline {
     if (!_rights.canSend || target.threadId != null && !_rights.sendsThreads) {
       throw const AccountException.refused(RefusalReason.notAllowed);
     }
-    final SendTarget(:replyTo) = target;
+    final SendTarget(:replyTo, :threadId) = target;
     final answered = replyTo == null ? null : _index.answerable(replyTo);
     if (replyTo != null && answered == null) throw _refused;
+    final root = threadId == null ? null : _index.threadRoot(threadId);
+    if (threadId != null && root == null) throw _refused;
+    // It would stand in one lane and speak to another.
+    if (root != null &&
+        answered != null &&
+        !_index.isInThread(answered, root)) {
+      throw _refused;
+    }
     unawaited(setTyping(false));
     // Without the quote of the answered message that older apps expect: it
     // would go on when that message is deleted.
@@ -542,9 +555,16 @@ final class MatrixTimeline implements ChatTimeline {
         if (answered != null && answered.senderId != _client.userID)
           'user_ids': [answered.senderId],
       },
-      if (answered != null)
+      if (root != null || answered != null)
         'm.relates_to': {
-          'm.in_reply_to': {'event_id': answered.eventId},
+          if (root != null) ...{
+            'rel_type': RelationshipTypes.thread,
+            'event_id': root,
+            // Without a real answer the client puts the last message of the
+            // thread here when this one leaves. It calls nobody.
+            'is_falling_back': answered == null,
+          },
+          'm.in_reply_to': {'event_id': answered?.eventId ?? root!},
         },
     };
   }

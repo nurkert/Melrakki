@@ -17,6 +17,7 @@ import 'links.dart';
 import 'matrix_store.dart';
 import 'message_index.dart' show shownTypes;
 import 'oauth.dart';
+import 'search_notes.dart' show rowKey;
 import 'secure_http.dart';
 import 'trust_store.dart';
 import 'untrusted.dart';
@@ -1171,6 +1172,13 @@ final class MatrixClient extends Client with IdentityGuard {
           .sendMessage(roomId, eventType, txnId, related)
           .timeout(_requestTimeout);
       _sentIds[txnId] = id;
+      if (related['m.relates_to'] case {
+        'rel_type': RelationshipTypes.thread,
+        'event_id': final String root,
+      }) {
+        // Its row can name the first message by the ID that it had before.
+        await store.threads.add(rowKey(roomId, id), root).onError((_, _) {});
+      }
       if (eventType != EventTypes.Reaction) {
         await files.markSent(roomId, txnId, id).onError((_, _) {});
       }
@@ -1203,6 +1211,10 @@ final class MatrixClient extends Client with IdentityGuard {
 
   /// An answer, an edit or a reaction can be written before the message it is
   /// about has reached the server. Here it has, as they go out in order.
+  ///
+  /// A message in a thread that answers nothing names the last one there, for
+  /// apps without threads. Which one that is shows only now: others may have
+  /// written since, and own ones that waited have their ID.
   Future<Map<String, Object?>> _withSentIds(
     Room room,
     Map<String, Object?> body,
@@ -1213,9 +1225,9 @@ final class MatrixClient extends Client with IdentityGuard {
     if (target is String && !isEventId(target)) {
       relation['event_id'] = await sentIdOf(room, target) ?? (throw _refused);
     }
-    final answered = relation.tryGetMap<String, Object?>(
-      'm.in_reply_to',
-    )?['event_id'];
+    final answered = relation['is_falling_back'] == true
+        ? null
+        : relation.tryGetMap<String, Object?>('m.in_reply_to')?['event_id'];
     if (answered is String && !isEventId(answered)) {
       final id = await sentIdOf(room, answered);
       if (id != null) {
@@ -1225,6 +1237,18 @@ final class MatrixClient extends Client with IdentityGuard {
       } else {
         throw _refused;
       }
+    }
+    if (relation
+        case {
+          'rel_type': RelationshipTypes.thread,
+          'event_id': final String root,
+        }
+        when relation['is_falling_back'] == true ||
+            !relation.containsKey('m.in_reply_to')) {
+      relation['is_falling_back'] = true;
+      relation['m.in_reply_to'] = {
+        'event_id': await store.newestInThread(room, root) ?? root,
+      };
     }
     return {
       for (final MapEntry(:key, :value) in body.entries)
