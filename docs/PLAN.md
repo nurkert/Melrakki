@@ -589,6 +589,8 @@ Rules from prototype 9 and check C:
 Rules from [prototype 14](prototypes/14-threads-and-holding.md):
 
 - The database notes the thread of every message, because a deletion takes the relation away. For an encrypted message only the relation outside the encryption counts.
+- A message for a thread names the last message of the thread that is not deleted, looked up when it leaves. If the server refuses the thread, the message is marked and never goes out without it by itself.
+- Whether a bridged room reports threads is read in `app_matrix`, from the state events that bridges of any service write (`m.bridge`, `com.beeper.room_features`). It knows no single service. A bridge that says nothing gets no threads.
 - A receipt for a thread names the newest message of the lane that is not deleted; the server refuses a deleted one. Whether receipts are sent for each lane or only for all is still open.
 - The message that stays in the middle is held exactly, also while the list scrolls.
 
