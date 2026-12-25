@@ -7,7 +7,7 @@
 | **S1** | Second key of secret storage with a kind of our own, umlauts | Written, read by another client and after a restart | **Passed** | Sharing can be built on account data |
 | **S2** | Our key reaches a full device and never another | As prototype 3 | **Passed** | Only full devices are asked for it |
 | **S3** | Two writers at once | 1,000 rounds, both equal, no endless exchange | **Passed**, at most 4 writes in a round | No read before each write is needed |
-| **S4** | Element stays calm, also after a new recovery key and a reset | No warning, no odd entry, by script | @@S4@@ | A new recovery key needs an act of ours |
+| **S4** | Element stays calm, also after a new recovery key and a reset | No warning, no odd entry, by script | **Passed**: the same with and without sharing | A new recovery key needs an act of ours |
 | **S5** | Time and volume | 256 KiB block at most 16 ms, else in an isolate; a day below 5 MB | **Time passed**: 5.1 ms at worst. **Volume failed**: 5.63 MB in the form of the plan | The fallback counts: smaller limits. A leaner form is proposed below |
 | **W1** | Filter with chosen chats: first request, later ones, an added chat | Nothing of others but what section 2 of the study names | **Failed.** No message, member list or receipt of another chat comes, but more than was named. The added chat is complete, in one order only | The fallback counts: barriers two and three hold, and they have to cut the list below |
 | **W2** | Names of 1,000 chats | Below 15 s | **Passed**: 7.30 s at worst after a restart of the server, 3.30 s warm | One request is enough |
@@ -76,15 +76,27 @@ The later clock always won. All 376 texts that lost were still on a device. Afte
 
 ## S4: Element
 
-The same account once with and once without sharing. Compared are titles, dialogs, the list of chats, every hint after putting away the one before, and the page of the settings about encryption. The steps are signing in, loading again, a new recovery key made in Element, our key stored again, and a reset made in Element. Our type names appear nowhere. Element leaves our entries as they are, and our client can open them throughout.
+The same account once with and once without sharing. Compared are titles, dialogs, the list of chats and the hint on top at every step. From the new recovery key on, the test also puts away one hint after the other and compares them all, and the page of the settings about encryption. The steps are signing in, loading again, a new recovery key made in Element, our key stored again, and a reset made in Element. Our type names appear nowhere. Element leaves our entries as they are, and our client can open them throughout.
 
-@@S4TEXT@@
+What Element said, word for word the same in both accounts:
+
+| Step | Hints | Settings, encryption |
+|---|---|---|
+| Signed in | "Turn on key storage" (on top) | not opened |
+| Loaded again | "Notifications" (on top) | not opened |
+| New recovery key | "Notifications"; a dialog about sections, a novelty of Element | Key storage on, "Change recovery key" |
+| Our key stored again | none | the same |
+| Reset | "Back up your chats", "You have unverified devices" | "Create recovery key" |
+
+So Element does warn after a reset, but of the reset and not of us.
+
+Six runs in a row passed in this form. As a control, once only the account with sharing got one more device that nobody had confirmed: Element said "You have unverified devices", and the test failed.
 
 - **After a new recovery key** our entry is still for the old one, so a new device with only the new key reads nothing. A device that has the sharing key stored it for the new one, and then the new device could read it.
 - **The old recovery key still leads to the sharing key** if that stays the same, as in this test. Whoever knows the old recovery key and has a copy of the old entry goes on reading. That matters if the recovery key was changed because somebody saw it.
 - **After a reset** ours says that the identity changed. A new sharing key after a reset was not tried.
 
-The test failed several times while it was written: twice the script was wrong, and twice the two accounts were not alike, because only one had a third device, or because Element shows one hint at a time in an order that is chance. No failure came from our entries.
+The test failed seven times while it was written. Four times the script did not get on. Three times it compared what differs by itself: a third device that only one account had, the order of the hints, which is chance, and the ID of the session. No failure came from our entries.
 
 ## S5: time and volume
 
