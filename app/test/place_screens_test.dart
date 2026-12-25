@@ -8,7 +8,6 @@ import 'package:app/src/home/link_dialog.dart';
 import 'package:app/src/place/place_dialog.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -128,59 +127,64 @@ void main() {
     );
   }
 
-  testWidgets('stand from right to left with their numbers in order', (
-    tester,
-  ) async {
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(disableAnimations: true);
-    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-    final app = await AppTester.create(tester);
-    var opened = 0;
-    await app.showMirrored(
-      Builder(
-        builder: (context) => ColoredBox(
-          color: AppTheme.of(context).colors.window,
-          child: Center(
-            child: SizedBox(
-              width: AppPlaceCard.width,
-              child: AppPlaceCard(
-                coordinates: '\u2066-33.85678, 151.21530\u2069',
-                text: 'مكان',
-                name: 'دار الأوبرا في سيدني',
-                openLabel: 'خرائط',
-                onOpen: () => opened++,
+  testWidgets(
+    'stand from right to left with their numbers in order',
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final app = await AppTester.create(tester);
+      await app.start(size: const Size(360, 640), textScale: 1.3);
+      var opened = 0;
+      await app.showMirrored(
+        Builder(
+          builder: (context) => ColoredBox(
+            color: AppTheme.of(context).colors.window,
+            child: Center(
+              child: SizedBox(
+                width: AppPlaceCard.width,
+                child: AppPlaceCard(
+                  coordinates: '\u2066-33.85678, 151.21530\u2069',
+                  text: 'مكان',
+                  name: 'دار الأوبرا في سيدني',
+                  openLabel: 'خرائط',
+                  onOpen: () => opened++,
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    await app.picture('places-7-mirrored');
-    // The symbol stands at the start, which is on the right.
-    final numbers = find.textContaining('151.21530');
-    expect(
-      tester.getCenter(find.byType(AppIcon).first).dx,
-      greaterThan(tester.getCenter(numbers).dx),
-    );
-    // The minus stays before its number.
-    final paragraph = tester.renderObject<RenderParagraph>(
-      find.descendant(of: numbers, matching: find.byType(RichText)),
-    );
-    double left(int offset) => paragraph
-        .getBoxesForSelection(
-          TextSelection(baseOffset: offset, extentOffset: offset + 1),
-        )
-        .single
-        .left;
-    expect(left(1), lessThan(left(2)));
-    expect(left(2), lessThan(left(12)));
-    await app.tap(find.text('خرائط'));
-    expect(opened, 1);
+      );
+      await app.picture('places-7-mirrored');
+      // The symbol stands at the start, which is on the right.
+      final numbers = find.textContaining('151.21530');
+      expect(
+        tester.getCenter(find.byType(AppIcon).first).dx,
+        greaterThan(tester.getCenter(numbers).dx),
+      );
+      // The minus stays before its number.
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: numbers, matching: find.byType(RichText)),
+      );
+      double left(int offset) => paragraph
+          .getBoxesForSelection(
+            TextSelection(baseOffset: offset, extentOffset: offset + 1),
+          )
+          .single
+          .left;
+      expect(left(1), lessThan(left(2)));
+      expect(left(2), lessThan(left(12)));
+      await app.tap(find.text('خرائط'));
+      expect(opened, 1);
 
-    await app.showMirrored(
-      PlaceDialog(to: 'Ben', isEncrypted: false, onSend: (_) async => null),
-    );
-    expect(tester.takeException(), isNull);
-    await app.picture('places-8-dialog-mirrored');
-  });
+      await app.showMirrored(
+        PlaceDialog(to: 'Ben', isEncrypted: false, onSend: (_) async => null),
+      );
+      expect(tester.takeException(), isNull);
+      await app.picture('places-8-dialog-mirrored');
+    },
+  );
 }

@@ -171,7 +171,8 @@ void main() {
       final app = await AppTester.create(tester);
       await app.createVault();
       app.account = _account();
-      await app.start();
+      // High enough for all of it, as the list builds only what shows.
+      await app.start(size: Size(desktop.width, 1500));
       await app.unlock();
       expect(find.bySemanticsLabel(RegExp('Jonas.*Location')), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('Mira.*Poll: .*Lunch')), findsOne);

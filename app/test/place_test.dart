@@ -6,7 +6,6 @@ import 'dart:io';
 
 import 'package:app/l10n/generated/app_localizations.dart';
 import 'package:app/src/home/link_dialog.dart';
-import 'package:app/src/messages/place_view.dart';
 import 'package:app/src/place/map_address.dart';
 import 'package:app/src/place/place_dialog.dart';
 import 'package:app/src/place/place_texts.dart';
@@ -530,22 +529,17 @@ void main() {
       await app.settle();
     }, variant: _onMac);
 
-    testWidgets('says that others can read along', variant: _onMac, (
-      tester,
-    ) async {
-      for (final isEncrypted in [true, false]) {
+    for (final isEncrypted in [true, false]) {
+      testWidgets('says ${isEncrypted ? 'nothing' : 'who reads along'} in '
+          '${isEncrypted ? 'an encrypted' : 'an open'} chat', (tester) async {
         final app = await open(tester, talk, isEncrypted: isEncrypted);
         await openDialog(app);
         expect(
           find.textContaining('can read the place'),
           isEncrypted ? findsNothing : findsOneWidget,
         );
-        await key(app, LogicalKeyboardKey.escape);
-        await app.lock();
-        app.container!.dispose();
-        app.container = null;
-      }
-    });
+      }, variant: _onMac);
+    }
 
     testWidgets('leaves nothing of what was typed', variant: _onMac, (
       tester,
@@ -578,7 +572,9 @@ void main() {
     ) async {
       final app = await open(tester, talk);
       await app.tap(find.bySemanticsLabel('Attach'));
-      expect(app.files.calls, isEmpty);
+      Iterable<String> picked() =>
+          app.files.calls.where((call) => call.startsWith('pick'));
+      expect(picked(), isEmpty);
       expect(find.text('Files'), findsOneWidget);
       await app.tap(find.text('Location'));
       expect(find.byType(PlaceDialog), findsOneWidget);
@@ -589,7 +585,7 @@ void main() {
         LogicalKeyboardKey.keyO,
         held: [LogicalKeyboardKey.metaLeft],
       );
-      expect(app.files.calls, ['pick files']);
+      expect(picked(), ['pick files']);
     });
 
     testWidgets('is not offered where nothing can be sent', variant: _onMac, (

@@ -39,17 +39,3 @@ AppBubbleMedia placeMedia(
     );
   },
 );
-
-/// When somebody was where they say, if that is not about when they wrote.
-/// Otherwise the time of the message says it. Of any other place it says
-/// nothing.
-DateTime? timeOfPlace(Message message, PlaceContent place) =>
-    switch (place.time) {
-      final time?
-          when place.isOwnPlace &&
-              message.time.difference(time).abs() >= _noticeable =>
-        time,
-      _ => null,
-    };
-
-const _noticeable = Duration(minutes: 5);

@@ -41,3 +41,17 @@ extension PlaceTexts on AppLocalizations {
 /// The Brandenburg Gate.
 const placeExample = '\u206652.51628, 13.37770\u2069';
 const _exampleInDegrees = '\u206652°30′59″N 13°22′40″E\u2069';
+
+/// When somebody was where they say, if that is not about when they wrote.
+/// Otherwise the time of the message says it. Of any other place it says
+/// nothing.
+DateTime? timeOfPlace(Message message, PlaceContent place) =>
+    switch (place.time) {
+      final time?
+          when place.isOwnPlace &&
+              message.time.difference(time).abs() >= _noticeable =>
+        time,
+      _ => null,
+    };
+
+const _noticeable = Duration(minutes: 5);
