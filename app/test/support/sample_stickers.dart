@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:app_core/app_core.dart';
+import 'package:flutter/painting.dart' show HSLColor;
 
 import 'fake_account.dart';
 import 'fake_attachments.dart';
@@ -37,14 +38,17 @@ Future<Uint8List> paintedSticker(
   return data!.buffer.asUint8List();
 }
 
-Paint _paint(int color) => Paint()..color = Color(color);
+Color _hsl(double hue, double saturation, double lightness) =>
+    HSLColor.fromAHSL(1, hue, saturation, lightness).toColor();
+
+Paint _paint(Color color) => Paint()..color = color;
 
 /// With a pale edge, as stickers have it.
-void _drawn(Canvas canvas, Path path, int color) => canvas
+void _drawn(Canvas canvas, Path path, Color color) => canvas
   ..drawPath(
     path,
     Paint()
-      ..color = const Color(0xFFFFFFFF)
+      ..color = _hsl(0, 0.0, 1.0)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 6
       ..strokeJoin = StrokeJoin.round,
@@ -68,9 +72,9 @@ void _fox(Canvas canvas, double turn) {
     ..quadraticBezierTo(76, 78, 50, 90)
     ..quadraticBezierTo(24, 78, 14, 46)
     ..close();
-  _drawn(canvas, left, 0xFFC65A1E);
-  _drawn(canvas, right, 0xFFC65A1E);
-  _drawn(canvas, face, 0xFFE8772E);
+  _drawn(canvas, left, _hsl(21, 0.74, 0.45));
+  _drawn(canvas, right, _hsl(21, 0.74, 0.45));
+  _drawn(canvas, face, _hsl(24, 0.8, 0.55));
   canvas
     ..drawPath(
       Path()
@@ -80,11 +84,14 @@ void _fox(Canvas canvas, double turn) {
         ..quadraticBezierTo(74, 78, 50, 90)
         ..quadraticBezierTo(26, 78, 18, 54)
         ..close(),
-      _paint(0xFFFFF3E6),
+      _paint(_hsl(31, 1.0, 0.95)),
     )
-    ..drawCircle(Offset(36 + turn, 52), 4, _paint(0xFF2B1B12))
-    ..drawCircle(Offset(64 + turn, 52), 4, _paint(0xFF2B1B12))
-    ..drawOval(const Rect.fromLTWH(44, 74, 12, 8), _paint(0xFF2B1B12));
+    ..drawCircle(Offset(36 + turn, 52), 4, _paint(_hsl(22, 0.41, 0.12)))
+    ..drawCircle(Offset(64 + turn, 52), 4, _paint(_hsl(22, 0.41, 0.12)))
+    ..drawOval(
+      const Rect.fromLTWH(44, 74, 12, 8),
+      _paint(_hsl(22, 0.41, 0.12)),
+    );
 }
 
 void _cloud(Canvas canvas, double turn) {
@@ -93,11 +100,11 @@ void _cloud(Canvas canvas, double turn) {
     ..addOval(const Rect.fromLTWH(26, 18, 46, 46))
     ..addOval(const Rect.fromLTWH(54, 34, 38, 36))
     ..addRect(const Rect.fromLTWH(28, 44, 46, 26));
-  _drawn(canvas, cloud, 0xFF9CC4E8);
+  _drawn(canvas, cloud, _hsl(208, 0.62, 0.76));
   for (var i = 0; i < 3; i++) {
     canvas.drawOval(
       Rect.fromLTWH(26 + i * 20, 76 + 6 * turn * (i.isEven ? 1 : -1), 6, 12),
-      _paint(0xFF3D7DB8),
+      _paint(_hsl(209, 0.5, 0.48)),
     );
   }
 }
@@ -115,18 +122,18 @@ void _cup(Canvas canvas, double turn) {
     math.pi,
     false,
     Paint()
-      ..color = const Color(0xFF2F8F83)
+      ..color = _hsl(172, 0.51, 0.37)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 6,
   );
-  _drawn(canvas, cup, 0xFF2F8F83);
+  _drawn(canvas, cup, _hsl(172, 0.51, 0.37));
   for (final x in [34.0, 46.0, 58.0]) {
     canvas.drawPath(
       Path()
         ..moveTo(x, 34)
         ..quadraticBezierTo(x + 8 * turn, 24, x, 14),
       Paint()
-        ..color = const Color(0xFF8A8F98)
+        ..color = _hsl(219, 0.06, 0.57)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3
         ..strokeCap = StrokeCap.round,

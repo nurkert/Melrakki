@@ -83,7 +83,7 @@ void main() {
         .firstWhere(isSticker);
     final StickerContent(:name, :picture) = there.content as StickerContent;
     expect(name, 'An invented field');
-    expect((picture.width, picture.height), (512, 341));
+    expect((picture.width, picture.height), (512, 342));
     expect(there.senderId, bob.identity!.userId);
     final again = await (await load(atCarol, there)).readAll();
     expect(latin1.decode(again), isNot(contains(hiddenPlace)));

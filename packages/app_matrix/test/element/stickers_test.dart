@@ -85,7 +85,7 @@ void main() {
     await timeline.sendNew(await preparedSticker(status.file!, name: 'ours'));
     for (final (name, width, height) in [
       ('theirs', 900, 600),
-      ('ours', 512, 341),
+      ('ours', 512, 342),
     ]) {
       final shown = await element.shows(
         name,

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:app/src/media/flash_guard.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show HSLColor;
 import 'package:flutter_test/flutter_test.dart';
 
 const _black = [0, 0, 0];
@@ -94,11 +95,17 @@ void main() {
     final recorder = ui.PictureRecorder();
     ui.Canvas(recorder).drawRect(
       const ui.Rect.fromLTWH(0, 0, 100, 200),
-      ui.Paint()..color = const ui.Color(0xFFFF0000),
+      ui.Paint()..color = const HSLColor.fromAHSL(1, 0, 1, .5).toColor(),
     );
     final image = await recorder.endRecording().toImage(200, 200);
-    final light = await lookOf(image, const ui.Color(0xFFFFFFFF));
-    final dark = await lookOf(image, const ui.Color(0xFF000000));
+    final light = await lookOf(
+      image,
+      const HSLColor.fromAHSL(1, 0, 0, 1).toColor(),
+    );
+    final dark = await lookOf(
+      image,
+      const HSLColor.fromAHSL(1, 0, 0, 0).toColor(),
+    );
     image.dispose();
     expect(light.red.first, closeTo(1, .1));
     expect(dark.red.first, closeTo(1, .1));
