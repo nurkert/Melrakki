@@ -2,9 +2,12 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'dart:io' show HttpDate;
+
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
 
 import '../support/homeserver.dart';
@@ -26,8 +29,12 @@ void main() {
   late MatrixAccount work;
   late DateTime Function() now;
 
-  Future<void> open([KeptDays days = KeptDays.seven]) async {
+  Future<void> open([
+    KeptDays days = KeptDays.seven,
+    http.Client? client,
+  ]) async {
     work = await storage.openAccount(
+      httpClient: client,
       profile: WorkplaceProfile(days),
       now: () => now(),
     );
@@ -159,11 +166,19 @@ void main() {
     expect(openedBy(key, before, [oldRow], world.me.id), {oldRow});
     expect(await storage.traces('marmot'), isNotEmpty);
 
-    // Two days pass, so few that others still write with the same key. The
-    // server says another time, so this is looked at before it answers.
+    // A clock that is ahead alone takes nothing: the server knows better.
+    DateTime later() => DateTime.now().add(const Duration(days: 2));
     await work.close();
-    now = () => DateTime.now().add(const Duration(days: 2));
+    now = later;
     await open(KeptDays.one);
+    expect(await storage.traces('marmot'), isNotEmpty);
+
+    // Two days pass for the server too, so few that others still write with
+    // the same key.
+    await work.close();
+    final server = _LaterServer(later);
+    await open(KeptDays.one, server);
+    expect(server.wasAsked, isTrue);
     expect(await storage.traces('marmot'), isEmpty);
     final left = await storage.rows('box_inbound_group_session');
     expect(openedBy(left, before, [oldRow], world.me.id), isEmpty);
@@ -175,4 +190,28 @@ void main() {
     await reads(world.chosen, 'badger');
     expect(work.chats.map((c) => c.id), [world.chosen]);
   });
+}
+
+/// The server, which names another time when it is asked for its versions.
+final class _LaterServer extends http.BaseClient {
+  _LaterServer(this._time);
+
+  final DateTime Function() _time;
+  final _line = http.Client();
+  var wasAsked = false;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final answer = await _line.send(request);
+    if (!request.url.path.endsWith('/versions')) return answer;
+    wasAsked = true;
+    return http.StreamedResponse(
+      answer.stream,
+      answer.statusCode,
+      headers: {...answer.headers, 'date': HttpDate.format(_time())},
+    );
+  }
+
+  @override
+  void close() => _line.close();
 }
