@@ -209,6 +209,33 @@ void main() {
       });
     }
 
+    for (final (what, make) in <(String, Future<MediaMessage> Function())>[
+      (
+        'sticker',
+        () async => stickered(await paintedSticker(Figure.fox), time: _at(0)),
+      ),
+      (
+        'picture',
+        () async => pictured(await sample(Scene.lake, 400, 300), time: _at(0)),
+      ),
+    ]) {
+      test('comes once the account allows it, not before: a $what', (
+        tester,
+      ) async {
+        final app = await open(
+          tester,
+          () async => [await make()],
+          prepare: (c) => c.files.allowsPreviews = false,
+        );
+        expect(chat_.files.calls, isEmpty);
+        expect(find.textContaining('Load'), findsOneWidget);
+        chat_.files.allow(previews: true);
+        await _decode(app);
+        expect(chat_.files.calls, isNotEmpty);
+        expect(find.textContaining('Load'), findsNothing);
+      });
+    }
+
     test('that hides its size waits as well', (tester) async {
       await open(
         tester,
@@ -455,6 +482,94 @@ void main() {
       await _decode(app, until: () => image() != held);
     });
 
+    test('waits while four others play, and plays at once when asked', (
+      tester,
+    ) async {
+      final app = await open(tester, () async {
+        final film = await movingSticker(Figure.cloud, side: 64);
+        return [
+          for (var i = 0; i < 7; i++)
+            stickered(film, width: 64, height: 64, time: _at(-i)),
+        ];
+      }, size: const Size(1280, 1600));
+      List<AppSticker> all() => tester.widgetList<AppSticker>(sticker).toList();
+      Set<int> resting() => {
+        for (final (i, s) in all().indexed)
+          if (s.isResting) i,
+      };
+      await _decode(app, until: () => all().every((s) => s.image != null));
+      expect(all(), hasLength(7));
+      await _decode(app, until: () => resting().length == 3);
+      final waiting = resting();
+      final stills = [for (final s in all()) s.image];
+      for (var i = 0; i < 3; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 60));
+        for (final each in waiting) {
+          expect(all()[each].image, same(stills[each]));
+        }
+      }
+      // A press does not wait, and stops nobody.
+      final one = waiting.first;
+      expect(all()[one].label, 'Play sticker');
+      await tester.tap(sticker.at(one));
+      await _decode(app, until: () => all()[one].image != stills[one]);
+      // The others follow by themselves, and then all rest.
+      final moved = <int>{};
+      for (var i = 0; i < 400 && moved.length < 3; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 40));
+        for (final each in waiting) {
+          if (all()[each].image != stills[each]) moved.add(each);
+        }
+      }
+      expect(moved, waiting);
+      await _decode(app, until: () => resting().length == 7);
+    });
+
+    test('whose file breaks off comes to rest', (tester) async {
+      final app = await open(tester, () async {
+        final film = await movingSticker(Figure.cloud, frames: 8);
+        // The first frames are whole.
+        return [
+          stickered(
+            Uint8List.sublistView(film, 0, film.length ~/ 2),
+            time: _at(0),
+          ),
+        ];
+      });
+      await _decode(
+        app,
+        until: () =>
+            find.byType(AppStickerNote).evaluate().isNotEmpty ||
+            now(tester).isResting,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    test('with a frame that stands for a minute rests after 16 s', (
+      tester,
+    ) async {
+      final film = movingGif(side: 64);
+      // The time of the first frame, in hundredths of a second.
+      final at = film.indexOf(0xF9) + 3;
+      film
+        ..[at] = 6000 & 0xFF
+        ..[at + 1] = 6000 >> 8;
+      final app = await open(
+        tester,
+        () async => [stickered(film, type: 'image/gif', time: _at(0))],
+      );
+      await shown(app);
+      await tester.pump(const Duration(seconds: 17));
+      await _decode(app);
+      expect(now(tester).isResting, isTrue);
+    });
+
     test('is played from its menu too', (tester) async {
       final app = await open(tester, moving);
       await _decode(app, until: () => now(tester).isResting);
@@ -625,6 +740,87 @@ void main() {
         expect(canSend(tester), isFalse);
       });
     }
+
+    test('it does not go in the clear if that changed since the choice', (
+      tester,
+    ) async {
+      final app = await open(tester, one);
+      await openDialog(app);
+      await app.tap(row('Ben Brandt'));
+      chat_.account.changeChat('b', isEncrypted: false);
+      await tester.tap(find.widgetWithText(AppButton, 'Send'));
+      await _decode(
+        app,
+        until: () => find.textContaining('changed just').evaluate().isNotEmpty,
+      );
+      expect(other.sentNew, isEmpty);
+      expect(find.textContaining('can see the sticker'), findsOneWidget);
+      // Now it is known.
+      await send(app, other);
+      expect(other.sentNew, hasLength(1));
+    });
+
+    test('it does not go if anything changes while it is made ready', (
+      tester,
+    ) async {
+      final app = await open(tester, one);
+      for (final change in <void Function()>[
+        () => chat_.account.changeChat('b', isEncrypted: false),
+        () => other.rights = const ChatRights(canSend: true),
+        () => chat_.account.chats = [
+          for (final c in chat_.account.chats)
+            if (c.id != 'b') c,
+        ],
+      ]) {
+        await openDialog(app);
+        await app.tap(row('Ben Brandt'));
+        // Without a frame in between: the button is still as it was.
+        await tester.tap(find.widgetWithText(AppButton, 'Send'));
+        change();
+        await _decode(app);
+        expect(other.sentNew, isEmpty);
+        expect(dialog, findsOneWidget);
+        await key(app, LogicalKeyboardKey.escape);
+        await key(app, LogicalKeyboardKey.escape);
+        expect(dialog, findsNothing);
+        chat_.account.changeChat('b', isEncrypted: true);
+        other.rights = FakeTimeline.everything;
+      }
+    });
+
+    test('two presses send one', (tester) async {
+      final app = await open(tester, one);
+      await openDialog(app);
+      await app.tap(row('Ben Brandt'));
+      final button = find.widgetWithText(AppButton, 'Send');
+      await tester.tap(button);
+      await tester.tap(button);
+      await tester.pump();
+      await tester.tap(button, warnIfMissed: false);
+      await _decode(app, until: () => dialog.evaluate().isEmpty);
+      await _decode(app);
+      expect(other.sentNew, hasLength(1));
+    });
+
+    test('it promises only what is true, and shows the name that goes', (
+      tester,
+    ) async {
+      final app = await open(
+        tester,
+        () async => [
+          stickered(
+            await paintedSticker(Figure.fox),
+            name: 'Fox \u05D0 7f3a',
+            time: _at(0),
+          ),
+        ],
+      );
+      await openDialog(app);
+      await app.tap(row('Ben Brandt'));
+      expect(row('7f3a'), findsOneWidget);
+      expect(row('Who sent it to you is not added'), findsOneWidget);
+      expect(row('Nobody'), findsNothing);
+    });
 
     test('a failure is said in the dialog, and it can be tried again', (
       tester,

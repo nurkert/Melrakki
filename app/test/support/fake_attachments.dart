@@ -50,6 +50,18 @@ final class FakeAttachments with FakeCalls implements ChatAttachments {
   /// What the account says about pictures of others here.
   bool allowsPreviews = true;
 
+  /// Another device has changed that. Everybody who looks is told again.
+  void allow({required bool previews}) {
+    allowsPreviews = previews;
+    for (final place in _server.keys) {
+      final AttachmentStatus(:file, :progress, :problem) = _state(place);
+      _set(
+        place,
+        AttachmentStatus(file: file, progress: progress, problem: problem),
+      );
+    }
+  }
+
   @override
   bool get loadsByItself => !isWithStrangers && allowsPreviews;
 
