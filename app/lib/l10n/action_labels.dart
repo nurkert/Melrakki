@@ -35,6 +35,8 @@ extension ActionLabels on AppLocalizations {
     AppAction.copyMessage => actionCopyMessage,
     AppAction.react => actionReact,
     AppAction.reply => actionReply,
+    AppAction.replyInThread => actionReplyInThread,
+    AppAction.laneMenu => actionLaneMenu,
     AppAction.editLastMessage => actionEditLastMessage,
     AppAction.deleteMessage => actionDeleteMessage,
     AppAction.pinMessage => actionPinMessage,

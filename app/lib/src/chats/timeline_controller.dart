@@ -188,6 +188,19 @@ final class TimelineController extends Notifier<TimelineView> {
     if (state.gone.isNotEmpty) await _delete(state.gone);
   }
 
+  /// Where whatever is sent now goes. Texts, files, voices and everything else
+  /// ask here, and the field shows the same: see [Drafts.sendTargetOf].
+  SendTarget get sendTarget => ref.read(draftsProvider).sendTargetOf(chatId);
+
+  /// Loads up to a message that this device has, without a word if it has not.
+  Future<void> loadStored(String messageId) async {
+    final timeline = _timeline;
+    if (timeline == null || state.find(messageId) != null) return;
+    await failureIn(
+      () => timeline.loadUntil(messageId, isStopped: () => !ref.mounted),
+    );
+  }
+
   /// The files of the chat. Null until it is open.
   ChatAttachments? get attachments => _timeline?.attachments;
 
@@ -214,7 +227,7 @@ final class TimelineController extends Notifier<TimelineView> {
     }
     final drafts = ref.read(draftsProvider);
     final target = drafts.targetOf(chatId);
-    final sendTarget = drafts.sendTargetOf(chatId);
+    final sendTarget = this.sendTarget;
     final isReply = target?.use == DraftUse.reply;
     final isStored = await _change(
       (t) => t.attachments.send(files, target: sendTarget),
@@ -233,7 +246,7 @@ final class TimelineController extends Notifier<TimelineView> {
     // This controller may be gone when it is stored.
     final drafts = ref.read(draftsProvider);
     final target = drafts.targetOf(chatId);
-    final sendTarget = drafts.sendTargetOf(chatId);
+    final sendTarget = this.sendTarget;
     final failure = await _ask((t) => t.sendNew(content, target: sendTarget));
     if (failure == null) {
       drafts.onSent(chatId, '', target?.use == DraftUse.reply ? target : null);
@@ -303,7 +316,7 @@ final class TimelineController extends Notifier<TimelineView> {
     // This controller may be gone when the message is stored.
     final drafts = ref.read(draftsProvider);
     final target = drafts.targetOf(chatId);
-    final sendTarget = drafts.sendTargetOf(chatId);
+    final sendTarget = this.sendTarget;
     final sent = text.trim();
     final failure = await _ask(
       (t) => switch (target?.use) {

@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import '../controls/app_pressable.dart';
 import '../icons/app_icon.dart';
 import '../icons/icon_data.dart';
+import '../icons/icons.g.dart';
 import '../input/app_text_input.dart' show isTouchPlatform;
 import '../theme/app_theme.dart';
 import '../tokens.g.dart';
@@ -54,6 +55,25 @@ final class AppBubbleMedia {
   final bool fades;
 }
 
+/// Says above a message that it stands in another lane than the main one.
+@immutable
+final class AppBubbleLane {
+  const AppBubbleLane({
+    required this.text,
+    required this.color,
+    required this.onPressed,
+  });
+
+  final String text;
+
+  /// Never the only sign: a symbol and [text] say the same.
+  final Color color;
+
+  /// Leads to where the lane began. A screen reader has it among the
+  /// [AppBubble.spokenActions].
+  final VoidCallback onPressed;
+}
+
 /// One message.
 class AppBubble extends StatefulWidget {
   const AppBubble({
@@ -61,6 +81,7 @@ class AppBubble extends StatefulWidget {
     required this.text,
     required this.isMine,
     this.sender,
+    this.lane,
     this.isLast = true,
     this.isQuiet = false,
     this.isPending = false,
@@ -89,6 +110,10 @@ class AppBubble extends StatefulWidget {
 
   /// Above the first message of somebody in a group.
   final String? sender;
+
+  /// Beside [sender], above the first message of a block. Part of
+  /// [semanticLabel].
+  final AppBubbleLane? lane;
 
   /// Whether the next message belongs to another block. The last one points to
   /// its writer.
@@ -176,6 +201,66 @@ class AppBubble extends StatefulWidget {
 
   @override
   State<AppBubble> createState() => _AppBubbleState();
+}
+
+class _LaneLine extends StatelessWidget {
+  const _LaneLine(this.lane);
+
+  final AppBubbleLane lane;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = AppTheme.of(context);
+    // The keyboard gets there through the menu of the message.
+    return ExcludeFocus(
+      child: AppPressable(
+        onPressed: lane.onPressed,
+        shrinks: false,
+        builder: (context, state) => Container(
+          constraints: BoxConstraints(
+            minHeight: isTouchPlatform ? AppControlSizes.touch : 0,
+            minWidth: isTouchPlatform ? AppControlSizes.touch : 0,
+          ),
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Align(
+            alignment: AlignmentDirectional.bottomStart,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppIcon(
+                  AppIcons.thread,
+                  size: AppTextSizes.title,
+                  color: lane.color,
+                ),
+                const SizedBox(width: 3),
+                Flexible(
+                  child: Text(
+                    lane.text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme
+                        .text(
+                          AppTextSizes.small,
+                          weight: FontWeight.w600,
+                          color: lane.color,
+                        )
+                        .copyWith(
+                          decoration: state.hovered
+                              ? TextDecoration.underline
+                              : null,
+                          decorationColor: lane.color,
+                        ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _AppBubbleState extends State<AppBubble> {
@@ -295,21 +380,37 @@ class _AppBubbleState extends State<AppBubble> {
           : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (sender != null)
+        if (sender != null || widget.lane != null)
           // Part of the label of the message.
           ExcludeSemantics(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
-              child: Text(
-                sender,
-                // The second for an ID that tells two people apart.
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.text(
-                  AppTextSizes.small,
-                  weight: FontWeight.w600,
-                  color: colors.textMuted,
-                ),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (sender != null)
+                    Flexible(
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          sender,
+                          // The second for an ID that tells two people apart.
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.text(
+                            AppTextSizes.small,
+                            weight: FontWeight.w600,
+                            color: colors.textMuted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (sender != null && widget.lane != null)
+                    const SizedBox(width: 10),
+                  if (widget.lane case final lane?)
+                    Flexible(child: _LaneLine(lane)),
+                ],
               ),
             ),
           ),

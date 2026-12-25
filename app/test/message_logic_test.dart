@@ -269,7 +269,7 @@ void main() {
     test('put a text aside while a message is edited', () {
       drafts
         ..keep('a', 'half a thought')
-        ..reply('a', 'm1')
+        ..reply('a', 'm1', threadId: null)
         ..edit('a', 'm2', 'old words')
         // Another message instead: the first text still waits.
         ..edit('a', 'm3', 'older words');
@@ -324,7 +324,7 @@ void main() {
       drafts
         ..setThread('a', 'root')
         ..keep('a', 'half a thought')
-        ..reply('a', 'm1')
+        ..reply('a', 'm1', threadId: 'root')
         ..edit('a', 'm2', 'old words');
       const first = Draft('half a thought', replyTo: 'm1', threadId: 'root');
       expect(
@@ -334,7 +334,7 @@ void main() {
       drafts.moveTarget('a', 'm3');
       expect(drafts.targetOf('a'), (use: DraftUse.edit, messageId: 'm3'));
       final comeBack = drafts.remember('a');
-      drafts.reply('a', 'm4');
+      drafts.reply('a', 'm4', threadId: 'root');
       expect(
         account.draftOf('a'),
         const Draft('half a thought', replyTo: 'm4', threadId: 'root'),
@@ -427,7 +427,7 @@ void main() {
     test('let go only of what was sent', () {
       drafts
         ..keep('a', 'first')
-        ..reply('a', 'm1');
+        ..reply('a', 'm1', threadId: null);
       final target = drafts.targetOf('a');
       // Editing begins while the answer is being stored.
       drafts

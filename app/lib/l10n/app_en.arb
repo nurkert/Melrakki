@@ -1798,5 +1798,60 @@
   "identityLimitedText": "Others can see that it is yours. It reads new messages only and confirms no other devices.",
   "identityLimitedLater": "Until then others may not be able to write to this device, your other devices cannot read what you write here, and what you write is marked as unconfirmed.",
   "identityLimitedChanged": "If you have just reset your account in another app, confirm this device by comparing it with that app. If not, somebody else may be using your account. Then change the account password first.",
-  "personElsewhere": "This device cannot confirm others. Compare on a device of your own."
+  "personElsewhere": "This device cannot confirm others. Compare on a device of your own.",
+  "actionReplyInThread": "Reply in thread",
+  "actionLaneMenu": "Menu of the lane",
+  "lanesLabel": "Where the text goes",
+  "laneMain": "Conversation",
+  "laneThread": "Thread",
+  "laneNamed": "Thread: {name}",
+  "@laneNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "laneMore": "{count, plural, =1{1 more thread} other{{count} more threads}}",
+  "@laneMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "laneMainField": "Message in the conversation",
+  "threadField": "Reply in the thread",
+  "threadFieldNamed": "Reply in the thread: {name}",
+  "@threadFieldNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "laneMainSend": "Send to the conversation",
+  "threadSend": "Send to the thread",
+  "sendToThread": "To {name} · {lane}",
+  "@sendToThread": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "lane": {
+        "type": "String"
+      }
+    }
+  },
+  "threadCaption": "In a thread",
+  "laneToFirst": "Go to the first message",
+  "laneWrite": "Write here",
+  "laneFinished": "Thread finished on this device. A new message opens it again.",
+  "laneFinishLater": "The thread closes once everything in it is read and sent.",
+  "laneInUse": "There is still something in the field for this thread. Send it or delete it first.",
+  "threadLost": "The first message of the thread was taken back. The field writes to the conversation now.",
+  "threadPlainReply": "This chat cannot send into threads. The answer goes to the conversation.",
+  "threadBlocked": "Nothing can be sent to the thread",
+  "threadBlockedText": "This chat does not allow it any more. The text is still in the field.",
+  "threadAsReply": "Answer in the conversation"
 }

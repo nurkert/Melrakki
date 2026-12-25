@@ -4,6 +4,8 @@ import 'dart:ui' show VoidCallback;
 
 import 'package:app_core/app_core.dart';
 
+import '../start/local_store.dart';
+
 /// What the text in the field is for, if it is not simply a new message.
 typedef DraftTarget = ({DraftUse use, String messageId});
 
@@ -15,17 +17,37 @@ enum DraftUse { reply, edit }
 /// While a message is edited, the text that stood in the field before waits
 /// behind it.
 final class Drafts {
-  Drafts(this._account) {
+  /// [store] keeps the thread of a field without a text over a lock.
+  Drafts(this._account, [this._store]) {
     _others = _account.draftChanges.listen(_tell);
+    for (final name in _store?.names(_thread) ?? const <String>[]) {
+      _threads[name.substring(_thread.length)] = _store![name]!;
+    }
+    _restored = {..._threads.keys};
   }
 
+  static const _thread = 'thread:';
+
   final ChatAccount _account;
+  final LocalStore? _store;
   late final StreamSubscription<String> _others;
   final _changes = StreamController<String>.broadcast(sync: true);
 
   /// The threads that the fields of the chats are for. A field without a text
   /// has no draft that could say it.
   final _threads = <String, String>{};
+
+  /// The chats whose thread is still from before the app was locked.
+  late final Set<String> _restored;
+
+  void _keepThread(String chatId, String? threadId) {
+    threadId == null ? _threads.remove(chatId) : _threads[chatId] = threadId;
+    _store?['$_thread$chatId'] = threadId;
+  }
+
+  /// Whether the thread of the field was chosen before the app was locked. True
+  /// only once.
+  bool takeRestored(String chatId) => _restored.remove(chatId);
 
   Draft _of(String chatId) =>
       _account.draftOf(chatId) ?? Draft('', threadId: _threads[chatId]);
@@ -38,9 +60,7 @@ final class Drafts {
 
   void _save(String chatId, Draft draft, {bool isUrgent = false}) {
     if (draft.editOf == null) {
-      draft.threadId == null
-          ? _threads.remove(chatId)
-          : _threads[chatId] = draft.threadId!;
+      _keepThread(chatId, draft.threadId);
     }
     // The text is still in memory if this fails, and the next change tries
     // again.
@@ -100,28 +120,46 @@ final class Drafts {
   /// lane.
   String? threadOf(String chatId) => _newIn(chatId).threadId;
 
+  /// Whether something new was begun: a text, or the answer to a message.
+  bool hasNew(String chatId) {
+    final next = _newIn(chatId);
+    return next.text.trim().isNotEmpty || next.replyTo != null;
+  }
+
   /// Where something new goes now. While a message is edited, the answer that
   /// waits behind it is not meant.
   SendTarget sendTargetOf(String chatId) =>
       SendTarget(replyTo: _of(chatId).replyTo, threadId: threadOf(chatId));
 
-  /// The text stays in the field and goes to another lane.
-  void setThread(String chatId, String? threadId) {
+  /// The text stays in the field and goes to another lane. What it answers may
+  /// not stand there: then it does not [keepsAnswer].
+  void setThread(String chatId, String? threadId, {bool keepsAnswer = true}) {
+    final next = _newIn(chatId);
+    _saveNew(
+      chatId,
+      Draft(
+        next.text,
+        replyTo: keepsAnswer ? next.replyTo : null,
+        threadId: threadId,
+      ),
+    );
+    _tell(chatId);
+  }
+
+  /// The first message of the thread got its final ID.
+  void moveThread(String chatId, String threadId) {
     final next = _newIn(chatId);
     _saveNew(
       chatId,
       Draft(next.text, replyTo: next.replyTo, threadId: threadId),
     );
-    _tell(chatId);
   }
 
   /// Leaves an edit in the field as it is.
   void _saveNew(String chatId, Draft next, {bool isUrgent = false}) {
     final now = _of(chatId);
     if (now.editOf == null) return _save(chatId, next, isUrgent: isUrgent);
-    next.threadId == null
-        ? _threads.remove(chatId)
-        : _threads[chatId] = next.threadId!;
+    _keepThread(chatId, next.threadId);
     _save(
       chatId,
       Draft(
@@ -133,11 +171,12 @@ final class Drafts {
     );
   }
 
-  void reply(String chatId, String messageId) {
-    final next = _newIn(chatId);
+  /// The answer goes to [threadId], where the message stands. Null is the main
+  /// lane.
+  void reply(String chatId, String messageId, {required String? threadId}) {
     _save(
       chatId,
-      Draft(next.text, replyTo: messageId, threadId: next.threadId),
+      Draft(_newIn(chatId).text, replyTo: messageId, threadId: threadId),
     );
     _tell(chatId);
   }

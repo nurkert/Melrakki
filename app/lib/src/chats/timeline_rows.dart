@@ -48,10 +48,11 @@ bool _isExplained(Message message) =>
     message.pending.any((p) => p.delivery == Delivery.failed);
 
 // What has to be explained about a message stands below it, so the block ends
-// there. The same for a change in what is known about the sender. The thread
-// does not end one until lanes show why.
+// there. The same for a change in what is known about the sender. Two messages
+// of different lanes never share one: the first of a block says its thread.
 bool _belong(Message older, Message newer) =>
     older.senderId == newer.senderId &&
+    older.threadId == newer.threadId &&
     _isSameDay(older, newer) &&
     newer.time.difference(older.time).abs() <= _together &&
     older.protection == newer.protection &&

@@ -132,7 +132,7 @@ void main() {
     expect(told.threads['r']!.messages.clear, throwsUnsupportedError);
   });
 
-  test('an album does not split by threads while no lanes are shown', () {
+  test('pictures of different threads are no album', () {
     final picture = AttachmentContent(
       kind: AttachmentKind.picture,
       name: 'a.jpg',
@@ -140,7 +140,7 @@ void main() {
     Message inLane(String? threadId) =>
         message('p', threadId: threadId, content: picture);
     expect(continuesAlbum(inLane('r'), inLane('r')), isTrue);
-    expect(continuesAlbum(inLane(null), inLane('r')), isTrue);
-    expect(continuesAlbum(inLane('r'), inLane('s')), isTrue);
+    expect(continuesAlbum(inLane(null), inLane('r')), isFalse);
+    expect(continuesAlbum(inLane('r'), inLane('s')), isFalse);
   });
 }

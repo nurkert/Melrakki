@@ -128,7 +128,7 @@ void main() {
   }
 
   Future<void> replyTo(AppTester app, String text) async {
-    container(app).read(draftsProvider).reply('a', idOf(text));
+    container(app).read(draftsProvider).reply('a', idOf(text), threadId: null);
     await app.settle();
   }
 
@@ -724,7 +724,8 @@ void main() {
     for (final (what, begin) in <(String, void Function(ProviderContainer))>[
       (
         'Answer not sent',
-        (c) => c.read(draftsProvider).reply('a', idOf('line 40')),
+        (c) =>
+            c.read(draftsProvider).reply('a', idOf('line 40'), threadId: null),
       ),
       (
         'Change not saved',
@@ -974,7 +975,9 @@ void main() {
         expect(last, lessThan(topOfArea(tester)));
       }
 
-      container(app).read(draftsProvider).reply('a', idOf('line 40'));
+      container(app)
+          .read(draftsProvider)
+          .reply('a', idOf('line 40'), threadId: null);
       await follow();
       expect(last, lessThan(before));
       timeline.issues = const [_changed];
@@ -1014,7 +1017,9 @@ void main() {
 
       timeline.issues = const [_changed];
       await still();
-      container(app).read(draftsProvider).reply('a', idOf('line 40'));
+      container(app)
+          .read(draftsProvider)
+          .reply('a', idOf('line 40'), threadId: null);
       await still();
       container(app).read(openBarsProvider.notifier).open('a');
       await still();
@@ -1061,7 +1066,9 @@ void main() {
           const FakeAccessibilityFeatures(disableAnimations: true);
       final app = await open(tester);
       timeline.issues = const [_changed];
-      container(app).read(draftsProvider).reply('a', idOf('line 40'));
+      container(app)
+          .read(draftsProvider)
+          .reply('a', idOf('line 40'), threadId: null);
       // To hear of it, to build it, and to measure it.
       for (var i = 0; i < 4; i++) {
         await tester.pump();
@@ -1127,7 +1134,7 @@ void main() {
         final all = <String, (void Function(), void Function())>{
           'a recording': (() {}, () {}),
           'an answer': (
-            () => drafts.reply('a', idOf('line 12')),
+            () => drafts.reply('a', idOf('line 12'), threadId: null),
             () => drafts.clearTarget('a'),
           ),
           'a warning': (

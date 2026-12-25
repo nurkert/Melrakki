@@ -69,15 +69,15 @@ void main() {
     expect(seen.last.readUpTo, isNull);
   });
 
-  test('messages of two threads share a block while no lanes are shown', () {
+  test('messages of two lanes never share a block', () {
     final time = DateTime(2026, 3, 3, 12);
     List<MessageRow> rows(String? threadId) => timelineRows([
       message('b', time: time, threadId: threadId),
       message('a', time: time),
     ]);
     expect(rows(null).first.isFirst, isFalse);
-    expect(rows('root').first.isFirst, isFalse);
-    expect(rows('root').last.isLast, isFalse);
+    expect(rows('root').first.isFirst, isTrue);
+    expect(rows('root').last.isLast, isTrue);
   });
 
   testWidgets('files go where the draft or the refused ones were', (
@@ -100,7 +100,7 @@ void main() {
 
     expect(await controller.sendFiles([file()], ''), isTrue);
     expect(calls.last, 'send 1');
-    drafts.reply('a', other.id);
+    drafts.reply('a', other.id, threadId: null);
     expect(await controller.sendFiles([file()], ''), isTrue);
     expect(calls.last, 'send 1 > ${other.id}');
     expect(drafts.targetOf('a'), isNull);
@@ -113,7 +113,7 @@ void main() {
     expect(timeline.calls.last, 'send a text in root');
     drafts
       ..setThread('a', null)
-      ..reply('a', other.id);
+      ..reply('a', other.id, threadId: null);
     const refused = (
       messageIds: <String>[],
       caption: '',

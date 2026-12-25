@@ -116,7 +116,7 @@ void _screens(Look look) {
       timeline.issues = const [cannotRead];
       await picture('people');
       timeline.issues = const [];
-      drafts.reply('a', question.id);
+      drafts.reply('a', question.id, threadId: null);
       await picture('answer');
       final field = find.byType(EditableText).last;
       final text = t('I bring both', 'Ich bringe beides mit');
@@ -145,7 +145,7 @@ void _screens(Look look) {
       await app.tap(find.text(name));
       timeline.issues = const [cannotRead];
       await picture('recording');
-      drafts.reply('a', question.id);
+      drafts.reply('a', question.id, threadId: null);
       await picture('several');
       timeline.issues = const [changed, cannotRead];
       await picture('warning');

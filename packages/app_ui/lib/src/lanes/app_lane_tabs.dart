@@ -86,6 +86,7 @@ class AppLaneTabs extends StatefulWidget {
     this.onMenu,
     this.menuLabel = '',
     this.rest,
+    this.isStill = false,
   });
 
   /// What all of them are, read aloud.
@@ -103,6 +104,9 @@ class AppLaneTabs extends StatefulWidget {
   final void Function(Object id, Rect place)? onMenu;
   final String menuLabel;
   final AppLaneRest? rest;
+
+  /// What is there now was there before anybody looked, so nothing moves.
+  final bool isStill;
 
   /// Between two tabs, and between them and the field.
   static const gap = 6.0;
@@ -201,7 +205,7 @@ class AppLaneTabsState extends State<AppLaneTabs> {
         switch (before[tab.id]) {
           final shown? when !shown.isLeaving => shown..tab = tab,
           // All at once with the row, one by one beside others.
-          _ => _Shown(tab, grows: !wasEmpty),
+          _ => _Shown(tab, grows: !wasEmpty && !widget.isStill),
         },
     ];
     // Whatever leaves does so beside the one it stood after.
@@ -309,7 +313,9 @@ class AppLaneTabsState extends State<AppLaneTabs> {
     final height = isEmpty ? 0.0 : AppLaneTabs.heightOf(context);
     return TweenAnimationBuilder(
       tween: Tween(end: height),
-      duration: theme.duration(AppDurations.base),
+      duration: widget.isStill
+          ? Duration.zero
+          : theme.duration(AppDurations.base),
       curve: Curves.easeOutCubic,
       onEnd: () {
         if (widget.tabs.isEmpty) setState(() => _shown = []);

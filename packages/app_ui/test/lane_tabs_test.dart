@@ -2,8 +2,10 @@
 //
 // The tabs that say where a text goes.
 import 'dart:math' as math;
+import 'dart:ui' show Tristate;
 
 import 'package:app_ui/app_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -90,7 +92,6 @@ void main() {
   Finder of(String id) => find.byWidgetPredicate(
     (w) => w is AppPressable && w.label == 'Tab ${names[id] ?? id}',
   );
-  double field(WidgetTester tester) => tester.getTopLeft(find.text('after')).dy;
 
   testWidgets('take no room without a lane', (tester) async {
     tabs = [];

@@ -108,6 +108,8 @@ class _AppComposerState extends State<AppComposer> {
     if (!isEnter ||
         event is KeyUpEvent ||
         HardwareKeyboard.instance.isShiftPressed ||
+        // Of a command that does nothing just now, never of sending.
+        HardwareKeyboard.instance.isAltPressed ||
         // The key accepts a suggestion while a word is being composed.
         _isComposing) {
       return KeyEventResult.ignored;
