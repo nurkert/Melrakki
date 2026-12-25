@@ -606,6 +606,41 @@ void main() {
       );
     });
 
+    test('does not pile up, and holds nothing back', () async {
+      final timeline = await chat([for (final name in talk) say(name)]);
+      final path = '/rooms/${Uri.encodeComponent(roomId)}/receipt/';
+      server.overrides[path] = (_) => (400, {'errcode': 'M_INVALID_PARAM'});
+      for (final (name, tellOthers) in [
+        ('t1', true),
+        ('t2', false),
+        ('t3', false),
+      ]) {
+        final before = told().length;
+        await read({root: name}, tellOthers: tellOthers);
+        await eventually(() => told().length > before);
+      }
+      // What else waits in this chat goes out.
+      await timeline.pin(idOf('m1'));
+      await eventually(
+        () => server.calls.any(
+          (c) => c.method == 'PUT' && c.path.contains('m.room.pinned_events'),
+        ),
+      );
+      await readAll('m2');
+      await eventually(() => told().any((t) => t.$3 == 'm.fully_read'));
+      expect(timeline.state.unreadOf, {null: 2});
+      await account!.close();
+      account = null;
+      final left = await storage.inspect(
+        'matrix_work',
+        (db) => db.query('actions'),
+      );
+      // Only what nobody else knows: the thread was read further than the rest.
+      expect(left.map((row) => (row['target'], row['has_failed'])), [
+        (idOf('t3'), 1),
+      ]);
+    });
+
     test('is sent again only if nobody answered', () async {
       await chat([for (final name in talk) say(name)]);
       var tries = 0;
@@ -714,12 +749,120 @@ void main() {
       });
     }
 
+    for (final (what, event) in [
+      ('reaction', reaction(idOf('m1'), '👍')),
+      ('change of an older message', edit(idOf('own'), 'better')),
+      ('deletion', redaction(idOf('own'))),
+      // Another device answered in the thread and deleted that. Nobody can
+      // tell any more in which lane it was.
+      (
+        'deleted message',
+        {
+          ...text(''),
+          'content': <String, Object?>{},
+          'unsigned': {
+            'redacted_because': {
+              'type': 'm.room.redaction',
+              'sender': userId,
+              'content': <String, Object?>{},
+            },
+          },
+        },
+      ),
+      // The server sent it when its time came, whoever was there.
+      (
+        'scheduled message',
+        {
+          ...text('later'),
+          'unsigned': {'org.matrix.msc4140.delay_id': 'delay'},
+        },
+      ),
+    ]) {
+      test('does not read what is above it by a $what', () async {
+        final timeline = await chat([
+          say('own', sender: userId),
+          for (final name in talk) say(name),
+        ], unread: 8);
+        await counts(8);
+        server
+          ..pushRoom(timeline: [event], unread: 8)
+          ..pushRoom(timeline: [say('last')], unread: 9);
+        await timeline.shows((s) => s.messages.first.id == idOf('last'));
+        expect(timeline.state.unreadOf, {null: 6, root: 3});
+        await counts(9);
+        await pause();
+        expect(told(), isEmpty);
+      });
+    }
+
+    test('leaves the mark for an unread chat to the user', () async {
+      final timeline = await chat([for (final name in talk) say(name)]);
+      await account!.markUnread(roomId);
+      await until(
+        account!.chatUpdates,
+        () => account!.chats,
+        (chats) => chats.single.isMarkedUnread,
+      );
+      server.pushRoom(
+        timeline: [
+          {
+            ...say('own', sender: userId),
+            'unsigned': {'transaction_id': 'sent from here'},
+          },
+        ],
+        unread: 8,
+      );
+      await timeline.shows((s) => s.unreadOf[null] == null);
+      await counts(3);
+      await pause();
+      expect(account!.chats.single.isMarkedUnread, isTrue);
+      // It is told once the user has come back.
+      await read({root: 't3'});
+      await eventually(() => told().length == 2);
+      await eventually(() => !account!.chats.single.isMarkedUnread);
+    });
+
     test('that is only stored has read nothing yet', () async {
       final timeline = await chat([for (final name in talk) say(name)]);
       server.goOffline();
       await timeline.send('own');
       await timeline.message('own', Delivery.sending);
       expect(timeline.state.unreadOf, {null: 5, root: 3});
+    });
+  });
+
+  test('reading up to somebody who is ignored now still counts', () async {
+    const all = ['m1', 't1', 'm2', 't2', 'm3', 't3', 'm4'];
+    final timeline = await chat([
+      say('root'),
+      for (final name in all)
+        say(name, sender: name == 'm4' || name == 't2' ? carol : bob),
+    ]);
+    server.pushEphemeral('m.receipt', receipt('t2', thread: root));
+    await timeline.shows((s) => s.unreadOf[root] == 1);
+    Future<void> ignore(Set<String> people) async {
+      server.pushAccountDataOfAll('m.ignored_user_list', {
+        'ignored_users': {for (final id in people) id: <String, Object?>{}},
+      });
+      await until(
+        account!.ignoredUpdates,
+        () => account!.ignoredPeople,
+        (now) => now.length == people.length,
+      );
+    }
+
+    await ignore({carol});
+    await timeline.shows((s) => s.messages.every((m) => m.senderId != carol));
+    expect(timeline.state.unreadOf, {null: 4, root: 1});
+    server
+      ..pushEphemeral('m.receipt', receipt('m4', user: bob, type: 'm.read'))
+      ..pushEphemeral('m.receipt', receipt('m4'));
+    await timeline.shows((s) => s.unreadOf.isEmpty);
+    expect(timeline.state.readUpTo, idOf('t3'));
+    server.pushRoom(timeline: [say('own', sender: userId)]);
+    await timeline.shows((s) => s.messages.first.id == idOf('own'));
+    expect(marks(timeline.state), {
+      't3': ['Bob'],
     });
   });
 

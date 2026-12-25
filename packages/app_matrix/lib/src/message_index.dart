@@ -6,6 +6,7 @@ import 'package:matrix/matrix.dart';
 
 import 'action_queue.dart';
 import 'attachment_event.dart';
+import 'delayed_events.dart' show delayIdOf;
 import 'matrix_client.dart';
 import 'place_event.dart';
 import 'poll_event.dart';
@@ -296,6 +297,11 @@ final class MessageIndex {
   var _round = 0;
   var _events = const <Event>[];
 
+  /// The events of people who are ignored, each with the place of the next
+  /// older one among [_events]. The user, or somebody else, can have read up to
+  /// one of them.
+  final _hidden = <String, int>{};
+
   /// Newest first. A new list if something has changed.
   List<Message> messages = const [];
 
@@ -436,10 +442,16 @@ final class MessageIndex {
   bool _read(List<Event> events) {
     _round++;
     final before = _events;
-    _events = [
-      for (final event in events)
-        if (!_client.isCancelled(event) && !_isIgnored(event)) event,
-    ];
+    _hidden.clear();
+    _events = <Event>[];
+    for (final event in events) {
+      if (_client.isCancelled(event)) continue;
+      if (_isIgnored(event)) {
+        _hidden[event.eventId] = _events.length;
+      } else {
+        _events.add(event);
+      }
+    }
     var hasNewOrder = before.length != _events.length;
     for (final (i, event) in _events.indexed) {
       hasNewOrder = hasNewOrder || before[i].eventId != event.eventId;
@@ -549,6 +561,20 @@ final class MessageIndex {
     }
     return null;
   }
+
+  /// Where the event [id] is or, if it is not shown, the next older one. Null
+  /// if it is not here.
+  int? _placeOf(String id) => _entries[id]?.position ?? _hidden[id];
+
+  /// Whether the sender of [entry] has read what is above it in its lane. Only
+  /// who writes there has: old messages are changed, deleted and reacted to
+  /// anywhere, and a scheduled one goes out when nobody is there. Without its
+  /// content nobody can tell in which lane it was.
+  static bool _showsReading(_Entry entry) =>
+      entry.kind == _Kind.message &&
+      entry.status.isSent &&
+      !entry.isRedacted &&
+      delayIdOf(entry.event) == null;
 
   Set<String>? _relations(_Entry entry) => entry.target == null
       ? null
@@ -1087,7 +1113,7 @@ final class MessageIndex {
     ]) {
       for (final MapEntry(key: user, value: receipt)
           in receipts.otherUsers.entries) {
-        final position = _entries[receipt.eventId]?.position;
+        final position = _placeOf(receipt.eventId);
         if (position == null || user == _me) continue;
         if (_client.ignored.contains(user)) continue;
         final before = users[user]?[lane];
@@ -1107,7 +1133,7 @@ final class MessageIndex {
     ].reduce(max);
     for (final (i, event) in _events.take(last).indexed) {
       final lanes = users[event.senderId];
-      if (lanes == null || event.stateKey != null) continue;
+      if (lanes == null || !_showsReading(_entries[event.eventId]!)) continue;
       final lane = _laneOf(event.eventId);
       if (lane != null && i < (lanes[lane]?.position ?? _events.length)) {
         lanes[lane] = (position: i, time: event.originServerTs);
@@ -1180,33 +1206,51 @@ final class MessageIndex {
   /// How far the user has read, on any device.
   Reading get reading {
     final result = Reading._();
-    final all = ownPositions;
+    final all = ownPositions
+        .map(_placeOf)
+        .nonNulls
+        .fold<int?>(
+          null,
+          (first, place) => first == null ? place : min(first, place),
+        );
     final state = _room.receiptState;
-    final known = {
-      ..._ownIn(state.mainThread),
-      for (final receipts in state.byThread.values) ..._ownIn(receipts),
+    final known = <String?, Set<String>>{
+      null: _ownIn(state.mainThread),
+      for (final MapEntry(:key, :value) in state.byThread.entries)
+        _now(key): _ownIn(value),
     };
-    final lanesAt = <String, List<String?>>{};
+    // Whether the server knows it, by lane.
+    final lanesAt = <int, Map<String?, bool>>{};
     ownPositionsOf.forEach((root, ids) {
       for (final id in ids) {
-        (lanesAt[id] ??= []).add(root);
+        final place = _placeOf(id);
+        if (place == null) continue;
+        final isKnown = known[root]?.contains(id) ?? false;
+        (lanesAt[place] ??= {}).update(
+          root,
+          (other) => other || isKnown,
+          ifAbsent: () => isKnown,
+        );
       }
     });
     final reached = <String?>{};
     final searched = <String?>{};
     int? first;
     var oldestUnread = -1;
-    for (final (i, event) in _events.indexed) {
-      final id = event.eventId as String;
-      result.isAll = all.contains(id);
-      final here = lanesAt[id] ?? const <String?>[];
+    // One further, because everything that was read can be hidden.
+    for (var i = 0; i <= _events.length; i++) {
+      result.isAll = i == all;
+      final here = lanesAt[i] ?? const <String?, bool>{};
       if (result.isAll || here.isNotEmpty) first ??= i;
       if (result.isAll) break;
-      for (final root in here) {
+      for (final MapEntry(key: root, value: isKnown) in here.entries) {
         reached.add(root);
         searched.remove(root);
-        result.ended[root] ??= known.contains(id);
+        result.ended[root] ??= isKnown;
       }
+      if (i == _events.length) break;
+      final event = _events[i];
+      final id = event.eventId as String;
       final lane = _laneOf(id);
       final message = _entries[id]?.message;
       if (lane != null && message != null && reached.contains(lane.root)) {
@@ -1224,7 +1268,7 @@ final class MessageIndex {
         continue;
       }
       if (event.senderId == _me) {
-        if (lane != null && event.status.isSent && event.stateKey == null) {
+        if (lane != null && _showsReading(_entries[id]!)) {
           result.ended[lane.root] = false;
           if (event.transactionId != null) searched.add(lane.root);
         }

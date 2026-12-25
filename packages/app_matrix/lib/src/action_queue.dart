@@ -171,8 +171,11 @@ final class ActionQueue {
     bool Function(String target)? covers,
   ) {
     if (old.target.isEmpty || next.target.isEmpty) return old.target.isEmpty;
-    // How far others are told of may be less than how far was read.
-    if (old.value == StoredAction.public && next.value != StoredAction.public) {
+    // How far others are told of may be less than how far was read. What the
+    // server has refused they are never told.
+    if (!old.hasFailed &&
+        old.value == StoredAction.public &&
+        next.value != StoredAction.public) {
       return false;
     }
     return next.lane == old.lane ||

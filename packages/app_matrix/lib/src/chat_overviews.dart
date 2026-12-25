@@ -87,8 +87,10 @@ final class ChatOverviews {
       index.messages.where((m) => m.content.isNews).firstOrNull;
 
   /// For the server nobody has read a message by answering below it. So it is
-  /// told, for that lane alone, or other apps would go on counting.
+  /// told, for that lane alone, or other apps would go on counting. Not while
+  /// the user has marked the chat as unread, which reading would end.
   Future<void> _tellAnswered(Room room, Reading reading) async {
+    if (_queue.isMarkedUnread(room)) return;
     for (final MapEntry(key: root, value: id) in reading.answered.entries) {
       await _queue.add(
         room.id,
