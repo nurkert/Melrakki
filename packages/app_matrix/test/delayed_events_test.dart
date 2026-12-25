@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show HttpDate;
+import 'dart:io';
 
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
+import 'package:app_matrix/src/attachment_event.dart' show waitingFiles;
 import 'package:app_matrix/src/delayed_events.dart';
+import 'package:app_matrix/src/fresh_tokens.dart';
 import 'package:app_matrix/src/matrix_client.dart';
+import 'package:app_matrix/src/quiet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:matrix/matrix.dart';
 import 'package:vodozemac/vodozemac.dart' show PkSigning;
 
@@ -28,15 +32,29 @@ final class _WithHeaders extends http.BaseClient {
   final FakeServer server;
   final headers = <String, String>{};
 
+  /// The clock of the server, if it tells its time.
+  DateTime? Function()? time;
+
+  /// Where requests to schedule go instead.
+  http.Client? other;
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    final answer = await server.send(request);
+    final answer =
+        await (request.url.path.contains('/delayed_event/')
+                ? other ?? server
+                : server)
+            .send(request);
     return http.StreamedResponse(
       answer.stream,
       answer.statusCode,
       request: request,
       isRedirect: answer.isRedirect,
-      headers: {...answer.headers, ...headers},
+      headers: {
+        ...answer.headers,
+        if (time?.call() case final time?) 'date': HttpDate.format(time),
+        ...headers,
+      },
     );
   }
 
@@ -92,7 +110,9 @@ void main() {
     List<Map<String, Object?>> state = const [],
     Duration gap = Duration.zero,
     Duration patience = const Duration(minutes: 1),
+    Duration timeout = const Duration(seconds: 35),
     DateTime Function() now = DateTime.now,
+    Duration Function()? elapsed,
   }) async {
     account = await storage.openAccount(httpClient: line);
     await account.signInTo(server);
@@ -104,7 +124,9 @@ void main() {
       client,
       gap: gap,
       patience: patience,
+      timeout: timeout,
       now: now,
+      elapsed: elapsed,
     );
     addTearDown(api.close);
     return api;
@@ -139,6 +161,29 @@ void main() {
   void answerScheduling((int, Object) Function(Call call) answer) {
     server.overrides['$_unstable/rooms/'] = answer;
   }
+
+  /// Has every request wait for its token until the result completes.
+  Completer<void> slowToken() {
+    final fresh = Completer<void>();
+    ((client.httpClient as FixedTimeoutHttpClient).inner as FreshTokens).token =
+        () async {
+          await fresh.future;
+          return client.bearerToken!;
+        };
+    return fresh;
+  }
+
+  Future<void> encryptNow() async {
+    server.pushRoom(timeline: [encryption()]);
+    await until(
+      account.chatUpdates,
+      () => account.chats,
+      (chats) => chats.single.isEncrypted,
+    );
+  }
+
+  Duration delayOf(Call call) =>
+      Duration(milliseconds: call.body['delay_ms']! as int);
 
   void keepScheduled() =>
       answerScheduling((_) => (200, {'delay_id': 'delay one'}));
@@ -244,6 +289,18 @@ void main() {
     }
   });
 
+  test('no more can wait than the list can hold', () async {
+    offer(
+      capabilities: {
+        'org.matrix.msc4140.delayed_events': {
+          'max_delay_ms': 60000,
+          'max_scheduled': 1000,
+        },
+      },
+    );
+    expect((await (await open()).support())!.most, 200);
+  });
+
   test('asks at the addresses of the specification', () async {
     offer(
       versions: ['v1.20'],
@@ -331,7 +388,7 @@ void main() {
     test('ignores the time, which is told', () async {
       final api = await open();
       answerScheduling((_) => (200, {'event_id': r'$sent'}));
-      expect(await schedule(api), (delayId: null, sentAs: r'$sent'));
+      expect(await schedule(api), (delayId: null, sentAs: r'$sent', off: null));
     });
   });
 
@@ -349,6 +406,7 @@ void main() {
       expect(await schedule(api, message: sealed), (
         delayId: 'delay one',
         sentAs: null,
+        off: null,
       ));
       final call = scheduled().single;
       expect(call.path, contains('/delayed_event/m.room.encrypted/'));
@@ -376,12 +434,7 @@ void main() {
       final api = await open();
       keepScheduled();
       final plain = await client.sealForLater(room, body());
-      server.pushRoom(timeline: [encryption()]);
-      await until(
-        account.chatUpdates,
-        () => account.chats,
-        (chats) => chats.single.isEncrypted,
-      );
+      await encryptNow();
       await expectLater(
         schedule(api, message: plain),
         failsWith(AccountFailure.refused),
@@ -415,6 +468,82 @@ void main() {
         );
       }
       expect(scheduled(), isEmpty);
+    });
+
+    test('not if it is longer than what can go out at once', () async {
+      final api = await open(state: [encryption()]);
+      keepScheduled();
+      await schedule(
+        api,
+        message: await client.sealForLater(room, body('x' * 44000)),
+      );
+      expect(scheduled(), hasLength(1));
+      for (final text in ['x' * 45000, '\u20ac' * 15000]) {
+        await expectLater(
+          client.sealForLater(room, body(text)),
+          failsBecause(RefusalReason.tooLong),
+        );
+      }
+      final kept = (
+        type: EventTypes.Encrypted,
+        content: {
+          'algorithm': AlgorithmTypes.megolmV1AesSha2,
+          'ciphertext': 'x' * 60000,
+        },
+      );
+      await expectLater(
+        schedule(api, message: kept),
+        failsBecause(RefusalReason.tooLong),
+      );
+      expect(scheduled(), hasLength(1));
+    });
+
+    test('with the ID that the server gave to what it answers', () async {
+      await open(state: [encryption()]);
+      Future<Object?> answered(String id) async {
+        final sealed = await quietly(
+          () => client.sealForLater(room, {
+            ...body(),
+            'm.relates_to': {
+              'rel_type': 'm.thread',
+              'event_id': r'$root',
+              'm.in_reply_to': {'event_id': id},
+            },
+          }),
+        );
+        return (sealed.content['m.relates_to']! as Map)['m.in_reply_to'];
+      }
+
+      await client.post(room, body('one'), id: 'sent');
+      while (await client.sentIdOf(room, 'sent') == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(await answered('sent'), {'event_id': r'$sent'});
+      server.overrides['/rooms/'] = (_) => (502, 'no');
+      await client.post(room, body('two'), id: 'unsent');
+      await expectLater(answered('unsent'), failsWith(AccountFailure.refused));
+      expect(await answered('taken back'), isNull);
+    });
+
+    test('with its file, in a chat without encryption', () async {
+      final api = await open();
+      keepScheduled();
+      await client.files.store.add(
+        (chatId: roomId, messageId: 'local', part: AttachmentPart.full),
+        Stream.value(utf8.encode('invented')),
+        isUnsent: true,
+      );
+      final sealed = await client.sealForLater(room, {
+        'msgtype': 'm.file',
+        'body': 'x.txt',
+        'filename': 'x.txt',
+        'info': {'mimetype': 'text/plain', 'size': 8},
+        waitingFiles: 'local',
+      });
+      await schedule(api, message: sealed);
+      final sent = scheduled().single.body['content']! as Map<String, Object?>;
+      expect(utf8.decode(server.files[sent['url']]!), 'invented');
+      expect(sent, isNot(contains(waitingFiles)));
     });
 
     test('not as an edit or a reaction', () async {
@@ -463,6 +592,128 @@ void main() {
     });
   });
 
+  group('a token that takes long', () {
+    test('lets nothing out that may not go any more', () async {
+      final api = await open();
+      keepScheduled();
+      await api.support();
+      final fresh = slowToken();
+      final failed = expectLater(
+        schedule(api),
+        failsWith(AccountFailure.refused),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // The sync waits for the same token.
+      await client.trust.rememberEncryptedRoom(room.id);
+      fresh.complete();
+      await failed;
+      expect(scheduled(), isEmpty);
+    });
+
+    test('does not make a message late', () async {
+      final api = await open();
+      keepScheduled();
+      await api.support();
+      final due = inOneHour();
+      final fresh = slowToken();
+      final waiting = schedule(api, time: due);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      fresh.complete();
+      await waiting;
+      expect(
+        delayOf(scheduled().single),
+        lessThanOrEqualTo(const Duration(minutes: 59, seconds: 58)),
+      );
+    });
+
+    for (final (name, timeout, failure) in [
+      ('the user has locked', null, AccountFailure.wrongState),
+      (
+        'it was reported as failed',
+        const Duration(milliseconds: 300),
+        AccountFailure.unreachable,
+      ),
+    ]) {
+      test('sends nothing after $name', () async {
+        final api = await open(timeout: timeout ?? const Duration(seconds: 35));
+        keepScheduled();
+        await api.support();
+        final fresh = slowToken();
+        final failed = expectLater(schedule(api), failsWith(failure));
+        final later = expectLater(api.cancel('one'), failsWith(failure));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        if (timeout == null) api.close();
+        await failed;
+        await later;
+        fresh.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(scheduled(), isEmpty);
+        expect(server.calls.where((c) => c.path.endsWith('/cancel')), isEmpty);
+      });
+    }
+  });
+
+  test('an open request ends with the lock, and may have arrived', () async {
+    final api = await open();
+    final never = Completer<(int, Object)>();
+    server.overrides['$_unstable/rooms/'] = (_) => never.future;
+    final failed = expectLater(
+      schedule(api),
+      failsWith(AccountFailure.unreachable),
+    );
+    while (scheduled().isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    api.close();
+    await failed;
+  });
+
+  test('over a real line the body leaves last, or not at all', () async {
+    final real = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => real.close(force: true));
+    final heard = <String>[];
+    real.listen((request) async {
+      try {
+        final text = await utf8.decodeStream(request);
+        expect(request.contentLength, text.length);
+        heard.add(text);
+        request.response.write('{"delay_id": "one"}');
+        await request.response.close();
+      } on Exception {
+        heard.add('broken off');
+      }
+    });
+    final api = await open();
+    await api.support();
+    // flutter_test answers all requests itself, except in here.
+    final direct = HttpOverrides.runWithHttpOverrides(
+      () => IOClient(HttpClient()),
+      _RealNetwork(),
+    );
+    addTearDown(direct.close);
+    line.other = _To(direct, real.port);
+    expect((await schedule(api)).delayId, 'one');
+    expect(heard, hasLength(1));
+    expect(
+      (jsonDecode(heard.single) as Map<String, Object?>)['content'],
+      body(),
+    );
+    // The chat is encrypted once the address was looked up.
+    final plain = await client.sealForLater(room, body());
+    line.other = _To(
+      direct,
+      real.port,
+      onSend: () => unawaited(client.trust.rememberEncryptedRoom(room.id)),
+    );
+    await expectLater(
+      schedule(api, message: plain),
+      failsWith(AccountFailure.refused),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(heard.skip(1), everyElement('broken off'));
+    expect(client.isEncrypted(room), isTrue);
+  });
+
   group('a server that asks to wait', () {
     test('is asked again with the same request', () async {
       final api = await open(state: [encryption()]);
@@ -498,6 +749,52 @@ void main() {
       final watch = Stopwatch()..start();
       await schedule(api);
       expect(watch.elapsedMilliseconds, inInclusiveRange(1000, 4000));
+    });
+
+    test('about itself is asked again as well', () async {
+      final api = await open();
+      keepScheduled();
+      server.overrides['$_unstable/delayed_events'] = (_) =>
+          (200, {'delayed_events': <Object?>[]});
+      final right = server.overrides.remove('/capabilities')!;
+      final limited = <int>[];
+      server.overrides['/capabilities'] = (call) {
+        limited.add(0);
+        return limited.length.isOdd
+            ? (429, {'errcode': 'M_LIMIT_EXCEEDED', 'retry_after_ms': 100})
+            : right(call);
+      };
+      // The first one that asks, whichever it is.
+      expect((await api.list()).isComplete, isTrue);
+      expect(limited, hasLength(2));
+      expect((await api.support())!.most, 100);
+      expect(limited, hasLength(4));
+      final waiting = [api.support(), api.support()];
+      await Future.wait(waiting);
+      expect(limited, hasLength(8), reason: 'one after the other');
+    });
+
+    test('gets nothing more after the lock', () async {
+      final api = await open(state: [encryption()]);
+      answerScheduling(
+        (_) => (429, {'errcode': 'M_LIMIT_EXCEEDED', 'retry_after_ms': 300}),
+      );
+      final waiting = schedule(api);
+      final failed = expectLater(waiting, failsWith(AccountFailure.wrongState));
+      while (scheduled().isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      final sealed = (
+        type: EventTypes.Encrypted,
+        content: scheduled().single.body['content']! as Map<String, Object?>,
+      );
+      await account.close();
+      await failed;
+      await expectLater(
+        schedule(api, message: sealed),
+        failsWith(AccountFailure.wrongState),
+      );
+      expect(scheduled(), hasLength(1));
     });
 
     test('for too long is not asked again', () async {
@@ -549,30 +846,146 @@ void main() {
   });
 
   group('the time', () {
-    test('is counted by the clock of the server', () async {
-      final now = DateTime.utc(2027, 3, 1, 8);
-      final api = await open(now: () => now);
+    final ten = DateTime.utc(2027, 3, 1, 10);
+    // How long the test runs, how long the device slept, how far its clock is
+    // off, and how far the one of the server was set.
+    late Duration passed, slept, wrong, moved;
+    DateTime device() => ten.add(passed + slept + wrong);
+    setUp(() {
+      passed = slept = wrong = moved = Duration.zero;
+      line.time = () => ten.add(passed + slept + moved);
+    });
+
+    Future<DelayedEventsApi> openWithClocks() async {
+      final api = await open(now: device, elapsed: () => passed);
       keepScheduled();
-      line.headers['date'] = HttpDate.format(
-        now.add(const Duration(minutes: 12)),
-      );
-      await schedule(api, time: DateTime.utc(2027, 3, 1, 9));
-      expect(api.clockError, const Duration(minutes: 12));
-      expect(
-        scheduled().single.body['delay_ms'],
-        const Duration(minutes: 48).inMilliseconds,
-      );
+      return api;
+    }
+
+    const hour = Duration(hours: 1), minute = Duration(minutes: 1);
+    final noon = ten.add(hour * 2);
+
+    test('is counted by the clock of the server', () async {
+      wrong = -const Duration(minutes: 12);
+      final api = await openWithClocks();
+      expect(api.clockError, isNull);
+      await schedule(api, time: noon);
+      expect(api.clockError, -wrong);
+      expect(delayOf(scheduled().single), hour * 2);
+      // Not a time: the one from before counts.
       line.headers['date'] = 'yesterday';
       await api.support();
-      expect(api.clockError, const Duration(minutes: 12));
+      expect(api.clockError, -wrong);
+    });
+
+    for (final (name, before, after) in [
+      ('put right after it was slow', -hour, Duration.zero),
+      ('put right after it was fast', hour, Duration.zero),
+      ('set wrong', Duration.zero, hour),
+    ]) {
+      test('is right after the clock here was $name', () async {
+        wrong = before;
+        final api = await openWithClocks();
+        await api.support();
+        expect(api.clockError, -before);
+        passed = const Duration(seconds: 10);
+        wrong = after;
+        expect(api.clockError, isNull);
+        await schedule(api, time: noon);
+        expect(delayOf(scheduled().single), hour * 2 - passed);
+        expect(api.clockError, -after);
+      });
+    }
+
+    test('is right after the device slept', () async {
+      final api = await openWithClocks();
+      await api.support();
+      slept = hour;
+      await schedule(api, time: noon);
+      expect(delayOf(scheduled().single), hour);
+    });
+
+    test('is right when the clock is set while a request waits', () async {
+      final api = await openWithClocks();
+      await api.support();
+      final sealed = await client.sealForLater(room, body());
+      final fresh = slowToken();
+      final waiting = schedule(api, message: sealed, time: noon);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      wrong = hour;
+      fresh.complete();
+      expect((await waiting).off, Duration.zero);
+      expect(delayOf(scheduled().single), hour * 2);
+    });
+
+    test('is asked again only after a minute', () async {
+      final api = await openWithClocks();
+      await api.support();
+      int asked() => server.called('/capabilities').length;
+      final before = asked();
+      passed = minute;
+      await schedule(api, time: noon);
+      expect(asked(), before);
+      // The server's clock was set as well.
+      moved = hour;
+      passed = minute * 3;
+      await schedule(api, time: noon);
+      expect(asked(), before + 1);
+      expect(delayOf(scheduled().last), hour - passed);
+    });
+
+    test('is compared with the one in the answer', () async {
+      final api = await openWithClocks();
+      Future<Duration?> offAfter(Duration change) async {
+        moved = Duration.zero;
+        await api.support();
+        answerScheduling((_) {
+          moved = change;
+          return (200, {'delay_id': 'delay one'});
+        });
+        return (await schedule(api, time: noon)).off;
+      }
+
+      const second = Duration(seconds: 1);
+      expect(await offAfter(second * 2), Duration.zero);
+      expect(await offAfter(-second * 2), Duration.zero);
+      expect(await offAfter(hour), hour);
+      expect(await offAfter(-hour), -hour);
+      // An answer that takes long is not late.
+      moved = Duration.zero;
+      await api.support();
+      answerScheduling((_) {
+        passed += second * 20;
+        return (200, {'delay_id': 'delay one'});
+      });
+      expect((await schedule(api, time: noon)).off, Duration.zero);
+    });
+
+    test('is the one here if the server tells none', () async {
+      line.time = null;
+      wrong = hour;
+      final api = await openWithClocks();
+      expect((await schedule(api, time: noon)).off, isNull);
+      expect(delayOf(scheduled().single), hour);
+      expect(api.clockError, isNull);
+    });
+
+    test('that has passed is told apart, also after no answer', () async {
+      final api = await openWithClocks();
+      final sealed = await client.sealForLater(room, body());
+      answerScheduling((_) => (502, 'no'));
+      Future<HandedOver> again() => schedule(api, message: sealed, time: noon);
+      await expectLater(again(), failsWith(AccountFailure.unreachable));
+      passed = hour * 3;
+      await expectLater(again(), failsBecause(RefusalReason.timePassed));
+      expect(scheduled(), hasLength(1));
     });
 
     test('has to lie ahead', () async {
-      final api = await open();
-      keepScheduled();
+      final api = await openWithClocks();
       await expectLater(
-        schedule(api, time: DateTime.now()),
-        failsBecause(RefusalReason.invalidInput),
+        schedule(api, time: ten.subtract(minute)),
+        failsBecause(RefusalReason.timePassed),
       );
       expect(scheduled(), isEmpty);
     });
@@ -597,7 +1010,7 @@ void main() {
       ...more,
     };
 
-    Future<List<DelayedEvent>> listOf(Object? entries) async {
+    Future<WaitingList> listOf(Object? entries) async {
       final api = await open();
       server.overrides['$_unstable/delayed_events'] = (_) =>
           (200, {'delayed_events': entries});
@@ -605,7 +1018,7 @@ void main() {
     }
 
     test('has the next one first and knows what is no message', () async {
-      final events = await listOf([
+      final (:events, :isComplete) = await listOf([
         entry('late', delay: 9000),
         entry('early'),
         entry('call', type: 'm.call.member', more: {'state_key': ''}),
@@ -619,6 +1032,7 @@ void main() {
           'content': <String, Object?>{},
         },
       ]);
+      expect(isComplete, isTrue);
       expect(events.map((e) => e.id), [
         'before',
         'early',
@@ -632,7 +1046,7 @@ void main() {
     });
 
     test('leaves out what cannot be, and shortens', () async {
-      final events = await listOf([
+      final (:events, :isComplete) = await listOf([
         entry(null),
         entry(''),
         entry('..'),
@@ -648,15 +1062,38 @@ void main() {
         entry('twice', delay: 1),
         entry('large', content: {'body': 'x' * 70000}),
         entry('no content', content: 'x'),
-        for (var i = 0; i < 300; i++) entry('many $i', delay: 2000),
       ]);
-      expect(events, hasLength(200));
+      expect(events, hasLength(3));
+      expect(isComplete, isFalse);
       expect(events.take(3).map((e) => e.id), ['twice', 'large', 'no content']);
       expect(events.take(3).map((e) => e.content), [
         {'body': 'x'},
         null,
         null,
       ]);
+    });
+
+    test('says when it is cut, and keeps the next ones', () async {
+      final api = await open();
+      for (final (count, isWhole) in [
+        (200, true),
+        (201, false),
+        (300, false),
+      ]) {
+        server.overrides['$_unstable/delayed_events'] = (_) => (
+          200,
+          {
+            'delayed_events': [
+              for (var i = count; i > 0; i--) entry('id $i', delay: i),
+            ],
+          },
+        );
+        final list = await api.list();
+        expect(list.isComplete, isWhole);
+        expect(list.events, hasLength(200));
+        expect(list.events.first.id, 'id 1');
+        expect(list.events.last.id, 'id 200');
+      }
     });
 
     test('is refused as a whole if it is none', () async {
@@ -873,4 +1310,46 @@ void main() {
       },
     );
   });
+}
+
+final class _RealNetwork extends HttpOverrides {}
+
+/// The same requests to a server on [port].
+final class _To extends http.BaseClient {
+  _To(this.inner, this.port, {this.onSend});
+
+  final http.Client inner;
+  final int port;
+
+  /// While the line is opened.
+  final void Function()? onSend;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    final answer = inner.send(_Moved(request, port));
+    onSend?.call();
+    return answer;
+  }
+}
+
+final class _Moved extends http.BaseRequest with http.Abortable {
+  _Moved(this.request, int port)
+    : super(
+        request.method,
+        request.url.replace(scheme: 'http', host: '127.0.0.1', port: port),
+      ) {
+    headers.addAll(request.headers);
+    contentLength = request.contentLength;
+  }
+
+  final http.BaseRequest request;
+
+  @override
+  Future<void>? get abortTrigger => (request as http.Abortable).abortTrigger;
+
+  @override
+  http.ByteStream finalize() {
+    super.finalize();
+    return request.finalize();
+  }
 }

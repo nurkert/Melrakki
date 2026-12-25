@@ -144,7 +144,7 @@ void main() {
     await Future<void>.delayed(
       last.difference(DateTime.now()) + const Duration(seconds: 15),
     );
-    expect(await api.list(), isEmpty);
+    expect((await api.list()).events, isEmpty);
     final page = await room.client.getRoomEvents(
       room.id,
       Direction.f,
@@ -192,7 +192,10 @@ void main() {
       Future<void> without() async {
         final (_, room, api) = await open();
         final ids = await hand(room, api, List.filled(count, wish));
-        expect((await api.list()).map((e) => e.id), unorderedEquals(ids));
+        expect(
+          (await api.list()).events.map((e) => e.id),
+          unorderedEquals(ids),
+        );
         expect(DateTime.now().isBefore(wish), isTrue);
         final sent = await arrived(room, api, wish);
         // ignore: avoid_print

@@ -64,6 +64,7 @@ void main() {
       time: time,
     );
     expect(answer.sentAs, isNull);
+    expect(answer.off, Duration.zero);
     return answer.delayId!;
   }
 
@@ -199,7 +200,7 @@ void main() {
     final spoiled = await schedule(alice, api, chat, 'spoiled', after(8));
 
     for (var i = 0; i < 10; i++) {
-      final waiting = await api.list();
+      final waiting = (await api.list()).events;
       expect(waiting.map((e) => e.id), unorderedEquals([id, spoiled]));
       final event = waiting.firstWhere((e) => e.id == id);
       expect(event.roomId, chat);
@@ -208,7 +209,7 @@ void main() {
       expect(read.protection, Protection.confirmed);
     }
     // The control: the function of the SDK for events spoils the real one.
-    final event = (await api.list()).firstWhere((e) => e.id == spoiled);
+    final event = (await api.list()).events.firstWhere((e) => e.id == spoiled);
     final client = clientOf(alice);
     final room = client.getRoomById(RoomId(chat))!;
     final opened = client.encryption!.decryptRoomEventSync(
@@ -244,7 +245,7 @@ void main() {
     }
     final sentNow = await schedule(laptop, here, chat, 'now', after(600));
 
-    final waiting = await there.list();
+    final waiting = (await there.list()).events;
     expect(waiting.map((e) => e.id), unorderedEquals([...texts.keys, sentNow]));
     // The key comes on its own way.
     await eventually('the message key', () => there.read(waiting.first));
@@ -263,7 +264,7 @@ void main() {
 
     expect(await there.send(sentNow), isTrue);
     await (await laptop.openTimeline(chat)).message('now', Delivery.sent);
-    expect(await here.list(), isEmpty);
+    expect((await here.list()).events, isEmpty);
     await Future<void>.delayed(due.difference(DateTime.now()) + _second * 4);
     expect(await messagesOf(laptop, chat), hasLength(1));
   });
@@ -339,13 +340,50 @@ void main() {
       ids.add(answers.first.delayId!);
     }
     expect(ids, hasLength(rounds));
-    expect((await api.list()).map((e) => e.id), unorderedEquals(ids));
+    expect((await api.list()).events.map((e) => e.id), unorderedEquals(ids));
     await eventually(
       'an empty list',
-      () async => (await api.list()).isEmpty ? true : null,
+      () async => (await api.list()).events.isEmpty ? true : null,
     );
     await Future<void>.delayed(_second * 3);
     expect(await messagesOf(alice, chat), hasLength(rounds));
+  });
+
+  test('the longest message arrives, and a longer one is refused', () async {
+    final alice = await signedIn(await register('alice'));
+    await alice.createIdentity();
+    final chat = await alice.createChat([]);
+    final api = apiOf(alice);
+    final longest = 'x' * 44000;
+    await schedule(alice, api, chat, longest, after(5));
+    await expectLater(
+      schedule(alice, api, chat, 'x' * 50000, after(5)),
+      throwsA(
+        isA<AccountException>().having(
+          (e) => e.reason,
+          'reason',
+          RefusalReason.tooLong,
+        ),
+      ),
+    );
+    await (await alice.openTimeline(chat)).message(longest, Delivery.sent);
+
+    // Why we have to look at it: the server says yes, and nothing comes.
+    final user = await RawUser.signUp('bob');
+    final room = Uri.encodeComponent(await user.createRoom());
+    final later = await user.request(
+      'PUT',
+      '/_matrix/client/unstable/org.matrix.msc4140/rooms/$room/delayed_event/m.room.message/1',
+      {
+        'delay_ms': 1000,
+        'content': {'msgtype': 'm.text', 'body': 'x' * 66000},
+      },
+    );
+    expect(later.statusCode, 200, reason: later.body);
+    expect(later.body, contains('delay_id'));
+    await Future<void>.delayed(_second * 5);
+    final page = await user.call('GET', '/rooms/$room/messages?dir=b');
+    expect('$page', isNot(contains('xxxx')));
   });
 
   test('an address the server does not know sends nothing', () async {

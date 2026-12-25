@@ -1265,6 +1265,11 @@ final class MatrixClient extends Client with IdentityGuard {
         }.contains(relation?['rel_type'])) {
       throw const AccountException(AccountFailure.refused);
     }
+    // As the SDK refuses it for a message that goes out at once. Synapse takes
+    // it for later and drops it at its time without a word.
+    if (utf8.encode(jsonEncode(content)).length > maxPDUSize) {
+      throw const AccountException.refused(RefusalReason.tooLong);
+    }
     if (hasChangedIdentity(room)) {
       throw const AccountException(AccountFailure.identityChanged);
     }

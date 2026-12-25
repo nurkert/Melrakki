@@ -7,7 +7,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
-import 'package:http/http.dart' show Request;
+import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart';
 
 import 'matrix_client.dart';
@@ -23,7 +23,8 @@ final class DelayedSupport {
 
   final Duration longest;
 
-  /// How many can wait at once, whichever app has scheduled them.
+  /// How many can wait at once, whichever app has scheduled them. Never more
+  /// than the list can hold.
   final int most;
 
   /// Whether the server names all that wait to every device of the user. The
@@ -73,13 +74,32 @@ typedef DelayedEnd = ({
   ({RefusalReason? reason})? refusal,
 });
 
-/// The answer to a request to schedule. A server that gives [sentAs] has sent
-/// the event at once instead.
-typedef HandedOver = ({String? delayId, String? sentAs});
+/// The answer to a request to schedule.
+typedef HandedOver = ({
+  String? delayId,
 
-/// What a waiting message says, with its relation. Only a [Protection.confirmed]
-/// one may be scheduled again or changed: anybody who can write into the backup
-/// could have made a restored one, and the server one without encryption.
+  /// The server has sent it at once instead.
+  String? sentAs,
+
+  /// How much later than asked it goes out, by the time in the answer; negative
+  /// if it is too early. Zero within two seconds, as servers tell only whole
+  /// ones. Null if the server does not tell its time.
+  Duration? off,
+});
+
+/// What waits on the server, the next one first.
+typedef WaitingList = ({
+  List<DelayedEvent> events,
+
+  /// False if the server named more, or some that cannot be read. One that is
+  /// missing in [events] can then still wait.
+  bool isComplete,
+});
+
+/// What a waiting message says, with its relation. In a chat with encryption
+/// only a [Protection.confirmed] one may be scheduled again or changed: anybody
+/// who can write into the backup could have made a restored one, and the server
+/// one without encryption.
 typedef WaitingMessage = ({
   Map<String, Object?> content,
   Protection protection,
@@ -220,10 +240,16 @@ final class DelayedEventsApi {
     this._client, {
     this.gap = const Duration(seconds: 1),
     this.patience = const Duration(minutes: 1),
+    this.timeout = const Duration(seconds: 35),
     this._now = DateTime.now,
-  });
+    Duration Function()? elapsed,
+  }) : _elapsed = elapsed ?? _running;
 
-  static const _timeout = Duration(seconds: 35);
+  static final _watch = Stopwatch()..start();
+  static Duration _running() => _watch.elapsed;
+
+  /// In milliseconds, for a time of Dart.
+  static const _lastMoment = 8640000000000000;
 
   /// More than a server accepts for one event.
   static const _maxEvent = 65536;
@@ -236,7 +262,13 @@ final class DelayedEventsApi {
   final MatrixClient _client;
   final Duration gap;
   final Duration patience;
+
+  /// For one request, with its answer and a new token.
+  final Duration timeout;
   final DateTime Function() _now;
+
+  /// A clock that nobody can set. It may stand still while the device sleeps.
+  final Duration Function() _elapsed;
 
   _Family? _family;
   var _hasList = false;
@@ -244,19 +276,49 @@ final class DelayedEventsApi {
   final _sinceLast = Stopwatch();
   final _closed = Completer<void>();
 
+  /// For how long the time of the server is not asked again before something
+  /// is scheduled by it.
+  static const _fresh = Duration(minutes: 1);
+
+  /// By how much the two clocks here can differ before one was set or stood
+  /// still.
+  static const _drift = Duration(seconds: 1);
+
+  /// What the server said its time was, and the clocks here at that moment.
+  ({DateTime server, DateTime device, Duration elapsed})? _told;
+
+  /// Whether the last answer had a time.
+  var _tellsTime = false;
+  _Request? _request;
+
   /// How far the clock of this device is behind the one of the server. Up to a
   /// second too little, as servers tell only whole seconds: nothing is sent
-  /// before its time.
-  Duration get clockError => _clockError;
-  var _clockError = Duration.zero;
+  /// before its time. Null if it is not known, also after the clock here was set
+  /// or the device slept, until the next answer.
+  Duration? get clockError => _serverTime()?.difference(_now());
+
+  DateTime? _serverTime() {
+    final told = _told;
+    if (told == null) return null;
+    final passed = _elapsed() - told.elapsed;
+    final shown = _now().difference(told.device);
+    return (shown - passed).abs() > _drift ? null : told.server.add(passed);
+  }
+
+  /// The time to count from, or null if the server has to be asked first.
+  DateTime? _timeToUse() {
+    final told = _told;
+    final isFresh = told != null && _elapsed() - told.elapsed <= _fresh;
+    return isFresh ? _serverTime() : null;
+  }
 
   /// Null if the server cannot do it, or not in a way that is safe. Also called
   /// again after each start and connection, as a server can change.
-  Future<DelayedSupport?> support() => quietly(_readSupport);
+  Future<DelayedSupport?> support() => quietly(() => _inTurn(_readSupport));
 
   Future<DelayedSupport?> _readSupport() async {
-    final versions = await _ask('GET', 'versions');
-    final answer = await _ask('GET', 'v3/capabilities');
+    final versions = await _patiently(() => _ask('GET', 'versions'));
+    final answer = await _askCapabilities();
     final capabilities = answer['capabilities'];
     _family = null;
     _hasList = _Family.hasFlag(versions, _Family.unstable.flag);
@@ -272,7 +334,7 @@ final class DelayedEventsApi {
         return DelayedSupport(
           // A hundred years, which can still be added to a day.
           longest: Duration(milliseconds: min(longest, 3155760000000)),
-          most: most,
+          most: min(most, _maxEntries),
           isListed: _hasList,
         );
       }
@@ -280,6 +342,12 @@ final class DelayedEventsApi {
     return null;
   }
 
+  /// Also for the time of the server: an answer for one user, unlike the one
+  /// about versions, is not kept by anything in between.
+  Future<Map<String, Object?>> _askCapabilities() =>
+      _patiently(() => _ask('GET', 'v3/capabilities'));
+
+  /// Only in a turn.
   Future<_Family> _known() async {
     if (_family == null) await _readSupport();
     return _family ??
@@ -288,12 +356,17 @@ final class DelayedEventsApi {
 
   /// Hands over [message] of [MatrixClient.sealForLater], due at [time] by the
   /// clock of the server. How long that is gets counted when the request goes
-  /// out. Fails with [RefusalReason.invalidInput] if the time has passed by then
-  /// or is too far away.
+  /// out. Fails with [RefusalReason.timePassed] if there is nothing left of it
+  /// by then, and with [RefusalReason.invalidInput] if it is too far away.
   ///
-  /// Without an answer the same [transaction] can be used again for a while:
-  /// Synapse forgets it after 30 minutes and when it starts. Later the list has
-  /// to be read first, or the message could go out twice.
+  /// After [AccountFailure.unreachable] and [AccountFailure.unexpected] nobody
+  /// knows whether the server has it. The same [transaction] can then be used
+  /// again for a while: Synapse forgets it after 30 minutes and when it starts.
+  /// Later the list has to be read first, or the message could go out twice.
+  ///
+  /// All other failures say only that this call has not scheduled it. After one
+  /// without an answer, [RefusalReason.timePassed] therefore does not mean that
+  /// it was not sent: look for the same content in the chat.
   Future<HandedOver> schedule(
     Room room,
     SealedMessage message, {
@@ -305,39 +378,72 @@ final class DelayedEventsApi {
       final path =
           '${family.schedule}/rooms/${Uri.encodeComponent(room.id)}'
           '/delayed_event/${message.type}/${Uri.encodeComponent(transaction)}';
-      final Map<String, Object?> answer;
-      try {
-        answer = await _patiently(() {
-          // Last of all, as it can change while this waits.
-          _client.requireSealed(room, message);
-          final delay = time.difference(_now().add(_clockError));
-          if (delay < const Duration(milliseconds: 1)) {
+      List<int> body(int delay) => utf8.encode(
+        jsonEncode({'delay_ms': delay, 'content': message.content}),
+      );
+      late DateTime usedTime;
+      late Duration usedAt;
+      List<int> write() {
+        // Last of all, as it can change while this waits.
+        _client.requireSealed(room, message);
+        usedTime =
+            _timeToUse() ?? (_tellsTime ? throw const _Unknown() : _now());
+        usedAt = _elapsed();
+        final delay = time.difference(usedTime).inMilliseconds;
+        if (delay < 1) {
+          throw const AccountException.refused(RefusalReason.timePassed);
+        }
+        return body(min(delay, _lastMoment));
+      }
+
+      Map<String, Object?>? answer;
+      for (var tries = 0; answer == null; tries++) {
+        if (tries == 3) throw const AccountException(AccountFailure.unexpected);
+        if (_timeToUse() == null) await _askCapabilities();
+        // Also here, so that no line is opened for nothing.
+        _client.requireSealed(room, message);
+        try {
+          answer = await _patiently(
+            () => _ask('PUT', path, (
+              size: body(_lastMoment).length,
+              write: write,
+            )),
+          );
+        } on _Unknown {
+          continue;
+        } on MatrixException catch (e) {
+          // Under two names.
+          if (e.errcode.endsWith('DELAY_TOO_LARGE')) {
             throw const AccountException.refused(RefusalReason.invalidInput);
           }
-          return _ask('PUT', path, {
-            'delay_ms': delay.inMilliseconds,
-            'content': message.content,
-          });
-        });
-      } on MatrixException catch (e) {
-        // Under two names.
-        if (e.errcode.endsWith('DELAY_TOO_LARGE')) {
-          throw const AccountException.refused(RefusalReason.invalidInput);
+          rethrow;
         }
-        rethrow;
       }
       final sent = answer['event_id'];
       final delayId = _idIn(answer['delay_id']);
       if (sent is! String && delayId == null) {
         throw const AccountException(AccountFailure.unexpected);
       }
-      return (delayId: delayId, sentAs: sent is String ? sent : null);
+      return (
+        delayId: delayId,
+        sentAs: sent is String ? sent : null,
+        off: _tellsTime ? _offBy(usedTime, usedAt) : null,
+      );
     }),
   );
 
-  /// What waits, the next one first, whichever device has scheduled it. Fails
-  /// with [RefusalReason.notSupported] without [DelayedSupport.isListed].
-  Future<List<DelayedEvent>> list() => quietly(
+  /// How far the answer that just came is from the time that was counted from.
+  Duration _offBy(DateTime usedTime, Duration usedAt) {
+    const least = Duration(seconds: 2);
+    final off = _told!.server.difference(usedTime);
+    if (off < -least) return off;
+    final late = off - (_told!.elapsed - usedAt);
+    return late > least ? late : Duration.zero;
+  }
+
+  /// What waits, whichever device has scheduled it. Fails with
+  /// [RefusalReason.notSupported] without [DelayedSupport.isListed].
+  Future<WaitingList> list() => quietly(
     () => _inTurn(() async {
       await _known();
       if (!_hasList) {
@@ -351,21 +457,29 @@ final class DelayedEventsApi {
   );
 
   // Static, so that the closure for the helper isolate captures only bytes.
-  static Future<List<DelayedEvent>> _readList(Uint8List bytes) =>
-      Isolate.run(() {
-        final answer = jsonDecode(utf8.decode(bytes));
-        final entries = answer is Map ? answer['delayed_events'] : null;
-        if (entries is! List) {
-          throw const AccountException(AccountFailure.unexpected);
-        }
-        final events = <String, DelayedEvent>{};
-        for (final entry in entries) {
-          if (events.length == _maxEntries) break;
-          final event = _readEvent(entry);
-          if (event != null) events.putIfAbsent(event.id, () => event);
-        }
-        return events.values.toList()..sort((a, b) => a.time.compareTo(b.time));
-      });
+  static Future<WaitingList> _readList(Uint8List bytes) => Isolate.run(() {
+    final answer = jsonDecode(utf8.decode(bytes));
+    final entries = answer is Map ? answer['delayed_events'] : null;
+    if (entries is! List) {
+      throw const AccountException(AccountFailure.unexpected);
+    }
+    final events = <String, DelayedEvent>{};
+    var isComplete = true;
+    for (final entry in entries) {
+      final event = _readEvent(entry);
+      if (event == null) {
+        isComplete = false;
+      } else {
+        events.putIfAbsent(event.id, () => event);
+      }
+    }
+    final sorted = events.values.toList()
+      ..sort((a, b) => a.time.compareTo(b.time));
+    return (
+      events: sorted.take(_maxEntries).toList(),
+      isComplete: isComplete && sorted.length <= _maxEntries,
+    );
+  });
 
   /// Null if it does not say which event it is and when it is due.
   static DelayedEvent? _readEvent(Object? json) {
@@ -382,8 +496,7 @@ final class DelayedEventsApi {
         since is! int ||
         delay < 0 ||
         since < 0 ||
-        // The last moment that a time can have.
-        delay > 8640000000000000 - since) {
+        delay > _lastMoment - since) {
       return null;
     }
     final content = json['content'];
@@ -452,7 +565,7 @@ final class DelayedEventsApi {
     () => _inTurn(() async {
       final path = await _pathOf(id);
       try {
-        await _patiently(() => _ask('POST', '$path/$action', const {}));
+        await _patiently(() => _ask('POST', '$path/$action', _nothing));
         return true;
       } on _Conflict {
         return false;
@@ -483,11 +596,14 @@ final class DelayedEventsApi {
         : await _client.encryption?.readWaiting(room, content);
   });
 
-  /// Ends what waits here. What the server has stays there.
+  /// Ends what waits here, also a request without an answer. What the server
+  /// has stays there.
   void close() {
     if (!_closed.isCompleted) _closed.complete();
+    _request?.abort();
   }
 
+  static final _Body _nothing = (size: 2, write: () => utf8.encode('{}'));
   static const _over = AccountException(AccountFailure.wrongState);
 
   Future<T> _inTurn<T>(Future<T> Function() request) {
@@ -526,7 +642,7 @@ final class DelayedEventsApi {
   Future<Map<String, Object?>> _ask(
     String method,
     String path, [
-    Map<String, Object?>? body,
+    _Body? body,
   ]) async {
     final answer = jsonDecode(
       utf8.decode(await _fetch(method, path, body: body)),
@@ -538,17 +654,31 @@ final class DelayedEventsApi {
   Future<Uint8List> _fetch(
     String method,
     String path, {
-    Map<String, Object?>? body,
+    _Body? body,
     int most = _maxAnswer,
-  }) => () async {
-    final request =
-        Request(
+  }) async {
+    final request = _request =
+        _Request(
             method,
             _client.baseUri!.resolveUri(Uri.parse('_matrix/client/$path')),
+            body,
           )
           ..headers['authorization'] = 'Bearer ${_client.bearerToken!}'
           ..headers['content-type'] = 'application/json';
-    if (body != null) request.bodyBytes = utf8.encode(jsonEncode(body));
+    try {
+      return await _exchange(request, most).timeout(timeout);
+    } catch (_) {
+      if (!request.hasLeft && _closed.isCompleted) throw _over;
+      if (request.problem case final problem?) throw problem;
+      rethrow;
+    } finally {
+      // Or it could still go out after the caller was told that it failed.
+      request.abort();
+      _request = null;
+    }
+  }
+
+  Future<Uint8List> _exchange(_Request request, int most) async {
     final response = await _client.httpClient.send(request);
     _readClock(response.headers['date']);
     final bytes = BytesBuilder(copy: false);
@@ -574,14 +704,20 @@ final class DelayedEventsApi {
       default:
         _client.unexpectedResponse(response, answer);
     }
-  }().timeout(_timeout);
+  }
 
   void _readClock(String? date) {
+    _tellsTime = false;
     if (date == null) return;
     try {
-      _clockError = HttpDate.parse(date).difference(_now());
+      _told = (
+        server: HttpDate.parse(date),
+        device: _now(),
+        elapsed: _elapsed(),
+      );
+      _tellsTime = true;
     } on Exception {
-      // Not a time. The one from before stays.
+      // Not a time. The one from before stays while the clocks here agree.
     }
   }
 
@@ -617,4 +753,59 @@ final class _Limit implements Exception {
 /// It has ended in another way.
 final class _Conflict implements Exception {
   const _Conflict();
+}
+
+/// The time of the server is not known well enough any more.
+final class _Unknown implements Exception {
+  const _Unknown();
+}
+
+/// What a request says: at most [size] bytes, written when they leave.
+typedef _Body = ({int size, List<int> Function() write});
+
+/// Writes its body only when the line stands and the token is there, which can
+/// take a while. Until then it can be taken back.
+final class _Request extends http.BaseRequest with http.Abortable {
+  _Request(super.method, super.url, this._body) {
+    contentLength = _body?.size ?? 0;
+  }
+
+  final _Body? _body;
+  final _aborted = Completer<void>();
+
+  /// Why the body was not written.
+  Object? problem;
+  var hasLeft = false;
+
+  @override
+  Future<void> get abortTrigger => _aborted.future;
+
+  void abort() {
+    if (!_aborted.isCompleted) _aborted.complete();
+  }
+
+  @override
+  http.ByteStream finalize() {
+    super.finalize();
+    return http.ByteStream(_bytes());
+  }
+
+  Stream<List<int>> _bytes() async* {
+    if (_aborted.isCompleted) throw http.RequestAbortedException(url);
+    if (_body case (:final size, :final write)?) {
+      final List<int> body;
+      try {
+        body = write();
+      } catch (e) {
+        problem = e;
+        rethrow;
+      }
+      hasLeft = true;
+      // The length was told before. JSON may end with spaces.
+      yield Uint8List(size)
+        ..fillRange(0, size, 0x20)
+        ..setAll(0, body);
+    }
+    hasLeft = true;
+  }
 }
