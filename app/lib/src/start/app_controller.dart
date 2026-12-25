@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
+import 'package:app_player/app_player.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +13,9 @@ import '../browser/browser_trips.dart';
 import '../browser/system_gate.dart';
 import '../chats/session_providers.dart';
 import '../commands/shortcuts.dart';
+import '../media/chosen_files.dart';
+import '../media/file_drops.dart';
+import '../media/system_files.dart';
 import '../notices/notice_center.dart';
 import '../notices/system_notices.dart';
 import '../sign_in/browser_sign_in_controller.dart';
@@ -93,12 +97,14 @@ final class AppController extends Notifier<AppPhase> {
   /// a passphrase is checked there is no session yet that could listen.
   StreamSubscription<void>? _computerLocks;
   SystemLinks? _links;
+  FileDrops? _drops;
   BrowserTrips? _trips;
   SystemNotices? _notices;
 
   /// Whether the notices in the list of the system can only be from here.
   bool _ownsNotices = false;
   final _picture = WaitingPicture();
+  final _files = WaitingFiles();
   final _lockSignals = StreamController<void>.broadcast(sync: true);
   int _signals = 0;
 
@@ -111,6 +117,7 @@ final class AppController extends Notifier<AppPhase> {
       unawaited(_computerLocks?.cancel());
       unawaited(_lockSignals.close());
       _picture.dispose();
+      _files.dispose();
       _trips?.dispose();
     });
     return const Starting();
@@ -141,6 +148,7 @@ final class AppController extends Notifier<AppPhase> {
     // At once: it takes the click that has started the app.
     _notices ??= environment.notices ?? SystemNotices.ofThisSystem();
     await ref.read(appearanceProvider.notifier).restore();
+    unawaited(_forgetCopies());
     try {
       // First, so that a broken build is noticed before there is a vault.
       await environment.loadLibraries();
@@ -159,6 +167,15 @@ final class AppController extends Notifier<AppPhase> {
       _withdrawOld();
       reportEvent(AppEvent.startFailed);
       state = const StartFailed();
+    }
+  }
+
+  /// What was opened elsewhere is not protected there. Nobody waits for this.
+  Future<void> _forgetCopies() async {
+    try {
+      await ref.read(environmentProvider).files.forgetCopies();
+    } catch (_) {
+      // The next lock or start tries again.
     }
   }
 
@@ -222,6 +239,9 @@ final class AppController extends Notifier<AppPhase> {
     }
     _session = session;
     _picture.unlock();
+    _files.unlock();
+    // What a program still held at the lock.
+    unawaited(_forgetCopies());
     session.addUnfinishedWork(_finishWork);
     final autoLock = _autoLock = AutoLock(
       _Target(this, session),
@@ -291,10 +311,14 @@ final class AppController extends Notifier<AppPhase> {
       shortcuts: _shortcuts,
       openLink: ref.read(environmentProvider).openLink,
       pickPicture: ref.read(environmentProvider).pickPicture,
+      player: ref.read(environmentProvider).openPlayer(),
       links: _links ??= ref.read(environmentProvider).links ?? SystemLinks(),
       trips: _trips ??= _newTrips(),
       notices: _notices!,
       picture: _picture,
+      systemFiles: ref.read(environmentProvider).files,
+      drops: _drops ??= ref.read(environmentProvider).drops ?? FileDrops(),
+      files: _files,
       closesWhenLeft: _closesWhenLeft,
     );
     state = Unlocked(content.container);
@@ -345,6 +369,8 @@ final class AppController extends Notifier<AppPhase> {
     _events = null;
     _session = null;
     _picture.lock();
+    _files.lock();
+    unawaited(_forgetCopies());
     _hide(Locked(_ways));
   }
 
@@ -353,7 +379,7 @@ final class AppController extends Notifier<AppPhase> {
     state = next;
     _shortcuts.close();
     // After the state, so that no widget looks at a container that has ended.
-    _content?.container.dispose();
+    _content?.end();
   }
 }
 
@@ -389,6 +415,7 @@ final class _Content {
   _Content(
     this._account,
     this._store, {
+    required this._player,
     required AppShortcuts shortcuts,
     required Future<bool> Function(Uri) openLink,
     required Future<Uint8List?> Function() pickPicture,
@@ -396,6 +423,9 @@ final class _Content {
     required BrowserTrips trips,
     required SystemNotices notices,
     required WaitingPicture picture,
+    required SystemFiles systemFiles,
+    required FileDrops drops,
+    required WaitingFiles files,
     required bool closesWhenLeft,
   }) : container = ProviderContainer(
          overrides: [
@@ -404,10 +434,14 @@ final class _Content {
            shortcutsProvider.overrideWithValue(shortcuts),
            openLinkProvider.overrideWithValue(openLink),
            pickPictureProvider.overrideWithValue(pickPicture),
+           playerProvider.overrideWithValue(_player),
            systemLinksProvider.overrideWithValue(links),
            browserTripsProvider.overrideWithValue(trips),
            systemNoticesProvider.overrideWithValue(notices),
            waitingPictureProvider.overrideWithValue(picture),
+           systemFilesProvider.overrideWithValue(systemFiles),
+           fileDropsProvider.overrideWithValue(drops),
+           waitingFilesProvider.overrideWithValue(files),
            closesWhenLeftProvider.overrideWithValue(closesWhenLeft),
          ],
        ) {
@@ -422,18 +456,27 @@ final class _Content {
 
   final ChatAccount _account;
   final LocalStore _store;
+  final AppPlayer _player;
   late final StreamSubscription<void> _states;
 
   /// Without a parent: nothing in it can be kept by the rest of the app.
   final ProviderContainer container;
 
-  Future<void> close() async {
+  /// At once: nothing is shown or heard any more.
+  void end() {
+    unawaited(_player.closeAll());
     container.dispose();
+  }
+
+  Future<void> close() async {
+    end();
     // What is typed is safe before anything can take long.
     await _store.flush();
     // A message that is being stored ends here, and then its draft can go.
     await _account.close();
     await _states.cancel();
     await _store.close();
+    // It has begun first and has a limit of its own.
+    await _player.closeAll();
   }
 }

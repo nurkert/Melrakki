@@ -2,6 +2,10 @@
 
 **Verdict: go** for one small plugin of our own on the players of the operating system, plus the Opus library for recording. Proven by running on macOS and Linux. On Android and iOS it only builds, and for Windows nothing was built. WebM does not play on Apple systems.
 
+**Corrected on 2026-12-24, while the package was built:** criterion 1 did not pass on macOS as it was tested here. AVFoundation writes the bytes it gets from us to temporary files that live for milliseconds, about 240 of them in one run of our tests, some with the title of the file. Looking several times a second missed them. The option `AVURLAssetUsesNoPersistentCacheKey` turns this off; it is not in Apple's headers. With it, a recorder inside the process sees no such file (`tool/test_player.sh`). The prototype's code is left as it was, without the option. iOS is not checked.
+
+The same day a review found a second hole in criterion 1, on both systems: a QuickTime file can name another place, and the player then fetches that address or opens that file. The files tried here named none. `app_player` turns it off, limits the size of pictures, and plays such files in its tests. The prototype's code still lacks all of this.
+
 The criteria below were written on 2026-12-23, before any test, and are unchanged.
 
 ## Question
@@ -37,7 +41,7 @@ Test media are made with `ffmpeg` from generated tones and pictures. No sound is
 | Platform | Video | Sound | Own code reads the bytes through |
 |---|---|---|---|
 | macOS, iOS | AVPlayer | AVPlayer; Ogg/Opus from macOS 15.4 and iOS 18.4, before that through the Opus library | `AVAssetResourceLoader` |
-| Linux | GStreamer, `playbin3` | the same | `appsrc`, random access |
+| Linux | GStreamer, `playbin` | the same | `appsrc`, random access |
 | Android | Media3 ExoPlayer | the same | a `DataSource` |
 | Windows (not built) | Media Foundation, `IMFMediaEngineEx` | the same; Ogg/Opus through the Opus library | `IMFByteStream` |
 
@@ -93,7 +97,7 @@ As of 2026-12-24. The Flutter part is our own code.
 
 | # | Criterion | macOS | Linux |
 |---|---|---|---|
-| 1 | Nothing leaves memory | **pass** | **pass**, by `strace` |
+| 1 | Nothing leaves memory | **fails without an option**, see the correction above | **pass**, by `strace` |
 | 2 | Source | **pass**, a 456 MB video in ranges | **pass** |
 | 3 | Sound formats | **pass** on macOS 27; before 15.4 only through WAV | **pass**; ADTS reports no length |
 | 4 | Video formats | **fails for WebM**; H.264 with the index at either end and HEVC pass | **pass**, all of them |
@@ -136,7 +140,7 @@ In the position test, the first 0.1 s after a jump into MP3 (macOS) and M4A (Lin
 ### How "no file, no port" was checked
 
 - **macOS:** the app has no network right. Its open files and sockets were read several times a second (165 to 913 looks per run): never a socket, and no file except the masked test media, a window state file and Metal's caches. Then its container, the user's temporary and cache folders and `/private/tmp` were searched for pieces of the media: nothing. Two files planted on purpose were found every time, so the search works.
-- **Not covered on macOS:** a file that lives for less than the time between two looks, and swap, which macOS encrypts.
+- **Not covered on macOS:** a file that lives for less than the time between two looks, which is how AVFoundation's temporary files were missed, and swap, which macOS encrypts.
 - **Linux:** `strace` watched the calls that open a file or a socket, for Ogg, M4A, H.264, WebM and the 456 MB video. No port was bound, nobody listened, and the only connections were the local sockets of the window system and the session bus. Written were only the shader cache of the graphics driver and `orcexec` files, machine code that GStreamer's ORC library makes for itself. No changed file held content of the media; a file planted on purpose was found every time. The two memory files per run also appear in a program that plays nothing.
 
 ## Faults found on the way
@@ -146,6 +150,7 @@ In the position test, the first 0.1 s after a jump into MP3 (macOS) and M4A (Lin
 - **Linux, exact amounts:** the MP4 reader hangs or fails unless `appsrc` gets exactly as many bytes as it asked for.
 - **Linux, a hang with a damaged WebM:** GStreamer reads the file inside a seek. On the main thread that waits for itself, because the bytes come from there. All such calls now run on a thread of their own.
 - **Files that never load:** some damaged WebM files leave GStreamer waiting for ever. A file now counts as failed when the player is neither ready nor reading for 4 s, on every platform.
+- **Linux, `playbin` instead of `playbin3`:** the check was made with `playbin3`. Tens of thousands of damaged files showed `playbin` to be far more reliable in the versions of GStreamer that we support, so the app uses that one. 270 damaged files, as in the table above, were too few to see the difference.
 
 ## What the next stage must know
 

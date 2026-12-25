@@ -180,6 +180,26 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('AppSegmented has its words in the middle for a finger too', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      host(
+        AppSegmented(
+          options: const {1: 'One', 2: 'Two'},
+          value: 1,
+          touch: true,
+          onChanged: (_) {},
+        ),
+      ),
+    );
+    final place = tester.getRect(find.byType(AppPressable).first);
+    final word = tester.getRect(find.text('One'));
+    expect(place.height, greaterThanOrEqualTo(AppControlSizes.touch));
+    expect(word.center.dy, closeTo(place.center.dy, 0.5));
+    expect(place.width, lessThan(120));
+  });
+
   testWidgets('AppSegmented reports only real changes', (tester) async {
     final changes = <int>[];
     await tester.pumpWidget(

@@ -4,10 +4,12 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:app/src/app.dart';
+import 'package:app/src/media/file_drops.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
 import 'package:app/src/start/system_links.dart';
 import 'package:app_core/app_core.dart';
+import 'package:app_matrix/pictures.dart' show isOpeningPicture;
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:app_vault/testing_vault.dart';
@@ -21,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fake_account.dart';
 import 'fake_browser.dart';
 import 'fake_notices.dart';
+import 'fake_system_files.dart';
 
 const testPassphrase = 'four invented test words';
 
@@ -39,6 +42,8 @@ final class AppTester {
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox());
       if (app.container != null) await app.lock();
+      // One picture after the other is opened, also across tests.
+      await app.until(() => !isOpeningPicture);
       await tester.runAsync(() async {
         app.container?.dispose();
         await app.computerLocks.close();
@@ -80,6 +85,10 @@ final class AppTester {
   final links = SystemLinks.silent();
   final browser = FakeBrowser();
   final notices = FakeNotices();
+
+  /// Files from the system and to it.
+  final files = FakeSystemFiles();
+  final drops = FileDrops.silent();
 
   /// Null is the real one.
   Duration Function()? uptime;
@@ -175,6 +184,8 @@ final class AppTester {
                 links: links,
                 browserGate: browser,
                 notices: notices,
+                files: files,
+                drops: drops,
                 uptime: () => (uptime ?? timeSinceBoot)(),
                 policy: policy,
                 computerLocks: computerLocks.stream,

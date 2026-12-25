@@ -3,9 +3,13 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:app_core/app_core.dart';
+import 'package:app_player/app_player.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../commands/recent_commands.dart';
+import '../media/chosen_files.dart';
+import '../media/file_drops.dart';
+import '../media/system_files.dart';
 import '../shared/chat_names.dart';
 import '../shared/failure_text.dart';
 import '../start/local_store.dart';
@@ -45,6 +49,12 @@ final openLinkProvider = Provider<Future<bool> Function(Uri)>(
 
 /// Lets somebody choose a picture. Null if they did not.
 final pickPictureProvider = Provider<Future<Uint8List?> Function()>(
+  (_) => throw StateError('the vault is locked'),
+);
+
+/// Plays and records. It belongs to no chat, so sound goes on when another one
+/// is opened, and ends with the lock.
+final playerProvider = Provider<AppPlayer>(
   (_) => throw StateError('the vault is locked'),
 );
 
@@ -358,6 +368,21 @@ final class RecentEmoji {
 /// A picture that was chosen for a chat while the app was covered: on a phone
 /// the system's chooser can lie on it like another app.
 final waitingPictureProvider = Provider<WaitingPicture>(
+  (_) => throw StateError('the vault is locked'),
+);
+
+/// Files that come from the system or go to it.
+final systemFilesProvider = Provider<SystemFiles>(
+  (_) => throw StateError('the vault is locked'),
+);
+
+/// Files that somebody drags over the window.
+final fileDropsProvider = Provider<FileDrops>(
+  (_) => throw StateError('the vault is locked'),
+);
+
+/// Chosen files that are not sent yet.
+final waitingFilesProvider = Provider<WaitingFiles>(
   (_) => throw StateError('the vault is locked'),
 );
 

@@ -26,6 +26,54 @@ Widget app(
 );
 
 void main() {
+  testWidgets('a dialog that is held stays, and its foot does not scroll', (
+    tester,
+  ) async {
+    final isHeld = ValueNotifier(true);
+    addTearDown(isHeld.dispose);
+    await tester.pumpWidget(
+      app(
+        Builder(
+          builder: (context) => AppButton(
+            label: 'Open',
+            onPressed: () => showAppDialog<void>(
+              context,
+              closeLabel: 'Close',
+              builder: (_) => ValueListenableBuilder(
+                valueListenable: isHeld,
+                builder: (_, isHeld, _) => AppDialog(
+                  title: 'On its way',
+                  closeLabel: 'Close',
+                  isHeld: isHeld,
+                  foot: const Text('The foot'),
+                  child: const SizedBox(height: 3000),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('The foot').hitTestable(), findsOneWidget);
+    Future<void> tryAll() async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(3, 3));
+      await tester.pumpAndSettle();
+    }
+
+    await tryAll();
+    await tester.tap(find.bySemanticsLabel('Close').last);
+    await tester.pumpAndSettle();
+    expect(find.text('The foot'), findsOneWidget);
+    isHeld.value = false;
+    await tester.pumpAndSettle();
+    await tryAll();
+    expect(find.text('The foot'), findsNothing);
+  });
+
   late TextEditingController text;
   setUp(() => text = TextEditingController());
   tearDown(() => text.dispose());

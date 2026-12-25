@@ -1140,6 +1140,264 @@ abstract final class AppIcons {
       fill: false,
     ),
   ]);
+  static final clip = AppIconData('clip', [
+    IconLayer(
+      Path()
+        ..moveTo(19.5, 11.5)
+        ..lineTo(11.9, 19.1)
+        ..arcToPoint(
+          const Offset(5.4, 12.6),
+          radius: const Radius.elliptical(4.6, 4.6),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(13.4, 4.6)
+        ..arcToPoint(
+          const Offset(17.8, 9),
+          radius: const Radius.elliptical(3.1, 3.1),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(9.9, 16.9)
+        ..arcToPoint(
+          const Offset(7.6, 14.6),
+          radius: const Radius.elliptical(1.6, 1.6),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(14.8, 7.4),
+      fill: false,
+    ),
+  ]);
+  static final file = AppIconData('file', [
+    IconLayer(
+      Path()
+        ..moveTo(7.5, 3.5)
+        ..lineTo(13.5, 3.5)
+        ..lineTo(19, 9)
+        ..lineTo(19, 18)
+        ..arcToPoint(
+          const Offset(16.5, 20.5),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(7.5, 20.5)
+        ..arcToPoint(
+          const Offset(5, 18),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(5, 6)
+        ..arcToPoint(
+          const Offset(7.5, 3.5),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..close()
+        ..moveTo(13.5, 3.5)
+        ..lineTo(13.5, 9)
+        ..lineTo(19, 9),
+      fill: false,
+    ),
+  ]);
+  static final music = AppIconData('music', [
+    IconLayer(
+      Path()
+        ..moveTo(9, 17.5)
+        ..lineTo(9, 6)
+        ..lineTo(19, 4)
+        ..lineTo(19, 15.5),
+      fill: false,
+    ),
+    IconLayer(
+      Path()..addOval(
+        Rect.fromCircle(center: const Offset(6.5, 17.5), radius: 2.5),
+      ),
+      fill: false,
+    ),
+    IconLayer(
+      Path()..addOval(
+        Rect.fromCircle(center: const Offset(16.5, 15.5), radius: 2.5),
+      ),
+      fill: false,
+    ),
+  ]);
+  static final camera = AppIconData('camera', [
+    IconLayer(
+      Path()
+        ..moveTo(8.5, 7)
+        ..lineTo(9.8, 5)
+        ..lineTo(14.2, 5)
+        ..lineTo(15.5, 7)
+        ..lineTo(18, 7)
+        ..arcToPoint(
+          const Offset(20.5, 9.5),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(20.5, 16.5)
+        ..arcToPoint(
+          const Offset(18, 19),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(6, 19)
+        ..arcToPoint(
+          const Offset(3.5, 16.5),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(3.5, 9.5)
+        ..arcToPoint(
+          const Offset(6, 7),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..close(),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..addOval(Rect.fromCircle(center: const Offset(12, 13), radius: 3.2)),
+      fill: false,
+    ),
+  ]);
+  static final save = AppIconData('save', [
+    IconLayer(
+      Path()
+        ..moveTo(12, 4)
+        ..lineTo(12, 15)
+        ..moveTo(7.5, 10.5)
+        ..lineTo(12, 15)
+        ..lineTo(16.5, 10.5)
+        ..moveTo(5, 19.5)
+        ..lineTo(19, 19.5),
+      fill: false,
+    ),
+  ]);
+  static final share = AppIconData('share', [
+    IconLayer(
+      Path()
+        ..moveTo(12, 14.5)
+        ..lineTo(12, 4)
+        ..moveTo(8, 7.5)
+        ..lineTo(12, 3.5)
+        ..lineTo(16, 7.5)
+        ..moveTo(8.5, 10.5)
+        ..lineTo(7, 10.5)
+        ..arcToPoint(
+          const Offset(4.5, 13),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(4.5, 18)
+        ..arcToPoint(
+          const Offset(7, 20.5),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(17, 20.5)
+        ..arcToPoint(
+          const Offset(19.5, 18),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(19.5, 13)
+        ..arcToPoint(
+          const Offset(17, 10.5),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(15.5, 10.5),
+      fill: false,
+    ),
+  ]);
+  static final enlarge = AppIconData('enlarge', [
+    IconLayer(
+      Path()
+        ..moveTo(14, 4.5)
+        ..lineTo(19.5, 4.5)
+        ..lineTo(19.5, 10)
+        ..moveTo(19.5, 4.5)
+        ..lineTo(13.5, 10.5)
+        ..moveTo(10, 19.5)
+        ..lineTo(4.5, 19.5)
+        ..lineTo(4.5, 14)
+        ..moveTo(4.5, 19.5)
+        ..lineTo(10.5, 13.5),
+      fill: false,
+    ),
+  ]);
+  static final open = AppIconData('open', [
+    IconLayer(
+      Path()
+        ..moveTo(13.5, 4.5)
+        ..lineTo(19.5, 4.5)
+        ..lineTo(19.5, 10.5)
+        ..moveTo(19.5, 4.5)
+        ..lineTo(11, 13)
+        ..moveTo(10, 5.5)
+        ..lineTo(7, 5.5)
+        ..arcToPoint(
+          const Offset(4.5, 8),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(4.5, 17)
+        ..arcToPoint(
+          const Offset(7, 19.5),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(16, 19.5)
+        ..arcToPoint(
+          const Offset(18.5, 17),
+          radius: const Radius.elliptical(2.5, 2.5),
+          rotation: 0,
+          largeArc: false,
+          clockwise: false,
+        )
+        ..lineTo(18.5, 14),
+      fill: false,
+    ),
+  ]);
+  static final minus = AppIconData('minus', [
+    IconLayer(
+      Path()
+        ..moveTo(5, 12)
+        ..lineTo(19, 12),
+      fill: false,
+    ),
+  ]);
   static final whatsapp = AppIconData('whatsapp', [
     IconLayer(
       Path()

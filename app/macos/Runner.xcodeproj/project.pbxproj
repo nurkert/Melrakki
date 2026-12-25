@@ -28,6 +28,7 @@
 		33CC10F32044A3C60003C045 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 33CC10F22044A3C60003C045 /* Assets.xcassets */; };
 		33CC10F62044A3C60003C045 /* MainMenu.xib in Resources */ = {isa = PBXBuildFile; fileRef = 33CC10F42044A3C60003C045 /* MainMenu.xib */; };
 		A1D0F00100000000000000B1 /* WindowFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D0F00100000000000000A1 /* WindowFrame.swift */; };
+		A1D0F00300000000000000B1 /* FileDrops.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D0F00300000000000000A1 /* FileDrops.swift */; };
 		A1D0F00400000000000000B1 /* BrowserSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D0F00400000000000000A1 /* BrowserSession.swift */; };
 		33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33CC11122044BFA00003C045 /* MainFlutterWindow.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
@@ -76,6 +77,7 @@
 		A1D0E0012F0000000000DE01 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/MainMenu.strings; sourceTree = "<group>"; };
 		33CC10F72044A3C60003C045 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Runner/Info.plist; sourceTree = "<group>"; };
 		A1D0F00100000000000000A1 /* WindowFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowFrame.swift; sourceTree = "<group>"; };
+		A1D0F00300000000000000A1 /* FileDrops.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileDrops.swift; sourceTree = "<group>"; };
 		A1D0F00400000000000000A1 /* BrowserSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSession.swift; sourceTree = "<group>"; };
 		33CC11122044BFA00003C045 /* MainFlutterWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainFlutterWindow.swift; sourceTree = "<group>"; };
 		33CEB47222A05771004F2AC0 /* Flutter-Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Flutter-Debug.xcconfig"; sourceTree = "<group>"; };
@@ -177,6 +179,7 @@
 				A1D0F00200000000000000A1 /* SystemNotices.swift */,
 				33CC11122044BFA00003C045 /* MainFlutterWindow.swift */,
 				A1D0F00100000000000000A1 /* WindowFrame.swift */,
+				A1D0F00300000000000000A1 /* FileDrops.swift */,
 				A1D0F00400000000000000A1 /* BrowserSession.swift */,
 				33E51913231747F40026EE4D /* DebugProfile.entitlements */,
 				33E51914231749380026EE4D /* Release.entitlements */,
@@ -367,6 +370,7 @@
 			files = (
 				33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */,
 				A1D0F00100000000000000B1 /* WindowFrame.swift in Sources */,
+				A1D0F00300000000000000B1 /* FileDrops.swift in Sources */,
 				A1D0F00400000000000000B1 /* BrowserSession.swift in Sources */,
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				A1D0F00200000000000000B1 /* SystemNotices.swift in Sources */,

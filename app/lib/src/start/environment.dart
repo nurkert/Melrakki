@@ -6,6 +6,7 @@ import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:app_matrix/native_library.dart';
 import 'package:app_matrix/pictures.dart';
+import 'package:app_player/app_player.dart';
 import 'package:app_vault/app_vault.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../brand.g.dart';
 import '../browser/browser_trips.dart';
+import '../media/file_drops.dart';
+import '../media/system_files.dart';
 import '../notices/system_notices.dart';
 import 'data_directory.dart';
 import 'system_links.dart';
@@ -27,8 +30,11 @@ final class AppEnvironment {
     this.brightnessFile = _brightnessFile,
     this.openLink = _openLink,
     this.pickPicture = _pickPicture,
+    this.openPlayer = AppPlayer.new,
     this.links,
     this.browserGate,
+    this.files = const SystemFiles(),
+    this.drops,
     this.notices,
     this.uptime = timeSinceBoot,
     this.policy = LockPolicy.personal,
@@ -47,8 +53,15 @@ final class AppEnvironment {
   final Future<bool> Function(Uri address) openLink;
   final Future<Uint8List?> Function() pickPicture;
 
+  /// Called once for each time the vault is open.
+  final AppPlayer Function() openPlayer;
+
   /// Null listens to the system.
   final SystemLinks? links;
+  final SystemFiles files;
+
+  /// Null listens to the system.
+  final FileDrops? drops;
   final SystemNotices? notices;
 
   /// Null is the way of the system.

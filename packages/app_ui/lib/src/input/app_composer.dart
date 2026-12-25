@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../controls/app_pressable.dart';
+import '../controls/app_tooltip.dart';
 import '../icons/app_icon.dart';
 import '../icons/icons.g.dart';
 import '../layers/app_glass.dart';
@@ -26,6 +27,9 @@ class AppComposer extends StatelessWidget {
     this.onArrowUp,
     this.onEscape,
     this.isChanging = false,
+    this.onAttach,
+    this.attachLabel = '',
+    this.attachShortcut = const [],
   });
 
   final TextEditingController controller;
@@ -45,6 +49,12 @@ class AppComposer extends StatelessWidget {
 
   /// A sent message is changed instead of writing a new one.
   final bool isChanging;
+
+  /// Lets somebody choose files. It gets the place of its button on the
+  /// screen. Null while none can be sent, such as during a change.
+  final ValueChanged<Rect>? onAttach;
+  final String attachLabel;
+  final List<String> attachShortcut;
 
   bool _canSend(TextEditingValue value) =>
       onSend != null && value.text.trim().isNotEmpty;
@@ -91,13 +101,45 @@ class AppComposer extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
+          if (onAttach != null)
+            Builder(
+              builder: (context) => AppTooltip(
+                text: attachLabel,
+                shortcut: attachShortcut,
+                child: AppPressable(
+                  label: attachLabel,
+                  onPressed: () {
+                    final box = context.findRenderObject()! as RenderBox;
+                    onAttach!(box.localToGlobal(Offset.zero) & box.size);
+                  },
+                  builder: (context, state) => AnimatedContainer(
+                    duration: theme.duration(AppDurations.fast),
+                    width: AppControlSizes.touch,
+                    height: AppControlSizes.touch,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: state.hovered || state.pressed
+                          ? colors.hover
+                          : const Color(0x00000000),
+                      shape: BoxShape.circle,
+                    ),
+                    child: AppIcon(AppIcons.clip, color: colors.text),
+                  ),
+                ),
+              ),
+            ),
           Expanded(
             child: ConstrainedBox(
               constraints: const BoxConstraints(
                 minHeight: AppControlSizes.touch,
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(14, 11, 8, 11),
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  onAttach == null ? 14 : 4,
+                  11,
+                  8,
+                  11,
+                ),
                 child: Focus(
                   canRequestFocus: false,
                   skipTraversal: true,
