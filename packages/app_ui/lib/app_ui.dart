@@ -28,6 +28,8 @@ export 'src/input/app_text_field.dart';
 export 'src/input/app_text_input.dart';
 export 'src/input/app_text_menu.dart';
 export 'src/input/app_voice_recorder.dart';
+export 'src/lanes/app_lane_tabs.dart';
+export 'src/lanes/lane_colors.dart';
 export 'src/layers/app_context_menu.dart';
 export 'src/layers/app_dialog.dart';
 export 'src/layers/app_find_bar.dart';

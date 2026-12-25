@@ -120,6 +120,67 @@ const formerWork = <List<String>>[
         "'PHONE', 1, NULL, NULL, NULL, NULL, NULL, NULL)",
     "INSERT INTO moved VALUES ('drafts')",
   ],
+  [
+    'CREATE TABLE actions (position INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'id TEXT NOT NULL UNIQUE, chat_id TEXT NOT NULL, '
+        'kind TEXT NOT NULL, target TEXT NOT NULL, value TEXT, '
+        'has_failed INTEGER NOT NULL, lane TEXT)',
+    'CREATE TABLE asked_chats (chat_id TEXT PRIMARY KEY, name TEXT)',
+    'CREATE TABLE ended_chats (chat_id TEXT PRIMARY KEY, '
+        'kind TEXT NOT NULL, name TEXT, by_id TEXT NOT NULL, '
+        'by_name TEXT NOT NULL, reason TEXT, time INTEGER NOT NULL)',
+    'CREATE TABLE shared ('
+        'id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), '
+        'account_id TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, '
+        'value TEXT, version INTEGER NOT NULL, changed_at INTEGER NOT NULL, '
+        'device_id TEXT NOT NULL, is_deleted INTEGER NOT NULL, '
+        'seen TEXT, unknown TEXT, shared_at INTEGER, shared_by TEXT, '
+        'others TEXT, known TEXT, UNIQUE (account_id, kind, key))',
+    'CREATE TABLE moved (name TEXT PRIMARY KEY)',
+    'INSERT INTO actions (id, chat_id, kind, target, value, has_failed, lane) '
+        'VALUES '
+        "('first', '!a:example.test', 'delete', 'event', 'by mistake', 1, "
+        'NULL), '
+        "('second', '!b:example.test', 'read', 'last', 'public', 0, 'root')",
+    "INSERT INTO asked_chats VALUES ('!d:example.test', 'Choir')",
+    "INSERT INTO ended_chats VALUES ('!e:example.test', 'removed', 'Garden', "
+        "'@bob:example.test', 'Bob', 'closed', 1003)",
+    'INSERT INTO shared (account_id, kind, key, value, version, changed_at, '
+        'device_id, is_deleted, seen, unknown, shared_at, shared_by, others, '
+        'known) VALUES '
+        "('@anna:example.test', 'drafts', '!a:example.test', "
+        '\'{"text":"Half a sentence","replyTo":"answered","editOf":null,'
+        '"threadId":"root","behind":null,"later":1}\', 3, 1000, \'PHONE\', 0, '
+        '\'{"MAC":900}\', \'{"later":2}\', 800, \'MAC\', '
+        '\'[{"k":"!a:example.test","t":950,"d":"MAC",'
+        '"v":{"text":"Another one"}}]\', \'{"TABLET":700}\'), '
+        "('@anna:example.test', 'drafts', '!b:example.test', "
+        '\'{"text":"A better one","replyTo":null,"editOf":"edited",'
+        '"threadId":null,"behind":{"text":"Behind it"}}\', 1, 1001, '
+        "'PHONE', 0, NULL, NULL, NULL, NULL, NULL, NULL), "
+        "('@anna:example.test', 'drafts', '!c:example.test', NULL, 2, 1002, "
+        "'PHONE', 1, NULL, NULL, NULL, NULL, NULL, NULL)",
+    "INSERT INTO moved VALUES ('drafts')",
+    'CREATE TABLE lanes ('
+        'id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), '
+        'account_id TEXT NOT NULL, chat_id TEXT NOT NULL, '
+        'kind TEXT NOT NULL, lane_key TEXT NOT NULL, '
+        'version INTEGER NOT NULL, changed_at INTEGER NOT NULL, '
+        'device_id TEXT NOT NULL, is_deleted INTEGER NOT NULL, '
+        'finished_after TEXT, UNIQUE (account_id, chat_id, kind, lane_key))',
+    'CREATE TABLE lane_columns ('
+        'account_id TEXT NOT NULL, chat_id TEXT NOT NULL, '
+        'kind TEXT NOT NULL, lane_key TEXT NOT NULL, '
+        'place INTEGER NOT NULL, used_at INTEGER NOT NULL, '
+        'PRIMARY KEY (account_id, chat_id, kind, lane_key))',
+    'INSERT INTO lanes (account_id, chat_id, kind, lane_key, version, '
+        'changed_at, device_id, is_deleted, finished_after) VALUES '
+        "('@anna:example.test', '!a:example.test', 'thread', "
+        "'!a:example.test root', 2, 1004, 'PHONE', 0, 'last')",
+    'INSERT INTO lane_columns VALUES '
+        "('@anna:example.test', '!a:example.test', 'thread', "
+        "'!a:example.test root', 2, 1005)",
+  ],
 ];
 
 const _firstTrust = [

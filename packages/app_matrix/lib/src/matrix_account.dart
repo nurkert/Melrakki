@@ -1126,6 +1126,14 @@ final class MatrixAccount implements ChatAccount {
   });
 
   @override
+  Future<List<LaneNote>> laneNotes(String chatId) =>
+      quietly(() async => _work.laneNotes(_writer, chatId));
+
+  @override
+  Future<void> saveLaneNote(String chatId, LaneNote note) =>
+      quietly(() async => _work.saveLaneNote(_writer, chatId, note));
+
+  @override
   Future<void> confirmIdentity(String userId, String identity) =>
       quietly(() async {
         final client = _signedIn;

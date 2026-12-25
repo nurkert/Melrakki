@@ -460,6 +460,26 @@ final class FakeAccount with FakeCalls implements ChatAccount {
         : _drafts[chatId] = draft;
   }
 
+  /// What is stored of the lanes, by chat. Outlasts the account as
+  /// [storedDrafts] do.
+  Map<String, Map<LaneId, LaneNote>> storedLaneNotes = {};
+
+  /// Reading them waits for this.
+  Future<void> readingLaneNotes = Future.value();
+
+  @override
+  Future<List<LaneNote>> laneNotes(String chatId) async {
+    await readingLaneNotes;
+    if (!_isSignedIn) throw const AccountException(AccountFailure.wrongState);
+    return [...?storedLaneNotes[chatId]?.values];
+  }
+
+  @override
+  Future<void> saveLaneNote(String chatId, LaneNote note) async {
+    if (!_isSignedIn) throw const AccountException(AccountFailure.wrongState);
+    (storedLaneNotes[chatId] ??= {})[note.lane] = note;
+  }
+
   @override
   Future<void> confirmIdentity(String userId, String identity) async {
     await call('confirmIdentity $userId $identity');
