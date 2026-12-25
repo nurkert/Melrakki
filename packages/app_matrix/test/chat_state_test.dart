@@ -496,6 +496,52 @@ void main() {
       expect(await storage.dump(), isNot(contains('secret draft')));
     });
 
+    test('keep their thread and the text behind an edit', () async {
+      await chat([text('first')]);
+      const answer = Draft('half', replyTo: r'$x', threadId: r'$root');
+      const edit = Draft('new words', editOf: r'$y', behind: answer);
+      await account!.saveDraft(roomId, answer);
+      await restart();
+      expect(account!.draftOf(roomId), answer);
+      await account!.saveDraft(roomId, edit);
+      expect(account!.drafts, {roomId: edit});
+      // Killed, so nothing was written while closing.
+      final killed = storage.snapshot();
+      addTearDown(killed.delete);
+      final again = await killed.openAccount(httpClient: server);
+      expect(again.draftOf(roomId), edit);
+      await again.close();
+    });
+
+    test('are written while closing, without waiting for the pause', () async {
+      await chat([text('first')]);
+      account!.saveDraft(roomId, const Draft('the last words')).ignore();
+      await restart();
+      expect(account!.draftOf(roomId), const Draft('the last words'));
+    });
+
+    test('are still there after the server has ended the session', () async {
+      await chat([text('first')]);
+      const draft = Draft('secret draft');
+      account!.saveDraft(roomId, draft).ignore();
+      server.endSession(soft: false);
+      await account!.reaches(AccountState.ended);
+      for (var i = 0; i < 2; i++) {
+        expect(account!.draftOf(roomId), isNull);
+        await expectLater(
+          account!.saveDraft(roomId, null),
+          failsWith(AccountFailure.wrongState),
+        );
+        expect(account!.drafts, {roomId: draft});
+        await restart();
+      }
+      await account!.deleteEndedData();
+      expect(account!.drafts, isEmpty);
+      await account!.close();
+      account = null;
+      expect(await storage.dump(), isNot(contains('secret')));
+    });
+
     test('and open work go when the account signs out', () async {
       final timeline = await chat([text('first', sender: bob)]);
       await account!.saveDraft(roomId, const Draft('secret draft'));

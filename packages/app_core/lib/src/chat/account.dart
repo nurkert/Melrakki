@@ -251,11 +251,26 @@ abstract interface class ChatAccount {
   Future<void> markUnread(String chatId);
 
   /// What was written into a chat and not sent. It never leaves this device.
+  /// Null in [AccountState.ended], where nobody writes any more.
   Draft? draftOf(String chatId);
 
-  /// Completes once it is stored. Null or an empty draft deletes it. Can be
-  /// called for every letter.
+  /// All drafts by their chats. Still there in [AccountState.ended], so that
+  /// nobody loses a text.
+  Map<String, Draft> get drafts;
+
+  /// Holds at once and completes once it is stored, a moment later. Null or an
+  /// empty draft deletes it. Can be called for every letter.
   Future<void> saveDraft(String chatId, Draft? draft);
+
+  /// The chats whose draft was changed by something else than [saveDraft], such
+  /// as leaving the chat.
+  Stream<String> get draftChanges;
+
+  /// Takes over the [drafts] that an earlier version of the app kept elsewhere.
+  /// Once this has completed, they are stored and can be deleted there. It
+  /// works only once: later calls change nothing, because what is here is newer
+  /// then.
+  Future<void> moveDrafts(Map<String, Draft> drafts);
 
   /// Accepts the new [identity] of a person, as named by [RecipientIssue]. The
   /// own one needs a proof, see [ownIdentity].
