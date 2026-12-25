@@ -11,6 +11,9 @@ final _invisible = RegExp(
 bool isVisibleLine(String text) =>
     !text.contains('\n') && !text.contains(_invisible);
 
+/// [text] without anything that cannot be seen, except its line breaks.
+String withoutInvisible(String text) => text.replaceAll(_invisible, '');
+
 /// Text that a bridge wrote. Untrusted: shown as plain text, never as markup,
 /// and never a reason to do something. Never prints itself, since a bridge can
 /// repeat a secret that was entered.
@@ -24,7 +27,7 @@ final class BridgeText {
       final isInPair = text.codeUnitAt(max - 1) & 0xFC00 == 0xD800;
       cut = text.substring(0, isInPair ? max - 1 : max);
     }
-    return BridgeText._(cut.replaceAll(_invisible, '').trim());
+    return BridgeText._(withoutInvisible(cut).trim());
   }
 
   final String value;

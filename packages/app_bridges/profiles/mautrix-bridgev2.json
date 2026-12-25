@@ -6,7 +6,7 @@
   },
   "prefix": {
     "default": "!bridge",
-    "learn": "This is (?:not )?your management room: prefixing commands with `(?P<prefix>[^`\\s]+)` is (?:not )?required\\.(?s:\\n.*)?"
+    "learn": "(?:This is (?:not )?your management room: prefixing commands with|Hello, I'm an? [^\\n]+ bridge bot\\.\\n\\nUse) `(?P<prefix>[^`\\s]+)(?:` is (?:not )?required\\.| help` for help)(?s:.*)"
   },
   "reserved": [
     "help", "version", "cancel", "login", "relogin", "list-logins", "logout",
@@ -55,7 +55,7 @@
     },
     "cancel": {
       "send": "cancel",
-      "replies": [{ "when": "Login cancelled\\.|No ongoing command\\.", "then": "done" }]
+      "replies": [{ "when": "Login cancelled\\.|(?P<remark>No ongoing command\\.)", "then": "done" }]
     },
     "search": {
       "send": "search {account} {query}",
@@ -124,10 +124,10 @@
     { "when": "⚠️? Your message was not bridged: (?s:.*)", "then": "fail", "reason": "notReadable" },
     { "when": "(?:\\*\\*)?Usage:(?s:.*)|Please specify (?:a login flow|type of group to create)(?s:.*)|Invalid (?:number of )?extra parameters (?s:.*)", "then": "fail", "reason": "wrongInput" },
     { "when": "(?:Login failed|Failed to [^:\\n]+): (?s:.*)", "then": "fail", "reason": "bridgeError" },
-    { "when": "⚠️? This is not your management room\\. (?s:.*)", "then": "note" },
-    { "when": "Hello, I'm an? [^\\n]+ bridge bot\\.(?s:.*)", "then": "note" },
-    { "when": "This is (?:not )?your management room: prefixing commands with (?s:.*)", "then": "note" },
-    { "when": "State update for (?s:.*)|Management room updated|This room is already your management room", "then": "note" },
+    { "when": "⚠️? This is not your management room\\. (?s:.*)", "then": "aside" },
+    { "when": "Hello, I'm an? [^\\n]+ bridge bot\\.(?s:.*)", "then": "aside" },
+    { "when": "This is (?:not )?your management room: prefixing commands with (?s:.*)", "then": "aside" },
+    { "when": "State update for (?s:.*)|Management room updated|This room is already your management room", "then": "aside" },
     { "when": "(?:Scan|Enter|Input|Choose|Compare|Check|Approve|Confirm|Open|You have two-factor|Please enter the) [^\\n]+", "then": "note" }
   ],
   "fields": {

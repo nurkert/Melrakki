@@ -144,8 +144,14 @@ abstract interface class BridgeConnector {
   Stream<BridgeStatus> get status;
   Future<BridgeAbilities> abilities();
 
-  /// With [renew] an account signs in again and keeps its chats.
-  Future<SignIn> signIn(SignInMethod method, {LoginId? renew});
+  /// With [renew] an account signs in again and keeps its chats. If a sign-in
+  /// from elsewhere is open, this one fails with [FailReason.busy]; with
+  /// [takeOver], to which the user has agreed, it ends that one first.
+  Future<SignIn> signIn(
+    SignInMethod method, {
+    LoginId? renew,
+    bool takeOver = false,
+  });
   Future<void> signOut(LoginId login);
 
   /// Null where the bridge has no such part.

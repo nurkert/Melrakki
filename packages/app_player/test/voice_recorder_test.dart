@@ -100,6 +100,22 @@ void main() {
     expect(await recorder.soFar(), isNull);
   });
 
+  test('can be heard although the last samples come after the pause', () async {
+    final microphone = FakeMicrophone();
+    final recorder = VoiceRecorder(microphone);
+    addTearDown(recorder.cancel);
+    await recorder.start();
+    microphone.speak(tone(const Duration(seconds: 1)));
+    await recorder.pause();
+    final first = recorder.soFar();
+    microphone.speak(tone(const Duration(milliseconds: 200)));
+    final heard = (await first)!;
+    expect(heard.duration, const Duration(milliseconds: 1200));
+    final reader = OggOpusReader(heard.bytes);
+    addTearDown(reader.close);
+    expect(reader.length / opusRate, closeTo(1.2, 0.1));
+  });
+
   test('stops at the limit and keeps what there is', () async {
     final microphone = FakeMicrophone();
     final recorder = VoiceRecorder(
