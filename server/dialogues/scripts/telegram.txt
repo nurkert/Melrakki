@@ -1,0 +1,10 @@
+> login phone
+> hello
+> login qr
+> cancel
+> login bot
+> not-a-token
+> cancel
+> login manual
+> cancel
+> login phone 1 2

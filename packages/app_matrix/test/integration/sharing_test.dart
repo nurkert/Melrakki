@@ -236,7 +236,13 @@ void main() {
     addTearDown(work.dispose);
     work.verificationMethods = {KeyVerificationMethod.emoji};
     final received = <String>[];
-    work.onToDeviceEvent.stream.listen((e) => received.add(e.type));
+    final answered = <Object?>[];
+    work.onToDeviceEvent.stream.listen((e) {
+      received.add(e.type);
+      if (e.type == EventTypes.SecretSend) {
+        answered.add(e.content['request_id']);
+      }
+    });
     final comparison = await compare(alice, work);
     expect(comparison.asksOwner, isTrue);
 
@@ -256,7 +262,8 @@ void main() {
       return spellings(key.bytes).where(texts.contains).toSet();
     }
 
-    Future<void> ask() async {
+    /// The ID of the request, once the other device has it.
+    Future<Object?> ask() async {
       final seen = client.onToDeviceEvent.stream.firstWhere(
         (e) =>
             e.type == EventTypes.SecretRequest &&
@@ -265,7 +272,8 @@ void main() {
       final mine =
           work.userDeviceKeys[work.userID]!.deviceKeys[client.deviceID]!;
       await SharingKey.request(work, [mine]);
-      await seen.timeout(const Duration(seconds: 30));
+      return (await seen.timeout(const Duration(seconds: 30)))
+          .content['request_id'];
     }
 
     /// An answer would leave before a message that is sent now.
@@ -296,10 +304,12 @@ void main() {
     await eventually('the key', () => SharingKey.kept(work));
     expect(await found(), isNotEmpty);
 
-    // Taken back: nothing more is sent.
+    // Taken back: nothing more is sent. Answers to earlier requests, also those
+    // the SDK makes by itself, can still be on their way.
     await alice.ownIdentity.setOwner(work.deviceID!, isMine: false);
     received.clear();
-    await ask();
+    final refused = await ask();
+    expect(refused, isNotNull);
     await client.sendToDeviceEncrypted(
       [client.userDeviceKeys[client.userID]!.deviceKeys[work.deviceID]!],
       'org.example.app.last',
@@ -309,7 +319,7 @@ void main() {
       'the last message',
       () async => received.contains('org.example.app.last') ? true : null,
     );
-    expect(received, isNot(contains(EventTypes.SecretSend)));
+    expect(answered, isNot(contains(refused)));
   });
 
   test('a compared device gets the key and takes no other', () async {

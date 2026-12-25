@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Added to compose.yaml while dialogues are recorded: no way to the internet, so
+# no real service is ever asked, and no ports, so it runs beside anything else.
+services:
+  synapse: {ports: !reset []}
+  whatsapp: {ports: !reset []}
+  signal: {ports: !reset []}
+  telegram: {ports: !reset []}
+  meta: {ports: !reset []}
+  instagram: {ports: !reset []}
+  linkedin: {ports: !reset []}
+  discord: {ports: !reset []}
+  simulated: {ports: !reset []}
+networks:
+  default:
+    internal: true
+    ipam: !reset null

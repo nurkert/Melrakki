@@ -110,6 +110,7 @@
     { "when": "Login cancelled\\.", "then": "fail", "reason": "cancelled" },
     { "when": "Login failed: context canceled", "then": "fail", "reason": "cancelled" },
     { "when": "You already have an ongoing [^\\n]+", "then": "fail", "reason": "busy" },
+    { "when": "(?:Login failed|Failed to [^:\\n]+): @[^\\s]+ is already logged in with that account", "then": "fail", "reason": "alreadySignedIn" },
     { "when": "You have reached the maximum number of logins (?s:.*)", "then": "fail", "reason": "tooManyAccounts" },
     { "when": "(?:Login failed|Failed to [^:\\n]+): (?s:.*)maximum number of linked devices(?s:.*)", "then": "fail", "reason": "tooManyAccounts" },
     { "when": "(?:Login failed|Failed to [^:\\n]+): (?s:.*)(?:timed out|not? scanned in time|wasn't scanned in time|expired)(?s:.*)", "then": "fail", "reason": "expired" },
