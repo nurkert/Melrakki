@@ -354,6 +354,10 @@ void main() {
         ];
         await app.settle();
         await app.picture('identity-1-${look.name}');
+        // The letters of the tests are so wide that it is one line on the
+        // smallest phone.
+        final line = find.text(t('New identity', 'Neue Identität'));
+        if (line.evaluate().isNotEmpty) await app.tap(line);
         await app.press(t('Check', 'Prüfen'));
         await app.picture('identity-2-${look.name}');
       });
@@ -419,7 +423,9 @@ void main() {
         await app.unlock();
         await app.tap(find.text('Harz in January'));
         await app.picture('trouble-${look.name}');
-        await app.press(t('Got it', 'Verstanden'));
+        final seen = find.widgetWithText(AppButton, t('Got it', 'Verstanden'));
+        if (seen.evaluate().isNotEmpty) await app.tap(seen);
+        expect(find.byType(AppNoticeLine), findsOneWidget);
         await app.picture('trouble-again-${look.name}');
       });
 

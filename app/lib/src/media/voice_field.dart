@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../chats/session_providers.dart';
+import '../home/composer_bars.dart';
 import '../shared/action_button.dart';
 import 'attachment_texts.dart';
 import 'playing.dart';
@@ -60,7 +61,14 @@ class VoiceField extends ConsumerStatefulWidget {
 
   /// The field is free again.
   final VoidCallback onDone;
-  final Widget Function(BuildContext context, AppVoiceInput? voice) builder;
+
+  /// Gets what stands above the field for it.
+  final Widget Function(
+    BuildContext context,
+    AppVoiceInput? voice,
+    List<ComposerBar> bars,
+  )
+  builder;
 
   @override
   ConsumerState<VoiceField> createState() => _VoiceFieldState();
@@ -110,8 +118,11 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
 
   void _start({required bool isHeld}) {
     if (!widget.canRecord || widget.isEditing) return;
-    // The one that waits comes first.
+    // The one that waits comes first, also from behind something else.
     if (ref.read(recordingProvider).kept.containsKey(_chatId)) {
+      if (_focus.parent == null) {
+        ref.read(openBarsProvider.notifier).open(_chatId);
+      }
       return _toPanel();
     }
     widget.onBegin();
@@ -255,22 +266,26 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
     final kept = view.kept[_chatId];
     _follow(live?.recorder);
     final isOnWay = view.onWay.contains(_chatId);
-    final panel = (live == null && kept == null) || widget.isEditing
-        ? null
-        : _Panel(
-            live: live,
-            kept: kept,
-            preview: view.preview,
-            focusNode: _focus,
-            isBusy: isOnWay,
-            canPlay: ref.watch(playerProvider).isAvailable,
-            onDiscard: () => unawaited(_discard()),
-            onSend: widget.canRecord ? () => unawaited(_send()) : null,
-            onPause: _recording.pause,
-            onGoOn: () => unawaited(_recording.goOn()),
-            onPlay: () => unawaited(_recording.listen(_chatId)),
-          );
-    final child = widget.builder(
+    final isListOpen = ref.watch(openBarsProvider) == _chatId;
+    final canPlay = ref.watch(playerProvider).isAvailable;
+    Widget panel({bool isTight = false}) => _Panel(
+      isTight: isTight,
+      onEscape: isListOpen
+          ? () => ref.read(openBarsProvider.notifier).close(_chatId)
+          : null,
+      live: live,
+      kept: kept,
+      preview: view.preview,
+      focusNode: _focus,
+      isBusy: isOnWay,
+      canPlay: canPlay,
+      onDiscard: () => unawaited(_discard()),
+      onSend: widget.canRecord ? () => unawaited(_send()) : null,
+      onPause: _recording.pause,
+      onGoOn: () => unawaited(_recording.goOn()),
+      onPlay: () => unawaited(_recording.listen(_chatId)),
+    );
+    return widget.builder(
       context,
       // One that waits has to go first.
       widget.isEditing || !widget.canRecord && live == null || kept != null
@@ -287,20 +302,31 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
               discardHint: texts.voiceSlide,
               isHeld: live?.isHeld ?? false,
               level: _level,
-              panel: live == null ? null : panel,
+              panel: live == null ? null : panel(),
             ),
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+      [
         if (live != null && _isNearEnd && !widget.isEditing)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _EndNote(recorder: live.recorder),
+          (
+            rank: BarRank.limit,
+            bar: AppComposerBar(
+              id: 'limit',
+              name: texts.barLimit,
+              room: 66,
+              build: (_, {required isTight}) =>
+                  _EndNote(recorder: live.recorder, isTight: isTight),
+            ),
           ),
-        if (live == null) ?panel,
-        child,
+        // While a message is changed the field is needed for that.
+        if (live == null && kept != null && !widget.isEditing)
+          (
+            rank: BarRank.recording,
+            bar: AppComposerBar(
+              id: 'recording',
+              name: texts.voiceUnsent,
+              room: 82,
+              build: (_, {required isTight}) => panel(isTight: isTight),
+            ),
+          ),
       ],
     );
   }
@@ -308,9 +334,10 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
 
 /// How much time is left, before it is over.
 class _EndNote extends StatelessWidget {
-  const _EndNote({required this.recorder});
+  const _EndNote({required this.recorder, required this.isTight});
 
   final VoiceRecorder recorder;
+  final bool isTight;
 
   @override
   Widget build(BuildContext context) {
@@ -333,7 +360,14 @@ class _EndNote extends StatelessWidget {
               ? text
               : texts.voiceLeft(texts.spokenLength(Recording.warning)),
           excludeSemantics: true,
-          child: AppNotice(icon: AppIcon(AppIcons.clock), text: text),
+          child: isTight
+              ? AppNoticeLine(
+                  icon: AppIcon(AppIcons.clock),
+                  isTight: true,
+                  text: text,
+                  onPressed: null,
+                )
+              : AppNotice(icon: AppIcon(AppIcons.clock), text: text),
         );
       },
     );
@@ -355,6 +389,8 @@ class _Panel extends StatelessWidget {
     required this.onPause,
     required this.onGoOn,
     required this.onPlay,
+    this.onEscape,
+    this.isTight = false,
   });
 
   final LiveRecording? live;
@@ -368,6 +404,8 @@ class _Panel extends StatelessWidget {
   final VoidCallback onPause;
   final VoidCallback onGoOn;
   final VoidCallback onPlay;
+  final VoidCallback? onEscape;
+  final bool isTight;
 
   @override
   Widget build(BuildContext context) {
@@ -421,6 +459,7 @@ class _Panel extends StatelessWidget {
           isPlaying: preview?.isPlaying ?? false,
           place: preview == null ? null : texts.place(at, length),
           onDiscard: onDiscard,
+          onEscape: onEscape,
           onPause: onPause,
           onGoOn: recorder?.phase == RecorderPhase.paused ? onGoOn : null,
           onPlay: canPlay ? onPlay : null,
@@ -430,7 +469,9 @@ class _Panel extends StatelessWidget {
           onStep: preview == null ? null : step,
           onSend: onSend,
         );
-        return live == null ? AppUnsentVoice(recorder: controls) : controls;
+        return live == null
+            ? AppUnsentVoice(recorder: controls, isTight: isTight)
+            : controls;
       },
     );
   }

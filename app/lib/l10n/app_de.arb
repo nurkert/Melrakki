@@ -912,5 +912,13 @@
   "deviceNotCompared": "hier nicht verglichen",
   "ownerTakeBack": "Gehört mir nicht mehr",
   "ownerTakeBackTitle": "Gehört es dir nicht mehr?",
-  "ownerTakeBackText": "Ab jetzt bekommt es von hier keine älteren Nachrichten und keine Schlüssel mehr. Was es schon hat, lässt sich nicht zurückholen: Damit kann es weiter ältere Nachrichten lesen und in deinem Namen Geräte bestätigen. Deine anderen Geräte zählen es vielleicht noch als deins. Wenn du ihm nicht mehr traust, melde es ab."
+  "ownerTakeBackText": "Ab jetzt bekommt es von hier keine älteren Nachrichten und keine Schlüssel mehr. Was es schon hat, lässt sich nicht zurückholen: Damit kann es weiter ältere Nachrichten lesen und in deinem Namen Geräte bestätigen. Deine anderen Geräte zählen es vielleicht noch als deins. Wenn du ihm nicht mehr traust, melde es ab.",
+  "actionShowBars": "Alles über dem Feld zeigen",
+  "barsMore": "Noch {count}",
+  "barsMoreLabel": "{count, plural, =1{Noch eins über dem Feld: {names}} other{Noch {count} über dem Feld: {names}}}",
+  "barsLess": "Weniger",
+  "barLimit": "Die Aufnahme endet bald",
+  "barNotSent": "Nicht gesendet",
+  "barIgnored": "Du ignorierst diese Person",
+  "barIdentity": "Neue Identität"
 }
