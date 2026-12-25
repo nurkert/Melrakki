@@ -4,9 +4,9 @@
 // in the looks of screens_test.dart, which also says how to see the pictures.
 // The coordinates are those of public landmarks.
 import 'package:app/l10n/generated/app_localizations.dart';
-import 'package:app/src/chats/drafts.dart';
 import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/home/link_dialog.dart';
+import 'package:app/src/lanes/lanes_controller.dart';
 import 'package:app/src/place/place_dialog.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
@@ -187,10 +187,8 @@ void main() {
       final opened = ProviderContainer(
         overrides: [
           accountProvider.overrideWithValue(_account(isGerman: false)),
-          // The rest of the vault is not needed.
-          draftsProvider.overrideWith(
-            (ref) => Drafts(ref.watch(accountProvider)),
-          ),
+          // They need the rest of the vault.
+          lanesProvider.overrideWithBuild((_, _) => LanesView.none),
         ],
       );
       addTearDown(opened.dispose);
