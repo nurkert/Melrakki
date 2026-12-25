@@ -105,6 +105,9 @@ What Melrakki protects, against whom, and where it stops. Every pull request tha
 - **Copies at recipients (A9).** Deleting "for everyone" is a request.
 - **Other Matrix clients of the user** do not know the workplace mark or the answer to "Whose device is this?" and may answer requests for secrets.
 - **A device that was once full.** Taking "mine" back stops only what this device gives from then on. The other one keeps the key of the backup and the signing keys, so as long as it is signed in it can read older messages and confirm devices. Signing it out ends that; the keys it has stay valid until the user creates a new identity. Other devices of the user have lists of their own.
+- **A replaced sharing key that the server brings back** (for shared drafts, pinned chats and shortcuts, which are not built yet). Nothing in its entry says that it is an old one. A new device with the same recovery key would take it, and whoever has a lost device could read on with the server's help. So after a loss both keys have to change. If only the recovery key changes, the old one still leads to the sharing key.
+- **An old shared state on a new device** (not built yet). A device that is new cannot notice that the server shows it an earlier state. One that knows more writes it again.
+- **Messages in a gap on a workplace device** (not built yet). A message key that has opened nothing there stays whole until its sender can no longer use it. Together with the server's copy it opens messages that this device never had, also ones older than the days chosen.
 - **A wrong yes.** The app cannot see who controls a device. It says what a yes gives away.
 
 ## Open points

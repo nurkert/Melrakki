@@ -848,7 +848,8 @@ SQLCipher comes from `package:sqlite3` 3.x with `source: sqlcipher`. Before any 
 
 The **workplace profile** is chosen before sign-in and limits what the computer stores:
 - It is verified from the phone, which then asks "Whose device is this?", see below. It never requests, accepts or stores the key backup key, the Matrix recovery key or cross-signing keys. The user's other Melrakki devices give secrets and older room keys only to devices on a list of full devices; unknown means no. The workplace device is never on it. Older messages stay locked there. Other Matrix clients of the user do not know this mark and may answer such requests; setup says so. A test sends these requests from a manipulated workplace client.
-- It keeps only selected chats and the chosen number of days. Message keys for other chats are discarded.
+- It keeps only selected chats and the chosen number of days. Message keys for other chats are discarded. The server sends such keys, invitations and more even when it is asked for the selected chats alone, so the app itself removes them ([prototype 12](prototypes/12-sharing.md)).
+- Deleting old messages also shortens their keys: a key that is still in use opens only the messages that stay and later ones.
 - No mail accounts or PGP keys unless added one by one with a notice. No sync of people and rules, no cloud AI, no link previews.
 - The user can confirm a bridge there, so chats look native. It never writes to a bot and has no bridge management.
 - It locks after one minute and can be signed out from the phone.
@@ -876,9 +877,11 @@ A comparison shows that nobody is between two devices. It does not show whose th
 
 ### State across devices
 
-Confirmed bridges, rules, merged people, topics, groups, order-card choices, drafts, pins, muted mail conversations, reminders and shortcuts sync through the user's Matrix account, encrypted on the device. The server sees only size and time of changes. Muting a Matrix chat is the exception: it uses push rules (see 5e), so the server can see which chats are muted.
+Confirmed bridges, rules, merged people, topics, groups, order-card choices, drafts, pins, muted mail conversations, reminders and shortcuts sync through the user's Matrix account, encrypted on the device. The server sees only the kind, size and time of changes. Muting a Matrix chat is the exception: it uses push rules (see 5e), so the server can see which chats are muted.
 
-- Only encryption from the Matrix SDK is used: a private encrypted room, or account data encrypted with a key from secret storage. The room is allowed only if its keys can be withheld from workplace devices, which are cross-signed and would otherwise receive them; if not, account data is used. A prototype in stage 1b decides, also measuring volume and recovery on a new device. Plain account data is never used for this.
+- Only encryption from the Matrix SDK is used: account data, encrypted with a random sharing key. That key is a second one of the secret storage, stored for the recovery key. Full devices give it to each other, and only they are asked for it. [Prototype 12](prototypes/12-sharing.md) has shown that this works, also beside Element. Plain account data is never used for this.
+- One entry for each kind holds its whole state, so every change sends all of it. The planned 256 KiB for each kind are too much for 5 MB a day. Drafts get 4 KiB, or 12 KiB if the maintainer agrees to a leaner form; the limits are set when this is built.
+- **After a loss the sharing key and the recovery key change together.** A new sharing key alone protects nothing: the server can bring the old entry back, and a new device would take it. A device never goes back to an earlier key.
 - Shortcuts sync per platform family, because the defaults differ. Appearance, push, lock timeout, lane columns and confirmed cloud consents stay per device.
 - The later change wins. Conflicting edits to a rule or a merge are shown, never silently combined.
 - Matrix read receipts and IMAP flags sync through their own protocols.
