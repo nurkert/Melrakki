@@ -289,6 +289,37 @@ void main() {
       expect(drafts.targetOf('a'), isNull);
     });
 
+    test('know which text could not be sent', () {
+      const failure = AccountFailure.unexpected;
+      const edit = (use: DraftUse.edit, messageId: 'm2');
+      drafts
+        ..keep('a', 'first')
+        ..onFailed('a', null, failure);
+      expect(drafts.failureOf('a'), failure);
+      expect(drafts.failureOf('b'), isNull);
+      drafts.edit('a', 'm2', 'words');
+      expect(drafts.failureOf('a'), isNull);
+      drafts
+        ..onFailed('a', edit, failure)
+        ..moveTarget('a', 'm3');
+      expect(drafts.failureOf('a'), failure);
+      final comeBack = drafts.remember('a');
+      drafts.onSent('a', 'words', drafts.targetOf('a'));
+      expect(drafts.failureOf('a'), failure, reason: 'the first one');
+      comeBack();
+      expect(drafts.failureOf('a'), isNull);
+      drafts
+        ..onFailed('a', drafts.targetOf('a'), failure)
+        ..loseTarget('a');
+      expect(drafts.of('a'), 'first\nwords');
+      expect(drafts.failureOf('a'), failure);
+      drafts
+        ..onSent('a', 'first\nwords', null)
+        // It was deleted while it was being stored.
+        ..onFailed('a', null, failure);
+      expect(drafts.failureOf('a'), isNull);
+    });
+
     test('are one draft of the account, also with a text behind', () {
       drafts
         ..setThread('a', 'root')
