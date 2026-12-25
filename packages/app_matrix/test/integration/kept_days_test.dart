@@ -68,8 +68,7 @@ void main() {
 
   Future<String> chatWith(Client other, String name) async {
     final chat = await alice.createChat([other.userID!], name: name);
-    await other.joinRoom(RoomId(chat));
-    await other.waitForRoomInSync(RoomId(chat), join: true);
+    await enter(other, RoomId(chat));
     final timeline = await alice.openTimeline(chat);
     await timeline.shows((s) => s.issues.isEmpty);
     await timeline.close();
@@ -555,7 +554,7 @@ void main() {
       name: 'Invented',
       invite: [client().userID!],
     );
-    await client().joinRoom(RoomId(chat));
+    await enter(client(), RoomId(chat));
     late String newest;
     for (var i = 0; i < 5; i++) {
       newest = await dan.send(chat, 'm.room.message', {

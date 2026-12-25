@@ -5,13 +5,7 @@ import 'package:http/http.dart' hide Client;
 import 'package:http/http.dart' as http show Client;
 import 'package:matrix/matrix.dart';
 
-/// The kinds of account data that a device with chosen chats may have.
-const keptAccountData = [
-  'm.direct',
-  'm.push_rules',
-  'm.ignored_user_list',
-  'm.media_preview_config',
-];
+import 'kept_tables.dart';
 
 /// Asks the server only for [chats]. For the first request of a device it also
 /// asks for one message of each only, as our usual filter does.
@@ -24,7 +18,7 @@ Filter chosenFilter(
   bool loadsMembersLate = false,
 }) => Filter(
   presence: EventFilter(notTypes: ['*']),
-  accountData: EventFilter(types: keptAccountData),
+  accountData: EventFilter(types: [...keptAccountData]),
   room: RoomFilter(
     rooms: [for (final id in chats) RoomId(id)],
     state: StateFilter(lazyLoadMembers: loadsMembersLate),

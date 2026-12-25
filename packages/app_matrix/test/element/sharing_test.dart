@@ -34,7 +34,7 @@ void main() {
     final bob = await signedIn(await register('bob'));
     await bob.createIdentity();
     final chat = await alice.createChat([bob.identity!.userId]);
-    await bob.sdkClient!.joinRoom(RoomId(chat));
+    await enter(bob.sdkClient!, RoomId(chat));
 
     Future<Map<String, Object?>> stored(String type) =>
         client.getAccountData(client.userID!, type);
