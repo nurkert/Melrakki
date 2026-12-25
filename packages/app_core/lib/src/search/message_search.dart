@@ -2,6 +2,11 @@
 import '../chat/message.dart';
 import 'search_query.dart';
 
+/// What a name has that can say where a place is: a digit of any script, or a
+/// web or geo address. Too much is left out rather than too little: every colon
+/// or dot between two words that has no space beside it counts as an address.
+final _position = RegExp(r'\p{N}|\S:\S|\S\.\p{L}{2}', unicode: true);
+
 /// What can be found of a message, as the conversation shows it. A new kind of
 /// content does not compile without an answer here.
 String? searchTextOf(MessageContent content) => switch (content) {
@@ -13,8 +18,10 @@ String? searchTextOf(MessageContent content) => switch (content) {
     for (final option in options) option.text,
   ].join('\n'),
   StickerContent(:final name) => name.isEmpty ? null : name,
-  // Never the coordinates.
-  PlaceContent(:final description) => description,
+  // Never the coordinates, also if they are in the name.
+  PlaceContent(:final description?) when !description.contains(_position) =>
+    description,
+  PlaceContent() ||
   PollEndedContent() ||
   LivePlaceContent() ||
   RedactedContent() ||

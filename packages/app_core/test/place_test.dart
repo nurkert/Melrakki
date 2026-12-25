@@ -93,6 +93,35 @@ void main() {
         searchTextOf(const PlaceContent(point: point, description: 'Pier')),
         'Pier',
       );
+      for (final (name, isLeftIn) in [
+        // Digits of any script, also as a sign of their own.
+        ('Pier 7', false),
+        ('N 12 34 56 W 98 45 56', false),
+        ('Pier \uFF17', false),
+        ('Pier \u0667', false),
+        ('Pier \u096D', false),
+        ('Pier \u2166', false),
+        ('Pier \u00B2', false),
+        ('CFG8+HJ', false),
+        // Addresses, also without a digit.
+        ('geo:north', false),
+        ('GEO:north', false),
+        ('https://maps.example.test/abc', false),
+        ('maps.example.test', false),
+        ('(www.example.test)', false),
+        ('see maps.example.test/abc', false),
+        ('The old pier', true),
+        ('Rowing club e.V.', true),
+        ('St. Example: the mill (left)', true),
+        ('Pier\u2026', true),
+        ('\u0627\u0644\u0645\u0631\u0633\u0649', true),
+      ]) {
+        expect(
+          searchTextOf(PlaceContent(point: point, description: name)),
+          isLeftIn ? name : isNull,
+          reason: name,
+        );
+      }
       expect(searchTextOf(const LivePlaceContent()), isNull);
     });
 

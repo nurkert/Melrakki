@@ -9,8 +9,9 @@ const livePlaceTypes = {'m.beacon_info', 'org.matrix.msc3672.beacon_info'};
 
 const _longestDescription = 200;
 
-/// A name that has coordinates in it: an address, or a number with more digits
-/// after the point than a price or a distance has.
+/// A name that has plain coordinates in it: an address, or a number with more
+/// digits after the point than a price or a distance has. It would only repeat
+/// them. What of a name can be searched is decided in [searchTextOf].
 final _coordinates = RegExp(r'geo:|\d[.,]\d{3}', caseSensitive: false);
 
 /// Whether [event] says that the sharing begins. Its end is no message.
@@ -40,7 +41,6 @@ PlaceContent? placeIn(Map<String, Object?> content) {
   final asset = _map(content['org.matrix.msc3488.asset'] ?? content['m.asset']);
   return PlaceContent(
     point: point,
-    // It goes to lists and into the search, where no coordinates belong.
     description: name.isEmpty || name.contains(_coordinates) ? null : name,
     time: time is int && time > 0 && time < _latest
         ? DateTime.fromMillisecondsSinceEpoch(time, isUtc: true)
