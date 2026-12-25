@@ -64,6 +64,7 @@ const refusing = {
   'storeInboundGroupSession',
   'storeOutboundGroupSession',
   'setLastSentMessageUserDeviceKey',
+  'insertIntoToDeviceQueue',
   'storeSSSSCache',
   'markInboundGroupSessionsAsNeedingUpload',
   'addSeenDeviceId',
@@ -99,7 +100,6 @@ const harmless = {
   'deleteFromToDeviceQueue',
   'removeEvent',
   'setRoomPrevBatch',
-  'insertIntoToDeviceQueue', // what goes out, encrypted
   'removeLastSentMessageUserDeviceKey',
   'close',
   'transaction',
@@ -796,18 +796,21 @@ void main() {
   /// Bob with a device, and what the server says about him.
   FakeDevice bobAt(FakeServer server) {
     final identity = PkSigning();
+    final signing = PkSigning();
     final device = FakeDevice(bob, 'BOBDEVICE');
     server.overrides['/keys/query'] = (_) => (
       200,
       {
         'device_keys': {
-          bob: {device.id: device.keys(signedBy: identity)},
+          bob: {device.id: device.keys(signedBy: signing)},
         },
         'master_keys': {
           bob: crossSigningKey(bob, identity, ['master']),
         },
         'self_signing_keys': {
-          bob: crossSigningKey(bob, identity, ['self_signing']),
+          bob: crossSigningKey(bob, signing, [
+            'self_signing',
+          ], signedBy: identity),
         },
       },
     );
@@ -1044,6 +1047,315 @@ void main() {
             call.path,
       ], isEmpty);
     });
+  });
+
+  group('what was stored before', () {
+    test('of a chat that is not chosen any more stays shut', () async {
+      server.push(fullAnswer());
+      final account = await open();
+      await account.signInTo(server);
+      await settled(account);
+      server.goOffline();
+      await account.reaches(AccountState.offline);
+      await (await account.openTimeline(roomId)).send('waits');
+      await close(account);
+
+      // As if the program ended before the chat was deleted here.
+      server.isOnline = true;
+      final again = await open(chosen: const {});
+      await again.reaches(AccountState.online);
+      await settled(again);
+      final client = clientOf(again);
+      expect(again.chats, isEmpty);
+      expect(client.rooms, isEmpty);
+      expect(client.accountData['m.direct']!.content, isEmpty);
+      expect(server.calls.where((c) => c.path.contains('/send/')), isEmpty);
+      // Not deleted either: what is not sent is for the user to decide.
+      expect(await marked(storage, 'waits'), isNotEmpty);
+      await close(again);
+
+      // Control: chosen, it goes on.
+      final chosen = await open();
+      await chosen.reaches(AccountState.online);
+      await eventuallyTrue(
+        () => server.calls.any((c) => c.path.contains('/send/')),
+      );
+    });
+
+    test('on a device of the user is not shown', () async {
+      server.push(fullAnswer());
+      final own = await open(profile: const PersonalProfile());
+      await own.signInTo(server);
+      await settled(own);
+      final store = clientOf(own).store;
+      await store.transaction(
+        () => store.storeSSSSCache(
+          EventTypes.CrossSigningSelfSigning,
+          mark,
+          mark,
+          'invented',
+        ),
+      );
+      expect(
+        await store.getSSSSCache(EventTypes.CrossSigningSelfSigning),
+        isNotNull,
+      );
+      await close(own);
+
+      final work = await open();
+      await work.reaches(AccountState.online);
+      final client = clientOf(work);
+      expect(work.chats.map((c) => c.id), [roomId]);
+      expect(work.directory.entries.invitations, isEmpty);
+      expect(client.rooms.map((r) => r.id), [roomId]);
+      expect(client.accountData.keys, unorderedEquals(keptAccountData));
+      expect(client.accountData['m.direct']!.content, {
+        bob: [roomId],
+      });
+      expect(
+        await client.store.getSSSSCache(EventTypes.CrossSigningSelfSigning),
+        isNull,
+      );
+      expect(
+        await client.store.getSingleRoom(client, const RoomId(otherRoom)),
+        isNull,
+      );
+    });
+  });
+
+  test('a member with an odd name does not lock the account', () async {
+    // Servers still take such IDs, from the time before there were rules.
+    const odd = '@a|b:example.test';
+    server.push(fullAnswer());
+    final account = await open();
+    await account.signInTo(server);
+    server.push({
+      'rooms': {
+        'join': {
+          roomId: {
+            'timeline': {
+              'events': [member(odd, name: 'Odd')],
+            },
+          },
+        },
+      },
+    });
+    await settled(account);
+    await close(account);
+    final limits = clientOf(await open()).limits!;
+    expect(limits.knows(odd), isTrue);
+    expect(limits.knows(bob), isTrue);
+  });
+
+  test('another choice holds for the request that is running', () async {
+    final account = await open();
+    await account.signInTo(server);
+    await settled(account);
+    final client = clientOf(account);
+    // The server has the request and answers what was asked for then.
+    server.overrides['/sync'] = (call) {
+      client.limits!.choose(const []);
+      return (200, {...fullAnswer(), 'next_batch': 'late'});
+    };
+    server.push({});
+    await eventuallyTrue(() => client.prevBatch == 'late');
+    server.overrides.remove('/sync');
+    expect(account.chats, isEmpty);
+    expect(await marked(storage), isEmpty);
+    expect(await marked(storage, roomId), isEmpty);
+  });
+
+  group('asks and says nothing about other chats', () {
+    test('in any request', () async {
+      server.push(fullAnswer());
+      final account = await open();
+      await account.signInTo(server);
+      await settled(account);
+      final client = clientOf(account);
+      List<(String, Future<Object?> Function())> requests(String chat) {
+        final id = RoomId(chat);
+        const event = EventId(r'$event:example.test');
+        return [
+          ('older messages', () => client.getRoomEvents(id, Direction.b)),
+          ('a place in them', () => client.getEventContext(id, event)),
+          ('one message', () => client.getOneRoomEvent(id, event)),
+          ('answers', () => client.getRelatingEvents(id, event)),
+          ('members', () => client.getMembersByRoom(id)),
+          ('the state', () => client.getRoomState(id)),
+          (
+            'writing',
+            () => client.setTyping(const UserId(userId), id, true, timeout: 1),
+          ),
+          ('read', () => client.postReceipt(id, ReceiptType.mRead, event)),
+          (
+            'a mark',
+            () => client.setAccountDataPerRoom(
+              const UserId(userId),
+              id,
+              'm.marked_unread',
+              const {'unread': true},
+            ),
+          ),
+          (
+            'a topic',
+            () => client.setRoomStateWithKey(id, 'm.room.topic', '', const {
+              'topic': 'invented',
+            }),
+          ),
+        ];
+      }
+
+      int about(String chat) =>
+          server.calls.where((c) => c.url.pathSegments.contains(chat)).length;
+      for (final (name, request) in requests(otherRoom)) {
+        await expectLater(
+          request(),
+          failsWith(AccountFailure.wrongState),
+          reason: name,
+        );
+      }
+      expect(about(otherRoom), 0);
+      // Control: they go out for a chosen one.
+      for (final (name, request) in requests(roomId)) {
+        final before = about(roomId);
+        // The answers of this server are empty.
+        await request().then((_) {}, onError: (_) {});
+        expect(about(roomId), before + 1, reason: name);
+      }
+      // Until it is not chosen any more, while it is still in memory.
+      client.limits!.choose(const []);
+      final before = about(roomId);
+      for (final (name, request) in requests(roomId)) {
+        await expectLater(
+          request(),
+          failsWith(AccountFailure.wrongState),
+          reason: name,
+        );
+      }
+      final room = client.getRoomById(const RoomId(roomId))!;
+      expect(() => client.requireSendable(room), throwsA(isA<Exception>()));
+      // As the server refuses one, so that the queue of the SDK goes on.
+      await expectLater(
+        client.sendMessage(room.id, EventTypes.Message, 'invented', const {}),
+        throwsA(isA<MatrixException>()),
+      );
+      expect(about(roomId), before);
+    });
+
+    test('nor about secrets and the backup', () async {
+      final account = await open();
+      await account.signInTo(server);
+      final client = clientOf(account);
+      final before = server.calls.length;
+      for (final request in <Future<Object?> Function()>[
+        client.backupOnServer,
+        () => client.getRoomKeys('1'),
+        for (final type in [
+          EventTypes.CrossSigningSelfSigning,
+          EventTypes.SecretStorageDefaultKey,
+          'org.example.shared_key',
+        ])
+          () => client.getAccountData(const UserId(userId), type),
+      ]) {
+        await expectLater(request(), failsWith(AccountFailure.wrongState));
+      }
+      expect(
+        server.calls
+            .skip(before)
+            .where(
+              (c) =>
+                  c.path.contains('room_keys') ||
+                  c.path.contains('account_data'),
+            ),
+        isEmpty,
+      );
+      await client.getAccountData(const UserId(userId), 'm.direct');
+    });
+
+    for (final (profile, isOut) in [
+      (workplace, false),
+      (const PersonalProfile(), true),
+    ]) {
+      test('with a message key, ${profile.runtimeType}', () async {
+        final device = bobAt(server);
+        server.overrides['/keys/claim'] = (_) => (200, device.claim());
+        server.push(fullAnswer());
+        final account = await open(profile: profile);
+        await account.signInTo(server);
+        await settled(account);
+        final client = clientOf(account);
+        await client.updateUserDeviceKeys(additionalUsers: {const UserId(bob)});
+        Future<int> sent(String chat) async {
+          await client.sendToDeviceEncrypted(
+            [client.userDeviceKeys[bob]!.deviceKeys[device.id]!],
+            EventTypes.RoomKey,
+            {'room_id': chat},
+          );
+          return server.called('/sendToDevice/').length;
+        }
+
+        expect(await sent(otherRoom), isOut ? 1 : 0);
+        expect(await sent(roomId), isOut ? 2 : 1);
+      });
+    }
+  });
+
+  for (final (profile, asks) in [
+    (workplace, false),
+    (const PersonalProfile(), true),
+  ]) {
+    test('a missing message key, ${profile.runtimeType}', () async {
+      server.push(fullAnswer());
+      final account = await open(profile: profile);
+      await account.signInTo(server);
+      await settled(account);
+      final client = clientOf(account);
+      final room = client.getRoomById(const RoomId(roomId))!;
+      await client.encryption!.keyManager.request(room, 'missing', 'invented');
+      expect(
+        server.called('/sendToDevice/m.room_key_request').isNotEmpty,
+        asks,
+      );
+    });
+  }
+
+  test('what waits for other devices names nobody else', () async {
+    final account = await open();
+    await account.signInTo(server);
+    server.push(fullAnswer());
+    await settled(account);
+    final store = clientOf(account).store;
+    Future<void> wait(Set<String> people) => store.transaction(
+      () => store.insertIntoToDeviceQueue(
+        EventTypes.Encrypted,
+        'invented',
+        jsonEncode({
+          for (final user in people)
+            user: {
+              'DEVICE': {'ciphertext': 'invented'},
+            },
+        }),
+      ),
+    );
+    await wait({stranger});
+    expect(await store.getToDeviceEventQueue(), isEmpty);
+    await wait({stranger, bob});
+    final [entry] = await store.getToDeviceEventQueue();
+    expect(entry.content.keys, [bob]);
+    expect(await marked(storage), isEmpty);
+  });
+
+  test('who was in a chat that was left is a stranger again', () async {
+    server.push(fullAnswer());
+    final account = await open();
+    await account.signInTo(server);
+    await settled(account);
+    final limits = clientOf(account).limits!;
+    expect(limits.knows(bob), isTrue);
+    server.pushLeave();
+    await settled(account);
+    expect(account.chats, isEmpty);
+    expect(limits.knows(bob), isFalse);
   });
 
   test('the store refuses alone what gets past the rest', () async {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'package:app_core/app_core.dart';
 import 'package:http/http.dart' as http;
 
 import 'secure_http.dart';
@@ -14,8 +15,14 @@ final class FreshTokens extends http.BaseClient {
   /// Gives the token to send, once it can be used.
   Future<String> Function()? token;
 
+  /// Whether a request may not go out at all, whoever makes it.
+  bool Function(Uri address)? refuses;
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (refuses?.call(request.url) ?? false) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
     if (token != null && request.headers.containsKey('authorization')) {
       final ended = switch (request) {
         http.Abortable(:final abortTrigger?) => abortTrigger.then<Never>(

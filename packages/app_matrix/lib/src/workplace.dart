@@ -7,10 +7,12 @@ import 'links.dart' show isUserId;
 /// What a workplace device may take from the server: the chats that the user
 /// has chosen there and nothing else. Until one is chosen that is no chat.
 ///
-/// Three barriers use it. [filter] asks the server for less, which protects
+/// Several barriers use it. [filter] asks the server for less, which protects
 /// nothing: servers send invitations and message keys of other chats all the
 /// same. [cut] drops the rest before the SDK sees it, and the store refuses to
-/// write it, whatever way it came.
+/// write it, whatever way it came, and to read it, should it be there from
+/// before. What does not come with a sync has to be asked for, and [refuses]
+/// lets no request about another chat out.
 ///
 /// What is not known here is not kept: a new part of an answer has to be added
 /// before it gets through.
@@ -298,6 +300,18 @@ final class WorkplaceLimits {
     EventTypes.Encrypted || EventTypes.Dummy => true,
     final type => _isComparison(type),
   };
+
+  /// Whether a request to [address] is about another chat, the backup of the
+  /// message keys or data of the account that is not for this device.
+  bool refuses(Uri address) {
+    final parts = address.pathSegments;
+    String? after(String name) =>
+        parts.skipWhile((part) => part != name).elementAtOrNull(1);
+    if (parts.contains('room_keys')) return true;
+    if (after('rooms') case final chat?) return !allows(chat);
+    final data = after('account_data');
+    return data != null && !accountData.contains(data);
+  }
 
   /// What this device never sends to others: questions for secrets and old
   /// keys, and answers to them.

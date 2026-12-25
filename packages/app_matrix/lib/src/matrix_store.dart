@@ -2,6 +2,9 @@
 import 'dart:convert';
 
 import 'package:app_core/app_core.dart';
+// Needed for an override, but not exported.
+// ignore: implementation_imports
+import 'package:matrix/encryption/utils/ssss_cache.dart';
 import 'package:matrix/matrix.dart';
 import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
@@ -73,13 +76,55 @@ final class MatrixStore extends MatrixSdkDatabase {
     final limits = _limits;
     if (limits == null || limits.chosen.isEmpty) return;
     for (final row in await _access.query('box_room_members')) {
-      final [chat, user] = TupleKey.fromString(row['k']! as String).parts;
+      final key = row['k']! as String;
+      // The IDs of people can have the sign that divides the two.
+      final chat = limits.chosen
+          .where((chat) => key.startsWith('$chat|'))
+          .firstOrNull;
+      if (chat == null) continue;
+      final user = key.substring(chat.length + 1);
       final event = jsonDecode(row['v']! as String) as Map<String, Object?>;
       if (event['content'] case final Map<String, Object?> content) {
         limits.noteMember(chat, user, content);
       }
     }
   }
+
+  /// A chat can be here that is not chosen any more: the program can end before
+  /// it is deleted.
+  @override
+  Future<List<Room>> getRoomList(Client client) async =>
+      (await super.getRoomList(client))
+        ..removeWhere((room) => _refusesChat(room.id));
+
+  @override
+  Future<Room?> getSingleRoom(
+    Client client,
+    RoomId roomId, {
+    bool loadImportantStates = true,
+  }) async => _refusesChat(roomId)
+      ? null
+      : await super.getSingleRoom(
+          client,
+          roomId,
+          loadImportantStates: loadImportantStates,
+        );
+
+  @override
+  Future<Map<String, BasicEvent>> getAccountData() async {
+    final all = await super.getAccountData();
+    final limits = _limits;
+    return limits == null
+        ? all
+        : {
+            for (final data in all.values)
+              data.type: ?limits.cutAccountData(data),
+          };
+  }
+
+  @override
+  Future<SSSSCache?> getSSSSCache(String type) async =>
+      _limits == null ? await super.getSSSSCache(type) : null;
 
   bool _refusesChat(RoomId roomId) => !(_limits?.allows(roomId) ?? true);
 
@@ -461,6 +506,23 @@ final class MatrixStore extends MatrixSdkDatabase {
   Future<void> addSeenPublicKey(String publicKey, DeviceId deviceId) async {
     if (_limits != null && !(_seenKeys?.contains(publicKey) ?? false)) return;
     await super.addSeenPublicKey(publicKey, deviceId);
+  }
+
+  /// By person, and what they get. The SDK also answers people whom it does not
+  /// know, such as when it could not open what they sent.
+  @override
+  Future<int> insertIntoToDeviceQueue(
+    String type,
+    String txnId,
+    String content,
+  ) async {
+    if (_limits case final limits?) {
+      final people = jsonDecode(content) as Map<String, Object?>
+        ..removeWhere((user, _) => !limits.knows(user));
+      if (people.isEmpty) return 0;
+      content = jsonEncode(people);
+    }
+    return await super.insertIntoToDeviceQueue(type, txnId, content);
   }
 
   /// Would write into every table at once.

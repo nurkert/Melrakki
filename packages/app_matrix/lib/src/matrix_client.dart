@@ -133,7 +133,9 @@ final class MatrixClient extends Client with IdentityGuard {
        ) {
     files.attach(this);
     limits?.owner = () => userID;
-    line.token = _usableToken;
+    line
+      ..token = _usableToken
+      ..refuses = limits?.refuses;
   }
 
   static const _requestTimeout = Duration(seconds: 35);
@@ -1231,7 +1233,10 @@ final class MatrixClient extends Client with IdentityGuard {
     String? messageId,
     bool onlyVerified = false,
   }) async {
-    if (limits != null && WorkplaceLimits.unsent.contains(eventType)) {
+    if (limits case final limits?
+        when WorkplaceLimits.unsent.contains(eventType) ||
+            eventType == EventTypes.RoomKey &&
+                !limits.allows(message['room_id'])) {
       encryption?.ssss.pendingShareRequests.remove(message['request_id']);
       return;
     }
@@ -1257,21 +1262,16 @@ final class MatrixClient extends Client with IdentityGuard {
     );
   }
 
-  /// The SDK asks other devices for a missing message key with this.
+  /// The SDK asks other devices for a missing message key with this, and takes
+  /// the question back.
   @override
-  Future<void> sendToDevicesOfUserIds(
-    Set<String> users,
+  Future<void> sendToDevice(
     String eventType,
-    Map<String, dynamic> message, {
-    String? messageId,
-  }) async {
+    String txnId,
+    Map<String, Map<String, Map<String, dynamic>>> messages,
+  ) async {
     if (limits != null && WorkplaceLimits.unsent.contains(eventType)) return;
-    await super.sendToDevicesOfUserIds(
-      users,
-      eventType,
-      message,
-      messageId: messageId,
-    );
+    await super.sendToDevice(eventType, txnId, messages);
   }
 
   /// The last step of every message, after its keys were shared.
@@ -1287,6 +1287,7 @@ final class MatrixClient extends Client with IdentityGuard {
     final room = getRoomById(roomId);
     if (_cancelled.contains(txnId) ||
         room == null ||
+        _refusesChat(room) ||
         // The SDK sends plain text when it could not load its encryption, and
         // when the server says that the user left and joined a plain chat.
         eventType != EventTypes.Encrypted &&
@@ -1347,8 +1348,11 @@ final class MatrixClient extends Client with IdentityGuard {
 
   /// Before the files of a message are sent, as [sendMessage] does it after.
   void requireSendable(Room room) {
-    if (hasChangedIdentity(room)) throw _refused;
+    if (_refusesChat(room) || hasChangedIdentity(room)) throw _refused;
   }
+
+  /// It can still be in memory when it is not chosen any more.
+  bool _refusesChat(Room room) => !(limits?.allows(room.id) ?? true);
 
   /// [content] of a new message as the server may have it before its time:
   /// encrypted where the chat is, with its files sent. It uses up a number of
