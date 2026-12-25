@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Settings all four bridges share. The bridge fills in its defaults; setup.py
+# Settings the bridges share, except Discord (discord.yaml.in). The bridge fills in its defaults; setup.py
 # appends network/@SERVICE@.yaml.
 homeserver:
   address: http://synapse:8008

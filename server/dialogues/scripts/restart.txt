@@ -1,0 +1,9 @@
+# the bridge starts again while a sign-in is open
+invite
+> login phone
+>> restart
+sleep
+> +15550107
+> cancel
+> login phone
+> cancel

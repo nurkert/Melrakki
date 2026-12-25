@@ -32,7 +32,7 @@ void main() {
       'createDm',
     ).line({'account': '1', 'person': person}).split(' ').last;
 
-    expect(start('whatsapp', '+49 (30) 555-0100'), '+49305550100');
+    expect(start('whatsapp', '+49 (30) 23125-100'), '+493023125100');
     expect(() => start('whatsapp', '@erika'), refuses);
     expect(start('telegram', '@erika'), '@erika');
     expect(start('telegram', 'https://t.me/erika'), 'https://t.me/erika');
@@ -41,7 +41,7 @@ void main() {
       start('signal', 'https://signal.me/#eu/abc'),
       'https://signal.me/#eu/abc',
     );
-    expect(() => start('signal', '0305550100'), refuses);
+    expect(() => start('signal', '03023125100'), refuses);
     expect(() => start('linkedin', 'Erika Example'), refuses);
   });
 
