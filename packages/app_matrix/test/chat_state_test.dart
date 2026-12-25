@@ -520,6 +520,21 @@ void main() {
       expect(account!.draftOf(roomId), const Draft('the last words'));
     });
 
+    test('go with a message that was stored just before closing', () async {
+      final timeline = await chat([text('first')]);
+      await account!.saveDraft(roomId, const Draft('only once'));
+      await timeline.send('only once');
+      // The field hears of it when the account is closing already.
+      final closing = account!.close();
+      expect(account!.draftOf(roomId), const Draft('only once'));
+      account!.saveDraft(roomId, null).ignore();
+      await closing;
+      await open();
+      expect(account!.draftOf(roomId), isNull);
+      final again = await account!.openTimeline(roomId);
+      expect(again.state.messages, hasLength(2));
+    });
+
     test('are still there after the server has ended the session', () async {
       await chat([text('first')]);
       const draft = Draft('secret draft');

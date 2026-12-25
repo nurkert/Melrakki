@@ -1138,10 +1138,11 @@ final class MatrixAccount implements ChatAccount {
     await _stop();
     _http.close();
     await search.close();
-    await _work.close().onError((_, _) {});
     await _messages.close();
     await _trustDatabase.close();
     await _own.close();
+    // Late, because a message that was just stored takes its draft along.
+    await _work.close().onError((_, _) {});
     await _workDatabase.close();
     await _files.close();
     await _fileDatabase.close();
