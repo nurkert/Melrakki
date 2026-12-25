@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/src/shared_store.dart';
@@ -189,6 +190,147 @@ void main() {
       () => store.saveDraft(anna, chat, const Draft('late')),
       failsWith(AccountFailure.wrongState),
     );
+  });
+
+  test('what must not wait is written without the pause', () async {
+    await store.saveDraft(anna, chat, const Draft('sent'));
+    final time = Stopwatch()..start();
+    await store.saveDraft(anna, chat, null, isUrgent: true);
+    expect(time.elapsedMilliseconds, lessThan(300));
+    expect((await rows()).single['is_deleted'], 1);
+    // Also what was changed before it and still waits.
+    store.saveDraft(anna, chat, const Draft('again')).ignore();
+    await store.saveDraft(anna, chat, const Draft('again'), isUrgent: true);
+    expect('${await rows()}', contains('again'));
+  });
+
+  test(
+    'what comes while closing is written, and nobody waits for ever',
+    () async {
+      store.saveDraft(anna, chat, const Draft('first')).ignore();
+      final written = <Future<void>>[];
+      // The first write has taken its records already.
+      final writing = store.shared.flush(
+        within: (_) async {
+          written.add(store.saveDraft(anna, chat, const Draft('second')));
+        },
+      );
+      final closing = store.close();
+      await writing;
+      // Between the first write of the closing and its end.
+      written.add(store.saveDraft(anna, 'other', const Draft('third')));
+      await closing;
+      await Future.wait(written).timeout(const Duration(seconds: 5));
+      await db.close();
+      await open();
+      expect(store.draftsOf(anna), {
+        chat: const Draft('second'),
+        'other': const Draft('third'),
+      });
+    },
+  );
+
+  test('whoever waits hears of it if closing fails', () async {
+    await db.execute('ALTER TABLE shared RENAME TO away');
+    store.saveDraft(anna, chat, const Draft('first')).ignore();
+    final writing = store.shared.flush();
+    final closing = expectLater(
+      store.close(),
+      throwsA(isA<DatabaseException>()),
+    );
+    await expectLater(writing, throwsA(isA<DatabaseException>()));
+    // While the closing tries again.
+    final late = store.saveDraft(anna, chat, const Draft('second'));
+    await expectLater(
+      late.timeout(const Duration(seconds: 5)),
+      failsWith(AccountFailure.wrongState),
+    );
+    await closing;
+  });
+
+  group('a row that cannot be read', () {
+    const other = '!b:example.test';
+    setUp(() async {
+      await store.saveDraft(anna, chat, const Draft('damaged'));
+      await store.saveDraft(anna, other, const Draft('whole'));
+    });
+
+    Future<void> damage(String column, Object? value) => db.update(
+      'shared',
+      {column: value},
+      where: 'key = ?',
+      whereArgs: [chat],
+    );
+    Future<Map<String, Object?>> damaged() async =>
+        (await db.query('shared', where: 'key = ?', whereArgs: [chat])).single;
+
+    for (final (column, value) in [
+      ('value', '{broken'),
+      ('value', '[]'),
+      ('value', null),
+      ('value', 7),
+      ('changed_at', 'yesterday'),
+      ('is_deleted', 'no'),
+      ('kind', 'later'),
+    ]) {
+      test('keeps nothing else away: $column $value', () async {
+        await damage(column, value);
+        final before = await damaged();
+        await restart();
+        expect(store.draftsOf(anna), {other: const Draft('whole')});
+        // An empty field changes nothing.
+        await store.saveDraft(anna, chat, null);
+        await store.saveDraft(anna, other, const Draft('changed'));
+        await restart();
+        expect(await damaged(), before);
+        expect(store.draftsOf(anna), {other: const Draft('changed')});
+      });
+    }
+
+    for (final (column, value) in [
+      ('seen', '{broken'),
+      ('seen', '{"MAC":"late"}'),
+      ('unknown', '[]'),
+      ('others', '[{}]'),
+      ('others', '{}'),
+      ('known', '7'),
+      ('known', '{"MAC":null}'),
+      ('shared_at', 'yesterday'),
+      ('shared_by', 7),
+    ]) {
+      test('still shows its text: $column $value', () async {
+        await damage(column, value);
+        await restart();
+        expect(store.draftOf(anna, chat), const Draft('damaged'));
+        await store.saveDraft(anna, chat, const Draft('changed'));
+        await restart();
+        expect(store.draftOf(anna, chat), const Draft('changed'));
+      });
+    }
+
+    test('gives way to a new text, and goes with the chat', () async {
+      await damage('value', '{"text":"a marker');
+      await restart();
+      await store.saveDraft(anna, chat, const Draft('new'));
+      await restart();
+      expect(store.draftOf(anna, chat), const Draft('new'));
+      await damage('value', '{"text":"a marker');
+      await restart();
+      await store.removeChat(chat);
+      expect('${await rows()}', isNot(contains('a marker')));
+      await restart();
+      expect(store.shared[place]!.record.isDeleted, isTrue);
+    });
+
+    test('loses only the other versions that are damaged', () async {
+      const one = SharedRecord(chat, Stamp(5, 'MAC'), {'text': 'x'});
+      await damage(
+        'others',
+        jsonEncode([7, one.toJson(), <String, Object?>{}]),
+      );
+      await restart();
+      expect(store.shared[place]!.others.single.toJson(), one.toJson());
+    });
   });
 
   group('drafts of an earlier version', () {

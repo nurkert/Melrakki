@@ -14,7 +14,7 @@ typedef SharedPlace = ({String accountId, SharedKind kind, String key});
 /// A row stays after its record was deleted. Without it, the deletion could not
 /// be told to other devices, and one of them could bring the record back.
 final class SharedStore {
-  SharedStore._(this._db, this._rows);
+  SharedStore._(this._db, this._rows, this._unreadable);
 
   /// While somebody types, not every letter is written at once.
   static const _pause = Duration(milliseconds: 400);
@@ -34,44 +34,100 @@ final class SharedStore {
   Future<void> _writing = Future.value();
   bool _isClosed = false;
 
-  /// The table is made by the steps of the database.
-  static Future<SharedStore> open(Database db) async => SharedStore._(db, {
-    for (final row in await db.query('shared'))
-      (
-        accountId: row['account_id']! as String,
-        kind: SharedKind.values.byName(row['kind']! as String),
-        key: row['key']! as String,
-      ): _read(
-        row,
-      ),
-  });
+  /// The rows of known kinds that could not be read. They stay as they are
+  /// until something new is put in their place.
+  final Set<SharedPlace> _unreadable;
 
-  static LocalRecord _read(Map<String, Object?> row) {
-    Map<String, Object?>? map(String column) => switch (row[column]) {
-      final String text => jsonDecode(text) as Map<String, Object?>,
-      _ => null,
+  /// The table is made by the steps of the database.
+  ///
+  /// A row that cannot be read is left out: one damaged text must not keep the
+  /// account and all other texts away. So is a kind that only a newer version
+  /// of the app knows.
+  static Future<SharedStore> open(Database db) async {
+    final rows = <SharedPlace, LocalRecord>{};
+    final unreadable = <SharedPlace>{};
+    final kinds = SharedKind.values.asNameMap();
+    for (final row in await db.query('shared')) {
+      if (row case {
+        'account_id': final String accountId,
+        'kind': final String kindName,
+        'key': final String key,
+      }) {
+        final kind = kinds[kindName];
+        if (kind == null) continue;
+        final place = (accountId: accountId, kind: kind, key: key);
+        try {
+          rows[place] = _read(key, row);
+        } on FormatException {
+          unreadable.add(place);
+        }
+      }
+    }
+    return SharedStore._(db, rows, unreadable);
+  }
+
+  /// Throws a [FormatException] if the content cannot be read. Damage to what
+  /// only merging needs takes no text away: at worst one is offered twice.
+  static LocalRecord _read(String key, Map<String, Object?> row) {
+    Object? json(String column) => switch (row[column]) {
+      null => null,
+      final String text => jsonDecode(text),
+      _ => throw const FormatException('Not a text'),
     };
-    return LocalRecord(
-      SharedRecord(
-        row['key']! as String,
-        Stamp(row['changed_at']! as int, row['device_id']! as String),
-        row['is_deleted'] == 1 ? null : map('value'),
-        seen: map('seen')?.cast() ?? const {},
-        unknown: map('unknown') ?? const {},
-      ),
-      shared: switch (row['shared_at']) {
-        final int time => Stamp(time, row['shared_by']! as String),
-        _ => null,
-      },
-      others: switch (row['others']) {
-        final String text => [
-          for (final other in jsonDecode(text) as List)
-            SharedRecord.fromJson(other),
-        ],
-        _ => const [],
-      },
-      known: map('known')?.cast() ?? const {},
-    );
+    T? tryJson<T>(String column) {
+      try {
+        return switch (json(column)) {
+          final T value => value,
+          _ => null,
+        };
+      } on FormatException {
+        return null;
+      }
+    }
+
+    Map<String, int> times(String column) => {
+      for (final MapEntry(key: device, value: time)
+          in (tryJson<Map<String, Object?>>(column) ?? const {}).entries)
+        if (time is int) device: time,
+    };
+
+    if (row case {
+      'changed_at': final int time,
+      'device_id': final String device,
+      'is_deleted': final int isDeleted,
+    }) {
+      final value = isDeleted == 1 ? null : json('value');
+      if (isDeleted == 1 || value is Map<String, Object?>) {
+        return LocalRecord(
+          SharedRecord(
+            key,
+            Stamp(time, device),
+            value as Map<String, Object?>?,
+            seen: times('seen'),
+            unknown: tryJson('unknown') ?? const {},
+          ),
+          shared: switch ((row['shared_at'], row['shared_by'])) {
+            (final int time, final String device) => Stamp(time, device),
+            _ => null,
+          },
+          others: [
+            for (final other in tryJson<List<Object?>>('others') ?? const [])
+              ?_tryRecord(other),
+          ],
+          known: times('known'),
+        );
+      }
+    }
+    // Without the content: errors may end up in a log.
+    throw const FormatException('Not a shared row');
+  }
+
+  static SharedRecord? _tryRecord(Object? json) {
+    try {
+      return SharedRecord.fromJson(json);
+    } on FormatException {
+      return null;
+    }
   }
 
   /// The places whose record was changed by something else than typing.
@@ -90,6 +146,7 @@ final class SharedStore {
   Future<void> put(SharedPlace place, LocalRecord row, {bool tells = false}) {
     if (_isClosed) throw const AccountException(AccountFailure.wrongState);
     _rows[place] = row;
+    _unreadable.remove(place);
     _unwritten.add(place);
     if (tells) _changes.add(place);
     return written();
@@ -174,6 +231,12 @@ final class SharedStore {
   /// Deletes the record [key] of every account, with all its other versions.
   /// Written with the next [flush].
   void deleteAll(SharedKind kind, String key, {required DateTime now}) {
+    for (final place in [..._unreadable]) {
+      if (place.kind != kind || place.key != key) continue;
+      // Whatever it holds goes too.
+      final first = LocalRecord.first(key, const {}, device: device, now: now);
+      put(place, first.changed(null, device: device, now: now)).ignore();
+    }
     for (final place in [..._rows.keys]) {
       if (place.kind != kind || place.key != key) continue;
       var row = _rows[place]!;
@@ -192,17 +255,26 @@ final class SharedStore {
   Future<void> clear() async {
     _rows.clear();
     _unwritten.clear();
+    _unreadable.clear();
     // Together with what is being written now.
     await flush(within: (t) => t.delete('shared'));
   }
 
-  /// Writes the rest. Nothing can be changed afterwards.
+  /// Writes the rest, also what is changed meanwhile. Nothing can be changed
+  /// afterwards.
   Future<void> close() async {
     try {
-      await flush();
+      do {
+        await flush();
+      } while (_unwritten.isNotEmpty);
     } finally {
       _isClosed = true;
       _timer?.cancel();
+      // Only after a failure is there somebody left who waits.
+      _next
+        ?..future.ignore()
+        ..completeError(const AccountException(AccountFailure.wrongState));
+      _next = null;
       unawaited(_changes.close());
     }
   }

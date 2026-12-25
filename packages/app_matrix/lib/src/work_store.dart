@@ -194,13 +194,21 @@ final class WorkStore {
       key: ?_draftIn(row),
   };
 
-  /// Completes once it is written, see [SharedStore.put].
-  Future<void> saveDraft(String accountId, String chatId, Draft? draft) {
+  /// Completes once it is written, see [SharedStore.put]. That does not wait
+  /// for the pause if it [isUrgent].
+  Future<void> saveDraft(
+    String accountId,
+    String chatId,
+    Draft? draft, {
+    bool isUrgent = false,
+  }) {
     final place = _placeOf(accountId, chatId);
     final row = shared[place];
     final next = draft == null || draft.isEmpty ? null : draft;
-    if (next == _draftIn(row)) return shared.written();
-    return shared.put(place, _changed(place, row, next));
+    final isWritten = next == _draftIn(row)
+        ? shared.written()
+        : shared.put(place, _changed(place, row, next));
+    return isUrgent ? shared.flush() : isWritten;
   }
 
   /// [next] is null only where there is a [row].
@@ -315,10 +323,12 @@ final class WorkStore {
     await _db.delete('ended_chats', where: 'chat_id = ?', whereArgs: [chatId]);
   }
 
-  /// Nothing of a chat that the user has left stays, except for an ending and
-  /// that a draft was deleted.
-  Future<void> removeChat(String chatId) async {
-    shared.deleteAll(SharedKind.drafts, chatId, now: _now());
+  /// Nothing of a chat that the user is no longer in stays, except for an
+  /// ending and that a draft was deleted. With [keepsDraft] the draft stays too.
+  Future<void> removeChat(String chatId, {bool keepsDraft = false}) async {
+    if (!keepsDraft) {
+      shared.deleteAll(SharedKind.drafts, chatId, now: _now());
+    }
     actions.removeWhere((action) => action.chatId == chatId);
     asked.remove(chatId);
     await shared.flush(
