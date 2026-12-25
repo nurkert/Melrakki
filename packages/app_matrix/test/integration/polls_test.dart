@@ -13,7 +13,7 @@ import '../support/storage.dart';
 const _poll = 'org.matrix.msc3381.poll';
 const _text = 'org.matrix.msc1767.text';
 
-/// Votes of another app over a real server, also those that no sync brings.
+/// Votes of another app over a real server, on more than one page of it.
 void main() {
   if (homeserver == null) {
     test('Synapse', () {}, skip: 'HOMESERVER is not set');
@@ -93,11 +93,13 @@ void main() {
           .whereType<PollContent>()
           .firstOrNull
           ?.tally;
-      await until<Object?>(
-        timeline.states,
-        () => tally(),
-        (_) => tally() != null,
-      );
+      Future<void> goTo(ChatTimeline timeline, bool Function() isHere) async {
+        while (!isHere() && timeline.state.hasOlder) {
+          await timeline.loadOlder();
+        }
+      }
+
+      await goTo(timeline, () => tally() != null);
       timeline.polls.loadVotes(poll);
       await timeline.shows((_) => tally()?.votes == PollVotesState.complete);
       final bobs = '${bob.userID}';
@@ -131,6 +133,7 @@ void main() {
       final before = tally();
       await timeline.close();
       final again = await alice.openTimeline('$id');
+      await goTo(again, () => again.state.messages.any((m) => m.id == poll));
       again.polls.loadVotes(poll);
       PollTally now() =>
           (again.state.messages.firstWhere((m) => m.id == poll).content
