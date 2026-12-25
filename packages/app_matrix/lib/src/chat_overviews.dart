@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart';
 import 'action_queue.dart';
 import 'matrix_client.dart';
 import 'message_index.dart';
+import 'work_store.dart';
 
 /// Null [counts] if there can be older ones than the [unread] messages. Then
 /// [others] is how many events the server counts that are no messages.
@@ -17,6 +18,7 @@ typedef _Overview = ({
   _Counts? counts,
 });
 typedef _Counts = ({int messages, int mentions});
+typedef _Look = ({Message? last, Reading reading, bool isAll});
 
 /// What the chat list shows of each chat besides its name.
 ///
@@ -42,11 +44,16 @@ final class ChatOverviews {
   /// show them meanwhile: they count votes too.
   final _server = <String, _Counts>{};
 
-  Future<void> refresh(Iterable<Room> rooms) async {
+  /// Chats that are [open] show how much is unread in each lane, whatever the
+  /// server counts.
+  Future<void> refresh(
+    Iterable<Room> rooms, {
+    Set<String> open = const {},
+  }) async {
     for (final room in rooms) {
       final server = _serverNow(room);
       final last = room.lastEvent;
-      if (last == null || !_needsLook(room, last)) {
+      if (last == null || !open.contains(room.id) && !_needsLook(room, last)) {
         _overviews.remove(room.id);
         _server[room.id] = server;
         continue;
@@ -54,12 +61,16 @@ final class ChatOverviews {
       await room.postLoad(); // who may name everybody
       final index = MessageIndex(_client, room, _queue);
       // Not while a sync has stored only some of its events.
-      await _client.store.transaction(() => _look(room, index, server));
-      final (:messages, :isAll, :others) = index.unread;
+      late final _Look look;
+      await _client.store.transaction(
+        () async => look = await _look(room, index, server),
+      );
+      final (last: newest, :reading, :isAll) = look;
+      final messages = reading.unread;
       _overviews[room.id] = (
-        last: _lastIn(index),
+        last: newest,
         unread: messages,
-        others: others,
+        others: reading.others,
         counts: isAll
             ? (
                 messages: messages.length,
@@ -68,15 +79,29 @@ final class ChatOverviews {
             : null,
       );
       _server[room.id] = server;
+      await _tellAnswered(room, reading);
     }
   }
 
   static Message? _lastIn(MessageIndex index) =>
       index.messages.where((m) => m.content.isNews).firstOrNull;
 
+  /// For the server nobody has read a message by answering below it. So it is
+  /// told, for that lane alone, or other apps would go on counting.
+  Future<void> _tellAnswered(Room room, Reading reading) async {
+    for (final MapEntry(key: root, value: id) in reading.answered.entries) {
+      await _queue.add(
+        room.id,
+        ActionKind.read,
+        target: id,
+        lane: root ?? StoredAction.mainLane,
+      );
+    }
+  }
+
   /// Reads the newest events of [room], and more of them only while they are
   /// mostly no messages and leave something open.
-  Future<void> _look(Room room, MessageIndex index, _Counts server) async {
+  Future<_Look> _look(Room room, MessageIndex index, _Counts server) async {
     final store = _client.store;
     final events = <Event>[];
     while (true) {
@@ -87,14 +112,65 @@ final class ChatOverviews {
       );
       events.addAll(older);
       index.update(events);
-      if (older.length < _maxEvents || events.length >= _mostEvents) return;
-      final (:messages, :isAll, :others) = index.unread;
+      if (older.length < _maxEvents || events.length >= _mostEvents) break;
+      final Reading(:unread, :others, :isAll, :ended) = index.reading;
       final isCounted =
           isAll ||
-          others < messages.length ||
-          server.messages <= messages.length + others;
-      if (isCounted && _lastIn(index) != null) return;
+          ended.containsKey(null) ||
+          others < unread.length ||
+          server.messages <= unread.length + others;
+      if (isCounted && _lastIn(index) != null) break;
     }
+    final last = _lastIn(index);
+    final reading = index.reading;
+    if (reading.isAll) return (last: last, reading: reading, isAll: true);
+    final isAll = await _addOlderInThreads(room, index, events, reading);
+    return (last: last, reading: index.reading, isAll: isAll);
+  }
+
+  /// Where only the main lane was read, or a thread, older messages of threads
+  /// can be unread. The notes say which there are, so that not everything in
+  /// between has to be read. Returns whether none is missing.
+  Future<bool> _addOlderInThreads(
+    Room room,
+    MessageIndex index,
+    List<Event> events,
+    Reading reading,
+  ) async {
+    final store = _client.store;
+    final stored = await store.eventIds(room);
+    final threads = await store.threads.allIn(room.id);
+    final (all, single) = (index.ownPositions, index.ownPositionsOf);
+    final ended = {...reading.ended.keys};
+    final older = <String>[];
+    var isAllRead = false;
+    for (final id in stored.skip(events.where((e) => e.status.isSent).length)) {
+      isAllRead = all.contains(id);
+      if (isAllRead || older.length > _maxEvents) break;
+      for (final MapEntry(key: root, value: ids) in single.entries) {
+        if (ids.contains(id)) ended.add(root);
+      }
+      final root = threads[id];
+      if (root != null && !ended.contains(index.nowOf(root))) older.add(id);
+    }
+    final isCut = older.length > _maxEvents;
+    if (older.isNotEmpty) {
+      index.update([
+        ...events,
+        for (final id in older.take(_maxEvents))
+          ?await store.getEventById(EventId(id), room),
+      ]);
+    }
+    if (isCut) return false;
+    final mainEnd = reading.ended[null];
+    final isStoredWhole = room.prev_batch == null;
+    if (mainEnd == null) {
+      return isStoredWhole &&
+          events.where((e) => e.status.isSent).length >= stored.length;
+    }
+    // Before what is stored there can be more. The server knows how much, if it
+    // knows how far the main lane was read.
+    return isAllRead || isStoredWhole || !mainEnd;
   }
 
   static _Counts _serverNow(Room room) =>
@@ -117,8 +193,10 @@ final class ChatOverviews {
   }
 
   /// Those of others among the newest events, newest first.
-  List<Message> unreadMessages(Room room) =>
-      _overviews[room.id]?.unread ?? const [];
+  List<Message> unreadMessages(Room room) => unreadIn(room.id);
+
+  List<Message> unreadIn(String chatId) =>
+      _overviews[chatId]?.unread ?? const [];
 
   int unread(Room room) {
     final overview = _overviews[room.id];

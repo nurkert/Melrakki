@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:math';
+
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
 
@@ -154,6 +156,7 @@ final class _Entry {
       answers = answeredBy(event),
       ends = _endedBy(event),
       thread = threadOf(event) ?? wasIn,
+      about = aboutWhat(event),
       symbol = event.type == EventTypes.Reaction ? symbolOf(event) : null;
 
   final Event event;
@@ -171,6 +174,10 @@ final class _Entry {
   /// The first message of its thread. Edits and reactions name none that
   /// counts: they are where their message is.
   final String? thread;
+
+  /// The event it says something about and stands beside, see
+  /// [MessageIndex._laneOf].
+  final String? about;
   final String? symbol;
 
   int position = 0;
@@ -194,6 +201,50 @@ typedef _Shown = ({
   MessageEdit? edit,
   bool mentionsMe,
 });
+
+/// A lane of a chat, by the first message of its thread. Null in the main lane.
+typedef _Lane = ({String? root});
+
+/// Who has read how far, by the place among the events.
+typedef _Read = ({int position, DateTime time});
+
+/// How far the user has read each lane, as far as the events go.
+///
+/// A message is read at or before a position for everything, or one for its own
+/// lane. Whoever writes in a lane has read what is above in it, but nothing in
+/// the others.
+final class Reading {
+  Reading._();
+
+  /// The unread messages of others, newest first.
+  final unread = <Message>[];
+
+  /// How many unread events of others are no messages, such as votes, and cannot
+  /// be told from messages by a server. Edits are not among them: their
+  /// relation is not encrypted, and the usual rules leave them out. Nor is what
+  /// was deleted, which a server takes off its number.
+  int others = 0;
+
+  /// Whether the events go down to where everything is read.
+  bool isAll = false;
+
+  /// The lanes in which nothing older is unread, by the first message of the
+  /// thread, null for the main lane. True if the server knows it: it goes on
+  /// counting what is above an own message, and knows no lane of the mark for
+  /// everything read.
+  final ended = <String?, bool>{};
+
+  /// By lane the last message that the user has read by answering below it on
+  /// this device, without a receipt that says so.
+  final answered = <String?, String>{};
+
+  /// The newest message of which, and of all older ones, none is unread in any
+  /// lane. Null if it is not among the events.
+  String? upTo;
+
+  /// The same for each lane that was read further on its own.
+  final upToOf = <String?, String>{};
+}
 
 /// Turns the events of a chat into messages, and only those again of which
 /// something has changed.
@@ -443,7 +494,10 @@ final class MessageIndex {
         final early = relations.remove(transaction);
         if (early != null) (relations[id] ??= {}).addAll(early);
       }
-      _dirty.addAll(_threads[id] ?? const {});
+      for (final other in _threads[id] ?? const <String>{}) {
+        _dirty.add(other);
+        _touchShowing(other);
+      }
       if (_symbols.remove(transaction) case final order?) _symbols[id] = order;
     }
     if (event.type == EventTypes.Redaction && event.redacts != null) {
@@ -451,7 +505,7 @@ final class MessageIndex {
       _touchShowing(event.redacts!);
     }
     _relations(entry)?.add(id);
-    for (final other in [?entry.answers, ?entry.ends]) {
+    for (final other in _shownIn(entry)) {
       (_answers[_now(other)] ??= {}).add(id);
     }
     if (entry.thread case final root?) (_threads[_now(root)] ??= {}).add(id);
@@ -461,11 +515,37 @@ final class MessageIndex {
   void _unlink(_Entry entry) {
     final id = entry.event.eventId as String;
     _relations(entry)?.remove(id);
-    for (final other in [?entry.answers, ?entry.ends]) {
+    for (final other in _shownIn(entry)) {
       _answers[_now(other)]?.remove(id);
     }
     if (entry.thread case final root?) _threads[_now(root)]?.remove(id);
     _touch(id, entry);
+  }
+
+  /// The messages of which [entry] shows something, or their lane.
+  Set<String> _shownIn(_Entry entry) => {
+    ?entry.answers,
+    ?entry.ends,
+    if (entry.kind == _Kind.message) ?entry.about,
+  };
+
+  /// The lane of an event. What is about another one stands beside it, at most
+  /// three steps away, as on the server. Null if nobody here can tell.
+  _Lane? _laneOf(String id) {
+    var next = id;
+    for (var steps = 0; steps < 4; steps++) {
+      final entry = _entries[next];
+      if (entry == null) return null;
+      if (entry.thread case final root?) return (root: _now(root));
+      final about = entry.about;
+      if (about == null) {
+        // What was no message says nothing any more once it is deleted.
+        final isForgotten = entry.isRedacted && entry.kind != _Kind.message;
+        return isForgotten ? null : (root: null);
+      }
+      next = _now(about);
+    }
+    return null;
   }
 
   Set<String>? _relations(_Entry entry) => entry.target == null
@@ -748,7 +828,7 @@ final class MessageIndex {
       replyTo: isDeleted || answered == null || _now(answered) == id
           ? null
           : reference(answered),
-      threadId: _nowThread(entry.thread),
+      threadId: _laneOf(id)?.root,
       reactions: isDeleted ? const [] : _reactionsOn(id),
       readBy: entry.readBy,
       pending: isDeleted ? entry.actions : _pendingOn(id, entry),
@@ -775,7 +855,7 @@ final class MessageIndex {
     if (entry != null) {
       return entry.kind != _Kind.message
           ? MessageReference(now, ReferenceState.missing)
-          : _found(now, entry.event, _shownOf(now, entry), entry.thread);
+          : _found(now, entry.event, _shownOf(now, entry), _laneOf(now)?.root);
     }
     if (!isEventId(now)) return MessageReference(now, ReferenceState.missing);
     if (!_fetched.containsKey(now)) {
@@ -942,42 +1022,37 @@ final class MessageIndex {
   /// The server has said how far somebody has read.
   void refreshReceipts() => _hasNewReceipts = true;
 
+  /// Each person stands at the last message they have seen. A receipt for one
+  /// lane says nothing about the others, so somebody who reads them one by one
+  /// stands in each.
   void _readReceipts() {
     _hasNewReceipts = false;
-    final state = _room.receiptState;
-    // In a thread or not, what counts is how far somebody has come.
-    final newest = <String, (int, DateTime)>{};
-    for (final receipts in [
-      state.global,
-      ?state.mainThread,
-      ...state.byThread.values,
-    ]) {
-      for (final MapEntry(key: user, value: receipt)
-          in receipts.otherUsers.entries) {
-        final position = _entries[receipt.eventId]?.position;
-        if (position == null || user == _me) continue;
-        if (_client.ignored.contains(user)) continue;
-        if (position < (newest[user]?.$1 ?? _events.length)) {
-          newest[user] = (position, receipt.timestamp);
-        }
-      }
-    }
-    // Whoever writes has read what is above, but their app may not say so.
-    final waiting = {...newest.keys};
-    for (final (i, event) in _events.indexed) {
-      if (waiting.isEmpty) break;
-      if (event.stateKey != null || !waiting.remove(event.senderId)) continue;
-      if (i < newest[event.senderId]!.$1) {
-        newest[event.senderId] = (i, event.originServerTs);
-      }
-    }
     final read = <String, List<ReadReceipt>>{};
-    if (newest.isNotEmpty) {
-      final shown = _shownAt();
-      newest.forEach((user, receipt) {
-        final id = shown[receipt.$1];
-        if (id != null) {
-          (read[id] ??= []).add(ReadReceipt(person(user), receipt.$2));
+    final users = _readByOthers();
+    if (users.isNotEmpty) {
+      final shown = _shownAt({
+        for (final lanes in users.values)
+          for (final MapEntry(key: lane, value: at) in lanes.entries)
+            (at.position, lane),
+      });
+      users.forEach((user, lanes) {
+        final all = lanes.remove(null);
+        var last = all == null ? null : shown[(all.position, null)];
+        var time = all?.time;
+        lanes.forEach((lane, at) {
+          final id = shown[(at.position, lane)];
+          if (id == null) return;
+          if (last != null && _laneOf(last!) == lane) {
+            // Further in the lane where the other one stands.
+            last = id;
+            time = at.time;
+            return;
+          }
+          if (all != null && _entries[id]!.position >= all.position) return;
+          (read[id] ??= []).add(ReadReceipt(person(user), at.time));
+        });
+        if (last case final id?) {
+          (read[id] ??= []).add(ReadReceipt(person(user), time!));
         }
       });
     }
@@ -997,75 +1072,186 @@ final class MessageIndex {
     _withReceipts = {...read.keys};
   }
 
-  /// For every event the message a reader of it has seen: itself, or the one
-  /// before it.
-  List<String?> _shownAt() {
-    final result = List<String?>.filled(_events.length, null);
-    String? id;
+  /// How far others have read, by person and lane. Null is for all lanes. Those
+  /// of single lanes that say no more than the one for all are left out.
+  Map<String, Map<_Lane?, _Read>> _readByOthers() {
+    final state = _room.receiptState;
+    final users = <String, Map<_Lane?, _Read>>{};
+    for (final (lane, receipts) in <(_Lane?, LatestReceiptStateForTimeline)>[
+      (null, state.global),
+      if (state.mainThread case final main?) ((root: null), main),
+      for (final MapEntry(:key, :value) in state.byThread.entries)
+        ((root: _now(key)), value),
+    ]) {
+      for (final MapEntry(key: user, value: receipt)
+          in receipts.otherUsers.entries) {
+        final position = _entries[receipt.eventId]?.position;
+        if (position == null || user == _me) continue;
+        if (_client.ignored.contains(user)) continue;
+        final before = users[user]?[lane];
+        if (before == null || position < before.position) {
+          (users[user] ??= {})[lane] = (
+            position: position,
+            time: receipt.timestamp,
+          );
+        }
+      }
+    }
+    if (users.isEmpty) return users;
+    // Whoever writes has read what is above in that lane, but their app may not
+    // say so.
+    final last = [
+      for (final lanes in users.values) lanes[null]?.position ?? _events.length,
+    ].reduce(max);
+    for (final (i, event) in _events.take(last).indexed) {
+      final lanes = users[event.senderId];
+      if (lanes == null || event.stateKey != null) continue;
+      final lane = _laneOf(event.eventId);
+      if (lane != null && i < (lanes[lane]?.position ?? _events.length)) {
+        lanes[lane] = (position: i, time: event.originServerTs);
+      }
+    }
+    for (final lanes in users.values) {
+      final all = lanes[null];
+      if (all == null) continue;
+      lanes.removeWhere(
+        (lane, at) => lane != null && at.position >= all.position,
+      );
+    }
+    return users;
+  }
+
+  /// For each of [places] the message that somebody has seen last who has read
+  /// up to there, in that lane or in all of them.
+  Map<(int, _Lane?), String> _shownAt(Set<(int, _Lane?)> places) {
+    final byPosition = <int, List<_Lane?>>{};
+    for (final (position, lane) in places) {
+      (byPosition[position] ??= []).add(lane);
+    }
+    final result = <(int, _Lane?), String>{};
+    final last = <_Lane?, String>{};
     for (var i = _events.length - 1; i >= 0; i--) {
-      final event = _events[i];
-      if (_entries[event.eventId]?.kind == _Kind.message) id = event.eventId;
-      result[i] = id;
+      final id = _events[i].eventId as String;
+      if (_entries[id]?.kind == _Kind.message) {
+        last[null] = id;
+        last[_laneOf(id) ?? (root: null)] = id;
+      }
+      for (final lane in byPosition[i] ?? const <_Lane?>[]) {
+        if (last[lane] case final id?) result[(i, lane)] = id;
+      }
     }
     return result;
   }
 
-  /// The events up to which the own account has read, on any device.
-  Set<String> get ownPositions {
+  static Set<String> _ownIn(LatestReceiptStateForTimeline? receipts) => {
+    ?receipts?.ownPrivate?.eventId,
+    ?receipts?.ownPublic?.eventId,
+  };
+
+  /// The events up to which the own account has read everything, on any device.
+  Set<String> get ownPositions => {
+    ..._ownIn(_room.receiptState.global),
+    ?_queue?.readHere(_room.id)[null],
+  };
+
+  /// The same for each lane on its own, by the first message of its thread. The
+  /// mark for everything read knows no threads: other apps move it when only the
+  /// main lane was read.
+  Map<String?, Set<String>> get ownPositionsOf {
     final state = _room.receiptState;
-    return {
-      for (final receipts in [state.global, ?state.mainThread]) ...[
-        ?receipts.ownPrivate?.eventId,
-        ?receipts.ownPublic?.eventId,
-      ],
-      _room.fullyRead,
-      ?_queue?.readHere(_room.id),
+    final result = <String?, Set<String>>{
+      null: {..._ownIn(state.mainThread), _room.fullyRead},
     };
-  }
-
-  int? get _readPosition {
-    final own = ownPositions;
-    final i = _events.indexWhere((e) => own.contains(e.eventId));
-    return i < 0 ? null : i;
-  }
-
-  /// The newest message the user has read, if it is among the events.
-  String? get readUpTo {
-    final position = _readPosition;
-    if (position == null) return null;
-    for (final event in _events.skip(position)) {
-      if (_entries[event.eventId]?.kind == _Kind.message) return event.eventId;
+    for (final MapEntry(:key, :value) in state.byThread.entries) {
+      final own = _ownIn(value);
+      if (own.isNotEmpty) (result[_now(key)] ??= {}).addAll(own);
     }
-    return null;
+    final here = _queue?.readHere(_room.id) ?? const <String?, String>{};
+    for (final MapEntry(key: lane, value: id) in here.entries) {
+      if (lane == null) continue;
+      final root = lane == StoredAction.mainLane ? null : _now(lane);
+      (result[root] ??= {}).add(id);
+    }
+    return result;
   }
 
-  /// The unread messages of others, newest first, as far as the events go.
-  /// [isAll] says that there can be no older ones. Whoever writes has read what
-  /// is above.
-  ///
-  /// [others] is how many events of others are among them that are no messages,
-  /// such as votes, and that a server cannot tell from messages. Edits are not
-  /// among them: their relation is not encrypted, and the usual rules leave them
-  /// out. Nor is what was deleted, which a server takes off its number.
-  ({List<Message> messages, bool isAll, int others}) get unread {
-    final position = _readPosition ?? _events.length;
-    final own = _events.indexWhere(
-      (e) => e.senderId == _me && e.status.isSent && e.stateKey == null,
-    );
-    final end = own >= 0 && own < position ? own : position;
-    return (
-      messages: [
-        for (final event in _events.take(end))
-          if (_entries[event.eventId]?.message case final message?
-              when !message.isMine &&
-                  message.content is! RedactedContent &&
-                  message.content.isNews)
-            message,
-      ],
-      isAll: end < _events.length,
-      others: _events.take(end).where(_onlyLooksLikeNews).length,
-    );
+  /// How far the user has read, on any device.
+  Reading get reading {
+    final result = Reading._();
+    final all = ownPositions;
+    final state = _room.receiptState;
+    final known = {
+      ..._ownIn(state.mainThread),
+      for (final receipts in state.byThread.values) ..._ownIn(receipts),
+    };
+    final lanesAt = <String, List<String?>>{};
+    ownPositionsOf.forEach((root, ids) {
+      for (final id in ids) {
+        (lanesAt[id] ??= []).add(root);
+      }
+    });
+    final reached = <String?>{};
+    final searched = <String?>{};
+    int? first;
+    var oldestUnread = -1;
+    for (final (i, event) in _events.indexed) {
+      final id = event.eventId as String;
+      result.isAll = all.contains(id);
+      final here = lanesAt[id] ?? const <String?>[];
+      if (result.isAll || here.isNotEmpty) first ??= i;
+      if (result.isAll) break;
+      for (final root in here) {
+        reached.add(root);
+        searched.remove(root);
+        result.ended[root] ??= known.contains(id);
+      }
+      final lane = _laneOf(id);
+      final message = _entries[id]?.message;
+      if (lane != null && message != null && reached.contains(lane.root)) {
+        result.upToOf[lane.root] ??= id;
+      }
+      final isNews =
+          message != null &&
+          !message.isMine &&
+          message.content is! RedactedContent &&
+          message.content.isNews;
+      if (lane != null && result.ended.containsKey(lane.root)) {
+        if (isNews && searched.remove(lane.root)) {
+          result.answered[lane.root] = id;
+        }
+        continue;
+      }
+      if (event.senderId == _me) {
+        if (lane != null && event.status.isSent && event.stateKey == null) {
+          result.ended[lane.root] = false;
+          if (event.transactionId != null) searched.add(lane.root);
+        }
+        continue;
+      }
+      if (isNews) {
+        result.unread.add(message);
+        oldestUnread = i;
+      }
+      if (_onlyLooksLikeNews(event)) result.others++;
+    }
+    if (first != null) {
+      result.upTo = _events
+          .skip(max(first, oldestUnread + 1))
+          .map((e) => _entries[e.eventId])
+          .where((e) => e?.kind == _Kind.message)
+          .firstOrNull
+          ?.event
+          .eventId;
+    }
+    return result;
   }
+
+  /// Whether the event [id] is among the events.
+  bool has(String id) => _entries.containsKey(_now(id));
+
+  /// The ID that the server gave to an own message, which has had another one
+  /// before.
+  String nowOf(String id) => _now(id);
 
   bool _onlyLooksLikeNews(Event event) =>
       event.senderId != _me &&
@@ -1092,6 +1278,44 @@ final class MessageIndex {
     return i < _events.length ? _events[i].eventId : messageId;
   }
 
+  /// The event to name to the server when only the lane [root] was read, up to
+  /// [messageId]: the last message that is not deleted, or an edit or a reaction
+  /// that follows it. The server refuses everything of another lane, and so
+  /// deleted messages: it has forgotten their thread. Null if there is none.
+  ///
+  /// Fails if the message stands in another lane.
+  String? readTargetIn(String? root, String messageId) {
+    final entry = _entries[_now(messageId)]!;
+    bool isHere(String id) => _laneOf(id) == (root: root);
+    final lane = _laneOf(entry.event.eventId);
+    if (entry.kind != _Kind.message || lane != null && lane.root != root) {
+      throw const AccountException(AccountFailure.refused);
+    }
+    bool isUsable(_Entry other) =>
+        other.status.isSent &&
+        !other.isRedacted &&
+        !_isDeleted(other.event.eventId) &&
+        other.event.type != EventTypes.Redaction &&
+        isHere(other.event.eventId);
+    var i = entry.position;
+    while (i < _events.length) {
+      final other = _entries[_events[i].eventId]!;
+      if (other.kind == _Kind.message && isUsable(other)) break;
+      i++;
+    }
+    if (i == _events.length) return null;
+    for (var next = i - 1; next >= 0; next--) {
+      final other = _entries[_events[next].eventId]!;
+      if (other.kind == _Kind.message) {
+        // Those between were seen and are deleted, or of another lane.
+        if (next < entry.position && isHere(other.event.eventId)) break;
+      } else if (isUsable(other)) {
+        i = next;
+      }
+    }
+    return _events[i].eventId;
+  }
+
   String? get newestSent =>
       _events.where((e) => e.status.isSent).firstOrNull?.eventId;
 
@@ -1114,7 +1338,9 @@ final class MessageIndex {
   /// Whether [event], which can be answered, stands in the thread [root] or
   /// begins it.
   bool isInThread(Event event, String root) =>
-      event.eventId == root || _nowThread(threadOf(event)) == root;
+      event.eventId == root ||
+      _nowThread(threadOf(event)) == root ||
+      _laneOf(event.eventId)?.root == root;
 
   /// The ID that a new message in the thread of [id] names. Null if no thread
   /// can begin there: the server refuses one below an edit, a reaction or a
@@ -1126,10 +1352,16 @@ final class MessageIndex {
       final known = _fetched[now]?.event;
       final isWrong =
           known != null &&
-          (_kindOf(known) != _Kind.message || threadOf(known) != null);
+          (_kindOf(known) != _Kind.message ||
+              threadOf(known) != null ||
+              aboutWhat(known) != null);
       return isEventId(now) && !isWrong ? now : null;
     }
-    return entry.kind == _Kind.message && entry.thread == null ? now : null;
+    return entry.kind == _Kind.message &&
+            entry.thread == null &&
+            entry.about == null
+        ? now
+        : null;
   }
 
   /// Own reactions with [symbol] on a message, sent or not. Those that are

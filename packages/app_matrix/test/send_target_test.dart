@@ -266,23 +266,4 @@ void main() {
     );
     expect(sent(), isEmpty);
   });
-
-  test('reading single lanes reads nothing yet, instead of all', () async {
-    final timeline = await chat();
-    server.calls.clear();
-    await expectLater(
-      account!.markRead(roomId, lanes: {null: questionId}, tellOthers: false),
-      failsWith(AccountFailure.refused),
-    );
-    expect(timeline.state.readUpTo, isNull);
-    expect(
-      server.calls.where(
-        (c) => c.path.contains('receipt') || c.path.contains('read_markers'),
-      ),
-      isEmpty,
-    );
-    // The control: all of it can be read.
-    await account!.markRead(roomId, tellOthers: false);
-    await timeline.shows((s) => s.readUpTo == questionId);
-  });
 }
