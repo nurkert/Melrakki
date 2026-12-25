@@ -256,7 +256,9 @@ void main() {
   int Function() watchMemory() {
     if (Platform.isLinux) {
       // Forgets what earlier tests needed.
-      File('/proc/self/clear_refs').writeAsStringSync('5');
+      // It may only be written, and the usual mode asks to read it too.
+      File('/proc/self/clear_refs')
+          .writeAsStringSync('5', mode: FileMode.writeOnly);
     }
     final before = ProcessInfo.maxRss;
     return () => (ProcessInfo.maxRss - before) ~/ 1000000;
