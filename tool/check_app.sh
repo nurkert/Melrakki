@@ -39,7 +39,12 @@ for part in $parts; do
   fi
   dir=packages/$part
   [ "$part" != app ] || dir=app
-  tested="$tested $part"
+  # Without a server its tests against one are left out, and much stays unseen.
+  if [ "$part" = app_matrix ] && [ -z "${HOMESERVER:-}" ]; then
+    echo "coverage of app_matrix is not checked: no homeserver"
+  else
+    tested="$tested $part"
+  fi
   find "$dir/test" -name '*_test.dart' 2>/dev/null | grep -q . || continue
   if grep -q 'sdk: flutter' "$dir/pubspec.yaml"; then
     (cd "$dir" && flutter test --no-pub --coverage --reporter failures-only)
