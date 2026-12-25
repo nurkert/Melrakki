@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "example",
+  "extends": "mautrix-bridgev2",
+  "service": { "id": "example", "name": "Example" },
+  "identify": { "bots": ["examplebot"], "programs": ["simbridge"], "ghosts": "example_.+" },
+  "prefix": { "default": "!ex" },
+  "actions": {
+    "createDm": { "params": { "person": { "kind": "person", "accepts": ["phone", "id"] } } },
+    "createGroup": { "group": { "minPeople": 2, "name": "required", "maxName": 30 } }
+  },
+  "fields": { "Nickname": "text" },
+  "web": {
+    "example": {
+      "url": "https://example.com/login",
+      "domains": ["example.com"],
+      "done": "https://example\\.com/home",
+      "values": [
+        { "name": "sessionid", "from": "cookie", "domain": "example.com" },
+        { "name": "csrftoken", "from": "cookie", "domain": "example.com" }
+      ]
+    }
+  }
+}
