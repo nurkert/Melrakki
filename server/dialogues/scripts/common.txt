@@ -1,0 +1,23 @@
+# With every bot of the current framework, before its own script.
+invite
+> hey
+> help
+> version
+> list-logins
+# without a flow, or with one that does not exist
+> login
+> cancel
+> login nonsense
+> cancel
+# unknown, with and without the prefix
+> nonsense
+> PREFIX nonsense
+> PREFIX version
+# needs an account
+> relogin
+> logout
+> search anna
+> start-chat +15550111
+> resolve-identifier +15550111
+> join https://example.com/invite
+> logout 15550100

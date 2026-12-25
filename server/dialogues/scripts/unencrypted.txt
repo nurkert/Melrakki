@@ -1,0 +1,5 @@
+# in a room without encryption
+invite-plain
+> list-logins
+invite
+!plain list-logins
