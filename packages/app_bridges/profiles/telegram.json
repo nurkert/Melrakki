@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "mautrix-telegram",
+  "extends": "mautrix-bridgev2",
+  "service": { "id": "telegram", "name": "Telegram" },
+  "identify": {
+    "bots": ["telegrambot"],
+    "protocols": ["telegram"],
+    "programs": ["mautrix-telegram"],
+    "ghosts": "telegram_.+"
+  },
+  "prefix": { "default": "!tg" },
+  "reserved": ["sync-chats", "upgrade", "join", "emoji-pack", "pack", "sticker-pack", "emojipack", "stickerpack"],
+  "logins": [
+    { "flow": "qr", "kind": "qr", "recommended": true },
+    { "flow": "phone", "kind": "phone" },
+    { "flow": "bot", "kind": "token", "expert": true },
+    { "flow": "manual", "kind": "token", "expert": true }
+  ],
+  "actions": {
+    "resolveIdentifier": { "params": { "person": { "kind": "person", "accepts": ["phone", "username", "link", "id"] } } },
+    "createDm": { "params": { "person": { "kind": "person", "accepts": ["phone", "username", "link", "id"] } } },
+    "createGroup": { "group": { "minPeople": 1, "name": "required", "maxName": 255 } },
+    "joinByLink": {
+      "send": "join {account} {link}",
+      "params": {
+        "account": { "kind": "account" },
+        "link": { "kind": "link", "pattern": "(?:https://)?t(?:elegram)?\\.(?:me|dog)/[!-~]+" }
+      },
+      "timeout": 60,
+      "replies": [
+        { "when": "(?:Successfully joined|You're already a member of) (?P<name>[^\\n]+)", "then": "done" },
+        { "when": "The chat wants you to open a webview to join\\.[^\\n]*", "then": "unsupported" },
+        { "when": "Invite link expired", "then": "fail", "reason": "expired" },
+        { "when": "Invalid invite link(?: format)?|That username does not belong to a channel or supergroup", "then": "fail", "reason": "wrongInput" },
+        { "when": "Channel information not found in resolve response", "then": "fail", "reason": "notFound" },
+        { "when": "Unexpected response for join request", "then": "fail", "reason": "bridgeError" }
+      ]
+    }
+  },
+  "fields": { "Bot token": "token", "Session data JSON": "token" }
+}
