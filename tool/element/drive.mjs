@@ -371,16 +371,20 @@ const steps = {
   async editInThread({id, text}) {
     await pointInThread(id, 'Edit');
     await click('button', 'Edit', thread);
-    await until('the field', async () => (await look('textbox', 'Edit message', await thread())).length);
+    await click('textbox', 'Edit message', thread);
     await evaluate(() => document.execCommand('selectAll'));
     await call('Input.insertText', {text});
+    const before = steps.calls({part: '/send/'});
     await click('button', 'Save', thread);
+    // It shows the new words before it sends them.
+    await until('the sent edit', () => steps.calls({part: '/send/'}) > before);
   },
 
   async reactInThread({id, symbol}) {
     await pointInThread(id, 'React');
     await click('button', 'React', thread);
-    await click('gridcell', new RegExp(`^${symbol}`, 'u'));
+    // Among the few for one press, so it must be one of them.
+    await click('checkbox', new RegExp(`^${symbol}`, 'u'));
   },
 
   async deleteInThread({id}) {

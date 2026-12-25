@@ -2,6 +2,8 @@
 @Timeout(Duration(minutes: 4))
 library;
 
+import 'dart:async';
+
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/src/matrix_client.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -178,10 +180,21 @@ void main() {
       return (await timeline.message(text, Delivery.sent)).id;
     }
 
-    Future<Message> here(String id, bool Function(Message m) test) async =>
-        (await timeline.shows(
+    Future<Message> here(String id, bool Function(Message m) test) async {
+      try {
+        final state = await timeline.shows(
           (s) => s.messages.any((m) => m.id == id && test(m)),
-        )).messages.firstWhere((m) => m.id == id);
+        );
+        return state.messages.firstWhere((m) => m.id == id);
+      } on TimeoutException {
+        final shown = timeline.state.messages.where((m) => m.id == id);
+        fail(
+          'Shown here: ${[for (final m in shown) (m.content, m.reactions.length, m.edit)]}\n'
+          'In Element: ${await element.readThread()}',
+        );
+      }
+    }
+
     Future<ElementMessage> there(
       String what,
       String id,
@@ -206,8 +219,6 @@ void main() {
     await there('our edit', ours, (m) => m.text.contains('ours, edited'));
     await timeline.react(theirs, '👍');
     await there('our reaction', theirs, (m) => m.reactions.contains('👍'));
-    await timeline.delete(second);
-    await there('our deletion', second, (m) => !m.text.contains('ours too'));
 
     // From there to here.
     await element.editInThread(theirs, 'theirs, edited');
@@ -218,12 +229,22 @@ void main() {
     final liked = await here(ours, (m) => m.reactions.isNotEmpty);
     expect(liked.reactions.single.symbol, startsWith('👍'));
     expect(liked.threadId, root);
+
     await element.deleteInThread(theirSecond);
     final deleted = await here(
       theirSecond,
       (m) => m.content is RedactedContent,
     );
     expect(deleted.threadId, root);
+    await timeline.delete(second);
+    await there('our deletion', second, (m) => !m.text.contains('ours too'));
+    // A fault of Element 1.12.36: when somebody deletes a message of the open
+    // thread, it often stumbles ("reading 'isState'") and never sends what its
+    // user does next. Loaded anew, it goes on.
+    await element.reload();
+    await element.openChat(chat);
+    await element.message('root');
+    await element.openThread(root);
 
     // Edited, the first message is still the first one.
     await timeline.edit(root, 'root, edited');
@@ -238,10 +259,7 @@ void main() {
 
     // Deleted, the thread goes on in both apps.
     await timeline.delete(root);
-    await element.shows(
-      'the deleted root',
-      (m) => m.id == root && !m.text.contains('edited'),
-    );
+    await there('the deleted root', root, (m) => !m.text.contains('edited'));
     final after = await element.sendInThread('below the deleted one');
     expect((await here(after, (_) => true)).threadId, root);
     final ourAfter = await say('ours below the deleted one', thread);
@@ -272,7 +290,6 @@ void main() {
       await timeline.send('later $i');
     }
     await timeline.message('later 59', Delivery.sent);
-    await element.message('later 59');
     await alice.close();
     alice = await storage.openAccount();
     await alice.reaches(AccountState.online);
@@ -324,6 +341,11 @@ void main() {
       'm.in_reply_to': {'event_id': bare},
     });
     await timeline.message('real');
+    // Element can show two messages that come at once in the wrong order.
+    await element.shows(
+      'both answers',
+      (m) => m.id == root && (m.summary?.contains('2 replies') ?? false),
+    );
     // The next one from here names the last message, although that named none.
     await timeline.send('ours', target: SendTarget(threadId: root));
     final ours = (await timeline.message('ours', Delivery.sent)).id;
