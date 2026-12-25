@@ -279,6 +279,82 @@ void main() {
     });
   });
 
+  group('a received sticker, to send', () {
+    Future<NewSticker> prepared(List<int> file) => preparedSticker(
+      _File(Uint8List.fromList(file), AttachmentKind.picture),
+      name: 'A fox',
+    );
+
+    test('is drawn again, small, and keeps its holes', () async {
+      final fox = img.Image(width: 1000, height: 600, numChannels: 4)
+        ..textData = {'maker': hiddenPlace};
+      img.fillCircle(
+        fox,
+        x: 500,
+        y: 300,
+        radius: 200,
+        color: img.ColorRgba8(250, 0, 0, 255),
+      );
+      final file = img.encodePng(fox);
+      expect(latin1.decode(file), contains(hiddenPlace));
+      final sticker = await prepared(file);
+      final NewSticker(:name, :picture) = sticker;
+      expect(name, 'A fox');
+      expect((picture.width, picture.height), (512, 308));
+      expect(picture.isCleaned, isTrue);
+      expect(
+        (picture.name, picture.preview, picture.blurhash),
+        ('', null, null),
+      );
+      final bytes = await bytesOf(picture);
+      expect(latin1.decode(bytes), saysNothing());
+      final drawn = img.decodePng(bytes)!;
+      expect(drawn.getPixel(2, 2).a, 0);
+      expect(drawn.getPixel(256, 154).r, greaterThan(200));
+    });
+
+    test('that moves keeps its frames, without what is hidden', () async {
+      final film = img.Image(width: 64, height: 64, numChannels: 4)
+        ..frameDuration = 100
+        ..exif = hidden();
+      for (var i = 1; i < 4; i++) {
+        final frame = img.Image(width: 64, height: 64, numChannels: 4)
+          ..frameDuration = 100;
+        img.fill(frame, color: img.ColorRgba8(60 * i, 0, 0, 255));
+        film.addFrame(frame);
+      }
+      final file = img.encodeWebP(film);
+      expect(latin1.decode(file), contains(hiddenPlace));
+      final bytes = await bytesOf((await prepared(file)).picture);
+      expect(latin1.decode(bytes), saysNothing());
+      expect(img.decodeWebP(bytes)!.numFrames, 4);
+    });
+
+    test('is refused where it cannot be cleaned, or is a trap', () async {
+      for (final (file, reason) in [
+        (utf8.encode('<svg/>'), RefusalReason.invalidInput),
+        (base64Decode(hugePicture), RefusalReason.tooLong),
+        // Few bytes, and frames of 16 MB each or more.
+        (emptyFilm(2001, 2000), RefusalReason.tooLong),
+        (emptyFilm(10000, 10000), RefusalReason.tooLong),
+        // More frames than fit into memory together.
+        (emptyFilm(2000, 2000, frames: 16), RefusalReason.notSupported),
+      ]) {
+        await expectLater(prepared(file), failsBecause(reason));
+      }
+      final moving = img.Image(width: 8, height: 8)..frameDuration = 100;
+      moving.addFrame(img.Image(width: 8, height: 8)..frameDuration = 100);
+      await expectLater(
+        prepared(img.encodePng(moving)),
+        failsBecause(RefusalReason.notSupported),
+      );
+      await expectLater(
+        preparedSticker(_File(Uint8List(9), AttachmentKind.file), name: ''),
+        failsBecause(RefusalReason.invalidInput),
+      );
+    });
+  });
+
   test('no colours come from what is no blurhash', () async {
     for (final text in ['', 'x', '~' * 100000, 'LEHV6nWB2yk8pyo0adR*.7kCMdn']) {
       await expectLater(
@@ -388,8 +464,8 @@ final class _File implements AttachmentFile {
   }
 }
 
-/// A GIF of two frames with one pixel each, on a canvas of any size.
-Uint8List emptyFilm(int width, int height) {
+/// A GIF of frames with one pixel each, on a canvas of any size.
+Uint8List emptyFilm(int width, int height, {int frames = 2}) {
   const frame = [
     ...[0x21, 0xF9, 4, 0, 10, 0, 0, 0],
     ...[0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0],
@@ -400,8 +476,7 @@ Uint8List emptyFilm(int width, int height) {
     ...[width % 256, width ~/ 256, height % 256, height ~/ 256],
     ...[0x80, 0, 0],
     ...[0, 0, 0, 255, 255, 255],
-    ...frame,
-    ...frame,
+    for (var i = 0; i < frames; i++) ...frame,
     0x3B,
   ]);
 }

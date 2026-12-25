@@ -149,12 +149,16 @@ abstract interface class ChatAttachments {
   /// and did not create it. Nothing is loaded there without a click.
   bool get isWithStrangers;
 
+  /// Whether anything is loaded here without a click: not from strangers, and
+  /// not where the account forbids it.
+  bool get loadsByItself;
+
   /// Where a part is now, and every change of that. The first one comes at
   /// once. Ends with the timeline.
   Stream<AttachmentStatus> watch(String messageId, AttachmentPart part);
 
-  /// Loads what [loadsUnasked] allows, and never in a chat
-  /// [isWithStrangers]. For everything that becomes visible.
+  /// Loads what [loadsUnasked] allows, and nothing unless [loadsByItself]. For
+  /// everything that becomes visible.
   Future<void> loadUnasked(String messageId, AttachmentPart part);
 
   /// Loads after a click, whatever it is. Returns the file or null; the reason

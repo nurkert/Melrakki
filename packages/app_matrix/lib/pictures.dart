@@ -92,7 +92,14 @@ Future<NewAttachment> preparedPicture(
 }) async {
   final (:kind, :type) = typeOf(file, AttachmentKind.picture);
   if (kind != AttachmentKind.picture) throw _refused;
-  final result = await _encode(file, type!, size);
+  final result = await _encode(
+    file,
+    type!,
+    longest: size._longest,
+    quality: size._quality,
+    // Drawings and pictures of a screen, which JPEG blurs.
+    isDrawn: type == 'image/png' && size != PictureSize.small,
+  );
   return NewAttachment(
     kind: AttachmentKind.picture,
     name: _withExtension(cleanFileName(name), result.type),
@@ -105,6 +112,51 @@ Future<NewAttachment> preparedPicture(
     isCleaned: true,
     size: result.bytes.length,
   );
+}
+
+/// The longest side of a sticker that is sent.
+const _stickerSide = 512;
+
+/// A received sticker, ready to be sent by the user: drawn again as in
+/// [preparedPicture], with the limits for what others sent. A still one gets at
+/// most 512 pixels wide and high. So neither a mark that its first sender hid in
+/// the file goes on, nor the maker that some apps note there.
+///
+/// Fails as [preparedPicture] does, also for a PNG that moves.
+Future<NewSticker> preparedSticker(
+  AttachmentFile file, {
+  required String name,
+}) async {
+  if (file.kind != AttachmentKind.picture) throw _refused;
+  if (file.size > _maxBytes) {
+    throw const AccountException.refused(RefusalReason.tooLong);
+  }
+  return _inTurn(() async {
+    final bytes = await file.readAll();
+    final (:kind, :type) = typeOf(bytes, AttachmentKind.picture);
+    if (kind != AttachmentKind.picture) throw _refused;
+    final result = await _encode(
+      bytes,
+      type!,
+      longest: _stickerSide,
+      quality: PictureSize.normal._quality,
+      isDrawn: true,
+      maxPixels: _maxReceived,
+      maxFrame: _maxReceivedFrame,
+    );
+    return NewSticker(
+      name: name,
+      picture: NewAttachment(
+        kind: AttachmentKind.picture,
+        name: '',
+        bytes: Stream.value(result.bytes),
+        width: result.width,
+        height: result.height,
+        isCleaned: true,
+        size: result.bytes.length,
+      ),
+    );
+  });
 }
 
 /// The small picture of a video for the chat, from one that whoever plays it
@@ -137,14 +189,28 @@ Future<({AttachmentPreview preview, String blurhash})> previewOf(
 
 Future<EncodedPicture> _encode(
   Uint8List file,
-  String type,
-  PictureSize size,
-) async {
+  String type, {
+  required int longest,
+  required int quality,
+  required bool isDrawn,
+  int maxPixels = _maxPixels,
+  int maxFrame = _maxPixels,
+}) async {
   Codec? codec;
   Image? image;
+  var claimed = 0;
   try {
-    codec = await _open(file, size._longest, maxDrawn: _maxDrawnPixels);
+    codec = await _open(
+      file,
+      longest,
+      maxPixels: maxPixels,
+      maxDrawn: _maxDrawnPixels,
+      onSize: (width, height) => claimed = width * height,
+    );
     if (codec.frameCount > 1) {
+      if (claimed > maxFrame) {
+        throw const AccountException.refused(RefusalReason.tooLong);
+      }
       final sent = TransferableTypedData.fromList([file]);
       final encoded = await Isolate.run(() => encodeAnimation(sent, type));
       return encoded ?? (throw const FormatException());
@@ -158,9 +224,6 @@ Future<EncodedPicture> _encode(
       width: image.width,
       height: image.height,
     );
-    final quality = size._quality;
-    // Drawings and pictures of a screen, which JPEG blurs.
-    final isDrawn = type == 'image/png' && size != PictureSize.small;
     return await Isolate.run(
       () => encodeStill(pixels, quality: quality, isDrawn: isDrawn),
     );

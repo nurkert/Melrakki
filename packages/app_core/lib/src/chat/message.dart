@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'attachment.dart';
 import 'geo_point.dart';
 import 'names.dart';
 import 'values.dart';
@@ -26,7 +27,7 @@ sealed class MessageContent {
   bool get isNews => true;
 }
 
-/// Something new to send that is neither text nor file. Each kind stands beside
+/// Something new to send that is neither text nor attachment. Each kind stands beside
 /// the [MessageContent] that it becomes, in a part of this library.
 sealed class NewContent {
   const NewContent();

@@ -1297,7 +1297,8 @@ final class MatrixClient extends Client with IdentityGuard {
       throw _refused;
     }
     // An encrypted one has its files by now.
-    final whole = eventType == EventTypes.Message
+    final whole =
+        eventType == EventTypes.Message || eventType == EventTypes.Sticker
         ? await files.complete(room, body, isEncrypted: false)
         : body;
     // It could have been encrypted meanwhile.
