@@ -396,11 +396,14 @@ void main() {
       void go(List<AppLifecycleState> states) =>
           states.forEach(tester.binding.handleAppLifecycleStateChanged);
       go([AppLifecycleState.inactive, AppLifecycleState.hidden]);
-      await _decode(app);
       final held = now(tester).image;
-      await _decode(app);
-      expect(now(tester).image, same(held));
+      // Long enough for all its rounds.
+      for (var i = 0; i < 12; i++) {
+        await _decode(app);
+      }
       go([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+      await tester.pump();
+      expect(now(tester).isResting, isFalse, reason: 'its rounds are left');
       await _decode(app, until: () => now(tester).image != held);
     });
 
