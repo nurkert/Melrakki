@@ -13,8 +13,13 @@ defaults:
     shell: bash
 jobs:
   test:
+    # Side by side, because one after the other they take three times as long.
+    strategy:
+      fail-fast: false
+      matrix:
+        parts: [static rest, app_matrix, app]
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,7 +29,7 @@ jobs:
         uses: ./.github/actions/flutter
       # The tests of app_player compile the Opus libraries.
       - run: sudo apt-get update -qq && sudo apt-get install -qq --no-install-recommends clang
-      - run: sh tool/with_homeserver.sh sh tool/with_sign_in_server.sh sh tool/check_app.sh
+      - run: sh tool/with_homeserver.sh sh tool/with_sign_in_server.sh sh tool/check_app.sh ${{ matrix.parts }}
 
   limits:
     # A server that slows its users down. Beside the others, because it waits for minutes.
@@ -124,9 +129,9 @@ jobs:
           (cd app && flutter build linux --release)
           sh tool/check_renamed.sh app/build/linux/x64/release/bundle Quillstone
 
-  apple:
+  macos:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - *checkout
       - *flutter
@@ -134,6 +139,13 @@ jobs:
       # The unit tests of the package, with the Opus libraries built for the Mac.
       - run: cd packages/app_player && flutter test --no-pub
       - run: sh tool/test_player.sh
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *flutter
       - run: cd app && flutter build ios --release --no-codesign
 
   windows:
