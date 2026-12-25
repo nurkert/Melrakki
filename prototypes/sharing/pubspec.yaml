@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: sharing_prototype
+description: Times of prototype 12. Not part of the workspace, never imported by the app.
+publish_to: none
+environment:
+  sdk: ^3.14.2
+dependencies:
+  app_core:
+    path: ../../packages/app_core
+  matrix:
+    path: ../../third_party/matrix
+  vodozemac: 0.10.0
+dev_dependencies:
+  lints: 6.1.0

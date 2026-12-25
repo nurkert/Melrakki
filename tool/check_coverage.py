@@ -7,7 +7,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LIMITS = {"app_core": 90, "app_vault": 90, "app_matrix": 90, "app_bridges": 90, "app_player": 90, "app_streams": 90}
 failed = False
+# With names, only these packages.
 for name, limit in LIMITS.items():
+    if sys.argv[1:] and name not in sys.argv[1:]:
+        continue
     package = ROOT / "packages" / name
     code = [p for p in (package / "lib/src").rglob("*.dart") if not p.name.endswith(".g.dart")]
     if not code:

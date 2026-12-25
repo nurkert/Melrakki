@@ -126,6 +126,30 @@ final class ElementWeb {
   Future<Map<String, int>> unread() async =>
       ((await _do('unread'))! as Map<String, Object?>).cast();
 
+  /// Titles, dialogs, hints and chats that it shows, and whether [part] can be
+  /// read anywhere.
+  Future<List<String>> notices(String part) async =>
+      ((await _do('notices', {'part': part}))! as List<Object?>).cast();
+
+  /// Puts away one hint after the other, and returns their titles.
+  Future<List<String>> putAwayHints() async =>
+      ((await _do('putAwayHints'))! as List<Object?>).cast();
+
+  /// What the settings say about encryption.
+  Future<String> encryptionPage() async =>
+      (await _do('encryptionPage'))! as String;
+
+  /// Makes a new recovery key in the settings, and returns it.
+  Future<String> changeRecoveryKey() async =>
+      (await _do('changeRecoveryKey'))! as String;
+
+  /// Replaces the identity of the account in the settings.
+  Future<void> resetIdentity() =>
+      _do('resetIdentity', {'password': testPassword});
+
+  /// Writes down what is on the screen, if ELEMENT_PICTURES names a folder.
+  Future<void> look(String name) => _do('look', {'name': name});
+
   /// How often it asked for addresses that contain [part].
   Future<int> calls(String part) async =>
       (await _do('calls', {'part': part}))! as int;
