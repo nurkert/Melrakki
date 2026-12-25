@@ -894,11 +894,12 @@ final class MatrixTimeline implements ChatTimeline {
     _timeline.cancelSubscriptions();
     _update?.cancel();
     _fetchPause?.cancel();
+    // At once, so that no further page is asked for.
+    polls.close();
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }
     attachments.close();
-    polls.close();
     unawaited(_states.close());
     _onClosed(this);
   }
