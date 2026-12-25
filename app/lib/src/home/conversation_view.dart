@@ -333,13 +333,13 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   String? _firstUnread(TimelineView view) {
     final unread = _chatIn(ref.read(chatsProvider))?.unread ?? 0;
     if (unread == 0) return null;
-    final messages = [...view.messages.where((m) => m.content.isNews)];
+    bool isNew(Message m) => !m.isMine && m.content.isNews;
+    // It can also have been read up to something that is no news.
+    final messages = view.messages;
     final read = messages.indexWhere((m) => m.id == view.state.readUpTo);
-    if (read >= 0) {
-      return messages.take(read).where((m) => !m.isMine).lastOrNull?.key;
-    }
+    if (read >= 0) return messages.take(read).where(isNew).lastOrNull?.key;
     // How far it was read is not known here, only how much is new.
-    return messages.where((m) => !m.isMine).take(unread).lastOrNull?.key;
+    return messages.where(isNew).take(unread).lastOrNull?.key;
   }
 
   @override

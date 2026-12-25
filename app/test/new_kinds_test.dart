@@ -204,9 +204,120 @@ void main() {
         expect(found, isNotEmpty, reason: words);
         expect(found.map((b) => b.isQuiet), everyElement(isQuiet));
       }
+      // A poll, a place and the rest say what is wrong with them.
+      for (final (words, doubt) in [
+        ('ماذا نطبخ', 'Sender not confirmed'),
+        ('المرسى القديم', 'Was not encrypted'),
+      ]) {
+        expect(find.bySemanticsLabel(RegExp('$words.*$doubt')), findsOne);
+      }
       semantics.dispose();
     },
   );
+
+  for (final (name, content) in [
+    ('a poll', _poll('Lunch?')),
+    ('the end of a poll', const PollEndedContent(pollId: 'p')),
+    ('a sticker', _sticker('Fox')),
+    ('a place', _place),
+    ('a live place', const LivePlaceContent()),
+  ]) {
+    testWidgets(
+      '$name says that nobody vouches for it',
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+      (tester) async {
+        final app = await AppTester.create(tester);
+        await app.createVault();
+        app.account = FakeAccount(
+          chats: [chat('a', name: 'Ben Brandt', last: message('last'))],
+        );
+        final timeline = app.account.timelines['a'] = FakeTimeline(const []);
+        await app.start();
+        await app.unlock();
+        await app.tap(find.text('Ben Brandt'));
+        for (final (protection, words) in [
+          (Protection.none, 'Was not encrypted'),
+          (Protection.unconfirmed, 'Sender not confirmed'),
+          (Protection.confirmed, null),
+        ]) {
+          timeline.messages = [
+            message('', content: content, protection: protection),
+          ];
+          await app.settle();
+          for (final doubt in ['Was not encrypted', 'Sender not confirmed']) {
+            expect(
+              find.textContaining(doubt),
+              doubt == words ? findsOneWidget : findsNothing,
+              reason: '$protection',
+            );
+          }
+        }
+      },
+    );
+  }
+
+  final noon = DateTime(2026, 1, 1, 12);
+  Message at(int minute, String text, [MessageContent? content]) => message(
+    text,
+    content: content,
+    time: noon.add(Duration(minutes: minute)),
+  );
+  for (final (name, content) in [
+    ('a text', null),
+    ('the end of a poll', const PollEndedContent(pollId: 'p')),
+    ('a live place', const LivePlaceContent()),
+  ]) {
+    final read = at(2, 'read', content);
+    for (final (how, talk, unread, readUpTo) in [
+      // Synapse does not count a poll that is not encrypted.
+      (
+        'after $name, up to which it was read',
+        [at(4, 'soup'), at(3, '', _poll('Lunch?')), read, at(0, 'before')],
+        1,
+        read.id,
+      ),
+      if (content != null)
+        (
+          'by their number, without $name',
+          [at(4, 'soup'), read, at(1, '', _poll('Lunch?')), at(0, 'before')],
+          2,
+          null,
+        ),
+    ]) {
+      testWidgets(
+        'new messages begin $how',
+        variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+        (tester) async {
+          final app = await AppTester.create(tester);
+          await app.createVault();
+          app.account = FakeAccount(
+            chats: [
+              chat('a', name: 'Ben Brandt', last: talk.first, unread: unread),
+            ],
+          )..timelines['a'] = (FakeTimeline(talk)..readUpTo = readUpTo);
+          await app.start();
+          await app.unlock();
+          await app.tap(find.text('Ben Brandt'));
+          final bubbles = tester
+              .widgetList<AppBubble>(find.byType(AppBubble))
+              .where((b) => b.text.contains('Lunch?'));
+          expect(bubbles, hasLength(1));
+          double top(Finder finder) => tester.getTopLeft(finder).dy;
+          final line = top(find.byType(AppNewLabel));
+          expect(line, lessThan(top(find.byWidget(bubbles.single))));
+          // Directly above it.
+          final others = [
+            for (final bubble in tester.widgetList<AppBubble>(
+              find.byType(AppBubble),
+            ))
+              top(find.byWidget(bubble)),
+          ]..sort();
+          final below = others.where((y) => y > line);
+          expect(below.length, talk.length - (readUpTo == null ? 1 : 2));
+        },
+      );
+    }
+  }
 
   for (final locale in AppLocalizations.supportedLocales) {
     final texts = lookupAppLocalizations(locale);
