@@ -593,8 +593,10 @@ void main() {
       Object? poll,
       MessageContent? Function() of,
     ) async {
-      await timeline.shows((_) => of() is PollEndedContent);
-      expect((of()! as PollEndedContent).isConfirmed, isFalse);
+      // The question is known, so the poll itself is here.
+      await timeline.shows(
+        (_) => of() == PollEndedContent(pollId: '$poll', question: 'Lunch?'),
+      );
       server.pushRoom(
         timeline: [
           event('m.room.power_levels', {
