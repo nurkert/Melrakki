@@ -31,3 +31,4 @@ export 'src/search/message_search.dart';
 export 'src/search/search_index.dart';
 export 'src/search/search_query.dart';
 export 'src/search/search_text.dart' show SearchText;
+export 'src/sharing/shared_record.dart';
