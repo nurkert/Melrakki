@@ -251,6 +251,35 @@ final class SharedStore {
     }
   }
 
+  /// Deletes the rows for which [goes] says so, and leaves nothing to tell
+  /// others. Only for a device that shares nothing.
+  Future<void> erase(
+    bool Function(SharedPlace place, Stamp? stamp) goes,
+  ) async {
+    final places = [
+      for (final place in {..._rows.keys, ..._unreadable})
+        if (goes(place, _rows[place]?.record.stamp)) place,
+    ];
+    if (places.isEmpty) return;
+    for (final place in places) {
+      _rows.remove(place);
+      _unreadable.remove(place);
+      _unwritten.remove(place);
+    }
+    await flush(
+      within: (t) async {
+        for (final (:accountId, :kind, :key) in places) {
+          await t.delete(
+            'shared',
+            where: 'account_id = ? AND kind = ? AND key = ?',
+            whereArgs: [accountId, kind.name, key],
+          );
+        }
+      },
+    );
+    places.forEach(_changes.add);
+  }
+
   /// For when the account goes: nothing is left to share.
   Future<void> clear() async {
     _rows.clear();

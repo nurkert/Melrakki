@@ -50,7 +50,7 @@ final class Storage {
   /// Without [openSearchIndex] it has the usual one.
   Future<MatrixAccount> openAccount({
     DeviceProfile profile = const PersonalProfile(),
-    Set<String> chosenChats = const {},
+    Set<String>? chosenChats,
     http.Client? httpClient,
     OpenSearchIndex? openSearchIndex,
     PreparePicture? preparePicture,

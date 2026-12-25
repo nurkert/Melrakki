@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:app_core/app_core.dart';
 import 'package:meta/meta.dart';
@@ -338,6 +339,46 @@ final class WorkStore {
         }
       },
     );
+  }
+
+  /// For a workplace device: nothing stays of chats that are not [chosen]. One
+  /// that others have ended keeps its ending and the draft, see [dropOld].
+  Future<void> keepOnly(Set<String> chosen) async {
+    bool goes(String chatId) => !chosen.contains(chatId);
+    await shared.erase(
+      (place, _) =>
+          place.kind != SharedKind.shortcuts &&
+          goes(place.key) &&
+          !endings.containsKey(place.key),
+    );
+    actions.removeWhere((action) => goes(action.chatId));
+    asked.removeWhere((chatId, _) => goes(chatId));
+    await _db.transaction((t) async {
+      for (final table in const ['actions', 'asked_chats']) {
+        await t.delete(
+          table,
+          where: 'chat_id NOT IN (SELECT value FROM json_each(?))',
+          whereArgs: [
+            jsonEncode([...chosen]),
+          ],
+        );
+      }
+    });
+    await emptyJournal(_db);
+  }
+
+  /// For a workplace device: deletes the drafts that nobody has touched since
+  /// [oldest], and the endings from before.
+  Future<void> dropOld(DateTime oldest) async {
+    final time = oldest.millisecondsSinceEpoch;
+    await shared.erase(
+      (place, stamp) =>
+          place.kind == SharedKind.drafts && (stamp?.time ?? 0) < time,
+    );
+    for (final ending in [...endings.values]) {
+      if (ending.time.isBefore(oldest)) await removeEnding(ending.chatId);
+    }
+    await emptyJournal(_db);
   }
 
   Future<void> clearActions() async {

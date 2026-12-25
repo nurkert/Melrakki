@@ -330,6 +330,29 @@ final class EncryptedSearchIndex implements SearchIndex {
   );
 
   @override
+  Future<void> tidy(bool Function(String place) knows) => _guarded(() async {
+    final gone = <String>[];
+    await _db.transaction((t) async {
+      for (final row in await t.query('places')) {
+        final name = row['place']! as String;
+        if (knows(name)) continue;
+        final id = row['id']! as int;
+        // Another place can get its number, and must not get what is left.
+        final used = await t.rawQuery(
+          'SELECT 1 FROM items WHERE place = ?1 UNION ALL '
+          'SELECT 1 FROM texts WHERE texts MATCH ?2 LIMIT 1',
+          [id, 'scope : "s$id"'],
+        );
+        if (used.isNotEmpty) continue;
+        await t.delete('places', where: 'id = ?', whereArgs: [id]);
+        gone.add(name);
+      }
+    });
+    gone.forEach(_places.remove);
+    await _db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+  });
+
+  @override
   Future<List<SearchMatch>> find(
     SearchQuery query, {
     String? place,

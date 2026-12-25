@@ -114,20 +114,38 @@ const _thirdTrust = [
       '"device_name":"Phone"}\')',
 ];
 
+const _fourthTrust = [
+  ..._thirdTrust,
+  'CREATE TABLE refused_devices (device_id TEXT, ed25519_key TEXT, '
+      'PRIMARY KEY (device_id, ed25519_key))',
+  'CREATE TABLE compared_devices (device_id TEXT, ed25519_key TEXT, '
+      'PRIMARY KEY (device_id, ed25519_key))',
+  "INSERT INTO refused_devices VALUES ('WORK', 'key of the computer')",
+  "INSERT INTO compared_devices VALUES ('WORK', 'key of the computer'), "
+      "('PHONE', 'key of the phone')",
+];
+
 const formerTrust = <List<String>>[
   [],
   _firstTrust,
   _secondTrust,
   _thirdTrust,
+  _fourthTrust,
   [
-    ..._thirdTrust,
-    'CREATE TABLE refused_devices (device_id TEXT, ed25519_key TEXT, '
-        'PRIMARY KEY (device_id, ed25519_key))',
-    'CREATE TABLE compared_devices (device_id TEXT, ed25519_key TEXT, '
-        'PRIMARY KEY (device_id, ed25519_key))',
-    "INSERT INTO refused_devices VALUES ('WORK', 'key of the computer')",
-    "INSERT INTO compared_devices VALUES ('WORK', 'key of the computer'), "
-        "('PHONE', 'key of the phone')",
+    ..._fourthTrust,
+    'CREATE TABLE kept_chats (chat_id TEXT PRIMARY KEY, '
+        'is_fetched INTEGER NOT NULL)',
+    'CREATE TABLE kept_keys (room_id TEXT, session_id TEXT, '
+        'since INTEGER NOT NULL, first INTEGER NOT NULL, '
+        'PRIMARY KEY (room_id, session_id))',
+    'CREATE TABLE kept_events (room_id TEXT, event_id TEXT, '
+        'arrived INTEGER NOT NULL, PRIMARY KEY (room_id, event_id))',
+    'CREATE TABLE kept_clock (newest INTEGER NOT NULL)',
+    "INSERT INTO kept_chats VALUES ('!a:example.test', 1), "
+        "('!b:example.test', 0)",
+    "INSERT INTO kept_keys VALUES ('!a:example.test', 'session', 1000, 7)",
+    "INSERT INTO kept_events VALUES ('!a:example.test', 'ahead', 1001)",
+    'INSERT INTO kept_clock VALUES (1002)',
   ],
 ];
 

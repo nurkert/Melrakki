@@ -73,6 +73,8 @@ const refusing = {
   'storePresence',
   'storeLatestReceiptState',
   'storeDeviceKeysList',
+  'updateInboundGroupSessionIndexes',
+  'updateInboundGroupSessionAllowedAtIndex',
 };
 
 /// These name no chat and nobody, or change only what is stored already.
@@ -88,9 +90,7 @@ const harmless = {
   'storeFile', // off, see supportsFileStoring
   'deleteFile',
   'storeSyncFilterId', // never called there
-  'updateInboundGroupSessionIndexes',
   'markInboundGroupSessionAsUploaded',
-  'updateInboundGroupSessionAllowedAtIndex',
   'removeOutboundGroupSession',
   'updateClientKeys',
   'storeOlmSession', // the key of a device, without its owner

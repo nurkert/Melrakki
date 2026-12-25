@@ -7,6 +7,8 @@ import 'package:app_core/app_core.dart';
 import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
+import 'schema_steps.dart' show emptyJournal;
+
 /// One part of the attachment of a message.
 typedef FileKey = ({String chatId, String messageId, AttachmentPart part});
 
@@ -45,6 +47,9 @@ final class FileStore {
   /// Deleted at once: 4 MB take about 30 ms.
   static const _piecesAtOnce = 4;
   static const standardBudget = 2 * 1000 * 1000 * 1000;
+
+  /// On a device that is not to keep much.
+  static const smallBudget = 200 * 1000 * 1000;
 
   final Database _db;
   final int _budget;
@@ -304,6 +309,49 @@ final class FileStore {
       where: 'account_id = ? AND chat_id = ?',
       whereArgs: [accountId, chatId],
     );
+  }
+
+  /// For a workplace device: nothing stays of chats that are not [chosen], and
+  /// with [isStored] no file whose message is not stored, unless it waits to be
+  /// sent. Of all accounts. Completes when the bytes are gone.
+  Future<void> keepOnly(
+    Set<String> chosen, {
+    bool Function(String chatId, String messageId)? isStored,
+  }) async {
+    _cancel((key) => !chosen.contains(key.chatId));
+    final gone = [
+      for (final row in await _db.query(
+        'files',
+        columns: ['id', 'chat_id', 'message_id', 'is_unsent'],
+      ))
+        if (!chosen.contains(row['chat_id']) ||
+            isStored != null &&
+                row['is_unsent'] == 0 &&
+                !isStored(
+                  row['chat_id']! as String,
+                  row['message_id']! as String,
+                ))
+          row['id']! as int,
+    ];
+    await _db.transaction((t) async {
+      await _forget(t, 'id IN (${gone.join(',')})', const []);
+      for (final row in await t.query('written_chats')) {
+        if (chosen.contains(row['chat_id'])) continue;
+        await t.delete(
+          'written_chats',
+          where: 'chat_id = ?',
+          whereArgs: [row['chat_id']],
+        );
+      }
+    });
+    _clean();
+    await _cleaning;
+    // The cleaning goes on in silence when something fails.
+    if (_writing.isEmpty &&
+        await _count('SELECT count(*) FROM unfinished') > 0) {
+      throw const AccountException(AccountFailure.unexpected);
+    }
+    await emptyJournal(_db);
   }
 
   /// Notes that the user has written in a chat.

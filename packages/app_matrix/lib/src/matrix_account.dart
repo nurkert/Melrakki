@@ -16,9 +16,12 @@ import 'file_crypto.dart';
 import 'file_store.dart';
 import 'file_transfers.dart';
 import 'fresh_tokens.dart';
+import 'kept_clock.dart';
+import 'kept_days.dart';
 import 'links.dart';
 import 'matrix_client.dart';
 import 'matrix_directory.dart';
+import 'matrix_kept_chats.dart';
 import 'matrix_settings.dart';
 import 'matrix_store.dart';
 import 'matrix_timeline.dart';
@@ -54,6 +57,7 @@ final class MatrixAccount implements ChatAccount {
     this._crypto,
     this._filePatience,
     this._limits,
+    this._firstChosen,
     OpenSearchIndex? openSearchIndex,
   ) : search = MatrixSearch(_messages, openSearchIndex);
 
@@ -74,6 +78,29 @@ final class MatrixAccount implements ChatAccount {
 
   /// Null on a device of the user's own.
   final WorkplaceLimits? _limits;
+
+  /// What a test has chosen for the first session.
+  Set<String>? _firstChosen;
+
+  late final KeptSweep? _sweep = switch (_limits) {
+    null => null,
+    final limits => KeptSweep(_messages, _trust, _work, _files, search, limits),
+  };
+
+  @override
+  late final MatrixKeptChats? keptChats = switch (_limits) {
+    null => null,
+    final limits => MatrixKeptChats(
+      limits,
+      _trust,
+      _sweep!,
+      signedIn: () => _signedIn,
+      queue: () => _queue,
+      close: _closeChat,
+      draftOf: draftOf,
+      publish: _publishChats,
+    ),
+  };
 
   @override
   late final MatrixDirectory directory = MatrixDirectory(
@@ -120,7 +147,8 @@ final class MatrixAccount implements ChatAccount {
   /// server. When this fails, all data stays as it is.
   ///
   /// [profile] says what may be stored here. On a workplace device that is no
-  /// chat until some are chosen, which only tests can do so far.
+  /// chat until some are chosen, see [keptChats]. What may not stay there any
+  /// longer is deleted before this completes. If that fails, so does this.
   ///
   /// The encryption library has to be loaded before. [loadLibrary] does the same
   /// in the helper isolates that encrypt and open files. Without [preparePicture],
@@ -133,10 +161,10 @@ final class MatrixAccount implements ChatAccount {
     http.Client? httpClient,
     PreparePicture? preparePicture,
     required LoadLibrary loadLibrary,
-    @visibleForTesting int fileBudget = FileStore.standardBudget,
+    @visibleForTesting int? fileBudget,
     @visibleForTesting Duration filePatience = FileTransfers.standardPatience,
     @visibleForTesting bool allowLoopbackHttp = false,
-    @visibleForTesting Set<String> chosenChats = const {},
+    @visibleForTesting Set<String>? chosenChats,
     DateTime Function() now = DateTime.now,
   }) => quietly(() async {
     if (!vod.isInitialized()) {
@@ -154,23 +182,45 @@ final class MatrixAccount implements ChatAccount {
         opened.add(await openDatabase(name));
         await _requireEncrypted(opened.last);
       }
+      final trust = await TrustStore.open(opened[1]);
+      if (chosenChats != null) {
+        for (final id in trust.keptChats) {
+          if (!chosenChats.contains(id)) await trust.dropChat(id);
+        }
+        for (final id in chosenChats) {
+          await trust.keepChat(id, isFetched: true);
+        }
+      }
       account = MatrixAccount._(
         SecureHttpClient(inner: httpClient, allowLoopback: allowLoopbackHttp),
         opened[0],
         opened[1],
-        await TrustStore.open(opened[1]),
+        trust,
         opened[2],
         await WorkStore.open(opened[2], now: now),
         opened[3],
-        await FileStore.open(opened[3], budget: fileBudget),
+        await FileStore.open(
+          opened[3],
+          budget:
+              fileBudget ??
+              switch (profile) {
+                PersonalProfile() => FileStore.standardBudget,
+                WorkplaceProfile() => FileStore.smallBudget,
+              },
+        ),
         now,
         preparePicture,
         FileCrypto(loadLibrary),
         filePatience,
         switch (profile) {
           PersonalProfile() => null,
-          WorkplaceProfile() => WorkplaceLimits(profile, chosen: chosenChats),
+          WorkplaceProfile() => WorkplaceLimits(
+            profile,
+            chosen: trust.keptChats,
+            clock: KeptClock(trust, now),
+          ),
         },
+        chosenChats,
         openSearchIndex,
       );
       await account._inTurn(account._resume);
@@ -194,7 +244,11 @@ final class MatrixAccount implements ChatAccount {
 
   Future<void> _resume() async {
     final ended = _trust.ended;
-    if (ended != null) {
+    if (_limits case final limits?) {
+      if (ended != null) await _wipe();
+      await limits.clock?.note();
+      await _sweep!.all();
+    } else if (ended != null) {
       // Again, in case the program was stopped in between.
       await search.clear();
       await MatrixStore.wipe(_messages, keepMessages: true);
@@ -273,6 +327,7 @@ final class MatrixAccount implements ChatAccount {
       )
       ..add(client.onCancelSendEvent.stream.listen((_) => _publishChats()))
       ..add(client.onSyncStatus.stream.listen(_onSyncStatus));
+    client.onEntered = keptChats?.onEntered;
     _own.attach(client);
     _setState(AccountState.connecting);
     _publishChats();
@@ -286,6 +341,7 @@ final class MatrixAccount implements ChatAccount {
   void _onSync(SyncUpdate update) {
     // What it notes is in memory at once.
     unawaited(directory.onSync(update));
+    keptChats?.onLeft(update.rooms?.leave?.keys ?? const []);
     if (update.accountData?.isNotEmpty ?? false) _onAccountData();
     final joined = update.rooms?.join ?? const <String, JoinedRoomUpdate>{};
     _look(
@@ -394,6 +450,7 @@ final class MatrixAccount implements ChatAccount {
       }
       _setState(AccountState.online);
       _look(const []);
+      keptChats?.onAnswer();
       unawaited(_listAgain().onError((_, _) {}));
     } else if (update.status == SyncStatus.error) {
       final isExpected = switch (update.error?.exception) {
@@ -404,7 +461,10 @@ final class MatrixAccount implements ChatAccount {
         MatrixException(error: MatrixError.M_UNKNOWN_TOKEN) => true,
         _ => false,
       };
-      if (!isExpected) _setState(AccountState.offline);
+      if (!isExpected) {
+        _setState(AccountState.offline);
+        keptChats?.onUnreachable();
+      }
     }
   }
 
@@ -599,6 +659,12 @@ final class MatrixAccount implements ChatAccount {
     try {
       _requireOpen();
       await _wipe();
+      final chosen = _firstChosen ?? const <String>{};
+      _firstChosen = null;
+      _limits?.choose(chosen);
+      for (final id in chosen) {
+        await _trust.keepChat(id, isFetched: true);
+      }
       final client = await _newClient();
       await client.init(
         newToken: session.token,
@@ -882,6 +948,12 @@ final class MatrixAccount implements ChatAccount {
     final session = (identity: _identity!, since: _now());
     await _trust.markEnded(session);
     await _stop();
+    if (_limits != null) {
+      // Nothing waits there for a new sign-in. Only who it was is still shown.
+      await _wipe();
+      _identity = session.identity;
+      return _setState(AccountState.ended);
+    }
     await search.clear();
     await MatrixStore.wipe(_messages, keepMessages: true);
     await _showEnded(session);
@@ -982,6 +1054,15 @@ final class MatrixAccount implements ChatAccount {
     return room!;
   }
 
+  Future<void> _closeChat(String chatId) async {
+    for (final timeline in _timelines.toList()) {
+      if (timeline.chatId == chatId) await timeline.close();
+    }
+    for (final settings in _settings.toList()) {
+      if (settings.chatId == chatId) await settings.close();
+    }
+  }
+
   @override
   Future<ChatSettings> openSettings(String chatId) => quietly(() async {
     final client = _signedIn;
@@ -1001,13 +1082,9 @@ final class MatrixAccount implements ChatAccount {
 
   @override
   Future<void> leave(String chatId) => quietly(() async {
-    await directory.leave(_signedIn, _joined(chatId));
-    for (final timeline in _timelines.toList()) {
-      if (timeline.chatId == chatId) await timeline.close();
-    }
-    for (final settings in _settings.toList()) {
-      if (settings.chatId == chatId) await settings.close();
-    }
+    Future<void> leave() => directory.leave(_signedIn, _joined(chatId));
+    await (keptChats?.leaving(chatId, leave) ?? leave());
+    await _closeChat(chatId);
   });
 
   @override
@@ -1159,6 +1236,9 @@ final class MatrixAccount implements ChatAccount {
     // lock must not wait longer for it.
     await _turn.timeout(const Duration(seconds: 2), onTimeout: () {});
     _deletion?.cancel();
+    if (_trust.keptChats.isNotEmpty) {
+      await _limits?.clock?.note().onError((_, _) {});
+    }
     await _stop();
     _http.close();
     await search.close();
@@ -1175,6 +1255,7 @@ final class MatrixAccount implements ChatAccount {
     unawaited(_ignoredUpdates.close());
     unawaited(_news.close());
     directory.close();
+    keptChats?.close();
   });
 }
 

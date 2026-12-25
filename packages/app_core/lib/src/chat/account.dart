@@ -6,6 +6,7 @@ import 'chat.dart';
 import 'chat_settings.dart';
 import 'directory.dart';
 import 'draft.dart';
+import 'kept_chats.dart';
 import 'own_identity.dart';
 import 'timeline.dart';
 
@@ -45,7 +46,8 @@ enum AccountState {
   passwordNeeded,
 
   /// The server ended the session. Keys are gone and the messages hidden;
-  /// they are deleted by [ChatAccount.deleteEndedData] or after seven days.
+  /// they are deleted by [ChatAccount.deleteEndedData] or after seven days. On
+  /// a workplace device they are gone already.
   ended,
 }
 
@@ -66,6 +68,9 @@ enum AccountFailure {
 
   /// Signing out now would lose messages that nobody else can open again.
   keysNotBackedUp,
+
+  /// Something in the chat was not sent, see [KeptChats.remove].
+  unsentMessages,
 
   /// Somebody in the chat has a new identity that is not confirmed yet.
   identityChanged,
@@ -143,6 +148,10 @@ abstract interface class ChatAccount {
   String? get identityKey;
 
   OwnIdentity get ownIdentity;
+
+  /// Which chats this device may have. Null on a device of the user's own,
+  /// which has all of them.
+  KeptChats? get keptChats;
 
   /// Newest activity first.
   List<Chat> get chats;

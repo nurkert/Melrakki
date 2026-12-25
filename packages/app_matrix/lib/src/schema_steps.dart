@@ -25,3 +25,13 @@ Future<void> takeSteps(Database db, List<SchemaStep> steps) async {
     await t.execute('PRAGMA user_version = ${steps.length}');
   });
 }
+
+/// Moves the journal of [db] into its file and empties it. Otherwise the old
+/// pages, with what was deleted, stay there for a while. Fails if something
+/// else keeps the database from that.
+Future<void> emptyJournal(Database db) async {
+  final result = await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+  if (result.firstOrNull?['busy'] != 0) {
+    throw const AccountException(AccountFailure.unexpected);
+  }
+}
