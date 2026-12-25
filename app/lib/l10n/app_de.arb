@@ -918,7 +918,7 @@
   "workplaceTitle": "Ein Gerät, das jemand anderes verwaltet",
   "workplaceText": "Für ein Gerät von der Arbeit oder ein geliehenes. {appName} sperrt sich hier, sobald du es eine Minute lang nicht benutzt, auch wenn du in anderen Programmen weiterarbeitest.",
   "workplaceUnfinishedTitle": "Noch nicht fertig",
-  "workplaceUnfinishedText": "Bisher speichert {appName} hier alles wie auf einem eigenen Gerät und löscht von selbst nichts. Deine Wahl unten bewirkt noch nichts. Sobald das fertig ist, öffnet {appName} nicht mehr, was du jetzt einrichtest; dann musst du es löschen und neu anfangen. Melde dich hier nicht mit einem Konto an, das dir wichtig ist.",
+  "workplaceUnfinishedText": "Bisher lässt sich hier keine Unterhaltung auswählen, deshalb zeigt {appName} keine, und von selbst gelöscht wird nichts. Deine Wahl unten bewirkt noch nichts. Sobald das fertig ist, öffnet {appName} nicht mehr, was du jetzt einrichtest; dann musst du es löschen und neu anfangen. Melde dich hier nicht mit einem Konto an, das dir wichtig ist.",
   "workplaceDays": "Wie lange sollen Nachrichten hierbleiben?",
   "workplaceKept": "{days, plural, =1{1 Tag} other{{days} Tage}}",
   "workplaceLimit": "Wer dieses Gerät kontrolliert, während {appName} offen ist, kann mitlesen und in deinem Namen handeln.",

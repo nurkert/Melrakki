@@ -81,7 +81,8 @@ final class AppEnvironment {
   final LockPolicy? policy;
 
   /// Whether the first page offers the workplace profile. Not in released
-  /// builds: so far it only locks sooner, and everything is still stored.
+  /// builds: so far it keeps other chats out, but none can be chosen and
+  /// nothing old is deleted.
   final bool offersWorkplace;
 
   /// Null uses what the system reports.

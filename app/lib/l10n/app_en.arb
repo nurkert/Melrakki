@@ -1571,7 +1571,7 @@
   "workplaceTitle": "A device somebody else manages",
   "workplaceText": "For a device from work or one you borrow. {appName} locks here once you have not used it for a minute, even if you go on working in other programs.",
   "workplaceUnfinishedTitle": "Not finished yet",
-  "workplaceUnfinishedText": "So far {appName} stores everything here, as on a device of your own, and deletes nothing by itself. Your choice below does nothing yet. Once this is finished, {appName} will no longer open what you set up now; you then have to erase it and start again. Do not sign in with an account that matters to you.",
+  "workplaceUnfinishedText": "So far no conversation can be chosen here, so {appName} shows none, and it deletes nothing by itself. Your choice below does nothing yet. Once this is finished, {appName} will no longer open what you set up now; you then have to erase it and start again. Do not sign in with an account that matters to you.",
   "workplaceDays": "How long should messages stay here?",
   "workplaceKept": "{days, plural, =1{1 day} other{{days} days}}",
   "@workplaceKept": {
