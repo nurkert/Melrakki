@@ -630,20 +630,17 @@ final class _App {
   }
 
   /// Turns the wheel until a message of the open chat is there.
-  Future<void> scrollTo(Finder message, double by) async {
-    final end = DateTime.now().add(const Duration(seconds: 60));
-    while (message.evaluate().isEmpty) {
-      if (DateTime.now().isAfter(end)) fail('scrolled past the message');
-      // As from the test: on a real screen the binding ignores other events.
-      await tester.sendEventToBinding(
-        PointerScrollEvent(
-          position: tester.getCenter(find.byType(AppTimelineView)),
-          scrollDelta: Offset(0, by),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-  }
+  Future<void> scrollTo(Finder message, double by) => waitForValue(() {
+    if (message.evaluate().isNotEmpty) return true;
+    final center = tester.getCenter(find.byType(AppTimelineView));
+    // Without the source it counts as a mouse of the system, which a test does
+    // not let through.
+    tester.binding.handlePointerEventForSource(
+      PointerScrollEvent(position: center, scrollDelta: Offset(0, by)),
+      source: TestBindingEventSource.test,
+    );
+    return null;
+  });
 
   Future<void> waitFor(Finder finder, {bool isGone = false}) =>
       waitForValue(() => finder.evaluate().isEmpty == isGone ? true : null);

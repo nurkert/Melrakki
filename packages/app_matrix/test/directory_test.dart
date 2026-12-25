@@ -77,6 +77,12 @@ void main() {
   group('an invitation', () {
     test('shows who sent it and loads nothing', () async {
       await signIn();
+      // Asked for once more when the account is online, whoever invites.
+      await until<void>(
+        Stream<void>.periodic(const Duration(milliseconds: 10)),
+        () {},
+        (_) => server.called('/auth_metadata').length == 2,
+      );
       final calls = server.calls.length;
       server.pushInvite(
         isDirect: true,

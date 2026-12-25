@@ -214,7 +214,8 @@ function run(){const x=at.svc&&S(),go=(f,ms)=>{if(!hold)later(f,ms)},ask=!!bar;
  if(at.page==='code'&&at.sms&&!at.late)later(()=>{at.late=1;const g=sv.querySelector('.sv-pg:not(.gone)');(g.querySelector('.sv-more')||g.querySelector('.sv-ft')).insertAdjacentHTML('beforeend',lnk(T('codeAgain'),'sms','type="button"'))},20000);
  if(at.page==='web'&&at.busy)go(()=>set({busy:0}),900);
  if(at.page==='wait')go(()=>{if(x.after&&!at.again&&!at.extra){stack=[];to(x.after)}else arriveNow()},1700);
- if(at.page==='arrive'&&!at.full)go(()=>{at.full=1;const e=sv.querySelector('.sv-pg:not(.gone) [role=status]');if(e)e.textContent=T('arrived',{n:x.n})},2600);
+ // What is said about signing in again stays: it may name an account that is signed out now.
+ if(at.page==='arrive'&&!at.full&&!at.again)go(()=>{at.full=1;const e=sv.querySelector('.sv-pg:not(.gone) [role=status]');if(e)e.textContent=T('arrived',{n:x.n})},2600);
  if(!ask&&['qr','same','snap','mirror'].includes(at.page))go(adv,14000);
  if(!ask&&['pair','approve'].includes(at.page))go(adv,7000);
  const c=sv.querySelector('.sv-pg:not(.gone) .sv-c');if(c&&x){const s=x.renew||30,r=sv.querySelector('.sv-pg:not(.gone) .sv-ring .r'),b=sv.querySelector('.sv-pg:not(.gone) .sv-q b');let n=s;

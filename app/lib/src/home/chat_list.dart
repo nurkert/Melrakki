@@ -17,6 +17,8 @@ import '../people/requests.dart';
 import '../search/search_controller.dart';
 import '../search/search_results.dart';
 import '../shared/action_button.dart';
+import '../sign_in/browser_sign_in_controller.dart';
+import '../sign_in/browser_steps.dart';
 import 'account_dialog.dart';
 import 'chat_tile.dart';
 import 'chat_toast.dart';
@@ -351,7 +353,9 @@ class _ConnectionNote extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
         child: AppNotice(
           icon: AppIcon(AppIcons.lock),
-          text: texts.renewNotice,
+          text:
+              browserProblem(texts, ref.watch(browserSignInProvider)) ??
+              texts.renewNotice,
           actions: [
             AppButton(
               label: texts.renewButton,

@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_account.dart';
+import 'fake_browser.dart';
 import 'fake_notices.dart';
 import 'fake_sound.dart';
 import 'fake_system_files.dart';
@@ -84,6 +85,7 @@ final class AppTester {
   /// Instead of [picked], for a choice that takes its time.
   Future<Uint8List?>? picking;
   final links = SystemLinks.silent();
+  final browser = FakeBrowser();
   final notices = FakeNotices();
 
   /// Files from the system and to it.
@@ -186,6 +188,7 @@ final class AppTester {
                 },
                 pickPicture: () async => await picking ?? picked,
                 links: links,
+                browserGate: browser,
                 notices: notices,
                 files: files,
                 drops: drops,

@@ -214,6 +214,8 @@ final class FakeServer extends BaseClient {
       url: request.url,
       body: bytes.isEmpty || isUpload
           ? {}
+          : '${request.headers['content-type']}'.contains('form')
+          ? Uri.splitQueryString(utf8.decode(bytes))
           : jsonDecode(utf8.decode(bytes)) as Map<String, Object?>,
       headers: {...request.headers},
     );
@@ -266,6 +268,7 @@ final class FakeServer extends BaseClient {
 
   bool _needsToken(Call call) =>
       call.path != '/login' &&
+      call.path != '/auth_metadata' &&
       !call.path.contains('/versions') &&
       !call.path.startsWith('/.well-known');
 
@@ -288,6 +291,9 @@ final class FakeServer extends BaseClient {
           'versions': ['v1.11'],
         },
       );
+    }
+    if (path == '/auth_metadata') {
+      return (404, {'errcode': 'M_UNRECOGNIZED'});
     }
     if (path == '/login' && method == 'GET') {
       return (

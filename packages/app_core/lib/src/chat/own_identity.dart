@@ -144,6 +144,7 @@ final class ApprovalRequest {
   const ApprovalRequest({
     this.page,
     this.isLasting = false,
+    this.happensThere = false,
     this.isRepeated = false,
   });
 
@@ -154,6 +155,9 @@ final class ApprovalRequest {
   /// Whether an approval on [page] still counts for a set-up begun soon after.
   /// Otherwise it belongs to this one alone.
   final bool isLasting;
+
+  /// Whether the change itself is made on [page], and not here afterwards.
+  final bool happensThere;
 
   /// Whether the last answer was not accepted.
   final bool isRepeated;

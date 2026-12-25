@@ -60,6 +60,7 @@ void main() {
       await trust.remember('@bob:example.test', 'first');
       // As the first version left it.
       await db.execute('DROP TABLE own_identity');
+      await db.execute('DROP TABLE browser_sign_in');
       await db.execute('PRAGMA user_version = 1');
     });
     await storage.inspect('matrix_trust', (db) async {
@@ -77,8 +78,24 @@ void main() {
       await trust.clear();
       expect(trust.own(OwnNote.proven), isNull);
       // A newer app may have noted what this one does not understand.
-      await db.execute('PRAGMA user_version = 3');
+      await db.execute('PRAGMA user_version = 4');
       await expectLater(TrustStore.open(db), throwsA(isA<AccountException>()));
+    });
+  });
+
+  test('a store from before sign-ins in the browser goes on', () async {
+    final storage = await Storage.temporary();
+    addTearDown(storage.delete);
+    await storage.inspect('matrix_trust', (db) async {
+      final trust = await TrustStore.open(db);
+      await trust.noteOwn(OwnNote.proven, 'key');
+      await db.execute('DROP TABLE browser_sign_in');
+      await db.execute('PRAGMA user_version = 2');
+    });
+    await storage.inspect('matrix_trust', (db) async {
+      final trust = await TrustStore.open(db);
+      expect(trust.own(OwnNote.proven), 'key');
+      expect(trust.attempt, isNull);
     });
   });
 }
