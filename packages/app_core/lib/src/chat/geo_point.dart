@@ -50,19 +50,31 @@ final class GeoPoint {
     return GeoPoint(latitude + 0.0, longitude + 0.0, accuracy: accuracy);
   }
 
-  /// How far off [area] can be, in metres.
+  /// How far off [area] is at least said to be, in metres.
   static const _areaAccuracy = 1000.0;
+
+  /// The most that rounding to hundredths moves a point: from a corner of its
+  /// field at the equator to the middle, and a bit more.
+  static const _areaShift = 800.0;
 
   /// Only about where it is, to about a kilometre. Every point of the same
   /// small field gives the same one. A random shift would not: over several
   /// messages it averages out.
+  ///
+  /// What it says about how far off it is stays true for a point that was not
+  /// exact itself, in whole kilometres.
   GeoPoint get area {
     final east = _toHundredth(longitude);
     return GeoPoint(
       _toHundredth(latitude),
       // The same line as 180.
       east == -180 ? 180 : east,
-      accuracy: math.max(_areaAccuracy, accuracy ?? 0),
+      accuracy: _isArea
+          ? accuracy
+          : math.max(
+              _areaAccuracy,
+              (((accuracy ?? 0) + _areaShift) / 1000).ceil() * 1000,
+            ),
     );
   }
 

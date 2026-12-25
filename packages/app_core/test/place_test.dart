@@ -107,6 +107,19 @@ void main() {
     });
   });
 
+  test('hostile addresses cost no time', () {
+    final clock = Stopwatch()..start();
+    for (final piece in ['9', '.', ',', ';', ';u=', '=', '-', '1,', '1.1;']) {
+      for (final length in [190, 5000000]) {
+        final text = 'geo:1,1;'.padRight(length, piece);
+        for (var i = 0; i < 200; i++) {
+          GeoPoint.tryParse(text);
+        }
+      }
+    }
+    expect(clock.elapsed, lessThan(const Duration(seconds: 1)));
+  });
+
   group('what leaves', () {
     test('is no more exact than what is shown', () {
       for (final (point, uri) in const [
@@ -129,7 +142,7 @@ void main() {
         GeoPoint near() => GeoPoint(
           north + (random.nextDouble() - 0.5) * 0.0098,
           east + (random.nextDouble() - 0.5) * 0.0098,
-          accuracy: random.nextBool() ? null : random.nextDouble() * 1000,
+          accuracy: random.nextBool() ? null : random.nextDouble() * 200,
         );
         final areas = [for (var i = 0; i < 4; i++) near().area];
         expect(areas.toSet(), hasLength(1), reason: '$north $east');
@@ -145,28 +158,45 @@ void main() {
       expect(seen.length, greaterThan(490));
     });
 
+    // More than a degree has anywhere on the earth.
+    const degree = 111700;
+
     test('of an area lies within what it says', () {
       final random = Random(21);
-      for (var i = 0; i < 2000; i++) {
-        final point = GeoPoint(
-          random.nextDouble() * 180 - 90,
-          random.nextDouble() * 360 - 180,
-        );
-        final area = point.area;
-        final north = (area.latitude - point.latitude) * 111320;
-        final east = (area.longitude - point.longitude + 180) % 360 - 180;
-        final sideways = east * 111320 * cos(point.latitude * pi / 180);
-        expect(
-          sqrt(north * north + sideways * sideways),
-          lessThan(area.accuracy!),
-        );
+      double within(double half) => (random.nextDouble() * 2 - 1) * half;
+      final points = [
+        for (var i = 0; i < 2000; i++) (within(90), within(180)),
+        // The corners of fields, where they are widest and at both ends.
+        for (final north in [0.00499999, -0.00499999, 89.99500001, -89.996])
+          for (final east in [0.00499999, 0.00500001, 179.99500001, -179.996])
+            (north, east),
+      ];
+      for (final (north, east) in points) {
+        for (final accuracy in [null, 0.0, 200.0, 201.0, 999.0, 4200.5]) {
+          final point = GeoPoint(north, east, accuracy: accuracy);
+          final area = point.area;
+          final up = (area.latitude - north) * degree;
+          final turn = (area.longitude - east + 180) % 360 - 180;
+          final sideways = turn * degree * cos(north * pi / 180);
+          // Somebody can be as far from the point as it says itself.
+          expect(
+            sqrt(up * up + sideways * sideways) + (accuracy ?? 0),
+            lessThanOrEqualTo(area.accuracy!),
+            reason: '$north $east $accuracy',
+          );
+          expect(area.accuracy! % 1000, 0);
+          expect(GeoPoint.tryParse(area.uri), area);
+        }
       }
     });
 
     test('of an area does not claim more than was known', () {
       const rough = GeoPoint(12.3456, -98.7654, accuracy: 4200.5);
-      expect(rough.area.uri, 'geo:12.35,-98.77;u=4201');
+      expect(rough.area.uri, 'geo:12.35,-98.77;u=6000');
       expect(rough.area.area, rough.area);
+      // What is an area already is not made larger.
+      final typed = GeoPoint.tryParse('geo:12.35,-98.77;u=2500')!;
+      expect(typed.area, typed);
     });
 
     test('of an area is one field on both sides of 180 degrees', () {
