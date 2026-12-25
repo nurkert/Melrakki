@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/// What a workplace device may keep, for each feature. Whoever adds a table, a
+/// kind of account data or a request adds a row here.
+///
+/// So far this is only the list. Nothing in the app keeps to it yet: first the
+/// barriers have to be built, then the choice of chats and the days, and then
+/// a test that compares every table and column of a vault with it.
+library;
+
+typedef Kept = ({String feature, String offered, String stored, String goes});
+
+const List<Kept> keptOnWorkplaceDevice = [
+  (
+    feature: 'Profile and the chosen days',
+    offered: 'yes',
+    stored: 'profile, in the main database',
+    goes: 'with everything',
+  ),
+  (
+    feature: 'Threads, lanes',
+    offered: 'yes',
+    stored: 'thread_events, lanes, lane_columns: IDs and columns',
+    goes: 'with the message or the chat',
+  ),
+  (
+    feature: 'Polls',
+    offered: 'yes',
+    stored: 'as messages',
+    goes: 'with the message',
+  ),
+  (
+    feature: 'Stickers of others, packs of a chosen chat',
+    offered: 'in that chat',
+    stored: 'files, as others',
+    goes: 'with the message or the chat',
+  ),
+  (feature: 'Own stickers', offered: 'no', stored: 'nothing', goes: ''),
+  (
+    feature: 'Place',
+    offered: 'read, and typed coordinates; the system is not asked',
+    stored: 'as messages',
+    goes: 'with the message',
+  ),
+  (
+    feature: 'Link previews',
+    offered: 'none shown, none fetched',
+    stored: 'nothing',
+    goes: '',
+  ),
+  (
+    feature: 'Rule of the account for previews of media',
+    offered: 'respected',
+    stored: 'account data m.media_preview_config',
+    goes: 'at sign-out',
+  ),
+  (
+    feature: 'Scheduled messages',
+    offered: 'for chosen chats; others are dropped before anybody sees them',
+    stored: 'scheduled, only own ones of this device',
+    goes: 'sent, cancelled, or with the chat after a question',
+  ),
+  (
+    feature: 'Texts of voice messages',
+    offered: 'yes',
+    stored: 'transcripts',
+    goes: 'with the message',
+  ),
+  (
+    feature: 'Language model',
+    offered: 'yes',
+    stored: 'models',
+    goes: 'by hand, or with everything',
+  ),
+  (
+    feature: 'Shared drafts, pins and shortcuts',
+    offered: 'no; its own drafts stay there',
+    stored: 'shared, never sent',
+    goes: 'sent, deleted, or after the days',
+  ),
+  (
+    feature: 'Pinned chats',
+    offered: 'only there',
+    stored: 'shared',
+    goes: 'with the chat, or at sign-out',
+  ),
+  (
+    feature: 'GIF from the keyboard',
+    offered: 'yes',
+    stored: 'as files',
+    goes: 'with the message',
+  ),
+];
+
+/// The first two are cut down to the chosen chats before they are stored.
+const keptAccountData = {
+  'm.direct',
+  'm.push_rules',
+  'm.ignored_user_list',
+  'm.media_preview_config',
+};

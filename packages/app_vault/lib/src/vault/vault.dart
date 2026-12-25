@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:sodium/sodium_sumo.dart';
+import 'package:sqflite_common/sqlite_api.dart';
 
 import '../keys/attempt_limiter.dart';
 import '../keys/device_key_holder.dart';
@@ -103,10 +104,15 @@ final class Vault {
   /// It needs a [passphrase], a device slot, or both. With [deviceSlot] the
   /// system asks for biometrics. If it cannot store the key or does not
   /// release it, this throws, there is no vault, and a passphrase is needed.
+  ///
+  /// [fill] stores what the vault must never be without in its main database.
+  /// It runs before any key is stored. If it fails or is interrupted, there is
+  /// no vault.
   Future<VaultSession> create({
     required ConfirmedRecoveryKey recoveryKey,
     String? passphrase,
     bool deviceSlot = false,
+    Future<void> Function(Database main)? fill,
   }) async {
     if (passphrase == null && !deviceSlot) {
       throw ArgumentError('needs a passphrase or a device slot');
@@ -114,13 +120,14 @@ final class Vault {
     if (deviceSlot && deviceKeys == null) {
       throw ArgumentError('no device slot on this system');
     }
-    return _inTurn(() => _create(recoveryKey, passphrase, deviceSlot));
+    return _inTurn(() => _create(recoveryKey, passphrase, deviceSlot, fill));
   }
 
   Future<VaultSession> _create(
     ConfirmedRecoveryKey recoveryKey,
     String? passphrase,
     bool deviceSlot,
+    Future<void> Function(Database main)? fill,
   ) async {
     if (await _isCreated()) throw StateError('there is a vault already');
     // Entries in the system's key store can outlive the files of the app.
@@ -132,7 +139,8 @@ final class Vault {
       await directory.create();
       excludeFromBackup(directory);
       // Fails here, before any key is stored, if SQLite cannot encrypt.
-      await session.openDatabase(VaultSession.mainDatabase);
+      final main = await session.openDatabase(VaultSession.mainDatabase);
+      await fill?.call(main);
       await _slots.writeRecoverySlot(key, recoveryKey.text);
       if (passphrase != null) await session.changePassphrase(passphrase);
       if (deviceSlot) await session.renewDeviceSlot();

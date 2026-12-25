@@ -219,6 +219,39 @@ void main() {
       expect(keyStore.files, isEmpty);
     });
 
+    test('is filled before any key is stored', () async {
+      final session = await open().create(
+        recoveryKey: confirmed(oldRecoveryKey),
+        passphrase: oldPassphrase,
+        fill: (main) async {
+          expect(keyStore.files, isEmpty);
+          expect(File('${root.path}/vault.unfinished').existsSync(), isTrue);
+          await main.execute('CREATE TABLE notes (text TEXT)');
+          await main.insert('notes', {'text': 'from the start'});
+        },
+      );
+      await session.lock();
+      final again = await open().unlockWithPassphrase(oldPassphrase);
+      expect(await noteOf(again), 'from the start');
+      await again.lock();
+    });
+
+    test('does not exist if it cannot be filled', () async {
+      final vault = open();
+      await expectLater(
+        vault.create(
+          recoveryKey: confirmed(oldRecoveryKey),
+          passphrase: oldPassphrase,
+          fill: (_) async => throw const FormatException('invented'),
+        ),
+        throwsFormatException,
+      );
+      expect(await vault.isCreated(), isFalse);
+      expect(remains(root), everyElement(endsWith('keychain')));
+      expect(keyStore.files, isEmpty);
+      await (await createIn(vault)).lock();
+    });
+
     test('does not replace a vault', () async {
       await (await createIn(open())).lock();
       await expectLater(createIn(open()), throwsStateError);

@@ -913,5 +913,14 @@
   "deviceNotCompared": "hier nicht verglichen",
   "ownerTakeBack": "Gehört mir nicht mehr",
   "ownerTakeBackTitle": "Gehört es dir nicht mehr?",
-  "ownerTakeBackText": "Ab jetzt bekommt es von hier keine älteren Nachrichten und keine Schlüssel mehr. Was es schon hat, lässt sich nicht zurückholen: Damit kann es weiter ältere Nachrichten lesen und in deinem Namen Geräte bestätigen. Deine anderen Geräte zählen es vielleicht noch als deins. Wenn du ihm nicht mehr traust, melde es ab."
+  "ownerTakeBackText": "Ab jetzt bekommt es von hier keine älteren Nachrichten und keine Schlüssel mehr. Was es schon hat, lässt sich nicht zurückholen: Damit kann es weiter ältere Nachrichten lesen und in deinem Namen Geräte bestätigen. Deine anderen Geräte zählen es vielleicht noch als deins. Wenn du ihm nicht mehr traust, melde es ab.",
+  "workplaceBegin": "Dieses Gerät verwaltet jemand anderes",
+  "workplaceTitle": "Ein Gerät, das jemand anderes verwaltet",
+  "workplaceText": "Für einen Computer bei der Arbeit oder einen geliehenen. {appName} sperrt sich hier eine Minute, nachdem du es zuletzt benutzt hast, auch wenn du in anderen Programmen weiterarbeitest.",
+  "workplaceUnfinishedTitle": "Noch nicht fertig",
+  "workplaceUnfinishedText": "Bisher speichert {appName} hier alles wie auf einem eigenen Gerät und löscht von selbst nichts. Deine Wahl unten wird nur für später gemerkt. Melde dich hier nicht mit einem Konto an, das dir wichtig ist.",
+  "workplaceDays": "Wie lange sollen Nachrichten hierbleiben?",
+  "workplaceKept": "{days, plural, =1{1 Tag} other{{days} Tage}}",
+  "workplaceLimit": "Wer diesen Computer kontrolliert, während {appName} offen ist, kann mitlesen und in deinem Namen handeln.",
+  "workplaceFixed": "Um diese Wahl später zu ändern, lösche {appName} hier und fang neu an."
 }

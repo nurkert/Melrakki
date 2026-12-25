@@ -832,7 +832,10 @@ SQLCipher comes from `package:sqlite3` 3.x with `source: sqlcipher`. Before any 
 
 The **workplace profile** is chosen before sign-in and limits what the computer stores:
 - It is verified from the phone, which then asks "Whose device is this?", see below. It never requests, accepts or stores the key backup key, the Matrix recovery key or cross-signing keys. The user's other Melrakki devices give secrets and older room keys only to devices on a list of full devices; unknown means no. The workplace device is never on it. Older messages stay locked there. Other Matrix clients of the user do not know this mark and may answer such requests; setup says so. A test sends these requests from a manipulated workplace client.
-- It keeps only selected chats and the chosen number of days. Message keys for other chats are discarded.
+- It keeps only selected chats, none of them selected beforehand, for 1, 7 or 30 days. Message keys for other chats are discarded. What is too old goes at each unlock, before anything is shown; while it is locked nothing can be deleted, and the app says so.
+- It shows no invitations, finds no place, has no stickers of its own and fetches no link previews. Scheduled messages are listed only for the selected chats.
+- The choice is made before the vault exists and holds until everything is erased. It lies in the vault and is written in the same step that creates it; nothing outside tells it. A profile that cannot be read opens no account. After a sign-out from elsewhere its data goes at once and not after seven days.
+- [One list](../packages/app_matrix/test/support/kept_tables.dart) names for each feature what may be stored there and when it goes. A change that stores something new adds a row.
 - No mail accounts or PGP keys unless added one by one with a notice. No sync of people and rules, no cloud AI, no link previews.
 - The user can confirm a bridge there, so chats look native. It never writes to a bot and has no bridge management.
 - It locks after one minute and can be signed out from the phone.

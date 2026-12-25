@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
 
+import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -59,8 +60,19 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               onPressed: _setup.begin,
             ),
           ),
+          if (_setup.offersWorkplace) ...[
+            const SizedBox(height: 12),
+            Center(
+              child: AppButton(
+                label: texts.workplaceBegin,
+                kind: AppButtonKind.quiet,
+                onPressed: _setup.beginWorkplace,
+              ),
+            ),
+          ],
         ],
       ),
+      SetupStep.workplace => _workplace(texts, state),
       SetupStep.passphrase => _passphrase(texts, state),
       SetupStep.showKey => AppPage(
         key: ValueKey(step),
@@ -94,9 +106,60 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
     };
     return AppPageStack(
       onBack: state.isBusy ? null : _setup.back,
-      pages: [
-        for (final step in SetupStep.values.take(state.step.index + 1))
-          page(step),
+      pages: [for (final step in state.path) page(step)],
+    );
+  }
+
+  AppPage _workplace(AppLocalizations texts, SetupState state) {
+    final theme = AppTheme.of(context);
+    Widget note(String text) => Text(
+      text,
+      style: theme.text(AppTextSizes.small, color: theme.colors.textMuted),
+    );
+    return AppPage(
+      key: const ValueKey(SetupStep.workplace),
+      leading: const BackCorner(),
+      width: 460,
+      title: texts.workplaceTitle,
+      text: texts.workplaceText(Brand.shortName),
+      children: [
+        AppNotice(
+          icon: AppIcon(AppIcons.warning),
+          tone: AppNoticeTone.warning,
+          title: texts.workplaceUnfinishedTitle,
+          text: texts.workplaceUnfinishedText(Brand.shortName),
+        ),
+        const SizedBox(height: 24),
+        // Read aloud as the name of the choices.
+        ExcludeSemantics(
+          child: Text(
+            texts.workplaceDays,
+            style: theme.text(AppTextSizes.body, weight: FontWeight.w600),
+          ),
+        ),
+        const SizedBox(height: 8),
+        AppChoices<KeptDays>(
+          label: texts.workplaceDays,
+          value: state.days,
+          onChanged: _setup.keepFor,
+          choices: [
+            for (final kept in KeptDays.values)
+              (value: kept, title: texts.workplaceKept(kept.days), text: null),
+          ],
+        ),
+        const SizedBox(height: 14),
+        note(texts.workplaceLimit(Brand.shortName)),
+        const SizedBox(height: 10),
+        note(texts.workplaceFixed(Brand.shortName)),
+        const SizedBox(height: 26),
+        Center(
+          child: AppButton(
+            label: texts.next,
+            kind: AppButtonKind.primary,
+            autofocus: true,
+            onPressed: _setup.daysChosen,
+          ),
+        ),
       ],
     );
   }

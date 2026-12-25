@@ -133,6 +133,12 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - A notice says "New message" or how many, never what the app is called: the system does that. With content its title is the chat and its text the message on one line, with the sender only in a group.
 - A click leads to the chat, to the invitations, or to the list if it stood for many chats. It takes nobody away from an open dialog.
 
+## Set-up
+
+- The first page has one button for most people. Below it, quietly, stands the way for a device that somebody else manages; it leads to one page more, before the passphrase.
+- That page says once what holds on such a device and where its limit is, and asks for the days. Seven are chosen. Afterwards nothing warns or marks it again.
+- A page never promises what is not built. Until it is, a notice says so above the choice.
+
 ## Identity
 
 - What the user has to do for it stands on a page of its own before the chats, one question at a time. "Later" is always there, with what does not work until then. Afterwards one notice above the chats leads back.

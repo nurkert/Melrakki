@@ -20,6 +20,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common/sqlite_api.dart';
 
 import 'fake_account.dart';
 import 'fake_browser.dart';
@@ -101,7 +102,14 @@ final class AppTester {
 
   /// Null is the real one.
   Duration Function()? uptime;
-  LockPolicy policy = LockPolicy.personal;
+  DateTime Function()? clock;
+
+  /// Null is the one of the profile.
+  LockPolicy? policy;
+
+  /// Whether the first page offers the workplace profile. Not in released
+  /// builds, so not here either.
+  bool offersWorkplace = false;
   ProviderContainer? container;
 
   /// What the runner says about the window. The default on a Mac has the
@@ -128,19 +136,23 @@ final class AppTester {
       testVault(vaultFolder, deviceKeys: deviceKeys, now: () => now());
 
   /// Creates a vault without the screens and returns its recovery key.
-  Future<String> createVault({bool deviceSlot = false}) async =>
-      (await tester.runAsync(() async {
-        final vault = await _vault();
-        final key = vault.newRecoveryKey();
-        final session = await vault.create(
-          recoveryKey: key.confirm(key.text)!,
-          passphrase: testPassphrase,
-          deviceSlot: deviceSlot,
-        );
-        await session.lock();
-        await vault.release();
-        return key.text;
-      }))!;
+  /// Without [fill] it is like one from before there were profiles.
+  Future<String> createVault({
+    bool deviceSlot = false,
+    Future<void> Function(Database main)? fill,
+  }) async => (await tester.runAsync(() async {
+    final vault = await _vault();
+    final key = vault.newRecoveryKey();
+    final session = await vault.create(
+      recoveryKey: key.confirm(key.text)!,
+      passphrase: testPassphrase,
+      deviceSlot: deviceSlot,
+      fill: fill,
+    );
+    await session.lock();
+    await vault.release();
+    return key.text;
+  }))!;
 
   Future<void> start({
     Locale locale = const Locale('en'),
@@ -199,7 +211,9 @@ final class AppTester {
                 drops: drops,
                 openPlayer: sound?.open ?? AppPlayer.new,
                 uptime: () => (uptime ?? timeSinceBoot)(),
+                now: () => (clock ?? DateTime.now)(),
                 policy: policy,
+                offersWorkplace: offersWorkplace,
                 computerLocks: computerLocks.stream,
                 suspendsInBackground: suspendsInBackground,
               ),

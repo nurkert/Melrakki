@@ -24,6 +24,7 @@ import 'appearance.dart';
 import 'environment.dart';
 import 'former_drafts.dart';
 import 'local_store.dart';
+import 'profile_store.dart';
 import 'quiet.dart';
 import 'system_links.dart';
 import 'waiting_picture.dart';
@@ -88,6 +89,9 @@ final class AppController extends Notifier<AppPhase> {
   Vault? _vault;
   VaultSession? _session;
   AutoLock? _autoLock;
+
+  /// Null while it is not read.
+  DeviceProfile? _profile;
   SystemLockEvents? _events;
   _Content? _content;
   Set<Slot> _ways = const {};
@@ -190,17 +194,19 @@ final class AppController extends Notifier<AppPhase> {
   }
 
   /// Creates the vault and goes on into the app. Before this nothing of the
-  /// set-up is stored anywhere.
+  /// set-up is stored anywhere. The vault never exists without its [profile].
   Future<void> create({
     required ConfirmedRecoveryKey recoveryKey,
     required String passphrase,
     required bool deviceSlot,
+    DeviceProfile profile = const PersonalProfile(),
   }) async {
     await _open(() async {
       final session = await vault.create(
         recoveryKey: recoveryKey,
         passphrase: passphrase,
         deviceSlot: deviceSlot,
+        fill: (main) => ProfileStore.write(main, profile),
       );
       _ways = {if (deviceSlot) Slot.device, Slot.passphrase, Slot.recovery};
       return session;
@@ -232,14 +238,17 @@ final class AppController extends Notifier<AppPhase> {
     // Stands still while the computer sleeps, unlike the time since its start.
     final awake = Stopwatch()..start();
     final session = await open();
+    final profile = await _profileIn(session);
+    final policy = environment.policy ?? _policyFor(profile);
     final passed = environment.uptime() - since;
     if (signals != _signals ||
         passed - awake.elapsed > const Duration(seconds: 2) ||
-        passed >= environment.policy.limit) {
+        passed >= policy.limit) {
       state = Locked(_ways);
       return _locking = session.lock().then((_) {}, onError: (_) {});
     }
     _session = session;
+    _profile = profile;
     _picture.unlock();
     _files.unlock();
     // What a program still held at the lock.
@@ -247,8 +256,10 @@ final class AppController extends Notifier<AppPhase> {
     session.addUnfinishedWork(_finishWork);
     final autoLock = _autoLock = AutoLock(
       _Target(this, session),
-      policy: environment.policy,
+      policy: policy,
       systemIdle: systemIdleTime(),
+      now: environment.now,
+      uptime: environment.uptime,
     );
     _events = SystemLockEvents(
       autoLock,
@@ -266,6 +277,23 @@ final class AppController extends Notifier<AppPhase> {
     }
     await _openContent();
   }
+
+  /// Null if it cannot be read. Then the shorter time holds, and the account
+  /// does not open, see [_openContent].
+  static Future<DeviceProfile?> _profileIn(VaultSession session) async {
+    try {
+      return await ProfileStore.read(
+        await session.openDatabase(VaultSession.mainDatabase),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static LockPolicy _policyFor(DeviceProfile? profile) => switch (profile) {
+    PersonalProfile() => LockPolicy.personal,
+    WorkplaceProfile() || null => LockPolicy.workplace,
+  };
 
   bool get _closesWhenLeft =>
       ref.read(environmentProvider).suspendsInBackground ??
@@ -288,9 +316,12 @@ final class AppController extends Notifier<AppPhase> {
     bool isOvertaken() =>
         opening != _opening || !session.isOpen || !autoLock.isForeground;
     final LocalStore store;
+    final DeviceProfile profile;
     ChatAccount? opened;
     try {
       final database = await session.openDatabase(VaultSession.mainDatabase);
+      // Before anything else: nothing may be stored that it forbids.
+      profile = _profile ??= await ProfileStore.read(database);
       store = await LocalStore.open(database);
       // Locked again, the first ones hold.
       if (!isOvertaken()) await _shortcuts.open(database);
@@ -318,6 +349,7 @@ final class AppController extends Notifier<AppPhase> {
     final content = _content = _Content(
       account,
       store,
+      profile: profile,
       shortcuts: _shortcuts,
       openLink: ref.read(environmentProvider).openLink,
       pickPicture: ref.read(environmentProvider).pickPicture,
@@ -378,6 +410,7 @@ final class AppController extends Notifier<AppPhase> {
     unawaited(_events?.dispose());
     _events = null;
     _session = null;
+    _profile = null;
     _picture.lock();
     _files.lock();
     unawaited(_forgetCopies());
@@ -426,6 +459,7 @@ final class _Content {
     this._account,
     this._store, {
     required this._player,
+    required DeviceProfile profile,
     required AppShortcuts shortcuts,
     required Future<bool> Function(Uri) openLink,
     required Future<Uint8List?> Function() pickPicture,
@@ -441,6 +475,7 @@ final class _Content {
          overrides: [
            accountProvider.overrideWithValue(_account),
            localStoreProvider.overrideWithValue(_store),
+           deviceProfileProvider.overrideWithValue(profile),
            shortcutsProvider.overrideWithValue(shortcuts),
            openLinkProvider.overrideWithValue(openLink),
            pickPictureProvider.overrideWithValue(pickPicture),

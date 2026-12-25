@@ -242,6 +242,27 @@ void main() {
         await app.picture('setup-4-${look.name}');
       });
 
+      testWidgets('first start at work', variant: platform, (tester) async {
+        final app = await open(
+          tester,
+          withVault: false,
+          prepare: (app) => app.offersWorkplace = true,
+        );
+        await app.picture('work-1-${look.name}');
+        await app.press(
+          t(
+            'Someone else manages this device',
+            'Dieses Gerät verwaltet jemand anderes',
+          ),
+        );
+        await app.picture('work-2-${look.name}');
+        await tester.ensureVisible(
+          find.widgetWithText(AppButton, t('Continue', 'Weiter')),
+        );
+        await app.settle();
+        await app.picture('work-3-${look.name}');
+      });
+
       testWidgets('locked', variant: platform, (tester) async {
         final app = await open(tester);
         await app.picture('lock-1-${look.name}');

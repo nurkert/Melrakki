@@ -8,6 +8,7 @@ import 'package:app_matrix/native_library.dart';
 import 'package:app_matrix/pictures.dart';
 import 'package:app_player/app_player.dart';
 import 'package:app_vault/app_vault.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -37,7 +38,9 @@ final class AppEnvironment {
     this.drops,
     this.notices,
     this.uptime = timeSinceBoot,
-    this.policy = LockPolicy.personal,
+    this.now = DateTime.now,
+    this.policy,
+    this.offersWorkplace = kDebugMode,
     this.computerLocks,
     this.suspendsInBackground,
   });
@@ -67,7 +70,14 @@ final class AppEnvironment {
   /// Null is the way of the system.
   final BrowserGate? browserGate;
   final Duration Function() uptime;
-  final LockPolicy policy;
+  final DateTime Function() now;
+
+  /// Null takes the one that belongs to the profile of the vault.
+  final LockPolicy? policy;
+
+  /// Whether the first page offers the workplace profile. Not in released
+  /// builds: so far it only locks sooner, and everything is still stored.
+  final bool offersWorkplace;
 
   /// Null uses what the system reports.
   final Stream<void>? computerLocks;

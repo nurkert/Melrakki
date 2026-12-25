@@ -1566,5 +1566,21 @@
   "deviceNotCompared": "not compared here",
   "ownerTakeBack": "Not mine any more",
   "ownerTakeBackTitle": "Not yours any more?",
-  "ownerTakeBackText": "From now on it gets no older messages and no keys from here. What it already has cannot be taken back: with that it can go on reading older messages and confirm devices in your name. Your other devices may still count it as yours. If you no longer trust it, sign it out."
+  "ownerTakeBackText": "From now on it gets no older messages and no keys from here. What it already has cannot be taken back: with that it can go on reading older messages and confirm devices in your name. Your other devices may still count it as yours. If you no longer trust it, sign it out.",
+  "workplaceBegin": "Someone else manages this device",
+  "workplaceTitle": "A device someone else manages",
+  "workplaceText": "For a computer at work or one you borrow. {appName} locks here one minute after you last used it, even if you go on working in other programs.",
+  "workplaceUnfinishedTitle": "Not finished yet",
+  "workplaceUnfinishedText": "So far {appName} stores everything here, as on a device of your own, and deletes nothing by itself. Your choice below is only kept for later. Do not sign in with an account that matters to you.",
+  "workplaceDays": "How long should messages stay here?",
+  "workplaceKept": "{days, plural, =1{1 day} other{{days} days}}",
+  "@workplaceKept": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "workplaceLimit": "Someone who controls this computer while {appName} is open can read along and act as you.",
+  "workplaceFixed": "To change this choice later, erase {appName} here and start again."
 }

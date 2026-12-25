@@ -28,6 +28,7 @@ export 'src/ids.g.dart';
 export 'src/notices/news.dart';
 export 'src/notices/notice.dart';
 export 'src/notices/notice_keeper.dart';
+export 'src/profile/device_profile.dart';
 export 'src/search/message_search.dart';
 export 'src/search/search_index.dart';
 export 'src/search/search_query.dart';
