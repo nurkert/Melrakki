@@ -22,6 +22,7 @@ import '../notices/system_notices.dart';
 import '../sign_in/browser_sign_in_controller.dart';
 import 'appearance.dart';
 import 'environment.dart';
+import 'former_drafts.dart';
 import 'local_store.dart';
 import 'quiet.dart';
 import 'system_links.dart';
@@ -287,16 +288,23 @@ final class AppController extends Notifier<AppPhase> {
     bool isOvertaken() =>
         opening != _opening || !session.isOpen || !autoLock.isForeground;
     final LocalStore store;
-    final ChatAccount account;
+    ChatAccount? opened;
     try {
       final database = await session.openDatabase(VaultSession.mainDatabase);
       store = await LocalStore.open(database);
       // Locked again, the first ones hold.
       if (!isOvertaken()) await _shortcuts.open(database);
-      account = await ref
+      opened = await ref
           .read(environmentProvider)
           .openAccount(session.openDatabase, session.openSearchIndex);
+      if (!isOvertaken()) {
+        // First, so that no text of another account is moved.
+        store.belongTo(opened.identity?.userId);
+        await moveFormerDrafts(store, opened.moveDrafts);
+      }
     } catch (error) {
+      // The drafts are where they were, and the next try goes on.
+      await opened?.close();
       if (isOvertaken()) return;
       reportEvent(AppEvent.accountNotOpened);
       state = AccountNotOpened(
@@ -304,6 +312,7 @@ final class AppController extends Notifier<AppPhase> {
       );
       return;
     }
+    final account = opened;
     // Locked or sent to the background meanwhile.
     if (isOvertaken()) return account.close();
     final content = _content = _Content(

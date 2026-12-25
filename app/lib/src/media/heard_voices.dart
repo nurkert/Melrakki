@@ -7,7 +7,7 @@ import '../chats/session_providers.dart';
 import '../start/local_store.dart';
 
 /// Which voice messages of others were heard on this device. Nobody else is
-/// told. It lies in the vault with the drafts.
+/// told. It lies in the vault.
 ///
 /// What is older than the first look at this account has no mark: nobody knows
 /// what was heard elsewhere.
