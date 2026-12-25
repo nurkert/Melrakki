@@ -287,6 +287,7 @@ final class Message {
   final MessageReference? replyTo;
 
   /// The first message of the thread this one is in. Null in the main lane.
+  /// A quoted or pinned message says it too.
   final String? threadId;
 
   /// Null if it was never edited.
