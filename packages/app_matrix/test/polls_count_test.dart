@@ -254,6 +254,10 @@ void main() {
         ignored: {_ignored},
         moderators: {_moderator},
       );
+      // An edit is shown when the sync that brought it is read to its end.
+      for (var i = 0; i < 100 && shown().question != right.question; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       final content = shown();
       final tally = content.tally!;
       final reason =

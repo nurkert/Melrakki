@@ -299,12 +299,14 @@ void main() {
         PollContent(
           question: 'Lunch?',
           options: const [PollOption('a', 'first')],
+          // Votes are cut where every other app cuts them.
+          maxChoices: 2,
         ),
       ),
       for (final (most, choices) in [
         (0, 1),
         (-1, 1),
-        (1e300, 2),
+        (1e300, 20),
         (1.9, 1),
         ('2', 1),
         (<Object?>[], 1),

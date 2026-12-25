@@ -186,7 +186,7 @@ void main() {
       await app.tap(find.text(texts.pollShowResult));
       await app.settle();
       expect(find.text('3 · 60%'), findsOneWidget);
-      expect(find.text('1 vote cannot be read here'), findsOneWidget);
+      expect(find.textContaining('1 vote cannot be read here'), findsOneWidget);
       expect(find.text(texts.pollShowResult), findsNothing);
       expect(bars(tester), [0.6, 0.4]);
       semantics.dispose();
@@ -329,13 +329,13 @@ void main() {
     );
     expect(check, findsNothing);
     expect(find.text('Poll ended · At least 5 votes'), findsOneWidget);
-    expect(find.text(texts.pollMayMiss), findsNothing);
+    expect(find.textContaining(texts.pollMayMiss), findsNothing);
 
     await show(
       _lunch.counted(votes, isEnded: true, state: PollVotesState.missing),
     );
     expect(check, findsNothing);
-    expect(find.text(texts.pollMayMiss), findsOneWidget);
+    expect(find.textContaining(texts.pollMayMiss), findsOneWidget);
 
     await show(
       _lunch.counted([
@@ -344,7 +344,7 @@ void main() {
       ], isEnded: true),
     );
     expect(check, findsNothing);
-    expect(find.text(texts.pollUnreadable(1)), findsOneWidget);
+    expect(find.textContaining(texts.pollUnreadable(1)), findsOneWidget);
   });
 
   /// The poll with everything that can be uncertain, and what is said of it in
@@ -656,14 +656,15 @@ void main() {
             await tester.drag(view, const Offset(0, 1400));
             await app.settle();
           }
-          for (var i = 0; i < 60; i++) {
-            final words = find.text(far ? 'Below' : 'Above').hitTestable();
-            if (words.evaluate().isNotEmpty) break;
-            await tester.drag(view, Offset(0, far ? -60 : 60));
-            await app.settle();
-          }
           for (final what in ['Below', 'Above']) {
             final words = find.text(what);
+            // Up first when it comes from the newest.
+            for (final step in far ? [-60.0, 60.0] : [60.0, -60.0]) {
+              for (var i = 0; i < 60 && words.evaluate().isEmpty; i++) {
+                await tester.drag(view, Offset(0, step));
+                await app.settle();
+              }
+            }
             // Into the middle, where it is what somebody reads.
             await Scrollable.ensureVisible(
               tester.element(words),
@@ -751,12 +752,13 @@ void main() {
 
   for (final (name, size, scale) in [
     ('a computer', desktop, 1.0),
+    ('a phone with 130 %', const Size(360, 640), 1.3),
     ('a phone with 200 %', const Size(360, 640), 2.0),
   ]) {
     testWidgets('long and odd texts fit on $name', variant: _onMac, (
       tester,
     ) async {
-      await open(
+      final app = await open(
         tester,
         [
           message(
@@ -768,18 +770,25 @@ void main() {
                   'e${'\u0301' * 300}',
                   'ماذا نطبخ',
                   '123.45 abc',
-                  for (var i = 0; i < 16; i++) 'Answer $i of many',
+                  '\u{1F355}\u{1F355}\u{1F355}',
+                  'No',
+                  for (var i = 0; i < 14; i++) 'Answer $i of many',
                 ], most: 20).counted([
                   ...someVotes([5000, 1]),
                   sampleVote(anna, 'abc'),
-                ]),
+                ], state: PollVotesState.missing),
           ),
         ],
         size: size,
         textScale: scale,
       );
       expect(tester.takeException(), isNull);
-      expect(find.byType(AppPoll), findsOneWidget);
+      final card = tester.widget<AppPoll>(find.byType(AppPoll));
+      expect(card.options, hasLength(20));
+      card.onMore!();
+      await app.settle();
+      expect(find.text(texts.pollAboutResult), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   }
 

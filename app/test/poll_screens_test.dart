@@ -159,6 +159,14 @@ void main() {
         await tester.drag(find.byType(AppTimelineView), const Offset(0, 500));
         await app.settle();
         await app.picture('polls-5-notes-${look.name}', isCut: true);
+        for (final poll in tester.widgetList<AppPoll>(find.byType(AppPoll))) {
+          if (poll.onMore == null) continue;
+          poll.onMore!();
+          break;
+        }
+        await app.settle();
+        expect(find.text(texts.pollAboutResult), findsOneWidget);
+        await app.picture('polls-6-details-${look.name}', isCut: true);
         expect(tester.takeException(), isNull);
       },
     );

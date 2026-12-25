@@ -1865,7 +1865,7 @@
   "pollChangedLate": "The author changed this poll after people had voted. That change is not shown.",
   "pollFalseEnd": "Somebody tried to end this poll. That could not be confirmed.",
   "pollOwnLate": "Too late: your vote does not count",
-  "pollMayMiss": "Some votes may be missing",
+  "pollMayMiss": "Votes may be missing",
   "pollUnreadable": "{count, plural, one{{count} vote cannot be read here} other{{count} votes cannot be read here}}",
   "@pollUnreadable": {
     "placeholders": {

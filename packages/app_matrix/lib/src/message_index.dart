@@ -320,8 +320,12 @@ final class MessageIndex {
   final _pollOfFetched = <String, String>{};
   final _voteStates = <String, PollVotesState>{};
 
-  /// Polls whose votes were all here once. What comes later is seen.
-  final _wereComplete = <String>{};
+  /// Edits of polls that were in time when all votes were here. A gap does not
+  /// take them back; one that comes after it has to wait for the votes.
+  final _inTime = <String>{};
+
+  /// Polls with an edit that came with a sync that is not read to its end.
+  final _undecided = <String>{};
   final _dirtyPolls = <String>{};
   final _ballots = <String, _Ballot>{};
 
@@ -495,7 +499,6 @@ final class MessageIndex {
       (isEventId(_now(id)) ? PollVotesState.waiting : PollVotesState.complete);
 
   void setVotes(String id, PollVotesState state) {
-    if (state == PollVotesState.complete) _wereComplete.add(id);
     if (votesOf(id) == state) return;
     _voteStates[id] = state;
     _dirtyPolls.add(id);
@@ -520,6 +523,10 @@ final class MessageIndex {
   /// Takes in [events], newest first, and what is stored to be done. Between
   /// the first [inRow] of them none is missing, which are all without it.
   void update(List<Event> events, {int? inRow}) {
+    if (!_isReadingSync) {
+      _dirtyPolls.addAll(_undecided);
+      _undecided.clear();
+    }
     // The SDK also loads members without a word, and one of them can have the
     // name of somebody who is shown.
     if (_memberCount != _membersHere) refreshNames();
@@ -825,15 +832,26 @@ final class MessageIndex {
     if (closedAt != null && !edit.originServerTs.isBefore(closedAt)) {
       return false;
     }
+    if (_inTime.contains(edit.eventId)) return true;
+    // The events of a sync come before the word that there is a gap.
+    if (_countsVotes && _isReadingSync) {
+      _undecided.add(id);
+      return null;
+    }
     final entry = _entries[id];
-    if (_wereComplete.contains(id) ||
-        entry != null && entry.isInRow ||
+    if (entry != null && entry.isInRow ||
         votesOf(id) == PollVotesState.complete) {
+      _inTime.add(edit.eventId as String);
       return true;
     }
     if (_fetched.containsKey(id)) doubtedPolls.add(id);
     return null;
   }
+
+  bool get _isReadingSync => const {
+    SyncStatus.processing,
+    SyncStatus.cleaningUp,
+  }.contains(_client.onSyncStatus.value?.status);
 
   /// Somebody ignored was here and may have voted. Their membership is asked
   /// for if it is not loaded.

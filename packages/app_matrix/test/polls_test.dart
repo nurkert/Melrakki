@@ -650,23 +650,67 @@ void main() {
     test('stays as it is while votes are asked for again', () async {
       final start = _poll();
       final id = start['event_id'];
-      final timeline = await chat([start, _change(id, 'Dinner?')]);
+      final change = _change(id, 'Dinner?');
+      final timeline = await chat([start, change]);
       await loaded(timeline, id);
       final seen = <String>{};
       final watch = timeline.states.listen(
         (_) => seen.add(poll(timeline, id).question),
       );
       for (var i = 0; i < 3; i++) {
-        server.pushRoom(
-          timeline: [start, _change(id, 'Dinner?')],
-          gapFrom: 'gap$i',
-        );
+        server.pushRoom(timeline: [start, change], gapFrom: 'gap$i');
         await timeline.shows((_) => tally(timeline, id).votes.index == 0);
         await loaded(timeline, id);
       }
       await watch.cancel();
       expect(seen, {'Dinner?'});
     });
+  });
+
+  test('a change after a gap waits until the votes in it are known', () async {
+    final start = _poll();
+    final id = start['event_id'];
+    server.overrides['/rooms/${Uri.encodeComponent(roomId)}/event/'] = (_) => (
+      200,
+      {
+        ...start,
+        'room_id': roomId,
+        'unsigned': {
+          'm.relations': {'m.replace': _change(id, 'Dinner?', at: 2)},
+        },
+      },
+    );
+    serve(const []);
+    final timeline = await chat([
+      event('m.room.pinned_events', {
+        'pinned': [id],
+      }, stateKey: ''),
+      text('words', sender: bob),
+    ]);
+    PollContent? pinned() =>
+        switch (timeline.state.pins.singleOrNull?.message.message?.content) {
+          final PollContent poll => poll,
+          _ => null,
+        };
+    await timeline.shows((_) => pinned()?.question == 'Dinner?');
+
+    server.overrides[_relations] = (_) => (500, {'errcode': 'M_UNKNOWN'});
+    server.calls.clear();
+    server.pushRoom(
+      timeline: [
+        _change(id, 'Shall I pay?', at: 9),
+        text('new', sender: bob),
+      ],
+      gapFrom: 'gap',
+    );
+    await timeline.message('new');
+    await timeline.shows((_) => server.called(_relations).isNotEmpty);
+    expect(pinned()!.question, 'Dinner?');
+    serve([
+      _vote(id, ['a'], at: 5),
+    ]);
+    await timeline.shows((_) => pinned()!.wasChangedLate);
+    expect(pinned()!.question, 'Dinner?');
   });
 
   test('a vote that was deleted unseen is gone with the next answer', () async {
@@ -994,8 +1038,11 @@ void main() {
         ],
       );
       serve(far);
+      // The end is read after the poll, though both come together.
       await timeline.shows(
-        (s) => s.messages.any((m) => m.content is PollContent),
+        (s) =>
+            s.messages.any((m) => m.content is PollContent) &&
+            tally(timeline, id).isEnded,
       );
       final before = await loaded(timeline, id);
       expect(before.unreadable, 1);
