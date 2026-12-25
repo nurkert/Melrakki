@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:http/http.dart' as http;
+import 'package:matrix/encryption.dart';
 import 'package:matrix/matrix.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -188,4 +189,43 @@ final class RawUser {
     '/rooms/${Uri.encodeComponent(room)}/redact/${Uri.encodeComponent(event)}/${_sent++}',
     {},
   );
+}
+
+/// Leads a comparison until both sides see pictures.
+Future<(IdentityComparison, KeyVerification)> beginComparison(
+  Client other,
+  Future<IdentityComparison> Function() start,
+) async {
+  final asked = other.onKeyVerificationRequest.stream.first;
+  final started = await start();
+  final request = await asked;
+  await request.acceptVerification();
+  await started.reaches(ComparisonState.comparing);
+  await eventually(
+    'the pictures',
+    () async => request.state == KeyVerificationState.askSas ? true : null,
+  );
+  return (started, request);
+}
+
+/// Compares [mine] with [other], and both users say that it is the same.
+Future<IdentityComparison> compare(MatrixAccount mine, Client other) async {
+  await eventually('the device in the list', () async {
+    final devices = await mine.ownIdentity.devices();
+    return devices.any((d) => d.id == other.deviceID && d.canCompare)
+        ? true
+        : null;
+  });
+  final (started, request) = await beginComparison(
+    other,
+    () => mine.ownIdentity.compareDevice(other.deviceID),
+  );
+  await request.acceptSas();
+  await started.answer(isSame: true);
+  await started.reaches(ComparisonState.confirmed);
+  await eventually(
+    'the end there',
+    () async => request.state == KeyVerificationState.done ? true : null,
+  );
+  return started;
 }

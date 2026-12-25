@@ -97,6 +97,10 @@ void main() {
           await comparison.answer(isSame: true);
           await element.answer(isSame: true);
           await comparison.reaches(ComparisonState.confirmed);
+          // Element names only itself and the identity, and gets the key of the
+          // backup only now.
+          expect(comparison.asksOwner, isTrue);
+          await comparison.setOwner(isMine: true);
         }
 
         // The old message from the backup, a new one because we trust the session.
