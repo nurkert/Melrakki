@@ -53,6 +53,7 @@ bool _belong(Message older, Message newer) =>
     older.senderId == newer.senderId &&
     _isSameDay(older, newer) &&
     newer.time.difference(older.time).abs() <= _together &&
+    older.threadId == newer.threadId &&
     older.protection == newer.protection &&
     older.delivery == newer.delivery &&
     !_isExplained(older);

@@ -2,6 +2,7 @@
 import 'dart:typed_data';
 
 import 'message.dart';
+import 'send_target.dart';
 
 enum AttachmentPart {
   /// The small picture that belongs to a picture or a video.
@@ -169,8 +170,12 @@ abstract interface class ChatAttachments {
   /// Completes once all [files] are stored. Each becomes a message, in this
   /// order. They go out by themselves, also after a lock or a restart. The
   /// timeline takes them back, sends them again and changes their captions as
-  /// it does with texts.
-  Future<void> send(List<NewAttachment> files, {String? replyTo});
+  /// it does with texts. All stand in the thread of [target], and only the
+  /// first one answers.
+  Future<void> send(
+    List<NewAttachment> files, {
+    SendTarget target = SendTarget.main,
+  });
 }
 
 /// Whether a part may be loaded because it is visible: previews, and pictures
@@ -201,6 +206,7 @@ bool continuesAlbum(Message older, Message newer) {
   return isVisual(older) &&
       isVisual(newer) &&
       older.senderId == newer.senderId &&
+      older.threadId == newer.threadId &&
       newer.replyTo == null &&
       (newer.content as AttachmentContent).caption.isEmpty &&
       newer.time.difference(older.time).abs() <= const Duration(minutes: 1);

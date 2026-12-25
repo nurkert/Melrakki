@@ -172,7 +172,7 @@ final class ChosenFiles {
 typedef RefusedFiles = ({
   List<String> messageIds,
   String caption,
-  String? replyTo,
+  SendTarget target,
 });
 
 /// What came back from the system.
