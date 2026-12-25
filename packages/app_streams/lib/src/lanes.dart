@@ -173,8 +173,8 @@ final class Lanes {
   List<Message> _shown = const [];
   LanesState? _newest;
 
-  /// The name a lane has now. It changes once when the server accepts the own
-  /// message it branches off at.
+  /// The name a lane has now. It changes when the server accepts the own message
+  /// it branches off at.
   LaneId current(LaneId lane) => _renamed[lane] ?? lane;
 
   /// Ends an open lane by hand; the next state has the note to be stored. It
@@ -327,12 +327,9 @@ final class Lanes {
     for (final row in added) {
       final lane = row.lane = _laneOf(row.message);
       _touchRoot(row.message.id);
-      if (before[row] case final old? when old != lane) {
-        lost.add(old);
-        arrived.add(row);
-      } else if (!before.containsKey(row)) {
-        arrived.add(row);
-      }
+      final old = before[row];
+      if (old != lane) arrived.add(row);
+      if (old != null && old != lane) lost.add(old);
       if (lane == _main) continue;
       lane
         ..add(row)

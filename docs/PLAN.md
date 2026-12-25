@@ -596,7 +596,12 @@ Rules from prototype 9 and check C:
 
 Rules of the lanes as built:
 
-- A lane that is found only in older history ends there and gets no tab, also if it has not rested. A new message, or something written in it, brings it to the end of the chat.
+- Only messages that arrive or change alter the rows that are there. A lane that opens for another reason has its tab at once, and its line begins at the next row: one that is found further up and has not rested or has unread messages, or a rested one in which something is being written.
+- Rows that were left in the main lane for this reason join their thread when the user changes which lanes are shown, or when its next message comes.
+- A draft or an unsent message alone holds a tab only as long as it is there. Sending it opens the lane.
+- A lane that the user finished has no tab until something newer comes, also after a gap in the sync. While something in it is unread, being written or waiting to be sent, the tab stays; what waited at that moment belongs to what is finished. If the chat is closed before it is sent, the device no longer knows that, and the lane opens again.
+- A message that arrives at the end opens its lane, however old it says it is. One that is put further up, or whose thread becomes known late, does so only if the lane had not rested when the chat was opened.
+- With hidden lanes the main lane always has its tab, so its unread messages are never out of sight.
 - Unread messages name a lane before one of them is loaded, so a busy chat does not hide it.
 - Lanes in the "+N" column stay there while the chat is open. A lane moves to another column only if its own was taken in the meantime.
 - A thread that is shown without the main lane keeps the message it answers.
