@@ -2,6 +2,7 @@
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -12,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart';
 
 import '../support/homeserver.dart';
+import '../support/meddler.dart';
 import '../support/storage.dart';
 
 const full = AttachmentPart.full;
@@ -45,10 +47,13 @@ void main() {
     storages.clear();
   });
 
-  Future<(MatrixAccount, Storage)> signIn(String prefix) async {
+  Future<(MatrixAccount, Storage)> signIn(
+    String prefix, [
+    Meddler? line,
+  ]) async {
     final storage = await Storage.temporary();
     storages.add(storage);
-    final account = await storage.openAccount();
+    final account = await storage.openAccount(httpClient: line);
     accounts.add(account);
     await account.signInAs(await register(prefix));
     await account.reaches(AccountState.online);
@@ -226,6 +231,38 @@ void main() {
       expect(left, isEmpty);
     });
   }
+
+  test(
+    'a new caption arrives when a sync was faster than the answer',
+    () async {
+      final line = Meddler();
+      final (alice, _) = await signIn('alice', line);
+      final (bob, _) = await signIn('bob');
+      final chat = await alice.createChat([bob.identity!.userId]);
+      await enter(bob.sdkClient!, RoomId(chat));
+      final atAlice = await alice.openTimeline(chat);
+      final atBob = await bob.openTimeline(chat);
+      await atAlice.shows((s) => s.issues.isEmpty);
+
+      // As on a busy computer.
+      final shown = Completer<void>();
+      line.holds = (request) =>
+          request.path.contains('/send/') ? shown.future : null;
+      await atAlice.attachments.send([picture(jpeg(5000), 'sea.jpg')]);
+      final own = await attachment(atAlice, 'sea.jpg', Delivery.sent);
+      shown.complete();
+      await atAlice.send('after');
+      await atAlice.message('after', Delivery.sent);
+
+      await atAlice.edit(own.id, 'New words');
+      final there = await atBob.shows(
+        (s) => s.messages.any((m) => m.id == own.id && m.edit != null),
+      );
+      final message = there.messages.firstWhere((m) => m.id == own.id);
+      expect(message.edit!.hidesNewer, isFalse);
+      expect((message.content as AttachmentContent).caption, 'New words');
+    },
+  );
 
   test('files of another app', () async {
     final (alice, _) = await signIn('alice');

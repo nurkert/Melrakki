@@ -1200,6 +1200,46 @@ void main() {
       expect(server.called(upload), isEmpty);
     });
 
+    test('is changed after a sync was faster than the answer', () async {
+      final timeline = await chat([text('first')]);
+      final arrived = Completer<Call>();
+      final answered = Completer<void>();
+      late Map<String, Object?> there;
+      final sending = '/rooms/${Uri.encodeComponent(roomId)}/send/';
+      server.overrides[sending] = (call) async {
+        if (arrived.isCompleted) {
+          return (200, {'event_id': '\$${call.path.split('/').last}'});
+        }
+        there = event(
+          'm.room.message',
+          call.body,
+          unsigned: {'transaction_id': call.path.split('/').last},
+        );
+        arrived.complete(call);
+        await answered.future;
+        return (200, {'event_id': idOf(there)});
+      };
+      await timeline.attachments.send([file(jpeg(10), caption: 'a')]);
+      await arrived.future;
+      server.pushRoom(timeline: [there]);
+      await attachment(timeline, 'x.jpg', Delivery.sent);
+      answered.complete();
+      // The next one goes out when the first is done.
+      await timeline.send('after');
+      await timeline.message('after', Delivery.sent);
+
+      await timeline.edit(idOf(there), 'b');
+      final edit = await eventuallyValue(
+        () => sent()
+            .map((call) => call.body)
+            .where((body) => body.containsKey('m.new_content'))
+            .firstOrNull,
+      );
+      final url = (there['content']! as Map)['url'];
+      expect(url, isNotNull);
+      expect((edit['m.new_content']! as Map)['url'], url);
+    });
+
     test('is changed before the file is sent', () async {
       final timeline = await chat([text('first')]);
       final held = Completer<void>();
