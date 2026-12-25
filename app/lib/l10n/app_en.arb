@@ -1489,7 +1489,7 @@
       }
     }
   },
-  "playSpeedLabel": "Speed: {speed} times",
+  "playSpeedLabel": "Speed: {speed}x",
   "@playSpeedLabel": {
     "placeholders": {
       "speed": {
@@ -1523,7 +1523,7 @@
   "voiceSend": "Send the voice message",
   "voiceSlide": "Slide to discard",
   "voiceDiscarded": "Voice message discarded",
-  "voiceLeft": "The recording ends in {time}. You can send it then and begin a new one.",
+  "voiceLeft": "{time} left for this recording. After that you can begin a new one.",
   "@voiceLeft": {
     "placeholders": {
       "time": {
@@ -1531,10 +1531,22 @@
       }
     }
   },
-  "voiceFull": "Longer than this is not possible. You can send it and begin a new one.",
-  "voiceCut": "The microphone is gone. What was recorded is still here.",
+  "voiceFull": "That is the longest a voice message can be. You can send it and begin a new one.",
+  "voiceCut": "The microphone was disconnected. What you said is still here.",
   "voiceNotAllowed": "The microphone is not allowed. You can change that in the settings of the system.",
-  "voiceNoMicrophone": "No microphone can be used now.",
-  "voiceFailed": "The recording could not be written.",
+  "voiceNoMicrophone": "No microphone is available right now.",
+  "voiceFailed": "The recording did not work. Try again.",
+  "voiceAskTitle": "Discard this recording?",
+  "voiceAskText": "You spoke for {length}.",
+  "@voiceAskText": {
+    "placeholders": {
+      "length": {
+        "type": "String"
+      }
+    }
+  },
+  "voiceAskKeep": "Keep",
+  "voiceAskDiscard": "Discard",
+  "playNormalSpeed": "Speed: normal",
   "voiceNotSent": "The voice message could not be sent. It is still here."
 }

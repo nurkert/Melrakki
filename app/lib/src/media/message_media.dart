@@ -147,7 +147,12 @@ class FileRowView extends ConsumerWidget {
     final progress = failed ? null : status?.progress;
     final share = shareOf(progress);
     final problem = isOnWay ? null : status?.problem;
-    final facts = texts.fileFacts(content, size: status?.file?.size);
+    final facts = texts.fileFacts(
+      content,
+      size: status?.file?.size,
+      // The line below knows it better than the sender.
+      hasLength: track == null,
+    );
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(

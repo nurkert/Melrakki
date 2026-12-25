@@ -24,6 +24,7 @@ import '../media/handing_out.dart';
 import '../media/paste_files.dart';
 import '../media/picture_viewer.dart';
 import '../media/playing.dart';
+import '../media/recording.dart';
 import '../media/send_dialog.dart';
 import '../media/sound_views.dart';
 import '../media/system_files.dart';
@@ -767,6 +768,12 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     );
     final said = _said;
     if (said?.undo case final undo?) return undoable('said', said!.text, undo);
+    final hasVoice = ref.watch(
+      recordingProvider.select((v) => v.discarded?.chatId == widget.chatId),
+    );
+    if (hasVoice) {
+      return undoable('voice', texts.voiceDiscarded, _voice.bringBack);
+    }
     if (_timeline.undoable case final count when count > 0) {
       return undoable('undo', texts.deleteDone(count), _timeline.undoDeletion);
     }
@@ -1768,17 +1775,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
               canRecord: _canAttach(view),
               isEditing: isEdit,
               onBegin: () => _say(null),
-              onSay: (text, {undo, way}) => _say(
-                text,
-                undo: undo == null
-                    ? null
-                    : () {
-                        _say(null);
-                        undo();
-                      },
-                isFragile: false,
-                way: way,
-              ),
+              onSay: (text, {way}) => _say(text, way: way),
               onSent: _onVoiceSent,
               onDone: () {
                 if (!isTouchPlatform) _composerFocus.requestFocus();

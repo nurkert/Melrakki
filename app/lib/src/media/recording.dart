@@ -2,11 +2,13 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:app_core/app_core.dart';
 import 'package:app_player/app_player.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../chats/session_providers.dart';
+import '../chats/timeline_controller.dart';
 import '../start/local_store.dart';
 
 /// A voice message that is recorded now, in the chat it is for.
@@ -28,6 +30,8 @@ final class RecordingView {
   const RecordingView({
     this.live,
     this.kept = const {},
+    this.discarded,
+    this.onWay = const {},
     this.preview,
     this.problem,
   });
@@ -36,6 +40,14 @@ final class RecordingView {
 
   /// Finished ones that are not sent yet, by the ID of their chat.
   final Map<String, VoiceRecording> kept;
+
+  /// What was thrown away a moment ago and can be brought back, whatever chat
+  /// is open meanwhile.
+  final ({String chatId, VoiceRecording recording})? discarded;
+
+  /// The chats whose recording is being finished or sent. Until that is settled
+  /// there is no other one.
+  final Set<String> onWay;
 
   /// While somebody listens to what is not sent yet.
   final MediaPlayer? preview;
@@ -59,6 +71,10 @@ final class Recording extends Notifier<RecordingView> {
   /// Nobody means to send less.
   static const least = Duration(milliseconds: 300);
 
+  /// From here on nobody says it again just like that, so it is not thrown away
+  /// without a question.
+  static const long = Duration(minutes: 1);
+
   /// So long before the limit somebody is told.
   static const warning = Duration(minutes: 1);
 
@@ -68,10 +84,13 @@ final class Recording extends Notifier<RecordingView> {
 
   late LocalStore _store;
   late AppPlayer _player;
+  Timer? _undoing;
 
   @override
   RecordingView build() {
-    ref.watch(userIdProvider);
+    ref
+      ..watch(userIdProvider)
+      ..onDispose(() => _undoing?.cancel());
     _store = ref.watch(localStoreProvider);
     _player = ref.watch(playerProvider);
     return RecordingView(
@@ -113,26 +132,36 @@ final class Recording extends Notifier<RecordingView> {
   void _set({
     LiveRecording? Function()? live,
     Map<String, VoiceRecording>? kept,
+    ({String chatId, VoiceRecording recording})? Function()? discarded,
+    Set<String>? onWay,
     MediaPlayer? Function()? preview,
     RecorderProblem? Function()? problem,
   }) => state = RecordingView(
     live: live == null ? state.live : live(),
     kept: kept ?? state.kept,
+    discarded: discarded == null ? state.discarded : discarded(),
+    onWay: onWay ?? state.onWay,
     preview: preview == null ? state.preview : preview(),
     problem: problem == null ? state.problem : problem(),
   );
 
   /// Asks for the microphone if nobody has yet, and begins.
   Future<void> start(String chatId, {required bool isHeld}) async {
-    if (state.live != null || state.kept.containsKey(chatId)) return;
+    if (state.live != null || !_isFree(chatId)) return;
     final recorder = _player.record();
     _set(
       live: () => LiveRecording(chatId, recorder, isHeld: isHeld),
+      // The new one takes its place.
+      discarded: state.discarded?.chatId == chatId ? () => null : null,
       problem: () => null,
     );
     recorder.addListener(() => _onRecorder(recorder));
     await recorder.start();
   }
+
+  /// There is one place for each chat.
+  bool _isFree(String chatId) =>
+      !state.kept.containsKey(chatId) && !state.onWay.contains(chatId);
 
   void _onRecorder(VoiceRecorder recorder) {
     if (!ref.mounted || state.live?.recorder != recorder) return;
@@ -198,10 +227,21 @@ final class Recording extends Notifier<RecordingView> {
   Future<void> _ending = Future.value();
 
   /// Ends the recording and takes it out of the chat. It stays in the vault
-  /// until the caller says that it is [settled], or gives it back with [keep]:
+  /// until the caller says that it is [_settled], or gives it back with [_keep]:
   /// the lock can come at any time.
-  Future<VoiceRecording?> take(String chatId) async {
+  Future<VoiceRecording?> _take(String chatId) async {
     _closePreview();
+    _set(onWay: {...state.onWay, chatId});
+    final recording = await _taken(chatId);
+    if (recording == null) _arrived(chatId);
+    return recording;
+  }
+
+  void _arrived(String chatId) {
+    if (ref.mounted) _set(onWay: {...state.onWay}..remove(chatId));
+  }
+
+  Future<VoiceRecording?> _taken(String chatId) async {
     final live = state.live;
     if (live?.chatId == chatId) {
       _set(live: () => null);
@@ -227,20 +267,74 @@ final class Recording extends Notifier<RecordingView> {
   }
 
   /// What was taken is sent, or not wanted any more.
-  void settled(String chatId) => _write(chatId, null);
+  void _settled(String chatId) {
+    _write(chatId, null);
+    _arrived(chatId);
+  }
 
   /// Puts a recording into its chat, not sent yet.
-  void keep(String chatId, VoiceRecording recording) {
+  void _keep(String chatId, VoiceRecording recording) {
     _write(chatId, recording);
     if (ref.mounted) _set(kept: {...state.kept, chatId: recording});
+    _arrived(chatId);
+  }
+
+  /// Sends the recording of a chat under [name]. False if it could not be
+  /// stored: then it is still there. Null if there was nothing to send, or if
+  /// the lock came first.
+  Future<bool?> send(String chatId, {required String name}) async {
+    if (state.onWay.contains(chatId)) return null;
+    // The chat may be left meanwhile.
+    final open = ref.listen(timelineProvider(chatId), (_, _) {});
+    try {
+      final timeline = ref.read(timelineProvider(chatId).notifier);
+      final voice = await _take(chatId);
+      if (voice == null || !ref.mounted) return null;
+      final isStored = await timeline.sendVoice(
+        NewAttachment(
+          kind: AttachmentKind.voice,
+          name: '$name.ogg',
+          bytes: Stream.value(voice.bytes),
+          size: voice.bytes.length,
+          duration: voice.duration,
+          waveform: voice.waveform,
+        ),
+      );
+      isStored ? _settled(chatId) : _keep(chatId, voice);
+      return isStored;
+    } finally {
+      open.close();
+    }
+  }
+
+  /// Throws the recording of a chat away. It can be brought back for the time
+  /// [undo], also after a look into another chat.
+  Future<void> discard(String chatId, {required Duration undo}) async {
+    if (state.onWay.contains(chatId)) return;
+    final voice = await _take(chatId);
+    if (voice == null) return;
+    _settled(chatId);
+    if (!ref.mounted) return;
+    _set(discarded: () => (chatId: chatId, recording: voice));
+    _undoing?.cancel();
+    _undoing = Timer(undo, () => _set(discarded: () => null));
+  }
+
+  void bringBack() {
+    final discarded = state.discarded;
+    if (discarded == null) return;
+    _undoing?.cancel();
+    _set(discarded: () => null);
+    final (:chatId, :recording) = discarded;
+    if (_isFree(chatId)) _keep(chatId, recording);
   }
 
   /// Somebody goes away from the chat. The microphone is off at once.
   Future<void> leave(String chatId) async {
     if (!ref.mounted) return;
     if (state.live?.chatId != chatId) return _closePreview();
-    final recording = await take(chatId);
-    if (recording != null) keep(chatId, recording);
+    final recording = await _take(chatId);
+    if (recording != null) _keep(chatId, recording);
   }
 
   /// Before everything here ends with the lock. What is recorded now goes into

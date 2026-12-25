@@ -76,12 +76,16 @@ class _ChatTileState extends ConsumerState<ChatTile> {
     );
     final isOpen = ref.watch(openChatProvider.select((id) => id == chat.id));
     // What is recorded and not sent is said before what is typed.
+    final typed = ref.watch(draftPreviewProvider(chat.id));
     final voice = ref.watch(
       recordingProvider.select((view) => view.kept[chat.id]?.duration),
     );
     final draft = voice != null && !isOpen
-        ? '${texts.attachmentVoice} · ${texts.length(voice)}'
-        : ref.watch(draftPreviewProvider(chat.id));
+        ? [
+            '${texts.attachmentVoice} · ${texts.length(voice)}',
+            if (typed.isNotEmpty) typed,
+          ].join(' · ')
+        : typed;
     final address = ref.watch(namesakesProvider.select((n) => n[chat.id]));
     final actions = ref.read(chatToastProvider.notifier);
     final unread = isWatched ? 0 : chat.unread;

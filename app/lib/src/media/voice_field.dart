@@ -9,18 +9,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../chats/session_providers.dart';
-import '../chats/timeline_controller.dart';
 import '../shared/action_button.dart';
 import 'attachment_texts.dart';
 import 'playing.dart';
 import 'recording.dart';
 import 'sound_views.dart';
 
-/// Starts a recording from outside, for the command.
+/// Reaches a [VoiceField] from outside.
 class VoiceFieldController {
-  VoidCallback? _start;
+  _VoiceFieldState? _field;
 
-  void start() => _start?.call();
+  /// For the command.
+  void start() => _field?._start(isHeld: false);
+
+  /// For the way back of what was discarded.
+  void bringBack() => _field?._bringBack();
 }
 
 /// Lets the composer of a chat record voice messages, and says what is to be
@@ -49,12 +52,8 @@ class VoiceField extends ConsumerStatefulWidget {
   /// Whatever was said before is over.
   final VoidCallback onBegin;
 
-  /// A word above the field, with a way back or on.
-  final void Function(
-    String text, {
-    VoidCallback? undo,
-    ({String label, VoidCallback go})? way,
-  })
+  /// A word above the field, with a way on.
+  final void Function(String text, {({String label, VoidCallback go})? way})
   onSay;
 
   final VoidCallback onSent;
@@ -73,8 +72,6 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
   final _focus = FocusNode();
   final _level = ValueNotifier(0.0);
   VoiceRecorder? _heard;
-  bool _isBusy = false;
-
   bool _isNearEnd = false;
 
   String get _chatId => widget.chatId;
@@ -83,18 +80,19 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
   void initState() {
     super.initState();
     _recording = ref.read(recordingProvider.notifier);
-    widget.controller._start = () => _start(isHeld: false);
+    widget.controller._field = this;
   }
 
   @override
   void didUpdateWidget(VoiceField oldWidget) {
     super.didUpdateWidget(oldWidget);
-    widget.controller._start = () => _start(isHeld: false);
+    widget.controller._field = this;
     if (widget.isEditing && !oldWidget.isEditing) _leave();
   }
 
   @override
   void dispose() {
+    if (widget.controller._field == this) widget.controller._field = null;
     _heard?.removeListener(_onRecorder);
     _leave();
     _focus.dispose();
@@ -112,6 +110,10 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
 
   void _start({required bool isHeld}) {
     if (!widget.canRecord || widget.isEditing) return;
+    // The one that waits comes first.
+    if (ref.read(recordingProvider).kept.containsKey(_chatId)) {
+      return _toPanel();
+    }
     widget.onBegin();
     unawaited(_recording.start(_chatId, isHeld: isHeld));
     if (!isHeld) _toPanel();
@@ -144,61 +146,81 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
     if (isNearEnd != _isNearEnd) setState(() => _isNearEnd = isNearEnd);
   }
 
-  /// The finger let go. While the system still asks, that is no answer to it.
+  /// The finger let go. While the system still asks, that is no answer to it,
+  /// and what ended otherwise is not the finger's any more.
   void _onLetGo() {
-    final phase = _heard?.phase;
-    if (phase == RecorderPhase.starting) return _recording.lock();
-    if (phase != null) unawaited(_send());
+    final live = ref.read(recordingProvider).live;
+    if (live == null || live.chatId != _chatId || !live.isHeld) return;
+    live.recorder.phase == RecorderPhase.recording
+        ? unawaited(_send())
+        : _recording.lock();
   }
 
   Future<void> _send() async {
-    if (_isBusy) return;
     final texts = AppLocalizations.of(context);
-    final recording = _recording;
-    final chatId = _chatId;
-    final timeline = ref.read(timelineProvider(chatId).notifier);
-    setState(() => _isBusy = true);
-    final voice = await recording.take(chatId);
-    var isStored = false;
-    if (voice != null) {
-      isStored = await timeline.sendVoice(
-        NewAttachment(
-          kind: AttachmentKind.voice,
-          name: '${texts.attachmentVoice}.ogg',
-          bytes: Stream.value(voice.bytes),
-          size: voice.bytes.length,
-          duration: voice.duration,
-          waveform: voice.waveform,
-        ),
-      );
-      isStored ? recording.settled(chatId) : recording.keep(chatId, voice);
-    }
+    final isStored = await _recording.send(
+      _chatId,
+      name: texts.attachmentVoice,
+    );
     if (!mounted) return;
-    setState(() => _isBusy = false);
-    if (isStored) widget.onSent();
-    if (voice != null && !isStored) return widget.onSay(texts.voiceNotSent);
+    if (isStored ?? false) widget.onSent();
+    if (isStored == false) return widget.onSay(texts.voiceNotSent);
     widget.onDone();
   }
 
   Future<void> _discard() async {
+    final view = ref.read(recordingProvider);
+    final live = view.live;
+    final length = live?.chatId == _chatId
+        ? live!.recorder.duration
+        : view.kept[_chatId]?.duration;
+    if (length != null && length >= Recording.long) {
+      // Nothing more is recorded while it is asked.
+      _recording
+        ..lock()
+        ..pause();
+      if (!await _askToDiscard(length) || !mounted) return;
+    }
+    widget.onBegin();
+    await _recording.discard(_chatId, undo: AppDurations.undo);
+    if (mounted) widget.onDone();
+  }
+
+  Future<bool> _askToDiscard(Duration length) async {
     final texts = AppLocalizations.of(context);
-    final recording = _recording;
-    final chatId = _chatId;
-    final voice = await recording.take(chatId);
-    recording.settled(chatId);
-    if (!mounted) return;
-    widget.onDone();
-    if (voice == null) return;
-    widget.onSay(
-      texts.voiceDiscarded,
-      undo: () {
-        // A new one has its place meanwhile.
-        final now = ref.read(recordingProvider);
-        if (now.live != null || now.kept.containsKey(chatId)) return;
-        recording.keep(chatId, voice);
-        _toPanel();
-      },
+    final sure = await showAppDialog<bool>(
+      context,
+      closeLabel: texts.close,
+      builder: (context) => AppDialog(
+        title: texts.voiceAskTitle,
+        closeLabel: texts.close,
+        actions: [
+          AppButton(
+            label: texts.voiceAskKeep,
+            autofocus: true,
+            onPressed: () => Navigator.pop(context, false),
+          ),
+          AppButton(
+            label: texts.voiceAskDiscard,
+            kind: AppButtonKind.danger,
+            onPressed: () => Navigator.pop(context, true),
+          ),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(
+            texts.voiceAskText(texts.length(length)),
+            style: AppTheme.of(context).text(AppTextSizes.body),
+          ),
+        ),
+      ),
     );
+    return sure ?? false;
+  }
+
+  void _bringBack() {
+    _recording.bringBack();
+    _toPanel();
   }
 
   void _onProblem(RecorderProblem problem) {
@@ -232,40 +254,40 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
     final live = view.live?.chatId == _chatId ? view.live : null;
     final kept = view.kept[_chatId];
     _follow(live?.recorder);
-    final hasPanel = (live != null || kept != null) && !widget.isEditing;
+    final isOnWay = view.onWay.contains(_chatId);
+    final panel = (live == null && kept == null) || widget.isEditing
+        ? null
+        : _Panel(
+            live: live,
+            kept: kept,
+            preview: view.preview,
+            focusNode: _focus,
+            isBusy: isOnWay,
+            canPlay: ref.watch(playerProvider).isAvailable,
+            onDiscard: () => unawaited(_discard()),
+            onSend: widget.canRecord ? () => unawaited(_send()) : null,
+            onPause: _recording.pause,
+            onGoOn: () => unawaited(_recording.goOn()),
+            onPlay: () => unawaited(_recording.listen(_chatId)),
+          );
     final child = widget.builder(
       context,
-      widget.isEditing || !widget.canRecord && !hasPanel
+      // One that waits has to go first.
+      widget.isEditing || !widget.canRecord && live == null || kept != null
           ? null
           : AppVoiceInput(
               label: texts.actionRecordVoiceMessage,
               shortcut: isTouchPlatform
                   ? const []
                   : shortcutOf(context, AppAction.recordVoiceMessage),
-              onStart: _isBusy ? null : _start,
+              onStart: isOnWay ? null : _start,
               onSend: _onLetGo,
               onLock: _recording.lock,
               onDiscard: () => unawaited(_discard()),
               discardHint: texts.voiceSlide,
               isHeld: live?.isHeld ?? false,
               level: _level,
-              panel: hasPanel
-                  ? _Panel(
-                      live: live,
-                      kept: kept,
-                      preview: view.preview,
-                      focusNode: _focus,
-                      isBusy: _isBusy,
-                      canPlay: ref.watch(playerProvider).isAvailable,
-                      onDiscard: () => unawaited(_discard()),
-                      onSend: widget.canRecord
-                          ? () => unawaited(_send())
-                          : null,
-                      onPause: _recording.pause,
-                      onGoOn: () => unawaited(_recording.goOn()),
-                      onPlay: () => unawaited(_recording.listen(_chatId)),
-                    )
-                  : null,
+              panel: live == null ? null : panel,
             ),
     );
     return Column(
@@ -277,6 +299,7 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
             padding: const EdgeInsets.only(bottom: 8),
             child: _EndNote(recorder: live.recorder),
           ),
+        if (live == null) ?panel,
         child,
       ],
     );
@@ -317,7 +340,8 @@ class _EndNote extends StatelessWidget {
   }
 }
 
-/// What stands in the field: a recording that runs, rests, or is not sent.
+/// The controls of a recording: in the field while it runs or rests, above it
+/// once it is finished and not sent.
 class _Panel extends StatelessWidget {
   const _Panel({
     required this.live,
@@ -365,7 +389,7 @@ class _Panel extends StatelessWidget {
         final isBegun =
             preview != null && !preview.hasEnded && at > Duration.zero;
         void step(int by) => unawaited(preview?.seek(at + Playing.step * by));
-        return AppVoiceRecorder(
+        final controls = AppVoiceRecorder(
           state: state,
           focusNode: focusNode,
           isBusy: isBusy,
@@ -406,6 +430,7 @@ class _Panel extends StatelessWidget {
           onStep: preview == null ? null : step,
           onSend: onSend,
         );
+        return live == null ? AppUnsentVoice(recorder: controls) : controls;
       },
     );
   }

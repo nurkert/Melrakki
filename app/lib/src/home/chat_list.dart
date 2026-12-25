@@ -219,8 +219,6 @@ class _ChatListState extends ConsumerState<ChatList> {
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
                 child: search,
               ),
-            if (!isNarrow)
-              const PlayingBar(padding: EdgeInsets.fromLTRB(12, 0, 12, 10)),
             const _ConnectionNote(),
             if (!isSearching) const IdentityNote(),
             if (!isSearching) const NoticesNote(),
@@ -262,6 +260,9 @@ class _ChatListState extends ConsumerState<ChatList> {
                 ],
               ),
             ),
+            // Below the chats, so that none moves when it comes or goes.
+            if (!isNarrow)
+              const PlayingBar(padding: EdgeInsets.fromLTRB(12, 8, 12, 12)),
             // An open chat lies above this and has its own.
             if (isNarrow && ref.watch(openChatProvider) == null)
               const PlayingBar(padding: EdgeInsets.fromLTRB(14, 8, 14, 0)),

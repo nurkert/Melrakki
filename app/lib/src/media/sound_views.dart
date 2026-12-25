@@ -19,6 +19,7 @@ import 'heard_voices.dart';
 import 'message_media.dart' show FileRowView;
 import 'playing.dart';
 import 'system_files.dart';
+import 'waveforms.dart';
 
 /// Playing in words.
 extension PlayingTexts on AppLocalizations {
@@ -58,7 +59,8 @@ extension PlayingTexts on AppLocalizations {
 
   String speed(double speed) => playSpeed(_number(speed));
 
-  String speedLabel(double speed) => playSpeedLabel(_number(speed));
+  String speedLabel(double speed) =>
+      speed == 1 ? playNormalSpeed : playSpeedLabel(_number(speed));
 
   String _number(double speed) {
     final text = speed == speed.roundToDouble() ? '${speed.round()}' : '$speed';
@@ -87,46 +89,39 @@ double shareAt(Duration at, Duration? length) =>
     ? 0
     : (at.inMicroseconds / length.inMicroseconds).clamp(0, 1).toDouble();
 
-/// Tells [shownSoundsProvider] of a message as long as its controls are there.
+/// Tells [shownSoundsProvider] of a message as long as its controls can be
+/// seen. What it builds goes through [sighted].
 mixin ShowsSound<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   String get soundKey;
   late final ShownSounds _shown = ref.read(shownSoundsProvider.notifier);
-  late String _told;
 
-  @override
-  void initState() {
-    super.initState();
-    _shown.show(_told = soundKey);
+  /// The key that counts as seen now.
+  String? _told;
+
+  void _tell(String? key) {
+    if (_told == key) return;
+    if (_told case final before?) _shown.leave(before);
+    if (key != null) _shown.show(key);
+    _told = key;
   }
+
+  Widget sighted(Widget child) => AppSight(
+    onChanged: (isSeen) => _tell(isSeen ? soundKey : null),
+    child: child,
+  );
 
   @override
   void didUpdateWidget(T oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_told == soundKey) return;
-    _shown.leave(_told);
-    _shown.show(_told = soundKey);
+    if (_told != null) _tell(soundKey);
   }
 
   @override
   void dispose() {
-    _shown.leave(_told);
+    _tell(null);
     super.dispose();
   }
 }
-
-/// The waveform of a voice message whose sender sent none, read from the file
-/// once it is here. Null if there is none to read.
-final waveformProvider = FutureProvider.autoDispose
-    .family<List<int>?, AttachmentPlace>((ref, place) async {
-      final file = ref.watch(
-        attachmentStatusProvider(place).select((s) => s?.file),
-      );
-      final type = file?.type;
-      if (file == null || type == null) return null;
-      // It stays as long as the vault is open.
-      ref.keepAlive();
-      return ref.read(playerProvider).waveform(sourceOf(file, type));
-    });
 
 /// A voice message in its bubble.
 ///
@@ -199,52 +194,56 @@ class _VoiceViewState extends ConsumerState<VoiceView> with ShowsSound {
     final loadProblem = isOnWay ? null : status?.problem;
     final isLoading = now?.isLoading ?? false;
     final isPlaying = now?.isPlaying ?? false;
-    return ValueListenableBuilder(
-      valueListenable: now == null
-          ? AlwaysStoppedAnimation(view.places[message.key] ?? Duration.zero)
-          : playing.position,
-      builder: (context, at, _) => AppVoiceMessage(
-        levels: levels,
-        value: shareAt(at, length),
-        time: now == null && at == Duration.zero
-            ? texts.length(length ?? Duration.zero)
-            : texts.playedOf(at, length),
-        isPlaying: isPlaying,
-        isLoading: isLoading,
-        progress: isLoading ? shareOf(progress) : null,
-        playLabel: isLoading
-            ? texts.attachmentStop
-            : isPlaying
-            ? texts.playPause
-            : texts.playPlay,
-        onPlay: () => unawaited(playing.toggle(widget.chatId, message)),
-        texts: texts.place(at, length),
-        onSeek: length == null ? null : (share) => playing.seek(message, share),
-        onStep: (by) => playing.stepBy(message, by),
-        isUnheard: isUnheard,
-        speed: now == null
-            ? null
-            : (
-                text: texts.speed(now.speed),
-                label: texts.speedLabel(now.speed),
-                onPressed: playing.nextSpeed,
-              ),
-        warning: loadProblem != null
-            ? texts.loadProblem(loadProblem)
-            : problem != null
-            ? texts.playProblem(problem, system)
-            : content.cameUnencrypted
-            ? texts.attachmentUnencrypted
-            : null,
-        onAccent: message.isMine,
-        touch: isTouchPlatform,
-        end: _end(
-          texts,
-          system,
+    return sighted(
+      ValueListenableBuilder(
+        valueListenable: now == null
+            ? AlwaysStoppedAnimation(view.places[message.key] ?? Duration.zero)
+            : playing.position,
+        builder: (context, at, _) => AppVoiceMessage(
+          levels: levels,
+          value: shareAt(at, length),
+          time: now == null && at == Duration.zero
+              ? texts.length(length ?? Duration.zero)
+              : texts.playedOf(at, length),
+          isPlaying: isPlaying,
+          isLoading: isLoading,
+          progress: isLoading ? shareOf(progress) : null,
+          playLabel: isLoading
+              ? texts.attachmentStop
+              : isPlaying
+              ? texts.playPause
+              : texts.playPlay,
+          onPlay: () => unawaited(playing.toggle(widget.chatId, message)),
+          texts: texts.place(at, length),
+          onSeek: length == null
+              ? null
+              : (share) => playing.seek(message, share),
+          onStep: (by) => playing.stepBy(message, by),
+          isUnheard: isUnheard,
+          speed: now == null
+              ? null
+              : (
+                  text: texts.speed(now.speed),
+                  label: texts.speedLabel(now.speed),
+                  onPressed: playing.nextSpeed,
+                ),
+          warning: loadProblem != null
+              ? texts.loadProblem(loadProblem)
+              : problem != null
+              ? texts.playProblem(problem, system)
+              : content.cameUnencrypted
+              ? texts.attachmentUnencrypted
+              : null,
           onAccent: message.isMine,
-          failed: failed && status?.problem != AttachmentProblem.tooLarge,
-          isSending: isSending && progress != null,
-          problem: problem,
+          touch: isTouchPlatform,
+          end: _end(
+            texts,
+            system,
+            onAccent: message.isMine,
+            failed: failed && status?.problem != AttachmentProblem.tooLarge,
+            isSending: isSending && progress != null,
+            problem: problem,
+          ),
         ),
       ),
     );
@@ -285,7 +284,8 @@ class _VoiceViewState extends ConsumerState<VoiceView> with ShowsSound {
 }
 
 /// A file with sound: its quiet row, with a button in place of the symbol, and
-/// a line to move through it once it was begun.
+/// a line to move through it. The line is there from the beginning: a row that
+/// grew would move the button away from the finger.
 class SoundView extends ConsumerStatefulWidget {
   const SoundView({
     super.key,
@@ -330,65 +330,67 @@ class _SoundViewState extends ConsumerState<SoundView> with ShowsSound {
             )),
           )
         : null;
-    return FileRowView(
-      chatId: chatId,
-      message: message,
-      presses: widget.presses,
-      problem: problem == null ? null : texts.playProblem(problem, system),
-      action: problem != null && worksElsewhere(problem)
-          ? AppFileAction(
-              system.canSave ? AppIcons.save : AppIcons.share,
-              texts.keeping(system),
-              () => widget.presses.onKeep(message),
-            )
-          : null,
-      play: AppPlayButton(
-        isPlaying: isPlaying,
-        isLoading: isLoading,
-        progress: shareOf(status?.progress),
-        label: isLoading
-            ? texts.attachmentStop
-            : isPlaying
-            ? texts.playPause
-            : texts.playPlay,
-        onPressed: () => unawaited(playing.toggle(chatId, message)),
-        color: color,
-        ground: message.isMine
-            ? theme.colors.quoteOnAccent
-            : theme.colors.quoteTheirs,
-      ),
-      track: problem != null || now == null && place == null
-          ? null
-          : ValueListenableBuilder(
-              valueListenable: now == null
-                  ? AlwaysStoppedAnimation(place ?? Duration.zero)
-                  : playing.position,
-              builder: (context, at, _) => Row(
-                children: [
-                  Expanded(
-                    child: AppSlider(
-                      value: shareAt(at, length),
-                      texts: texts.place(at, length),
-                      onChanged: length == null
-                          ? null
-                          : (share) => playing.seek(message, share),
-                      onStep: (by) => playing.stepBy(message, by),
-                      color: color,
-                      touch: isTouchPlatform,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  ExcludeSemantics(
-                    child: Text(
-                      texts.playedOf(at, length),
-                      style: countingStyle(
-                        theme.text(AppTextSizes.caption, color: color),
+    return sighted(
+      FileRowView(
+        chatId: chatId,
+        message: message,
+        presses: widget.presses,
+        problem: problem == null ? null : texts.playProblem(problem, system),
+        action: problem != null && worksElsewhere(problem)
+            ? AppFileAction(
+                system.canSave ? AppIcons.save : AppIcons.share,
+                texts.keeping(system),
+                () => widget.presses.onKeep(message),
+              )
+            : null,
+        play: AppPlayButton(
+          isPlaying: isPlaying,
+          isLoading: isLoading,
+          progress: shareOf(status?.progress),
+          label: isLoading
+              ? texts.attachmentStop
+              : isPlaying
+              ? texts.playPause
+              : texts.playPlay,
+          onPressed: () => unawaited(playing.toggle(chatId, message)),
+          color: color,
+          ground: message.isMine
+              ? theme.colors.quoteOnAccent
+              : theme.colors.quoteTheirs,
+        ),
+        track: problem != null
+            ? null
+            : ValueListenableBuilder(
+                valueListenable: now == null
+                    ? AlwaysStoppedAnimation(place ?? Duration.zero)
+                    : playing.position,
+                builder: (context, at, _) => Row(
+                  children: [
+                    Expanded(
+                      child: AppSlider(
+                        value: shareAt(at, length),
+                        texts: texts.place(at, length),
+                        onChanged: length == null
+                            ? null
+                            : (share) => playing.seek(message, share),
+                        onStep: (by) => playing.stepBy(message, by),
+                        color: color,
+                        touch: isTouchPlatform,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    ExcludeSemantics(
+                      child: Text(
+                        texts.playedOf(at, length),
+                        style: countingStyle(
+                          theme.text(AppTextSizes.caption, color: color),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
+      ),
     );
   }
 }

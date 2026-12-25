@@ -4,7 +4,9 @@
 // player of the app and a system that is silent.
 import 'dart:async';
 
+import 'package:app/src/chats/timeline_controller.dart';
 import 'package:app/src/media/chosen_files.dart';
+import 'package:app/src/media/playing.dart';
 import 'package:app/src/media/recording.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
@@ -20,6 +22,7 @@ import 'support/fake_sound.dart';
 import 'support/media_chat.dart';
 
 final _mac = TargetPlatformVariant.only(TargetPlatform.macOS);
+final _pc = TargetPlatformVariant.only(TargetPlatform.windows);
 final _phone = TargetPlatformVariant.only(TargetPlatform.iOS);
 
 /// In a few minutes, so that every message is newer than the first look.
@@ -233,6 +236,46 @@ void main() {
       },
     );
 
+    testWidgets('says at once that Windows is not there yet', variant: _pc, (
+      tester,
+    ) async {
+      final app = await open(tester, [
+        spoken(const Duration(seconds: 42), time: _at(0)),
+      ]);
+      await app.tap(labelled('Play'));
+      expect(find.textContaining('cannot play anything'), findsOneWidget);
+      expect(labelled('Save as …'), findsOneWidget);
+      expect(_container(app).read(playingProvider).now, isNull);
+    });
+
+    testWidgets('ends when its chat is gone', variant: _mac, (tester) async {
+      final app = await open(tester, [
+        spoken(const Duration(seconds: 42), time: _at(0)),
+      ]);
+      await app.tap(labelled('Play'));
+      await app.tap(find.text('Somewhere else'));
+      expect(find.byType(AppPlayingBar), findsOneWidget);
+      media.account.chats = [chat('z', name: 'Somewhere else')];
+      await app.settle();
+      expect(sound.calls.last, 'close');
+      expect(find.byType(AppPlayingBar), findsNothing);
+    });
+
+    testWidgets(
+      'without a waveform does not keep its chat open',
+      variant: _mac,
+      (tester) async {
+        final app = await open(tester, [
+          spoken(const Duration(seconds: 42), time: _at(0), waveform: const []),
+        ]);
+        final container = _container(app);
+        expect(container.exists(timelineProvider('g')), isTrue);
+        await app.tap(find.text('Somewhere else'));
+        await app.settle();
+        expect(container.exists(timelineProvider('g')), isFalse);
+      },
+    );
+
     testWidgets('ends when it is deleted', variant: _mac, (tester) async {
       final app = await open(tester, [
         spoken(const Duration(seconds: 42), time: _at(0)),
@@ -302,6 +345,53 @@ void main() {
       expect(sound.calls.last, 'close');
     });
 
+    testWidgets('moves no chat when it comes and goes', variant: _mac, (
+      tester,
+    ) async {
+      final app = await open(tester, [
+        spoken(const Duration(seconds: 42), time: _at(0)),
+      ]);
+      final row = find.byType(AppConversationTile).first;
+      final before = tester.getRect(row);
+      await app.tap(labelled('Play'));
+      await app.tap(find.text('Somewhere else'));
+      expect(find.byType(AppPlayingBar), findsOneWidget);
+      expect(tester.getRect(row), before);
+      await sound.end();
+      await app.settle();
+      expect(find.byType(AppPlayingBar), findsNothing);
+      expect(tester.getRect(row), before);
+    });
+
+    testWidgets(
+      'is there as soon as the message cannot be seen',
+      variant: _phone,
+      (tester) async {
+        final app = await open(tester, [
+          spoken(const Duration(seconds: 42), time: _at(99)),
+          for (var i = 0; i < 40; i++)
+            message('Line $i', time: _at(40 - i)).asMedia,
+        ], size: phone);
+        await app.tap(labelled('Play'));
+        final view = find.byType(AppTimelineView);
+        for (var i = 0; i < 12; i++) {
+          await tester.drag(view, const Offset(0, 40));
+          await app.settle();
+          final field = tester.getRect(find.byType(AppComposer)).top;
+          final voice = find.byType(AppVoiceMessage, skipOffstage: false);
+          // Above the field there is a little air.
+          final isBelow =
+              voice.evaluate().isEmpty || tester.getRect(voice).top > field;
+          if (isBelow) {
+            expect(voice, findsOneWidget, reason: 'the view keeps it');
+            expect(find.byType(AppPlayingBar), findsOneWidget);
+            return;
+          }
+        }
+        fail('it never left');
+      },
+    );
+
     testWidgets(
       'is there on a phone, in the list and a chat',
       variant: _phone,
@@ -334,12 +424,15 @@ void main() {
           type: 'audio/mpeg',
         ),
       ]);
-      expect(find.byType(AppSlider), findsNothing);
+      final play = tester.getRect(labelled('Play'));
+      expect(find.text('0:00 / 1:30'), findsOneWidget);
       // The player knows better than the sender.
       sound.length = const Duration(seconds: 60);
       await app.tap(labelled('Play'));
-      expect(find.byType(AppSlider), findsOneWidget);
       expect(find.text('0:00 / 1:00'), findsOneWidget);
+      expect(find.textContaining('1:30'), findsNothing);
+      // A second press at the same place pauses it.
+      expect(tester.getRect(labelled('Pause')), play);
       await tester.tapAt(tester.getCenter(find.byType(AppSlider)));
       await app.settle();
       expect(sound.calls.last, 'seek 30000');
@@ -380,6 +473,33 @@ void main() {
       expect(sound.microphone.isOn, isFalse);
       expect(find.byType(AppVoiceRecorder), findsNothing);
       expect(find.text('0:05'), findsOneWidget, reason: 'its bubble');
+    });
+
+    testWidgets('by the mouse, and Esc discards at once', variant: _mac, (
+      tester,
+    ) async {
+      final app = await open(tester, []);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(600, 300));
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(labelled('Record a voice message')));
+      await mouse.down(tester.getCenter(labelled('Record a voice message')));
+      await mouse.up();
+      await work(app);
+      sound.microphone.speak(const Duration(seconds: 4));
+      // Where the microphone was, there is another button now.
+      await tester.pump(const Duration(seconds: 2));
+      await app.settle();
+      expect(find.text('Send the voice message'), findsNothing);
+      // Not even a hand that trembles holds the key back.
+      await mouse.moveBy(const Offset(1, 0));
+      await tester.pump(const Duration(seconds: 1));
+      await app.settle();
+      expect(find.text('Send the voice message'), findsOneWidget);
+      await key(tester, LogicalKeyboardKey.escape);
+      await work(app, () => find.text('Undo').tryEvaluate());
+      expect(recorded(app).live, isNull);
+      expect(sound.microphone.isOn, isFalse);
     });
 
     testWidgets('by the keyboard alone', variant: _mac, (tester) async {
@@ -454,6 +574,76 @@ void main() {
       expect(find.text('Undo'), findsOneWidget);
     });
 
+    testWidgets('and sends nothing by a doubtful finger', variant: _phone, (
+      tester,
+    ) async {
+      final app = await open(tester, [], size: phone);
+      Future<TestGesture> hold() async {
+        sound.microphone.calls.clear();
+        final finger = await tester.startGesture(
+          tester.getCenter(labelled('Record a voice message')),
+        );
+        await work(app);
+        sound.microphone.speak(const Duration(seconds: 2));
+        await app.settle();
+        return finger;
+      }
+
+      Future<void> discarded() async {
+        await work(app, () => find.text('Undo').tryEvaluate());
+        expect(recorded(app).live, isNull);
+        expect(media.files.sent, isEmpty);
+      }
+
+      // A thumb that rolls up before it slides away.
+      var finger = await hold();
+      await finger.moveBy(const Offset(-4, -14));
+      await finger.moveBy(const Offset(-60, 10));
+      await finger.moveBy(const Offset(-80, 0));
+      await discarded();
+      await finger.up(timeStamp: const Duration(seconds: 3));
+
+      // Almost there is not there, and it is not sent either.
+      finger = await hold();
+      await finger.moveBy(const Offset(-50, 0));
+      await finger.moveBy(const Offset(-55, 0));
+      await finger.up(timeStamp: const Duration(seconds: 3));
+      await app.settle();
+      expect(labelled('Pause recording'), findsOneWidget);
+      expect(sound.microphone.isOn, isTrue);
+      await app.tap(labelled('Discard the voice message'));
+      await discarded();
+    });
+
+    testWidgets('and never sends what ended without the finger', (
+      tester,
+    ) async {
+      final app = await open(tester, [], size: phone);
+      final button = tester.getCenter(labelled('Record a voice message'));
+      for (final isCall in [true, false]) {
+        final finger = await tester.startGesture(button);
+        await work(app);
+        sound.microphone.speak(const Duration(seconds: 2));
+        if (isCall) {
+          sound.microphone.interrupt();
+        } else {
+          for (var i = 0; i < 15; i++) {
+            sound.microphone.speak(const Duration(minutes: 1));
+          }
+        }
+        await app.settle();
+        expect(labelled('Recording paused'), findsOneWidget);
+        await finger.up(timeStamp: const Duration(seconds: 5));
+        await app.settle();
+        expect(media.files.sent, isEmpty);
+        expect(recorded(app).live, isNotNull);
+        await app.tap(labelled('Discard the voice message'));
+        if (!isCall) await app.press('Discard');
+        await work(app, () => recorded(app).live == null);
+        await work(app, () => find.text('Undo').tryEvaluate());
+      }
+    }, variant: _phone);
+
     testWidgets('by a short touch, which locks at once', variant: _phone, (
       tester,
     ) async {
@@ -495,7 +685,7 @@ void main() {
         ..isThere = false;
       await app.tap(labelled('Record a voice message'));
       await work(app, () => recorded(app).live == null);
-      expect(find.text('No microphone can be used now.'), findsOneWidget);
+      expect(find.textContaining('No microphone is available'), findsOneWidget);
     });
 
     testWidgets('waits in its chat when somebody goes away', variant: _mac, (
@@ -514,6 +704,123 @@ void main() {
       await app.tap(find.text('Harz in January'));
       expect(labelled('Voice message, not sent yet'), findsOneWidget);
       expect(find.text('0:12'), findsOneWidget);
+    });
+
+    testWidgets('leaves the field free while it waits', variant: _phone, (
+      tester,
+    ) async {
+      final app = await open(tester, [], size: phone);
+      final field = find.byType(EditableText).hitTestable();
+      await app.tap(labelled('Record a voice message'));
+      await work(app);
+      sound.microphone.speak(const Duration(seconds: 12));
+      await app.settle();
+      expect(field, findsNothing);
+      await app.tap(labelled('Back'));
+      await work(app, () => find.textContaining('· 0:12').tryEvaluate());
+      await app.tap(find.text('Harz in January'));
+      expect(find.text('Voice message, not sent yet'), findsOneWidget);
+      expect(find.text('0:12'), findsOneWidget);
+      await tester.enterText(field, 'I am late');
+      await app.settle();
+      await app.tap(labelled('Back'));
+      expect(
+        find.textContaining('Voice message · 0:12 · I am late'),
+        findsOneWidget,
+      );
+      await app.tap(find.text('Harz in January'));
+      await app.tap(labelled('Send'));
+      expect(media.timeline.calls.last, contains('I am late'));
+      expect(find.text('Voice message, not sent yet'), findsOneWidget);
+      await app.tap(labelled('Send the voice message'));
+      await work(app, () => media.files.sent.isNotEmpty);
+      await app.settle();
+      expect(find.text('Voice message, not sent yet'), findsNothing);
+    });
+
+    testWidgets('comes back after a look elsewhere', variant: _mac, (
+      tester,
+    ) async {
+      final app = await open(tester, []);
+      await app.tap(labelled('Record a voice message'));
+      await work(app);
+      sound.microphone.speak(const Duration(seconds: 20));
+      await app.settle();
+      await app.tap(labelled('Discard the voice message'));
+      await work(app, () => find.text('Undo').tryEvaluate());
+      await tester.tap(find.text('Somewhere else'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Undo'), findsNothing);
+      await tester.tap(find.text('Harz in January'));
+      await app.settle();
+      await app.tap(find.text('Undo'));
+      expect(find.text('0:20'), findsOneWidget);
+      expect(labelled('Voice message, not sent yet'), findsOneWidget);
+    });
+
+    testWidgets('asks before minutes are thrown away', variant: _mac, (
+      tester,
+    ) async {
+      final app = await open(tester, []);
+      await key(
+        tester,
+        LogicalKeyboardKey.keyR,
+        with_: LogicalKeyboardKey.metaLeft,
+        shift: true,
+      );
+      await work(app);
+      for (var i = 0; i < 5; i++) {
+        sound.microphone.speak(const Duration(minutes: 1));
+      }
+      await app.settle();
+      await key(tester, LogicalKeyboardKey.escape);
+      await app.settle();
+      expect(find.text('You spoke for 5:00.'), findsOneWidget);
+      expect(sound.microphone.calls.last, 'pause');
+      // The keyboard is on the harmless answer.
+      await key(tester, LogicalKeyboardKey.enter);
+      await app.settle();
+      expect(labelled('Recording paused'), findsOneWidget);
+      expect(labelled('Go on recording'), findsOneWidget);
+      await app.tap(labelled('Discard the voice message'));
+      await app.press('Discard');
+      await work(app, () => find.text('Undo').tryEvaluate());
+      expect(recorded(app).live, isNull);
+    });
+
+    testWidgets('waits until the one before is on its way', variant: _mac, (
+      tester,
+    ) async {
+      final app = await open(tester, []);
+      await app.tap(labelled('Record a voice message'));
+      await work(app);
+      sound.microphone.speak(const Duration(seconds: 4));
+      await app.settle();
+      final waiting = Completer<void>();
+      media.files.delay = waiting.future;
+      await app.tap(labelled('Send the voice message'));
+      sound.microphone.calls.clear();
+      Future<void> shortcut() => key(
+        tester,
+        LogicalKeyboardKey.keyR,
+        with_: LogicalKeyboardKey.metaLeft,
+        shift: true,
+      );
+      await shortcut();
+      await app.settle();
+      expect(sound.microphone.calls, isEmpty);
+      // Also from another look at the chat, which is left while it goes out.
+      await app.tap(find.text('Somewhere else'));
+      await app.tap(find.text('Harz in January'));
+      await shortcut();
+      await app.settle();
+      expect(sound.microphone.calls, isEmpty);
+      waiting.complete();
+      await work(app, () => media.files.sent.isNotEmpty);
+      await app.settle();
+      expect(recorded(app).kept, isEmpty);
+      await shortcut();
+      await work(app);
     });
 
     testWidgets(
@@ -574,10 +881,10 @@ void main() {
         sound.microphone.speak(const Duration(minutes: 1));
       }
       await app.settle();
-      expect(find.textContaining('recording ends in 1:00'), findsOneWidget);
+      expect(find.textContaining('1:00 left for this'), findsOneWidget);
       sound.microphone.speak(const Duration(seconds: 61));
       await app.settle();
-      expect(find.textContaining('Longer than this'), findsOneWidget);
+      expect(find.textContaining('the longest a voice'), findsOneWidget);
       expect(find.text('15:00'), findsOneWidget);
       expect(labelled('Go on recording'), findsNothing);
       expect(labelled('Send the voice message'), findsOneWidget);
@@ -724,6 +1031,14 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(shown(), 1);
+    });
+
+    testWidgets('says at once that Windows is not there yet', variant: _pc, (
+      tester,
+    ) async {
+      final app = await open(tester, [film()]);
+      await app.tap(find.text('Snow.mp4'));
+      expect(find.textContaining('cannot play anything'), findsOneWidget);
     });
 
     testWidgets('that cannot be played says so', variant: _mac, (tester) async {

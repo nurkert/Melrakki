@@ -183,7 +183,9 @@ final class Playing extends Notifier<PlayingView> {
           timelineProvider(chatId),
           (_, view) => _onTimeline(view),
         ),
-      );
+      )
+      ..add(ref.listen(chatsProvider, (_, _) => _checkChat()))
+      ..add(ref.listen(openChatProvider, (_, _) => _checkChat()));
     // A timeline that only now opens has its files a moment later.
     if (!await _isOpen(chatId) || run != _run) return;
     final loaded = await ref.read(file.notifier).load();
@@ -299,6 +301,20 @@ final class Playing extends Notifier<PlayingView> {
     }
   }
 
+  /// A chat that was left, here or on another device, is not heard any more.
+  /// Only who still has it open can read and hear on until they close it.
+  void _checkChat() {
+    final now = state.now;
+    if (now == null ||
+        ref.read(openChatProvider) == now.chatId ||
+        ref.read(chatsProvider).any((chat) => chat.id == now.chatId)) {
+      return;
+    }
+    scheduleMicrotask(() {
+      if (ref.mounted && state.now?.key == now.key) stop();
+    });
+  }
+
   /// Ends the player, and remembers where it was.
   void _putAway() {
     _run++;
@@ -380,8 +396,8 @@ final class Playing extends Notifier<PlayingView> {
   }
 }
 
-/// The messages whose own controls are on the screen, by their key. For what
-/// plays elsewhere there is a bar.
+/// The messages whose own controls can be seen, by their key. For what plays
+/// elsewhere there is a bar.
 final shownSoundsProvider = NotifierProvider<ShownSounds, Set<String>>(
   ShownSounds.new,
 );

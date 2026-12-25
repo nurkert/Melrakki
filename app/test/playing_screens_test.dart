@@ -214,8 +214,15 @@ void _screens(Look look) {
           () => find.textContaining('0:07').evaluate().isNotEmpty,
         );
         await app.picture('12-kept-${look.name}');
-        await app.tap(find.text('Harz in January'));
+      } else {
+        await app.tap(labelled(t('Back', 'Zurück')));
+        await app.until(
+          () => find.textContaining('· 0:07').evaluate().isNotEmpty,
+        );
+        await app.picture('12-kept-${look.name}');
       }
+      await app.tap(find.text('Harz in January'));
+      await app.picture('20-waiting-${look.name}');
       await app.tap(
         labelled(t('Discard the voice message', 'Sprachnachricht verwerfen')),
       );
@@ -238,6 +245,10 @@ void _screens(Look look) {
       microphone.speak(const Duration(seconds: 18));
       await app.settle();
       await app.picture('15-near-the-end-${look.name}');
+      await app.tap(
+        labelled(t('Discard the voice message', 'Sprachnachricht verwerfen')),
+      );
+      await app.picture('21-ask-${look.name}');
     });
 
     testWidgets('films', variant: platform, (tester) async {
