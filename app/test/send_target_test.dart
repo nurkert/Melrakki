@@ -107,15 +107,24 @@ void main() {
     final drafts = content.read(draftsProvider);
     final calls = timeline.attachments.calls;
 
-    expect(await controller.sendFiles([file()], ''), isTrue);
+    expect(
+      await controller.sendFiles([file()], '', to: controller.destination),
+      isTrue,
+    );
     expect(calls.last, 'send 1');
     drafts.reply('a', other.id, threadId: null);
-    expect(await controller.sendFiles([file()], ''), isTrue);
+    expect(
+      await controller.sendFiles([file()], '', to: controller.destination),
+      isTrue,
+    );
     expect(calls.last, 'send 1 > ${other.id}');
     expect(drafts.targetOf('a'), isNull);
 
     drafts.setThread('a', 'root');
-    expect(await controller.sendFiles([file()], ''), isTrue);
+    expect(
+      await controller.sendFiles([file()], '', to: controller.destination),
+      isTrue,
+    );
     expect(calls.last, 'send 1 in root');
     drafts.keep('a', 'a text');
     expect(await controller.send('a text'), isTrue);
@@ -129,7 +138,12 @@ void main() {
       target: SendTarget(threadId: 'root'),
     );
     expect(
-      await controller.sendFiles([file()], '', insteadOf: refused),
+      await controller.sendFiles(
+        [file()],
+        '',
+        to: controller.destination,
+        insteadOf: refused,
+      ),
       isTrue,
     );
     expect(calls.last, 'send 1 in root');

@@ -2,6 +2,7 @@
 //
 // Where a text goes: the tabs above the field, threads, and that nothing but the
 // user changes it.
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:app/src/chats/drafts.dart';
@@ -162,6 +163,29 @@ void main() {
       await app.tester.sendKeyUpEvent(modifier);
     }
     await app.settle();
+  }
+
+  /// What a screen reader is told from now on.
+  List<String> announcements(WidgetTester tester) {
+    final said = <String>[];
+    void handle(Future<Object?> Function(Object?)? handler) => tester
+        .binding
+        .defaultBinaryMessenger
+        .setMockDecodedMessageHandler<Object?>(
+          SystemChannels.accessibility,
+          handler,
+        );
+    handle((message) async {
+      if (message case {
+        'type': 'announce',
+        'data': {'message': final String text},
+      }) {
+        said.add(text);
+      }
+      return null;
+    });
+    addTearDown(() => handle(null));
+    return said;
   }
 
   group('a chat without threads', () {
@@ -359,6 +383,81 @@ void main() {
       expect(after.rest!.text, '+2');
       await send(app, 'x');
       expect(timeline.calls.last, 'send x in ${roots[hidden.first].id}');
+    }, variant: _phone);
+  });
+
+  group('names', () {
+    testWidgets('that are the same are told apart by who and when', (
+      tester,
+    ) async {
+      final a = thread('Hello', 2);
+      history.add(say('Hello', sender: mira));
+      for (var i = 0; i < 2; i++) {
+        history.add(
+          say('again', thread: history.last.threadId ?? history.last.id),
+        );
+      }
+      final app = await open(tester);
+      final labels = tabs(tester).skip(1).toList();
+      expect(labels.toSet(), hasLength(2));
+      expect(labels[0], startsWith('${_tab('Hello')}, \u2068Ben\u2069, '));
+      expect(labels[1], startsWith('${_tab('Hello')}, \u2068Mira\u2069, '));
+      await app.tap(tab(labels[0]));
+      await send(app, 'x');
+      expect(timeline.calls.last, 'send x in ${a.id}');
+    }, variant: _mac);
+
+    testWidgets('that are odd or from no text do no harm', (tester) async {
+      final roots = <(MessageContent, String)>[
+        (const TextContent('\u202Eabc\u2066 def'), 'abc def'),
+        (const TextContent('ß is a letter'), 'ß is a letter'),
+        (const TextContent('\u200B\u2060 \n'), 'question, answer'),
+        (TextContent('👩‍👩‍👧' * 40), ''),
+        (TextContent('W' * 5000), 'W' * 80),
+      ];
+      final names = <String>[];
+      for (final (content, name) in roots) {
+        final root = message('', content: content, time: say('').time);
+        history.add(root);
+        for (var i = 0; i < 2; i++) {
+          history.add(say('question, answer', thread: root.id));
+        }
+        names.add(name);
+      }
+      final app = await open(tester, size: phone, textScale: 2);
+      expect(tester.takeException(), isNull);
+      final row = tester.widget<AppLaneTabs>(find.byType(AppLaneTabs));
+      expect(row.tabs[1].name, 'abc def');
+      expect(row.tabs[1].letter, 'A');
+      expect(row.tabs[2].letter, 'ß');
+      await app.tap(tab(row.rest!.label));
+      expect(tester.takeException(), isNull);
+      expect(find.text(_tab('question, answer')), findsOneWidget);
+      expect(find.text(_tab('${'W' * 80}…')), findsOneWidget);
+    }, variant: _phone);
+
+    testWidgets('three hundred threads: what is new is first behind the '
+        'button, and all can be reached', (tester) async {
+      final roots = [for (var i = 0; i < 300; i++) thread('Topic $i', 2)];
+      final app = await open(tester, size: phone);
+      timeline.unreadOf = {roots[150].id: 120, roots[299].id: 3};
+      await app.settle();
+      final rest = tester.widget<AppLaneTabs>(find.byType(AppLaneTabs)).rest!;
+      expect(rest.text, '+298');
+      expect(rest.count, 123);
+      await app.tap(tab(rest.label));
+      final entries = tester
+          .widget<AppMenuEntries>(find.byType(AppMenuEntries))
+          .entries;
+      expect(entries, hasLength(298));
+      expect(entries[0].label, contains('Topic 299'));
+      expect(entries[1].label, contains('Topic 150'));
+      expect(entries[1].label, contains('120 unread'));
+      expect(entries[2].label, contains('Topic 298'));
+      await app.tap(find.textContaining('Topic 2\u2069'));
+      expect(selected(tester), _tab('Topic 2'));
+      await send(app, 'x');
+      expect(timeline.calls.last, 'send x in ${roots[2].id}');
     }, variant: _phone);
   });
 
@@ -598,6 +697,119 @@ void main() {
     }, variant: _mac);
   });
 
+  group('at the worst moment', () {
+    testWidgets('a recording goes where it was sent to, although the tab is '
+        'changed while it is finished', (tester) async {
+      final root = thread('Who drives?', 2);
+      final app = await open(tester);
+      await app.tap(tab(_tab('Who drives?')));
+      await app.tap(find.bySemanticsLabel('Record a voice message'));
+      await app.until(() => app.sound!.microphone.isOn);
+      app.sound!.microphone.speak(const Duration(seconds: 3));
+      await app.settle();
+      await tester.tap(find.bySemanticsLabel(RegExp('^Send.*Who drives')));
+      await tester.tap(tab('Conversation'));
+      await app.until(() => timeline.attachments.sent.isNotEmpty);
+      expect(timeline.attachments.calls.last, 'send 1 in ${root.id}');
+    }, variant: _mac);
+
+    testWidgets('nothing is sent before the field says where to', (
+      tester,
+    ) async {
+      final root = thread('Who drives?', 2);
+      final app = await open(tester);
+      await app.tap(tab(_tab('Who drives?')));
+      await type(app, 'I');
+      await app.lock();
+      final waits = Completer<void>();
+      final before = app.newAccount!;
+      app.newAccount = () {
+        final next = before();
+        return next..readingLaneNotes = waits.future;
+      };
+      await app.unlock();
+      final composer = tester.widget<AppComposer>(find.byType(AppComposer));
+      expect(composer.label, isNot('Message'));
+      if (composer.onSend case final send?) {
+        send();
+        await app.settle();
+        expect(timeline.calls.last, 'send I in ${root.id}');
+      }
+      waits.complete();
+      await app.settle();
+      expect(label(tester), _in('Who drives?'));
+    }, variant: _mac);
+
+    testWidgets('a thread is not called after somebody who is ignored now', (
+      tester,
+    ) async {
+      thread('Who drives?', 2);
+      final app = await open(tester);
+      unawaited(account.ignore(ben));
+      await app.settle();
+      expect(find.textContaining('Who drives?\u2069'), findsNothing);
+      expect(tabs(tester).last, _tab('Who drives?, answer 1'));
+    }, variant: _mac);
+
+    testWidgets('the end of a poll begins no thread', (tester) async {
+      history.add(
+        message(
+          '',
+          content: const PollEndedContent(
+            pollId: 'p',
+            question: 'Which day?',
+            isConfirmed: true,
+          ),
+        ),
+      );
+      final app = await open(tester);
+      await tester.tap(
+        find.textContaining('Which day?').first,
+        buttons: kSecondaryButton,
+      );
+      await app.settle();
+      expect(find.text('Reply'), findsOneWidget);
+      expect(find.text('Reply in thread'), findsNothing);
+    }, variant: _mac);
+
+    testWidgets('a text that was sent does not come back with an undone edit', (
+      tester,
+    ) async {
+      thread('Who drives?', 2);
+      final own = say('My car is small', sender: anna);
+      history.add(own);
+      final app = await open(tester);
+      await type(app, 'waiting');
+      await choose(app, 'My car is small', 'Edit');
+      await type(app, 'My car is red');
+      await app.tap(tab(_tab('Who drives?')));
+      await send(app);
+      expect(timeline.calls.last, startsWith('send waiting in '));
+      if (find.text('Undo').evaluate().isNotEmpty) {
+        await app.tap(find.text('Undo'));
+      }
+      expect(drafts(app).all, isNot(contains('waiting')));
+    }, variant: _mac);
+
+    testWidgets('a thread is said once when its first message gets an ID', (
+      tester,
+    ) async {
+      history.add(say('Hello'));
+      final app = await open(tester);
+      final said = announcements(tester);
+      timeline.answer = FakeAnswer.waits;
+      await send(app, 'Who drives?');
+      await choose(app, 'Who drives?', 'Reply in thread');
+      await type(app, 'I');
+      timeline.answer = FakeAnswer.accepts;
+      await app.settle();
+      expect(said, [_in('Who drives?')]);
+      await app.tap(tab('Conversation'));
+      await app.settle();
+      expect(said, [_in('Who drives?'), 'Message in the conversation']);
+    }, variant: _mac);
+  });
+
   group('the chosen lane comes back', () {
     testWidgets('after a lock, also with an empty field and a new thread', (
       tester,
@@ -685,8 +897,8 @@ void main() {
       expect(timeline.calls.last, 'send I in $after');
     }, variant: _mac);
 
-    testWidgets('and is taken back leaves the text in the main lane, and says '
-        'so', (tester) async {
+    testWidgets('and is taken back leaves the text where it is, and nothing is '
+        'sent until somebody decides', (tester) async {
       history.add(say('Hello'));
       final app = await open(tester);
       timeline.answer = FakeAnswer.refuses;
@@ -694,9 +906,33 @@ void main() {
       await choose(app, 'Who drives?', 'Reply in thread');
       await type(app, 'I');
       await choose(app, 'Who drives?', 'Take back');
-      expect(find.textContaining('writes to the conversation'), findsOneWidget);
+      expect(selected(tester), _tab('Who drives?'));
+      expect(label(tester), _in('Who drives?'));
+      expect(find.textContaining('was taken back'), findsOneWidget);
+      final composer = tester.widget<AppComposer>(find.byType(AppComposer));
+      expect(composer.onSend, isNull);
+      expect(composer.onAttach, isNull);
+      final calls = timeline.calls.length;
+      await key(app, LogicalKeyboardKey.enter);
+      expect(timeline.calls, hasLength(calls));
+      await app.press('Write to the conversation');
       expect(label(tester), 'Message');
       expect(tester.widget<EditableText>(field()).controller.text, 'I');
+      await send(app);
+      expect(timeline.calls.last, 'send I');
+    }, variant: _mac);
+
+    testWidgets('and is taken back leads an empty field to the main lane, and '
+        'says so', (tester) async {
+      history.add(say('Hello'));
+      final app = await open(tester);
+      timeline.answer = FakeAnswer.refuses;
+      await send(app, 'Who drives?');
+      await choose(app, 'Who drives?', 'Reply in thread');
+      await choose(app, 'Who drives?', 'Take back');
+      expect(find.textContaining('writes to the conversation'), findsOneWidget);
+      expect(label(tester), 'Message');
+      expect(tabs(tester), isEmpty);
     }, variant: _mac);
   });
 
@@ -706,13 +942,19 @@ void main() {
       final app = await open(tester, rights: _noThreads);
       await type(app, 'I');
       await app.tap(tab(_tab('Who drives?')));
-      expect(find.textContaining('cannot send into threads'), findsOneWidget);
+      expect(
+        find.textContaining('can be sent into threads here'),
+        findsOneWidget,
+      );
       expect(selected(tester), 'Conversation');
       expect(find.byType(AppReplyBar), findsOneWidget);
       await send(app);
       expect(timeline.calls.last, 'send I > ${history.last.id}');
       await choose(app, 'Who drives?, answer 1', 'Reply');
-      expect(find.textContaining('cannot send into threads'), findsOneWidget);
+      expect(
+        find.textContaining('can be sent into threads here'),
+        findsOneWidget,
+      );
       await send(app, 'you');
       expect(timeline.calls.last, 'send you > ${history[1].id}');
     }, variant: _mac);
@@ -743,7 +985,7 @@ void main() {
     Future<void> finish(AppTester app, String name) async {
       await app.tester.tap(tab(_tab(name)), buttons: kSecondaryButton);
       await app.settle();
-      await app.tap(find.text('Finish lane'));
+      await app.tap(find.text('Finish thread'));
     }
 
     testWidgets('closes its tab here, until something new comes', (
@@ -786,7 +1028,7 @@ void main() {
         buttons: kSecondaryButton,
       );
       await app.settle();
-      await app.tap(find.text('Finish lane'));
+      await app.tap(find.text('Finish thread'));
       expect(find.textContaining('closes once'), findsOneWidget);
       expect(tabs(tester), hasLength(2));
       timeline.unreadOf = {};
@@ -865,26 +1107,7 @@ void main() {
   });
 
   testWidgets('a screen reader hears it when the lane changes', (tester) async {
-    final said = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
-      SystemChannels.accessibility,
-      (message) async {
-        if (message case {
-          'type': 'announce',
-          'data': {'message': final String text},
-        }) {
-          said.add(text);
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger
-          .setMockDecodedMessageHandler<Object?>(
-            SystemChannels.accessibility,
-            null,
-          ),
-    );
+    final said = announcements(tester);
     final root = thread('Who drives?', 1);
     final app = await open(tester);
     // Tabs that come change nothing for the field.

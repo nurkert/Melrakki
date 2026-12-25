@@ -123,7 +123,7 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
         _chatId,
         onAgain: _canSend(view) ? widget.actions.send : null,
       ),
-      ?_threadBar(view),
+      ?_threadBar(),
       if (!view.isOpen || view.state.rights.canSend) ?_targetBar(),
       ?issueBar(ref, _chatId),
       ?ignoredBar(
@@ -169,31 +169,34 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
     return ordered;
   }
 
-  /// The field writes to a thread, and nothing can be sent there any more. It
-  /// never goes to the main lane by itself.
-  bool _isThreadClosed(TimelineView view) =>
-      view.isOpen &&
-      view.state.rights.canSend &&
-      !view.state.rights.sendsThreads &&
-      _drafts.threadOf(_chatId) != null &&
-      _drafts.targetOf(_chatId)?.use != DraftUse.edit;
+  /// Why nothing can be sent to the lane of the field. An edit does not go
+  /// there.
+  LaneBlock? get _block => _drafts.targetOf(_chatId)?.use == DraftUse.edit
+      ? null
+      : ref.watch(lanesProvider(_chatId).select((lanes) => lanes.block));
 
-  ComposerBar? _threadBar(TimelineView view) {
-    if (!_isThreadClosed(view)) return null;
+  ComposerBar? _threadBar() {
+    final block = _block;
+    if (block == null) return null;
     final texts = AppLocalizations.of(context);
+    final lanes = ref.read(lanesProvider(_chatId).notifier);
     return noticeBar(
       BarRank.blocked,
       id: 'thread',
       icon: AppIcons.thread,
       title: texts.threadBlocked,
-      text: texts.threadBlockedText,
+      text: switch (block) {
+        LaneBlock.notAllowed => texts.threadBlockedText,
+        LaneBlock.isGone => texts.threadGoneText,
+      },
       ways: [
-        (
-          label: texts.threadAsReply,
-          go: () => ref
-              .read(lanesProvider(_chatId).notifier)
-              .answerPlainly(_drafts.threadOf(_chatId)!),
-        ),
+        switch (block) {
+          LaneBlock.notAllowed => (
+            label: texts.threadAsReply,
+            go: () => lanes.answerPlainly(_drafts.threadOf(_chatId)!),
+          ),
+          LaneBlock.isGone => (label: texts.threadLeave, go: lanes.leaveThread),
+        },
       ],
     );
   }
@@ -275,7 +278,7 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
   bool _canSend(TimelineView view) {
     final target = _drafts.targetOf(_chatId);
     return view.canSend &&
-        !_isThreadClosed(view) &&
+        _block == null &&
         (target == null || view.find(target.messageId) != null);
   }
 

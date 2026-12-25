@@ -20,9 +20,13 @@ final class LaneTab {
     required this.threadId,
     required this.column,
     required this.unread,
-  });
+    String? key,
+  }) : key = key ?? threadId ?? '';
 
   final LaneId lane;
+
+  /// Stays the same when the first message of the thread gets its final ID.
+  final String key;
 
   /// The first message of the thread. Null for the main lane.
   final String? threadId;
@@ -37,10 +41,22 @@ final class LaneTab {
       other.lane == lane &&
       other.threadId == threadId &&
       other.column == column &&
-      other.unread == unread;
+      other.unread == unread &&
+      other.key == key;
 
   @override
-  int get hashCode => Object.hash(lane, threadId, column, unread);
+  int get hashCode => Object.hash(lane, threadId, column, unread, key);
+}
+
+/// Why nothing can be sent to the thread of the field. It never goes to the main
+/// lane instead: somebody decides.
+enum LaneBlock {
+  /// The chat takes nothing into threads any more.
+  notAllowed,
+
+  /// The first message was taken back before anybody got it, so there is no such
+  /// thread.
+  isGone,
 }
 
 /// The lanes of the open chat, and which of them the field writes to.
@@ -49,9 +65,13 @@ final class LanesView {
   const LanesView._({
     this.tabs = const [],
     this.selected,
+    this.block,
+    this.isReady = false,
     this.isFirst = true,
     this.lost = 0,
+    this.choice = 0,
     this._names = const {},
+    this._twins = const {},
   });
 
   static const none = LanesView._();
@@ -60,17 +80,32 @@ final class LanesView {
   /// just begun to write into a thread: then there is always a way back.
   final List<LaneTab> tabs;
 
-  /// One of [tabs], or null without them.
+  /// One of [tabs], or null without them. Before the lanes are [isReady] it is
+  /// already here if the field writes to a thread.
   final LaneTab? selected;
+
+  /// Null where something can be sent to the chosen lane.
+  final LaneBlock? block;
+
+  /// Whether the lanes are known.
+  final bool isReady;
 
   /// What is there from the beginning does not move in.
   final bool isFirst;
 
-  /// Counts up when the first message of the thread that the field writes to
-  /// was taken back before anybody got it. Then there is no such thread.
+  /// Counts up when an empty field leaves a thread that [LaneBlock.isGone].
   final int lost;
 
+  /// Counts up when the field writes to another lane, but not when its thread
+  /// only gets the final ID.
+  final int choice;
+
   final Map<String, Message> _names;
+
+  /// The threads that are called the same as another one.
+  final Set<String> _twins;
+
+  bool hasTwin(String threadId) => _twins.contains(threadId);
 
   /// The message that a thread is called after: its first one, or the oldest
   /// that is here. Null if none of them says anything.
@@ -116,6 +151,12 @@ final class LanesController extends Notifier<LanesView> {
 
   /// The first message of the chosen thread while the server does not have it.
   String? _unsentRoot;
+
+  /// The thread whose first message was taken back while the field was in use.
+  String? _goneRoot;
+
+  /// The thread that was last shown as chosen, to count [LanesView.choice].
+  String? _shownThread;
   bool _isUpdating = false;
 
   /// What the names were last read from, and for which chosen thread.
@@ -129,9 +170,29 @@ final class LanesController extends Notifier<LanesView> {
         .listen((_) => _update());
     ref
       ..onDispose(changes.cancel)
-      ..listen(timelineProvider(chatId), (_, _) => _update());
+      ..listen(timelineProvider(chatId), (_, _) => _update())
+      ..listen(ignoredProvider, (_, _) {
+        _namesOf = null;
+        _update();
+      });
     unawaited(_readNotes());
-    return LanesView.none;
+    return _waiting();
+  }
+
+  /// What the field says until the lanes are known: whatever is sent before goes
+  /// there already.
+  LanesView _waiting() {
+    final threadId = _shownThread = _drafts.threadOf(chatId);
+    return threadId == null
+        ? LanesView.none
+        : LanesView._(
+            selected: LaneTab(
+              lane: _source.laneFrom(threadId),
+              threadId: threadId,
+              column: null,
+              unread: 0,
+            ),
+          );
   }
 
   Future<void> _readNotes() async {
@@ -161,9 +222,14 @@ final class LanesController extends Notifier<LanesView> {
 
   void _update() {
     final notes = _notes;
-    if (_isUpdating || !ref.mounted || notes == null) return;
+    if (_isUpdating || !ref.mounted) return;
     final view = ref.read(timelineProvider(chatId));
-    if (!view.isOpen) return;
+    if (notes == null || !view.isOpen) {
+      if (!state.isReady && _shownThread != _drafts.threadOf(chatId)) {
+        state = _waiting();
+      }
+      return;
+    }
     _isUpdating = true;
     try {
       final isLost = _followRoot(view);
@@ -217,7 +283,8 @@ final class LanesController extends Notifier<LanesView> {
   }
 
   /// The thread is called after its first message, whose ID changes once. True
-  /// if that one was taken back.
+  /// if that one was taken back and the field, which is empty, left the thread.
+  /// Something that was begun stays where it is, see [LaneBlock.isGone].
   bool _followRoot(TimelineView view) {
     final threadId = _drafts.threadOf(chatId);
     if (threadId == null) {
@@ -226,12 +293,16 @@ final class LanesController extends Notifier<LanesView> {
     }
     final root = view.find(threadId);
     if (root == null) {
-      if (_unsentRoot != threadId) return false;
+      if (_unsentRoot == threadId) _goneRoot = threadId;
       _unsentRoot = null;
+      if (_goneRoot != threadId || _isInUse) return false;
       _drafts.setThread(chatId, null, keepsAnswer: false);
       return true;
     }
-    if (root.id != threadId) _drafts.moveThread(chatId, root.id);
+    if (root.id != threadId) {
+      _drafts.moveThread(chatId, root.id);
+      if (_shownThread == threadId) _shownThread = root.id;
+    }
     final isSent = (root.delivery ?? Delivery.sent) == Delivery.sent;
     _unsentRoot = isSent ? null : root.id;
     return false;
@@ -251,6 +322,7 @@ final class LanesController extends Notifier<LanesView> {
           threadId: lane.rootId,
           column: lane.isShared ? null : lane.column,
           unread: lane.unread,
+          key: lane.root?.key,
         ),
     ];
     final chosen = threadId == null
@@ -287,13 +359,26 @@ final class LanesController extends Notifier<LanesView> {
               if (!taken.contains(i)) i,
           ].firstOrNull,
           unread: unread,
+          key: view.find(threadId)?.key,
         ),
       );
     }
     final names = _namesIn(view.messages);
     final selected = open.where((tab) => tab.lane == chosen).firstOrNull;
-    if (listEquals(open, state.tabs) &&
+    final block = threadId == null
+        ? null
+        : threadId == _goneRoot
+        ? LaneBlock.isGone
+        : view.state.rights.canSend && !view.state.rights.sendsThreads
+        ? LaneBlock.notAllowed
+        : null;
+    final isOther = _shownThread != threadId;
+    _shownThread = threadId;
+    if (state.isReady &&
+        !isOther &&
+        listEquals(open, state.tabs) &&
         selected == state.selected &&
+        block == state.block &&
         identical(names, state._names) &&
         !isLost &&
         !state.isFirst) {
@@ -302,11 +387,35 @@ final class LanesController extends Notifier<LanesView> {
     state = LanesView._(
       tabs: List.unmodifiable(open),
       selected: selected,
-      isFirst: identical(state, LanesView.none),
+      block: block,
+      isReady: true,
+      isFirst: !state.isReady,
       lost: state.lost + (isLost ? 1 : 0),
+      choice: state.choice + (isOther ? 1 : 0),
       names: names,
+      twins: identical(names, state._names) ? state._twins : _twinsIn(names),
     );
   }
+
+  static Set<String> _twinsIn(Map<String, Message> names) {
+    final alike = <Object, List<String>>{};
+    for (final MapEntry(:key, value: Message(:content)) in names.entries) {
+      final words = content is TextContent ? content.text.trim() : content;
+      (alike[words] ??= []).add(key);
+    }
+    return {
+      for (final threads in alike.values)
+        if (threads.length > 1) ...threads,
+    };
+  }
+
+  /// Letters, digits or signs, so that something is left of it as a name.
+  static final _visible = RegExp(r'[\p{L}\p{N}\p{P}\p{S}]', unicode: true);
+
+  static bool _canName(Message message) => switch (message.content) {
+    TextContent(:final text) => _visible.hasMatch(text),
+    final content => saysSomething(content),
+  };
 
   Map<String, Message> _namesIn(List<Message> messages) {
     final chosen = _drafts.threadOf(chatId);
@@ -315,12 +424,18 @@ final class LanesController extends Notifier<LanesView> {
       return state._names;
     }
     _namesOf = (messages, chosen);
+    // Of whom nothing is shown, no thread is called after either.
+    final ignored = ref.read(ignoredProvider);
     final oldest = <String, Message>{};
     final silent = <String>{};
+
+    /// The IDs from before the server had them.
+    final former = <String>{};
     for (final message in messages) {
-      if (!saysSomething(message.content)) silent.add(message.id);
+      if (message.key != message.id) former.add(message.key);
+      if (!_canName(message)) silent.add(message.id);
       final threadId = message.threadId;
-      if (threadId != null && saysSomething(message.content)) {
+      if (threadId != null && _canName(message)) {
         oldest[threadId] = message;
       }
     }
@@ -333,13 +448,15 @@ final class LanesController extends Notifier<LanesView> {
       // was deleted gives it up.
       for (final MapEntry(:key, :value) in state._names.entries)
         if (!silent.contains(value.id) &&
+            !ignored.contains(value.senderId) &&
+            !former.contains(key) &&
             (value.id == key || !oldest.containsKey(key)))
           key: value,
     };
     for (final message in messages) {
       final id = message.id;
       if (!names.containsKey(id) && id != chosen) continue;
-      if (saysSomething(message.content)) {
+      if (_canName(message)) {
         names[id] = message;
       } else if (oldest[id] case final other?) {
         names[id] = other;
@@ -374,6 +491,9 @@ final class LanesController extends Notifier<LanesView> {
     );
     return true;
   }
+
+  /// Out of a thread that is no more, with everything that was begun.
+  void leaveThread() => _drafts.setThread(chatId, null, keepsAnswer: false);
 
   /// Answers in the main lane what was said last in a thread.
   void answerPlainly(String threadId) {

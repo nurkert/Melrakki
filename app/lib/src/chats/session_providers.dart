@@ -197,7 +197,16 @@ final draftsProvider = Provider((ref) {
     ref.watch(accountProvider),
     ref.watch(localStoreProvider),
   );
-  ref.onDispose(drafts.close);
+  ref
+    ..onDispose(drafts.close)
+    ..listen(chatsProvider, (last, next) {
+      final now = {for (final chat in next) chat.id};
+      // One that is open can be missing for a moment.
+      final open = ref.read(openChatProvider);
+      for (final Chat(:id) in last ?? const <Chat>[]) {
+        if (id != open && !now.contains(id)) drafts.leaveChat(id);
+      }
+    });
   return drafts;
 });
 

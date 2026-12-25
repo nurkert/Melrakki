@@ -291,6 +291,8 @@ final class Recording extends Notifier<RecordingView> {
     final open = ref.listen(timelineProvider(chatId), (_, _) {});
     try {
       final timeline = ref.read(timelineProvider(chatId).notifier);
+      // Finishing it takes a moment.
+      final to = timeline.destination;
       final voice = await _take(chatId);
       if (voice == null || !ref.mounted) return null;
       final isStored = await timeline.sendVoice(
@@ -302,6 +304,7 @@ final class Recording extends Notifier<RecordingView> {
           duration: voice.duration,
           waveform: voice.waveform,
         ),
+        to,
       );
       isStored ? _settled(chatId) : _keep(chatId, voice);
       return isStored;

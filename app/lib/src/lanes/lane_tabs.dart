@@ -31,7 +31,7 @@ AppLaneTabs laneTabs(
   bool isHidden(LaneTab tab) =>
       tab.column == null && tab.lane != selected?.lane;
   final hidden = lanes.tabs.where(isHidden).toList();
-  final byLane = {for (final tab in lanes.tabs) tab.lane: tab};
+  final byKey = {for (final tab in lanes.tabs) tab.key: tab};
   return AppLaneTabs(
     key: key,
     label: texts.lanesLabel,
@@ -40,9 +40,9 @@ AppLaneTabs laneTabs(
       for (final tab in lanes.tabs)
         if (!isHidden(tab))
           AppLaneTab(
-            id: tab.lane,
+            id: tab.key,
             name: texts.laneName(lanes, tab.threadId),
-            label: texts.laneSpoken(lanes, tab),
+            label: texts.laneSpoken(context, lanes, tab),
             color: theme.laneColor(tab.column),
             icon: tab.threadId == null ? AppIcons.chat : AppIcons.thread,
             letter: switch (tab.threadId) {
@@ -52,9 +52,9 @@ AppLaneTabs laneTabs(
             count: tab.unread,
           ),
     ],
-    selected: selected?.lane,
-    onSelected: (id) => actions.chooseLane(byLane[id]!),
-    onMenu: (id, place) => actions.openLaneMenu(byLane[id]!, place),
+    selected: lanes.tabs.isEmpty ? null : selected?.key,
+    onSelected: (id) => actions.chooseLane(byKey[id]!),
+    onMenu: (id, place) => actions.openLaneMenu(byKey[id]!, place),
     menuLabel: texts.actionLaneMenu,
     rest: hidden.isEmpty
         ? null

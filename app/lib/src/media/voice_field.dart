@@ -283,7 +283,7 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
     Widget panel({bool isTight = false}) => _Panel(
       lane: lanes.selected == null
           ? null
-          : texts.laneTitle(lanes, lanes.selected!.threadId),
+          : texts.laneTitle(context, lanes, lanes.selected!.threadId),
       isTight: isTight,
       onEscape: isListOpen
           ? () => ref.read(openBarsProvider.notifier).close(_chatId)

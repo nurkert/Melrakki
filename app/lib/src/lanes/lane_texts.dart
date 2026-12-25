@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:app_core/app_core.dart';
+import 'package:flutter/widgets.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../shared/chat_texts.dart';
@@ -31,21 +32,36 @@ extension LaneTexts on AppLocalizations {
     if (name == null) return null;
     final first = String.fromCharCode(name.runes.first);
     return RegExp(r'[\p{L}\p{N}]', unicode: true).hasMatch(first)
-        ? first.toUpperCase()
+        ? _capital(first)
         : null;
   }
 
+  /// Some letters become two, for which there is no room.
+  static String _capital(String letter) {
+    final large = letter.toUpperCase();
+    return large.runes.length == 1 ? large : letter;
+  }
+
   /// The thread inside a sentence, or alone where it has to say that it is one.
-  String laneTitle(LanesView lanes, String? threadId) => threadId == null
-      ? laneMain
-      : switch (_words(lanes.nameOf(threadId), _long)) {
-          null => laneThread,
-          final words => laneNamed('\u2068$words\u2069'),
-        };
+  /// If another one begins with the same words, who began it and when is said
+  /// as well.
+  String laneTitle(BuildContext context, LanesView lanes, String? threadId) {
+    if (threadId == null) return laneMain;
+    final named = lanes.nameOf(threadId);
+    final words = _words(named, _long);
+    if (named != null && lanes.hasTwin(threadId)) {
+      return laneTwin(
+        words == null ? laneThread : laneNamed('\u2068$words\u2069'),
+        sender(named),
+        moment(context, named.time, DateTime.now()),
+      );
+    }
+    return words == null ? laneThread : laneNamed('\u2068$words\u2069');
+  }
 
   /// All that a tab says.
-  String laneSpoken(LanesView lanes, LaneTab tab) => [
-    laneTitle(lanes, tab.threadId),
+  String laneSpoken(BuildContext context, LanesView lanes, LaneTab tab) => [
+    laneTitle(context, lanes, tab.threadId),
     if (tab.unread > 0) unread(tab.unread),
   ].join(', ');
 
@@ -76,8 +92,12 @@ extension LaneTexts on AppLocalizations {
       };
 
   /// Where something goes that is shown once more before it is sent.
-  String goesTo(String chatName, LanesView lanes, String? threadId) =>
-      threadId == null && lanes.tabs.isEmpty
+  String goesTo(
+    BuildContext context,
+    String chatName,
+    LanesView lanes,
+    String? threadId,
+  ) => threadId == null && lanes.tabs.isEmpty
       ? sendTo(chatName)
-      : sendToThread(chatName, laneTitle(lanes, threadId));
+      : sendToThread(chatName, laneTitle(context, lanes, threadId));
 }

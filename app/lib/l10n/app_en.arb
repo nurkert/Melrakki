@@ -5,10 +5,10 @@
   "actionSearchList": "Search the list",
   "actionFocusComposer": "Go to the message field",
   "actionNewConversation": "New chat",
-  "actionNextLane": "Next lane",
-  "actionPreviousLane": "Previous lane",
-  "actionHighlightLane": "Highlight this lane only",
-  "actionFinishLane": "Finish lane",
+  "actionNextLane": "Next thread",
+  "actionPreviousLane": "Previous thread",
+  "actionHighlightLane": "Highlight this thread only",
+  "actionFinishLane": "Finish thread",
   "actionPreviousMessage": "Previous message",
   "actionNextMessage": "Next message",
   "actionReact": "React",
@@ -1800,7 +1800,7 @@
   "identityLimitedChanged": "If you have just reset your account in another app, confirm this device by comparing it with that app. If not, somebody else may be using your account. Then change the account password first.",
   "personElsewhere": "This device cannot confirm others. Compare on a device of your own.",
   "actionReplyInThread": "Reply in thread",
-  "actionLaneMenu": "Menu of the lane",
+  "actionLaneMenu": "Thread menu",
   "lanesLabel": "Where the text goes",
   "laneMain": "Conversation",
   "laneThread": "Thread",
@@ -1850,8 +1850,24 @@
   "laneFinishLater": "The thread closes once everything in it is read and sent.",
   "laneInUse": "There is still something in the field for this thread. Send it or delete it first.",
   "threadLost": "The first message of the thread was taken back. The field writes to the conversation now.",
-  "threadPlainReply": "This chat cannot send into threads. The answer goes to the conversation.",
+  "threadPlainReply": "Nothing can be sent into threads here. The answer goes to the conversation.",
   "threadBlocked": "Nothing can be sent to the thread",
-  "threadBlockedText": "This chat does not allow it any more. The text is still in the field.",
-  "threadAsReply": "Answer in the conversation"
+  "threadBlockedText": "This conversation does not allow it any more. Nothing goes elsewhere by itself.",
+  "threadAsReply": "Answer in the conversation",
+  "threadGoneText": "Its first message was taken back. Nothing goes elsewhere by itself.",
+  "threadLeave": "Write to the conversation",
+  "laneTwin": "{thread}, {name}, {time}",
+  "@laneTwin": {
+    "placeholders": {
+      "thread": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  }
 }

@@ -20,8 +20,12 @@ final class Drafts {
   /// [store] keeps the thread of a field without a text over a lock.
   Drafts(this._account, [this._store]) {
     _others = _account.draftChanges.listen(_tell);
+    final chats = {for (final chat in _account.chats) chat.id};
     for (final name in _store?.names(_thread) ?? const <String>[]) {
-      _threads[name.substring(_thread.length)] = _store![name]!;
+      final chatId = name.substring(_thread.length);
+      chats.contains(chatId)
+          ? _threads[chatId] = _store![name]!
+          : _store![name] = null;
     }
     _restored = {..._threads.keys};
   }
@@ -44,6 +48,9 @@ final class Drafts {
     threadId == null ? _threads.remove(chatId) : _threads[chatId] = threadId;
     _store?['$_thread$chatId'] = threadId;
   }
+
+  /// The user is not in the chat any more. Its draft is a matter of the account.
+  void leaveChat(String chatId) => _keepThread(chatId, null);
 
   /// Whether the thread of the field was chosen before the app was locked. True
   /// only once.

@@ -57,7 +57,12 @@ class SendDialog extends ConsumerStatefulWidget {
   final Future<bool> Function() onPaste;
 
   /// Whether everything is stored now, and will go out.
-  final Future<bool> Function(List<NewAttachment> files, String caption) onSend;
+  final Future<bool> Function(
+    List<NewAttachment> files,
+    String caption,
+    Destination to,
+  )
+  onSend;
 
   @override
   ConsumerState<SendDialog> createState() => _SendDialogState();
@@ -82,6 +87,9 @@ class _SendDialogState extends ConsumerState<SendDialog> {
 
   /// What is still larger than the server takes once it is prepared.
   final _tooLarge = <(Key, PictureSize)>{};
+
+  /// Where it goes that is being prepared, or null.
+  Destination? _goesTo;
 
   /// It is being stored, which nothing takes back.
   bool _isStoring = false;
@@ -298,7 +306,11 @@ class _SendDialogState extends ConsumerState<SendDialog> {
     final size = _files.size;
     final ready = <NewAttachment>[];
     var isTooLarge = false;
-    setState(() => _problem = null);
+    final to = ref.read(timelineProvider(widget.chatId).notifier).destination;
+    setState(() {
+      _problem = null;
+      _goesTo = to;
+    });
     try {
       for (final (i, file) in files.indexed) {
         setState(() => _preparing = i + 1);
@@ -316,7 +328,7 @@ class _SendDialogState extends ConsumerState<SendDialog> {
       }
       if (isTooLarge) return;
       setState(() => _isStoring = true);
-      final isStored = await widget.onSend(ready, caption);
+      final isStored = await widget.onSend(ready, caption, to);
       if (_isGone) return;
       if (!isStored) {
         return setState(() => _problem = texts.failureUnexpected);
@@ -335,6 +347,7 @@ class _SendDialogState extends ConsumerState<SendDialog> {
         setState(() {
           _preparing = null;
           _isStoring = false;
+          _goesTo = null;
         });
       }
     }
@@ -489,7 +502,8 @@ class _SendDialogState extends ConsumerState<SendDialog> {
     return StreamBuilder(
       stream: ref.read(draftsProvider).changes,
       builder: (context, _) => _small(
-        texts.goesTo(widget.to, lanes, switch (_files.insteadOf) {
+        texts.goesTo(context, widget.to, lanes, switch (_files.insteadOf) {
+          null when _goesTo != null => _goesTo!.target.threadId,
           null => ref.read(draftsProvider).threadOf(widget.chatId),
           final refused => refused.target.threadId,
         }),
