@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpDate;
 
 import 'package:app_core/app_core.dart';
 import 'package:http/http.dart' as http;
@@ -150,6 +151,9 @@ final class MatrixAccount implements ChatAccount {
   /// chat until some are chosen, see [keptChats]. What may not stay there any
   /// longer is deleted before this completes. If that fails, so does this.
   ///
+  /// [uptime] is how long the computer runs, with its sleep. It keeps the days
+  /// going on a workplace device whose clock was set back.
+  ///
   /// The encryption library has to be loaded before. [loadLibrary] does the same
   /// in the helper isolates that encrypt and open files. Without [preparePicture],
   /// which the app takes from `pictures.dart`, no picture can be set. Without
@@ -166,6 +170,7 @@ final class MatrixAccount implements ChatAccount {
     @visibleForTesting bool allowLoopbackHttp = false,
     @visibleForTesting Set<String>? chosenChats,
     DateTime Function() now = DateTime.now,
+    Duration Function() uptime = _noUptime,
   }) => quietly(() async {
     if (!vod.isInitialized()) {
       throw const AccountException(AccountFailure.encryptionUnavailable);
@@ -217,7 +222,7 @@ final class MatrixAccount implements ChatAccount {
           WorkplaceProfile() => WorkplaceLimits(
             profile,
             chosen: trust.keptChats,
-            clock: KeptClock(trust, now),
+            clock: KeptClock(trust, now, uptime),
           ),
         },
         chosenChats,
@@ -225,15 +230,20 @@ final class MatrixAccount implements ChatAccount {
       );
       await account._inTurn(account._resume);
       return account;
-    } catch (_) {
+    } catch (e) {
       await account?._stop();
       await account?._files.close();
       for (final database in opened) {
         await database.close();
       }
+      if (e case AccountException(failure: AccountFailure.clockDoubtful)) {
+        rethrow;
+      }
       throw const AccountException(AccountFailure.startFailed);
     }
   });
+
+  static Duration _noUptime() => Duration.zero;
 
   static Future<void> _requireEncrypted(Database database) async {
     final status = await database.rawQuery('PRAGMA cipher_status');
@@ -246,7 +256,10 @@ final class MatrixAccount implements ChatAccount {
     final ended = _trust.ended;
     if (_limits case final limits?) {
       if (ended != null) await _wipe();
-      await limits.clock?.note();
+      if (limits.clock case final clock?) {
+        await _checkClock(limits, clock);
+        await clock.note();
+      }
       await _sweep!.all();
     } else if (ended != null) {
       // Again, in case the program was stopped in between.
@@ -261,6 +274,24 @@ final class MatrixAccount implements ChatAccount {
     // In case it could not be deleted when the user signed out.
     unawaited(search.clear());
     await _work.clear().onError((_, _) {});
+  }
+
+  /// Everything here would go at once if a clock that is wrong counted. So the
+  /// server is asked for the time first. If it does not answer, a clock that
+  /// can be right is believed, and with any other nothing opens.
+  Future<void> _checkClock(WorkplaceLimits limits, KeptClock clock) async {
+    if (limits.chosen.isEmpty || clock.jump.inDays < limits.days.days) return;
+    final server = await MatrixStore.serverIn(_messages);
+    if (server == null) return;
+    try {
+      final answer = await _http
+          .get(server.resolve('/_matrix/client/versions'))
+          .timeout(const Duration(seconds: 5));
+      return await clock.hear(HttpDate.parse(answer.headers['date'] ?? ''));
+    } on Exception {
+      if (!clock.isBeyondBelief) return;
+      throw const AccountException(AccountFailure.clockDoubtful);
+    }
   }
 
   Future<MatrixClient> _newClient() async {
@@ -663,6 +694,7 @@ final class MatrixAccount implements ChatAccount {
       final chosen = _firstChosen ?? const <String>{};
       _firstChosen = null;
       _limits?.choose(chosen);
+      await _limits?.clock?.note();
       for (final id in chosen) {
         await _trust.keepChat(id, isFetched: true);
       }

@@ -109,6 +109,8 @@ Set<String> openedBy(
 Future<void> writePlain(Database db, String path) async {
   await db.execute("ATTACH DATABASE '$path' AS plain KEY ''");
   await db.rawQuery("SELECT sqlcipher_export('plain')");
+  final version = (await db.rawQuery('PRAGMA user_version')).single.values;
+  await db.execute('PRAGMA plain.user_version = ${version.single}');
   await db.execute('DETACH DATABASE plain');
   expect((await db.rawQuery('PRAGMA secure_delete')).single.values.single, 1);
 }

@@ -37,6 +37,9 @@ final class FakeServer extends BaseClient {
   final _members = <Map<String, Object?>>[];
   var isOnline = true;
 
+  /// What it says about the time, if anything.
+  DateTime? date;
+
   /// Whether it takes the bytes of an upload.
   var readsUploads = true;
 
@@ -248,7 +251,10 @@ final class FakeServer extends BaseClient {
       status,
       request: request,
       isRedirect: status ~/ 100 == 3,
-      headers: {if (status ~/ 100 == 3) 'location': body as String},
+      headers: {
+        if (status ~/ 100 == 3) 'location': body as String,
+        if (date case final date?) 'date': HttpDate.format(date),
+      },
     );
   }
 

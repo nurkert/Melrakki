@@ -92,7 +92,8 @@ void _checkTrust(Object store, int version) {
   });
   expect(store.isFetched('!a:example.test'), wasChosen);
   expect(store.isFetched('!b:example.test'), isFalse);
-  expect(store.newestTime?.millisecondsSinceEpoch, wasChosen ? 1002 : null);
+  expect(store.lastTime?.time.millisecondsSinceEpoch, wasChosen ? 1002 : null);
+  expect(store.lastTime?.uptime.inMilliseconds, wasChosen ? 1003 : null);
 }
 
 final _stores = <_Store>[

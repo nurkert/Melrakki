@@ -55,6 +55,7 @@ final class Storage {
     OpenSearchIndex? openSearchIndex,
     PreparePicture? preparePicture,
     DateTime Function() now = DateTime.now,
+    Duration Function()? uptime,
     int fileBudget = 1000 * 1000 * 1000,
     Duration filePatience = const Duration(seconds: 60),
     Future<void> Function() load = loadLibrary,
@@ -67,6 +68,7 @@ final class Storage {
     preparePicture: preparePicture,
     allowLoopbackHttp: true,
     now: now,
+    uptime: uptime ?? () => Duration.zero,
     fileBudget: fileBudget,
     filePatience: filePatience,
     loadLibrary: load,
@@ -149,7 +151,10 @@ final class Storage {
           for (final row in rows) {
             final values = [
               for (final value in row.values)
-                value is Uint8List ? latin1.decode(value) : value,
+                // One line for each row, whatever the bytes are.
+                value is Uint8List
+                    ? latin1.decode(value).replaceAll('\n', ' ')
+                    : value,
             ];
             text.writeln('${table['name']} ${values.join(' ')}');
           }

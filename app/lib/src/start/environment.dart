@@ -127,6 +127,7 @@ final class AppEnvironment {
     openSearchIndex: openSearchIndex,
     preparePicture: redrawnPicture,
     loadLibrary: loadEncryptionLibrary,
+    uptime: timeSinceBoot,
   );
 }
 

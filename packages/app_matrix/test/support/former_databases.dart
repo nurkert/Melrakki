@@ -140,12 +140,13 @@ const formerTrust = <List<String>>[
         'PRIMARY KEY (room_id, session_id))',
     'CREATE TABLE kept_events (room_id TEXT, event_id TEXT, '
         'arrived INTEGER NOT NULL, PRIMARY KEY (room_id, event_id))',
-    'CREATE TABLE kept_clock (newest INTEGER NOT NULL)',
+    'CREATE TABLE kept_clock (newest INTEGER NOT NULL, '
+        'uptime INTEGER NOT NULL)',
     "INSERT INTO kept_chats VALUES ('!a:example.test', 1), "
         "('!b:example.test', 0)",
     "INSERT INTO kept_keys VALUES ('!a:example.test', 'session', 1000, 7)",
     "INSERT INTO kept_events VALUES ('!a:example.test', 'ahead', 1001)",
-    'INSERT INTO kept_clock VALUES (1002)',
+    'INSERT INTO kept_clock VALUES (1002, 1003)',
   ],
 ];
 

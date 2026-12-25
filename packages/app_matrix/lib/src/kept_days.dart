@@ -48,21 +48,24 @@ final class KeptSweep {
       final owner = await _owner(_messages);
       _limits.owner = () => owner;
       await _recallMembers();
-      await _dropOthers();
-      await _dropOld();
-      await emptyJournal(_messages);
+      await deleteForGood(_messages, () async {
+        await _dropOthers();
+        await _dropOld();
+        // Within, because the search notes here what it still has to delete.
+        await _dropRest(isRunning: false);
+      });
+    } else {
+      await _dropRest(isRunning: false);
     }
-    await _dropRest(isRunning: false);
     await _work.dropOld(_limits.oldest);
   }
 
   /// After the choice has changed, while the account is open. The chats that
   /// went have to be out of the memory of the SDK.
-  Future<void> others() async {
+  Future<void> others() => deleteForGood(_messages, () async {
     await _dropOthers();
-    await emptyJournal(_messages);
     await _dropRest(isRunning: true);
-  }
+  });
 
   /// What lies outside the database of the messages.
   Future<void> _dropRest({required bool isRunning}) async {

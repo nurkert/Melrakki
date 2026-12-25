@@ -12,6 +12,7 @@ import 'package:app_matrix/src/message_search.dart';
 import 'package:app_matrix/src/trust_store.dart';
 import 'package:app_matrix/src/work_store.dart';
 import 'package:app_matrix/src/workplace.dart';
+import 'package:app_vault/testing.dart' show EncryptedSearchIndex;
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports, how the SDK locks its keys
 import 'package:matrix/encryption/utils/pickle_key.dart';
@@ -285,29 +286,145 @@ void main() {
     });
     tearDown(() => db.close());
 
+    /// What a program that starts now takes for the time.
+    DateTime time(DateTime device, [Duration uptime = Duration.zero]) =>
+        KeptClock(trust, () => device, () => uptime).now();
+
     test('is never earlier than what it has shown', () async {
-      await KeptClock(trust, () => DateTime(2030)).note();
-      expect(KeptClock(trust, () => DateTime(2029)).now(), DateTime(2030));
-      expect(KeptClock(trust, () => DateTime(2031)).now(), DateTime(2031));
-      final clock = KeptClock(trust, () => now);
-      now = DateTime(2032);
-      expect(clock.now(), now);
-      now = DateTime(2029);
+      await KeptClock(trust, () => DateTime(2030), () => Duration.zero).note();
+      expect(time(DateTime(2029)), DateTime(2030));
+      expect(time(DateTime(2031)), DateTime(2031));
+      // While it runs, the clock of the computer moves it in no direction.
+      var device = DateTime(2032);
+      var uptime = Duration.zero;
+      final clock = KeptClock(trust, () => device, () => uptime);
       expect(clock.now(), DateTime(2032));
+      for (final odd in [DateTime(1970), DateTime(2060)]) {
+        device = odd;
+        expect(clock.now(), DateTime(2032));
+      }
+      uptime = const Duration(hours: 3);
+      expect(clock.now(), DateTime(2032, 1, 1, 3));
+    });
+
+    test('runs on with the computer after it was set back', () async {
+      const day = Duration(days: 1);
+      await KeptClock(trust, () => DateTime(2030), () => day).note();
+      final back = DateTime(2020);
+      expect(time(back, day), DateTime(2030));
+      expect(time(back, day * 4), DateTime(2030, 1, 4));
+      // Started again since: at least as long as it runs now.
+      expect(time(back, day ~/ 2), DateTime(2030, 1, 1, 12));
+      // It adds up, however often it is opened and set back.
+      for (var i = 1; i <= 5; i++) {
+        await KeptClock(trust, () => back, () => day * (1 + i)).note();
+      }
+      expect(time(back, day * 6), DateTime(2030, 1, 6));
+      // Once it is right again, nothing was added to it.
+      expect(time(DateTime(2030, 1, 9), day * 9), DateTime(2030, 1, 9));
     });
 
     test('believes a server more than the computer', () async {
       // Once wrong by years, and everything new would be gone at each start.
-      await KeptClock(trust, () => DateTime(2040)).note();
-      final clock = KeptClock(trust, () => DateTime(2040));
-      final time = DateTime(2030, 5);
-      await clock.hear(time);
-      expect(clock.now().difference(time).inSeconds, 0);
-      expect(
-        KeptClock(trust, () => DateTime(2029)).now().difference(time).inSeconds,
-        0,
-      );
+      await KeptClock(trust, () => DateTime(2040), () => Duration.zero).note();
+      final clock = KeptClock(trust, () => DateTime(2040), () => Duration.zero);
+      await clock.hear(DateTime(2030, 5));
+      expect(clock.now(), DateTime(2030, 5));
+      expect(time(DateTime(2029)), DateTime(2030, 5));
     });
+  });
+
+  group('a clock that is years ahead', () {
+    /// How often a program asked for the time alone.
+    int asked() =>
+        server.calls.where((c) => c.path.endsWith('versions')).length;
+
+    test('deletes nothing until a server is asked', () async {
+      await fill();
+      await account!.saveDraft(roomId, const Draft('$fresh draft'));
+      await close();
+      final before = await storage.traces(fresh);
+      final today = now;
+      now = today.add(const Duration(days: 4 * 365));
+      server.isOnline = false;
+      await expectLater(open(), failsWith(AccountFailure.clockDoubtful));
+      expect(await storage.traces(fresh), before);
+      expect(await storage.traces(old), isNotEmpty);
+      // Still so the next time: nothing of it was noted.
+      await expectLater(open(), failsWith(AccountFailure.clockDoubtful));
+      expect(await storage.traces(fresh), before);
+
+      // Right again, everything is as it was.
+      now = today;
+      await open();
+      expect(await storage.traces(fresh), before);
+      expect(account!.draftOf(roomId)!.text, '$fresh draft');
+      await close();
+
+      // Or a server is there and knows better.
+      server
+        ..isOnline = true
+        ..date = today.add(const Duration(days: 3));
+      now = today.add(const Duration(days: 4 * 365));
+      final before2 = asked();
+      await open();
+      expect(asked(), before2 + 1);
+      expect(await storage.traces(old), isEmpty);
+      expect(await storage.traces(fresh), isNotEmpty);
+      expect(account!.draftOf(roomId)!.text, '$fresh draft');
+    });
+
+    test('is believed if the server says the same', () async {
+      await fill();
+      await close();
+      now = now.add(const Duration(days: 4 * 365));
+      server.date = now;
+      await open();
+      expect(await storage.traces(old), isEmpty);
+      expect(await storage.traces(fresh), isEmpty);
+    });
+
+    test('by weeks only, it is believed without a server', () async {
+      await fill();
+      await close();
+      now = now.add(const Duration(days: 60));
+      server.isOnline = false;
+      await open();
+      expect(await storage.traces(old), isEmpty);
+      expect(await storage.traces(fresh), isEmpty);
+    });
+
+    test('is not asked about after a usual pause', () async {
+      await fill();
+      await close();
+      final before = asked();
+      now = now.add(const Duration(days: 6));
+      await open();
+      expect(asked(), before);
+    });
+  });
+
+  test('without a server and a right clock, messages still go', () async {
+    await fill();
+    await close();
+    final today = now;
+    server.isOnline = false;
+    now = today.subtract(const Duration(days: 365));
+    for (final (days, isThere) in [(1, true), (3, false)]) {
+      account = await storage.openAccount(
+        profile: const WorkplaceProfile(KeptDays.seven),
+        httpClient: server,
+        now: () => now,
+        uptime: () => Duration(days: days),
+      );
+      expect(
+        await storage.traces(old),
+        isThere ? isNotEmpty : isEmpty,
+        reason: 'after $days days',
+      );
+      expect(await storage.traces(fresh), isNotEmpty);
+      await close();
+    }
   });
 
   test('a message that says it is from the future counts as today', () async {
@@ -533,49 +650,166 @@ void main() {
     );
   });
 
-  test('nothing is left in the bytes of the file', () async {
-    await fill();
-    await close();
-    now = now.add(const Duration(days: 3));
-    final path = '${storage.directory.path}/plain.db';
-    await storage.inspect('matrix', (db) => writePlain(db, path));
-    final db = await databaseFactoryFfi.openDatabase(
-      path,
-      options: OpenDatabaseOptions(singleInstance: false),
-    );
-    await db.rawQuery('PRAGMA journal_mode = WAL');
-    // As it is for every database of the app.
-    await db.rawQuery('PRAGMA secure_delete = ON');
-    bool has(String word) => ['', '-wal'].any((end) {
-      final file = File('$path$end');
-      return file.existsSync() &&
-          latin1.decode(file.readAsBytesSync()).contains(word);
-    });
-    expect(has(old), isTrue);
-    final others = [
-      for (final name in ['matrix_trust', 'matrix_work', 'matrix_files'])
-        await storage.open(name),
+  test(
+    'the rows of messages keep their numbers when a file is written anew',
+    () async {
+      // The search and the threads go on at such a number.
+      await fill();
+      await close();
+      await storage.inspect('matrix', (db) async {
+        await db.execute('DELETE FROM box_events WHERE rowid % 3 = 0');
+        Future<List<Object?>> numbers() async => [
+          for (final row in await db.rawQuery(
+            'SELECT rowid AS n, k FROM box_events',
+          ))
+            (row['n'], row['k']),
+        ];
+        final before = await numbers();
+        expect(
+          (before.last! as (Object?, Object?)).$1,
+          greaterThan(before.length),
+        );
+        await db.execute('VACUUM');
+        expect(await numbers(), before);
+      });
+    },
+  );
+
+  group('the bytes of all five databases', () {
+    const names = [
+      'matrix', 'matrix_trust', 'matrix_work', 'matrix_files', //
+      'matrix_search',
     ];
-    final trust = await TrustStore.open(others[0]);
-    final limits = WorkplaceLimits(
-      const WorkplaceProfile(KeptDays.seven),
-      chosen: trust.keptChats,
-      clock: KeptClock(trust, () => now),
-    );
-    await KeptSweep(
-      db,
-      trust,
-      await WorkStore.open(others[1], now: () => now),
-      await FileStore.open(others[2], budget: FileStore.smallBudget),
-      MatrixSearch(db, null),
-      limits,
-    ).all();
-    expect(has(old), isFalse);
-    expect(has(fresh), isTrue);
-    await db.close();
-    for (final other in others) {
-      await other.close();
+    late Directory plain;
+    late Map<String, Database> open;
+
+    /// Opens a copy of each without encryption, but else as the app does.
+    Future<void> copy() async {
+      plain = Directory.systemTemp.createTempSync('plain-');
+      open = {};
+      for (final name in names) {
+        final path = '${plain.path}/$name.db';
+        await storage.inspect(name, (db) => writePlain(db, path));
+        final db = open[name] = await databaseFactoryFfi.openDatabase(
+          path,
+          options: OpenDatabaseOptions(singleInstance: false),
+        );
+        await db.rawQuery('PRAGMA journal_mode = WAL');
+        await db.execute('PRAGMA secure_delete = ON');
+        await db.execute('PRAGMA temp_store = MEMORY');
+      }
+      addTearDown(() async {
+        for (final db in open.values) {
+          await db.close();
+        }
+        plain.deleteSync(recursive: true);
+      });
     }
+
+    /// The files that have [word] in their bytes, in the two ways a text can
+    /// stand there, with journals and whatever else lies beside them.
+    Set<String> filesWith(String word) => {
+      for (final file in plain.listSync(recursive: true).whereType<File>())
+        if (latin1.decode(file.readAsBytesSync()) case final bytes
+            when bytes.contains(word) ||
+                bytes.contains(word.split('').join(String.fromCharCode(0))))
+          file.uri.pathSegments.last,
+    };
+
+    /// The same without what belongs to a journal.
+    Set<String> databasesWith(String word) => {
+      for (final name in filesWith(word)) name.split('.').first,
+    };
+
+    Future<(KeptSweep, WorkplaceLimits, TrustStore)> sweep() async {
+      final trust = await TrustStore.open(open['matrix_trust']!);
+      final limits = WorkplaceLimits(
+        const WorkplaceProfile(KeptDays.seven),
+        chosen: trust.keptChats,
+        clock: KeptClock(trust, () => now, () => Duration.zero),
+      );
+      final search = MatrixSearch(
+        open['matrix']!,
+        (_) async => EncryptedSearchIndex.open(
+          () async => open['matrix_search']!,
+          () => throw StateError('the index is there'),
+        ),
+      );
+      return (
+        KeptSweep(
+          open['matrix']!,
+          trust,
+          await WorkStore.open(open['matrix_work']!, now: () => now),
+          await FileStore.open(
+            open['matrix_files']!,
+            budget: FileStore.smallBudget,
+          ),
+          search,
+          limits,
+        ),
+        limits,
+        trust,
+      );
+    }
+
+    /// What names no text: IDs in the notes about keys.
+    test('have nothing left that is too old', () async {
+      final keys = await fill();
+      await account!.saveDraft(quietRoom, const Draft('$old draft'));
+      await close();
+      now = now.add(const Duration(days: 8));
+      final messages = [
+        for (final MapEntry(key: id, value: row) in (await storage.rows(
+          'box_events',
+        )).entries)
+          if (row['state_key'] == null) id.split('|').last,
+      ];
+      await copy();
+      expect(databasesWith(old), {
+        'matrix', 'matrix_work', 'matrix_files', 'matrix_search', //
+      });
+      expect(databasesWith(keys.shared), contains('matrix'));
+      final (all, _, _) = await sweep();
+      await all.all();
+      expect(filesWith(old), isEmpty);
+      for (final id in messages) {
+        expect(filesWith(id), isEmpty, reason: id);
+      }
+      expect(databasesWith(keys.shared), {'matrix_trust'});
+      // The chats are still there.
+      expect(databasesWith(roomId), containsAll(['matrix', 'matrix_trust']));
+    });
+
+    test('have nothing left of a chat that is taken out', () async {
+      await fill();
+      const word = 'quiet:example.test';
+      final files = await FileStore.open(
+        await storage.open('matrix_files'),
+        budget: FileStore.smallBudget,
+      );
+      files.accountOf = () => userId;
+      await files.addWrittenChat(quietRoom);
+      await files.add((
+        chatId: quietRoom,
+        messageId: 'any',
+        part: AttachmentPart.full,
+      ), Stream.value(utf8.encode('file of $word' * 20000)));
+      await files.close();
+      await account!.saveDraft(quietRoom, const Draft('draft for $word'));
+      await account!.saveDraft(roomId, const Draft('$fresh draft'));
+      await close();
+      await copy();
+      expect(databasesWith(word), {...names});
+      final (all, limits, trust) = await sweep();
+      await trust.dropChat(quietRoom);
+      limits.choose({roomId});
+      await all.all();
+      expect(filesWith(word), isEmpty);
+      expect(filesWith('$old quiet'), isEmpty);
+      expect(databasesWith(fresh), {
+        'matrix', 'matrix_work', 'matrix_files', 'matrix_search', //
+      });
+    });
   });
 
   test('ten thousand old messages go in less than two seconds', () async {

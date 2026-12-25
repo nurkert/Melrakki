@@ -24,8 +24,8 @@ typedef BacklogStep = ({int position, Map<String, String> rows});
 /// and whoever makes it. So nothing is lost between a message and the index,
 /// also if the program is killed. The tables hold IDs, but no text.
 ///
-/// The place in the backlog is the number of a row: nobody may run `VACUUM` on
-/// this database, which gives the rows other numbers.
+/// The place in the backlog is the number of a row. The rows keep it also after
+/// `VACUUM`: SQLite does not promise that, but a test does.
 final class SearchNotes {
   SearchNotes(this._db);
 

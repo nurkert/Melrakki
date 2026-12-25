@@ -66,6 +66,10 @@ enum AccountFailure {
   /// Stored data could not be opened. It was left as it is.
   startFailed,
 
+  /// The clock of a workplace device has gone ahead by so much that it is taken
+  /// for wrong, and the server could not be asked. Nothing was deleted.
+  clockDoubtful,
+
   /// Signing out now would lose messages that nobody else can open again.
   keysNotBackedUp,
 

@@ -57,7 +57,7 @@ final class TrustStore {
     this._ended,
     this._attempt,
     this._keptChats,
-    this._newestTime,
+    this._lastTime,
   );
 
   /// New ones go to the end. Their numbers are given at the merge.
@@ -87,7 +87,7 @@ final class TrustStore {
 
   /// The chosen chats, and whether all of each was fetched.
   final Map<String, bool> _keptChats;
-  int? _newestTime;
+  ({DateTime time, Duration uptime})? _lastTime;
 
   static Future<TrustStore> open(Database db) async {
     await takeSteps(db, steps);
@@ -142,7 +142,13 @@ final class TrustStore {
         for (final row in await db.query('kept_chats'))
           row['chat_id']! as String: row['is_fetched'] == 1,
       },
-      (await db.query('kept_clock')).firstOrNull?['newest'] as int?,
+      switch ((await db.query('kept_clock')).firstOrNull) {
+        {'newest': final int time, 'uptime': final int uptime} => (
+          time: DateTime.fromMillisecondsSinceEpoch(time),
+          uptime: Duration(milliseconds: uptime),
+        ),
+        _ => null,
+      },
     );
   }
 
@@ -202,7 +208,10 @@ final class TrustStore {
       'CREATE TABLE kept_events (room_id TEXT, event_id TEXT, '
       'arrived INTEGER NOT NULL, PRIMARY KEY (room_id, event_id))',
     );
-    await t.execute('CREATE TABLE kept_clock (newest INTEGER NOT NULL)');
+    await t.execute(
+      'CREATE TABLE kept_clock (newest INTEGER NOT NULL, '
+      'uptime INTEGER NOT NULL)',
+    );
   }
 
   EndedSession? get ended => _ended;
@@ -403,17 +412,18 @@ final class TrustStore {
     _keptChats.remove(chatId);
   }
 
-  /// The latest time that this device or a server has named.
-  DateTime? get newestTime => switch (_newestTime) {
-    null => null,
-    final time => DateTime.fromMillisecondsSinceEpoch(time),
-  };
+  /// The latest time that this device or a server has named, and how long the
+  /// computer ran then.
+  ({DateTime time, Duration uptime})? get lastTime => _lastTime;
 
-  Future<void> noteTime(DateTime time) async {
-    final newest = _newestTime = time.millisecondsSinceEpoch;
+  Future<void> noteTime(DateTime time, Duration uptime) async {
+    _lastTime = (time: time, uptime: uptime);
     await _db.transaction((t) async {
       await t.delete('kept_clock');
-      await t.insert('kept_clock', {'newest': newest});
+      await t.insert('kept_clock', {
+        'newest': time.millisecondsSinceEpoch,
+        'uptime': uptime.inMilliseconds,
+      });
     });
   }
 
@@ -524,6 +534,9 @@ final class TrustStore {
     strangers.forEach(_identities.remove);
     _encryptedRooms.removeWhere((id) => !chosen.contains(id));
     _confirmedSenders.removeWhere((key, _) => !chosen.contains(key.$1));
+    // It is small, and the sweep has deleted here before as well. See
+    // [deleteForGood].
+    await _db.execute('VACUUM');
     await emptyJournal(_db);
   }
 
@@ -553,6 +566,6 @@ final class TrustStore {
     _ended = null;
     _attempt = null;
     _keptChats.clear();
-    _newestTime = null;
+    _lastTime = null;
   }
 }

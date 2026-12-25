@@ -343,7 +343,7 @@ final class WorkStore {
 
   /// For a workplace device: nothing stays of chats that are not [chosen]. One
   /// that others have ended keeps its ending and the draft, see [dropOld].
-  Future<void> keepOnly(Set<String> chosen) async {
+  Future<void> keepOnly(Set<String> chosen) => deleteForGood(_db, () async {
     bool goes(String chatId) => !chosen.contains(chatId);
     await shared.erase(
       (place, _) =>
@@ -364,12 +364,11 @@ final class WorkStore {
         );
       }
     });
-    await emptyJournal(_db);
-  }
+  });
 
   /// For a workplace device: deletes the drafts that nobody has touched since
   /// [oldest], and the endings from before.
-  Future<void> dropOld(DateTime oldest) async {
+  Future<void> dropOld(DateTime oldest) => deleteForGood(_db, () async {
     final time = oldest.millisecondsSinceEpoch;
     await shared.erase(
       (place, stamp) =>
@@ -378,8 +377,7 @@ final class WorkStore {
     for (final ending in [...endings.values]) {
       if (ending.time.isBefore(oldest)) await removeEnding(ending.chatId);
     }
-    await emptyJournal(_db);
-  }
+  });
 
   Future<void> clearActions() async {
     actions.clear();

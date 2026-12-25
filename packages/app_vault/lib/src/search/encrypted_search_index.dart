@@ -371,7 +371,13 @@ final class EncryptedSearchIndex implements SearchIndex {
       }
     });
     gone.forEach(_places.remove);
-    await _db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    // SQLite leaves copies in a page when rows move to the next one. Whoever
+    // was interrupted before this comes with the same [removed] again.
+    if (removed.isNotEmpty || gone.isNotEmpty) await _db.execute('VACUUM');
+    final journal = await _db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    if (journal.firstOrNull?['busy'] != 0) {
+      throw const SearchIndexException(SearchIndexFailure.failed);
+    }
   });
 
   @override

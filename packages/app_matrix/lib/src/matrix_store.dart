@@ -651,6 +651,17 @@ final class MatrixStore extends MatrixSdkDatabase {
   @override
   Future<void> delete() => wipe(_db);
 
+  /// The server of the session in [db], before a client opens it. Null if there
+  /// is none.
+  static Future<Uri?> serverIn(Database db) async {
+    if (!(await _tables(db)).contains('box_client')) return null;
+    final rows = await db.query('box_client', where: "k = 'homeserver_url'");
+    return switch (rows.firstOrNull?['v']) {
+      final String address => Uri.tryParse(address),
+      _ => null,
+    };
+  }
+
   static Future<void> wipe(Database db, {bool keepMessages = false}) async {
     final tables = await _tables(db);
     await db.transaction((t) async {

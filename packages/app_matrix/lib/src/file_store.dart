@@ -7,7 +7,7 @@ import 'package:app_core/app_core.dart';
 import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
-import 'schema_steps.dart' show emptyJournal;
+import 'schema_steps.dart' show deleteForGood;
 
 /// One part of the attachment of a message.
 typedef FileKey = ({String chatId, String messageId, AttachmentPart part});
@@ -317,7 +317,7 @@ final class FileStore {
   Future<void> keepOnly(
     Set<String> chosen, {
     bool Function(String chatId, String messageId)? isStored,
-  }) async {
+  }) => deleteForGood(_db, () async {
     _cancel((key) => !chosen.contains(key.chatId));
     final gone = [
       for (final row in await _db.query(
@@ -351,8 +351,7 @@ final class FileStore {
         await _count('SELECT count(*) FROM unfinished') > 0) {
       throw const AccountException(AccountFailure.unexpected);
     }
-    await emptyJournal(_db);
-  }
+  });
 
   /// Notes that the user has written in a chat.
   Future<void> addWrittenChat(String chatId) => _db.insert('written_chats', {

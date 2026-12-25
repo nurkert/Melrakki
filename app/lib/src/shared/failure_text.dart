@@ -13,6 +13,7 @@ extension FailureTexts on AppLocalizations {
     AccountFailure.tooManyAttempts => failureTooMany,
     AccountFailure.encryptionUnavailable => failureEncryption,
     AccountFailure.startFailed => failureStart,
+    AccountFailure.clockDoubtful => failureClock,
     AccountFailure.keysNotBackedUp => failureKeys,
     AccountFailure.identityChanged => failureIdentity,
     AccountFailure.refused => failureRefused,

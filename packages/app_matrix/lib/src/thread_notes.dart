@@ -39,8 +39,9 @@ String _isInThread(String row) =>
 /// The database notes it, in the same transaction and whoever writes the row.
 /// The SDK writes a row again with INSERT OR REPLACE. For that SQLite calls the
 /// trigger for a deletion only while `recursive_triggers` is on. It is off, so a
-/// note stays until the row really goes. Nobody may switch it on, or run
-/// `VACUUM`, which gives the rows other numbers, see [noteOlder].
+/// note stays until the row really goes. Nobody may switch it on. The rows keep
+/// their numbers for [noteOlder] also after `VACUUM`: SQLite does not promise
+/// that, but a test does.
 ///
 /// The tables hold IDs, but no text.
 final class ThreadNotes {
