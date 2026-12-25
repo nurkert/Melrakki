@@ -69,15 +69,15 @@ void main() {
     expect(seen.last.readUpTo, isNull);
   });
 
-  test('messages of two lanes share no block', () {
+  test('messages of two threads share a block while no lanes are shown', () {
     final time = DateTime(2026, 3, 3, 12);
     List<MessageRow> rows(String? threadId) => timelineRows([
       message('b', time: time, threadId: threadId),
       message('a', time: time),
     ]);
     expect(rows(null).first.isFirst, isFalse);
-    expect(rows('root').first.isFirst, isTrue);
-    expect(rows('root').last.isLast, isTrue);
+    expect(rows('root').first.isFirst, isFalse);
+    expect(rows('root').last.isLast, isFalse);
   });
 
   testWidgets('files go where the draft or the refused ones were', (
