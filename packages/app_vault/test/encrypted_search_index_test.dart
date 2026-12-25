@@ -149,14 +149,14 @@ void main() {
       document('4', 'word', time: now.add(const Duration(hours: 1))),
     ], []);
     expect(await find('word'), ['1', '4', '3', '2']);
-    for (var i = 0; i < 1500; i += 100) {
+    for (var i = 0; i < 5000; i += 100) {
       await index.apply([
         for (var j = i; j < i + 100; j++) document('$j', 'same', time: start),
       ], []);
     }
-    final all = await find('same', limit: 2000);
-    expect(all, hasLength(1500));
-    expect(all.toSet(), hasLength(1500));
+    final all = await find('same', limit: 6000);
+    expect(all, hasLength(5000));
+    expect(all.toSet(), hasLength(5000));
     // Also when the year is 1970 for all of them.
     await index.apply([
       for (var j = 0; j < 100; j++)
