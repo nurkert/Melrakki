@@ -1,0 +1,33 @@
+invite
+> login code
+> +15550105
+~ Successfully
+> search anna
+> search nothing
+> resolve-identifier +15550111
+> resolve-identifier nobody
+> start-chat +15550111
+> start-chat +15550111
+> start-chat nobody
+> start-chat broken
+> create-group
+# the group is made from the room it is asked in
+group Climbers 15550111 15550112
+> !ex create-group
+group Unwilling 15550111 15550199
+> !ex create-group group
+group Alone 15550111
+> !ex create-group
+invite
+# the session runs out
+> !ex start-chat expire
+> !ex list-logins
+> !ex start-chat +15550111
+> !ex relogin 15550105
+> !ex relogin 15550105 code
+> !ex +15550105
+~ Successfully
+> !ex list-logins
+> !ex logout 15550105
+> !ex logout 15550105
+> !ex list-logins

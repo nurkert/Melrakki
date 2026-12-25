@@ -1,0 +1,7 @@
+> login phone
+> hello
+> 0301234
+> login qr
+> list-logins
+> cancel
+> cancel

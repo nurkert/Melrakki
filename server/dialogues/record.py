@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Talks to the bots of the pinned bridges and compares what they say.
+
+  record.py                  fails if a bot says something else than recorded
+  record.py --write          records again
+  record.py sign-in meta     only these scripts
+
+Starts a throwaway copy of the reference server without a way to the internet,
+so no real service is asked. Needs Docker. See README.md.
+"""
+import difflib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SERVER = HERE.parent
+RECORDED = SERVER.parent / "packages/app_bridges/test/data/dialogues"
+# script: (service, name of the bot, prefix of its commands)
+REAL = {
+    "whatsapp": ("whatsapp", "whatsappbot", "!wa"),
+    "telegram": ("telegram", "telegrambot", "!tg"),
+    "signal": ("signal", "signalbot", "!signal"),
+    "linkedin": ("linkedin", "linkedinbot", "!linkedin"),
+    "instagram": ("instagram", "instagrambot", "!ig"),
+    "meta": ("meta", "metabot", "!meta"),
+    "discord": ("discord", "discordbot", "!discord"),
+}
+INVENTED = ("sign-in", "chats", "rooms", "untrusted", "unencrypted", "restart")
+SCRIPTS = {**REAL, **{name: ("simulated", "examplebot", "!ex") for name in INVENTED}}
+# What the app reads of a message.
+KEPT = ("msgtype", "body", "m.relates_to", "m.new_content", "fi.mau.bridge_state")
+
+# The scripts write faster than Synapse lets people write by default.
+FREE = "{per_second: 1000, burst_count: 1000}"
+FAST = f"""
+rc_message: {FREE}
+rc_invites: {{per_room: {FREE}, per_user: {FREE}, per_issuer: {FREE}}}
+rc_joins: {{local: {FREE}, remote: {FREE}}}
+rc_room_creation: {FREE}
+"""
+
+
+class Server:
+    def __init__(self, services):
+        self.folder = Path(tempfile.mkdtemp(prefix="recording-", dir=SERVER))
+        self.environment = {
+            **os.environ, "COMPOSE_PROJECT_NAME": self.folder.name.lower(),
+            "COMPOSE_FILE": f"compose.yaml{os.pathsep}offline.yaml",
+        }
+        self.services = services
+
+    def __enter__(self):
+        for name in ("compose.yaml", "setup.py", "config", "simulated"):
+            source = SERVER / name
+            (shutil.copytree if source.is_dir() else shutil.copy)(source, self.folder / name)
+        shutil.copy(HERE / "offline.yaml", self.folder)
+        with (self.folder / "config/homeserver.yaml.in").open("a") as file:
+            file.write(FAST)
+        try:
+            # The talking program comes from the image of the simulated bridge.
+            self.run("docker", "compose", "build", "-q", "simulated", RUN_AS="0", POSTGRES_PASSWORD="none")
+            self.run(sys.executable, "setup.py", *self.services)
+            self.compose("up", "-d", "--wait", "--quiet-pull")
+        except BaseException:
+            subprocess.run(["docker", "compose", "logs", "--tail", "15"], cwd=self.folder,
+                           env=self.environment, check=False)
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *_):
+        subprocess.run(["docker", "compose", "down", "-v", "--remove-orphans"], cwd=self.folder,
+                       env=self.environment, check=False, capture_output=True)
+        shutil.rmtree(self.folder)
+
+    def run(self, *command, **environment):
+        subprocess.run(command, cwd=self.folder, env={**self.environment, **environment}, check=True)
+
+    def compose(self, *arguments, **options):
+        return subprocess.run(["docker", "compose", *arguments], cwd=self.folder,
+                              env=self.environment, text=True, **options)
+
+    def talk(self, name):
+        _, bot, prefix = SCRIPTS[name]
+        lines = (HERE / f"scripts/{name}.txt").read_text()
+        if name in REAL and name != "discord":
+            lines = (HERE / "scripts/common.txt").read_text().replace("PREFIX", prefix) + lines
+        self.compose("exec", "-T", "synapse", "register_new_matrix_user", "-u", name, "-p", "invented",
+                     "--no-admin", "-c", "/data/homeserver.yaml", "http://127.0.0.1:8008",
+                     check=True, capture_output=True)
+        trusted = [] if name == "untrusted" else ["-trusted"]
+        done = self.compose(
+            "run", "--rm", "-T", "--no-deps", "--entrypoint", "/usr/bin/talk", "simulated",
+            "-user", name, "-password", "invented", "-bot", f"@{bot}:matrix.test", "-encrypted", *trusted,
+            input=lines, capture_output=True)
+        if done.returncode:
+            print(f"\n{name} stopped: {done.stderr[-600:]}\n{done.stdout[-1500:]}")
+            return None
+        return dialogue([json.loads(line) for line in done.stdout.splitlines()])
+
+
+def dialogue(events):
+    """The lines of the script, each with what the bot said after it."""
+    names, turns = {}, []
+    for event in events:
+        if "line" in event:
+            turns.append({"line": event["line"], "replies": []})
+            continue
+        if not event["isBot"]:
+            names[event["id"]] = "$own"
+            continue
+        names[event["id"]] = f"${len([n for n in names.values() if n != '$own']) + 1}"
+        if event["type"] == "m.room.redaction":
+            reply = {"deletes": event["redacts"] or event["content"].get("redacts")}
+        elif event["type"] == "m.room.message":
+            content = {key: event["content"][key] for key in KEPT if key in event["content"]}
+            if "m.new_content" in content:
+                content["m.new_content"] = {
+                    key: content["m.new_content"].get(key) for key in ("msgtype", "body")}
+            reply = {"content": content}
+        else:
+            reply = {"type": event["type"]}
+        turns[-1]["replies"].append(reply)
+    text = json.dumps(turns, ensure_ascii=False)
+    for event, name in names.items():
+        text = text.replace(event, name)
+    # What differs from run to run.
+    text = re.sub(r"![A-Za-z0-9_-]{20,}(:matrix\.test)?", "!room", text)
+    text = re.sub(r"\b\d+\.\d+\.\d+\.\d+:\d+", "192.0.2.1:53", text)
+    return json.loads(text)
+
+
+def replies(turns):
+    # A reply can come just before or after the next line of the script.
+    return [{key: value for key, value in reply.items() if key != "is"}
+            for turn in turns for reply in turn["replies"]]
+
+
+def pretty(value):
+    return json.dumps(value, ensure_ascii=False, indent=1) + "\n"
+
+
+def with_meanings(turns, old):
+    """Keeps the reviewed meaning of what is unchanged; "?" makes the test fail."""
+    known = {}
+    for turn in old:
+        for reply in turn["replies"]:
+            if "content" in reply:
+                known.setdefault(json.dumps([turn["line"], reply["content"]["body"]]), reply["is"])
+    for turn in turns:
+        for i, reply in enumerate(turn["replies"]):
+            if "content" in reply:
+                key = json.dumps([turn["line"], reply["content"]["body"]])
+                turn["replies"][i] = {"is": known.get(key, "?"), **reply}
+    return turns
+
+
+def main():
+    write = "--write" in sys.argv
+    names = [argument for argument in sys.argv[1:] if argument != "--write"] or list(SCRIPTS)
+    if set(names) - set(SCRIPTS):
+        sys.exit(f"Scripts: {', '.join(SCRIPTS)}")
+    services = sorted({SCRIPTS[name][0] for name in names} | {"simulated"})
+    failed = changed = False
+    with Server(services) as server, ThreadPoolExecutor(6) as pool:
+        # "restart" takes the bridge away from the others.
+        together = [name for name in names if name != "restart"]
+        said = dict(zip(together, pool.map(server.talk, together)))
+        if "restart" in names:
+            said["restart"] = server.talk("restart")
+    for name, turns in said.items():
+        if turns is None:
+            failed = True
+            continue
+        file = RECORDED / f"{name}.json"
+        old = json.loads(file.read_text()) if file.exists() else []
+        if write:
+            RECORDED.mkdir(parents=True, exist_ok=True)
+            file.write_text(pretty(with_meanings(turns, old)))
+        elif replies(old) != replies(turns) or [t["line"] for t in old] != [t["line"] for t in turns]:
+            changed = True
+            print(f"\n{name}: the bot talks differently")
+            print("".join(difflib.unified_diff(
+                pretty(replies(old)).splitlines(True), pretty(replies(turns)).splitlines(True),
+                "recorded", "now", n=2)))
+    if failed:
+        sys.exit("Not every dialogue came to its end.")
+    if changed:
+        sys.exit("If this is right: record.py --write, then review the profiles and the meanings.")
+    print("Recorded." if write else "All bots say what is recorded.")
+
+
+if __name__ == "__main__":
+    main()
