@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "mautrix-linkedin",
+  "extends": "mautrix-bridgev2",
+  "service": { "id": "linkedin", "name": "LinkedIn" },
+  "identify": {
+    "bots": ["linkedinbot"],
+    "protocols": ["linkedin"],
+    "programs": ["mautrix-linkedin"],
+    "ghosts": "linkedin_.+"
+  },
+  "prefix": { "default": "!linkedin" },
+  "logins": [
+    { "flow": "password", "kind": "password", "recommended": true },
+    { "flow": "cookies", "kind": "web" }
+  ],
+  "actions": {
+    "createGroup": { "group": { "minPeople": 2, "name": "required", "maxName": 300 } }
+  },
+  "fields": {
+    "Email or phone number": "username",
+    "Email verification code": "code",
+    "SMS verification code": "code",
+    "Authenticator app code": "code",
+    "Verification code": "code"
+  },
+  "web": {
+    "linkedin": {
+      "url": "https://www.linkedin.com/login",
+      "domains": ["linkedin.com"],
+      "desktop": true,
+      "done": "https://www\\.linkedin\\.com/feed.*",
+      "values": [
+        { "name": "fi.mau.linkedin.login.cookie_header", "from": "cookieHeader", "url": "https://www\\.linkedin\\.com/.*", "pattern": "(?:.*[; ])?JSESSIONID=[^;]+.*" },
+        { "name": "fi.mau.linkedin.login.x_li_track", "from": "header", "key": "X-LI-Track", "url": "https://www\\.linkedin\\.com/.*", "pattern": ".*clientVersion.*" },
+        { "name": "fi.mau.linkedin.login.x_li_page_instance", "from": "header", "key": "X-LI-Page-Instance", "url": "https://www\\.linkedin\\.com/.*", "pattern": ".*urn:li:page.*" },
+        { "name": "fi.mau.linkedin.login.header.user-agent", "from": "userAgent", "optional": true }
+      ]
+    }
+  },
+  "risk": "high"
+}

@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "mautrix-signal",
+  "extends": "mautrix-bridgev2",
+  "service": { "id": "signal", "name": "Signal" },
+  "identify": {
+    "bots": ["signalbot"],
+    "protocols": ["signal"],
+    "programs": ["mautrix-signal"],
+    "ghosts": "signal_.+"
+  },
+  "prefix": { "default": "!signal" },
+  "reserved": ["discard-sender-key"],
+  "logins": [{ "flow": "qr", "kind": "qr", "recommended": true }],
+  "actions": {
+    "search": null,
+    "resolveIdentifier": {
+      "params": { "person": { "kind": "person", "accepts": ["phone", "username", "link", "id"], "pattern": "\\+[0-9]+|@?[A-Za-z0-9_]+\\.[0-9]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|https://signal\\.me/[!-~]+" } }
+    },
+    "createDm": {
+      "params": { "person": { "kind": "person", "accepts": ["phone", "username", "link", "id"], "pattern": "\\+[0-9]+|@?[A-Za-z0-9_]+\\.[0-9]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|https://signal\\.me/[!-~]+" } }
+    },
+    "createGroup": { "group": { "minPeople": 1, "name": "required", "maxName": 32 } }
+  }
+}
