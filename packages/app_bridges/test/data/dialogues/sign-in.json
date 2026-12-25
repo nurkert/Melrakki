@@ -360,14 +360,14 @@
   "line": "> cancel",
   "replies": [
    {
-    "deletes": "$31"
-   },
-   {
     "is": "?",
     "content": {
      "msgtype": "m.notice",
      "body": "Login cancelled."
     }
+   },
+   {
+    "deletes": "$31"
    },
    {
     "is": "?",
