@@ -17,7 +17,7 @@ Future<void> forgetOthers(
   DateTime oldest,
 ) {
   bool isOther(String text) => text.startsWith('!') && !chosen.contains(text);
-  for (final name in store.names('')) {
+  for (final name in store.namesWith('')) {
     final value = store[name]!;
     if (isOther(name.substring(name.indexOf(':') + 1))) {
       store[name] = null;

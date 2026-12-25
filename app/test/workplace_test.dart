@@ -27,6 +27,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../../packages/app_matrix/test/support/kept_tables.dart';
 import 'support/app_tester.dart';
 import 'support/fake_account.dart';
 
@@ -85,25 +86,39 @@ Future<void> _choose(AppTester app) async {
   await app.settle();
 }
 
-/// The bytes of the main database without encryption, after the lock.
-Future<String> _written(
+/// What [read] finds in the main database after the lock.
+Future<T> _inMain<T>(
   AppTester app,
+  Future<T> Function(Database main) read,
 ) async => (await app.tester.runAsync(() async {
   final vault = await testVault(app.vaultFolder);
   final session = await vault.unlockWithPassphrase(testPassphrase);
-  final Database main = await session.openDatabase(VaultSession.mainDatabase);
+  final result = await read(
+    await session.openDatabase(VaultSession.mainDatabase),
+  );
+  await session.lock();
+  await vault.release();
+  return result;
+})) as T;
+
+/// The bytes of the main database without encryption, after the lock.
+Future<String> _written(AppTester app) => _inMain(app, (main) async {
   // Deleted rows are overwritten, so a copy of the rows says it all.
   expect((await main.rawQuery('PRAGMA secure_delete')).single.values.single, 1);
   final copy = File('${app.root.path}/plain');
   await main.execute("ATTACH DATABASE '${copy.path}' AS plain KEY ''");
   await main.rawQuery("SELECT sqlcipher_export('plain')");
   await main.execute('DETACH DATABASE plain');
-  await session.lock();
-  await vault.release();
   final bytes = String.fromCharCodes(copy.readAsBytesSync());
   copy.deleteSync();
   return bytes;
-}))!;
+});
+
+/// Whether [file] is one that [name] stands for.
+bool _fits(String name, String file) =>
+    file == name ||
+    RegExp('^${RegExp.escape(name).replaceAll(r'\*', '[^/]+')}\$')
+        .hasMatch(file);
 
 void main() {
   setUpAll(loadPictureFont);
@@ -296,15 +311,65 @@ void main() {
     expect(content.read(chosenChatsProvider), {_hut});
   });
 
+  group('the list of what a workplace device may keep', () {
+    testWidgets('has every table and column of the app', (tester) async {
+      final app = await _open(tester, chosen: {_ben});
+      await app.lock();
+      final found = await _inMain(
+        app,
+        (main) async => {
+          for (final table in await main.query(
+            'sqlite_master',
+            columns: ['name'],
+            where: "type IN ('table', 'view')",
+          ))
+            '${table['name']}': [
+              for (final column in await main.rawQuery(
+                'PRAGMA table_info("${table['name']}")',
+              ))
+                '${column['name']}',
+            ],
+        },
+      );
+      expect(unlistedIn('app', found), isNull);
+      final profile = await _inMain(app, ProfileStore.read);
+      expect(profile, isA<WorkplaceProfile>());
+    });
+
+    test('has every name that the app remembers something under', () {
+      expect(unlistedKinds('app.local', LocalStore.names), isNull);
+    });
+
+    testWidgets('has every file beside the databases', (tester) async {
+      final app = await _open(tester, chosen: {_ben});
+      Set<String> files() => {
+        for (final entry in app.root.listSync(recursive: true))
+          if (entry is File) entry.path.substring(app.root.path.length + 1),
+      };
+      final open = files();
+      await app.lock();
+      final locked = files();
+      expect(open, contains('vault/${VaultSession.mainDatabase}'));
+      for (final file in {...open, ...locked}) {
+        expect(
+          keptFiles.keys.any((name) => _fits(name, file)),
+          isTrue,
+          reason: '$howToList $file',
+        );
+      }
+      expect(locked.where((name) => name.contains('.db-')), isEmpty);
+    });
+  });
+
   group('what the app remembers', () {
     final old = DateTime.now().subtract(const Duration(days: 9));
     final fresh = DateTime.now().subtract(const Duration(days: 2));
     Future<void> fill(LocalStore store) async {
       store
         ..['open_chat'] = _ben
-        ..['invented:$_ben'] = 'about ben'
-        ..['invented:$_hut'] = 'about the hut'
-        ..['invented_list'] = '$_ben\n$_hut'
+        ..['notices_before:$_ben'] = 'about ben'
+        ..['notices_before:$_hut'] = 'about the hut'
+        ..['recent_chats'] = '$_ben\n$_hut'
         ..[noticeIdsName] = '{"7":"$_ben","8":"$_hut"}'
         ..['voices_heard'] =
             '${old.millisecondsSinceEpoch} \$old\n'
@@ -345,6 +410,36 @@ void main() {
       expect(left, contains('about the hut'));
     });
 
+    test('goes with its chat, under whatever name', () async {
+      final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      final store = await LocalStore.open(db);
+      for (final name in LocalStore.names) {
+        switch (name) {
+          case 'account' || 'voices_heard' || 'voices_since':
+            break;
+          case noticeIdsName:
+            store[name] = '{"7":"$_ben","8":"$_hut"}';
+          case _ when name.endsWith(':'):
+            store['$name$_ben'] = 'about ben';
+            store['$name$_hut'] = 'about the hut';
+          case _:
+            store[name] = '$_ben\n$_hut';
+        }
+      }
+      String all() =>
+          [for (final name in store.namesWith('')) '$name ${store[name]}']
+              .join('\n');
+      expect(all(), contains(_ben));
+      final before = all().split('\n').length;
+      await forgetOthers(store, {_hut}, old);
+      expect(all(), isNot(contains(_ben)));
+      expect(all(), isNot(contains('about ben')));
+      expect(all().split('\n').where((l) => l.contains(_hut)), isNotEmpty);
+      expect(all().split('\n').length, lessThan(before));
+      await store.close();
+      await db.close();
+    });
+
     test('leaves no copies in the bytes of the file', () async {
       final folder = Directory.systemTemp.createTempSync('bytes-');
       final file = File('${folder.path}/plain.db');
@@ -358,7 +453,7 @@ void main() {
         final chat =
             '!${random.nextInt(1 << 32)}${isLeft ? 'badger' : 'marmot'}:x';
         if (isLeft) chosen.add(chat);
-        store['invented:$chat'] = 'x' * (1 + random.nextInt(400));
+        store['voice:$chat'] = 'x' * (1 + random.nextInt(400));
       }
       await store.settle();
       bool has(String word) =>

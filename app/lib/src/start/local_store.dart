@@ -32,8 +32,41 @@ final class LocalStore {
 
   String? operator [](String name) => _values[name];
 
+  /// Every name that is used, those with a colon followed by the ID of a chat.
+  /// A new one also needs a line in `kept_tables.dart` of `app_matrix`, which
+  /// says when it goes from a workplace device.
+  static const names = {
+    'account',
+    'open_chat',
+    'held_unread',
+    'recent_chats',
+    'recent_commands',
+    'recent_emoji',
+    'voice:',
+    'voice_speed',
+    'voices_heard',
+    'voices_since',
+    'deleting:',
+    'notices_before:',
+    'notice_level',
+    'notice_asked',
+    'notice_ids',
+    'issues:',
+    'identity_later',
+    // Of earlier versions, see `former_drafts.dart`.
+    'draft:',
+    'draftFor:',
+    'draftBehind:',
+    'draftBehindFor:',
+  };
+
+  static bool _isListed(String name) =>
+      names.contains(name.substring(0, name.indexOf(':') + 1)) ||
+      names.contains(name);
+
   /// Null or an empty text removes the value.
   void operator []=(String name, String? value) {
+    assert(_isListed(name), 'LocalStore.names does not have "$name"');
     final next = value == null || value.isEmpty ? null : value;
     if (_isClosed || _values[name] == next) return;
     next == null ? _values.remove(name) : _values[name] = next;
@@ -110,7 +143,7 @@ final class LocalStore {
   ];
 
   /// The names that begin with [prefix].
-  List<String> names(String prefix) => [
+  List<String> namesWith(String prefix) => [
     for (final name in _values.keys)
       if (name.startsWith(prefix)) name,
   ];
