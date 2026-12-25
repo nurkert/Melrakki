@@ -157,7 +157,10 @@ void main() {
       s.bot.isSilent = true;
       Future<Object?> dm(String person) =>
           s.talk.run('createDm', {'account': '1', 'person': person});
-      s.result(dm('1111'), const Duration(minutes: 1));
+      expect(
+        s.result(dm('1111'), const Duration(seconds: 65)),
+        FailReason.noAnswer,
+      );
       dm('2222').ignore();
       s.bot.forge(text);
       s.pass();
