@@ -31,9 +31,8 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -qq --no-install-recommends clang
       - run: sh tool/with_homeserver.sh sh tool/with_sign_in_server.sh sh tool/check_app.sh ${{ matrix.parts }}
         env:
-          # Flutter leaves two of the four processors idle. The tests of app_matrix
-          # wait for a server most of the time.
-          TEST_JOBS: ${{ matrix.parts == 'app_matrix' && 8 || 4 }}
+          # More at once made waits in the tests of app_matrix end too early.
+          TEST_JOBS: ${{ matrix.parts == 'app_matrix' && 2 || 4 }}
 
   limits:
     # A server that slows its users down. Beside the others, because it waits for minutes.

@@ -1,0 +1,6 @@
+# from a device that its owner has not signed
+invite
+> hey
+> login qr
+> cancel
+!plain list-logins

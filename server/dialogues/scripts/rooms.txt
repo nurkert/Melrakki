@@ -1,0 +1,25 @@
+# the first room becomes the one for the bot
+invite
+> login phone
+# a second one while a sign-in is open in the first
+invite
+>> hey
+> !ex help
+> !ex login qr
+>> +15550106
+> !ex +15550106
+> !ex cancel
+> !ex login cookies
+>> {"sessionid":"invented"}
+> !ex {"sessionid":"invented"}
+> !ex cancel
+> !ex set-management-room
+>> list-logins
+# a room in which the bot may not delete an entered password
+invite-powerless
+> !ex login phone
+> !ex +15550106
+> !ex 12345
+> !ex right horse
+~ Successfully
+> !ex logout 15550106

@@ -271,8 +271,14 @@ extension ChatTexts on AppLocalizations {
         : text;
   }
 
+  /// Whether a clock here goes to 24: the system can ask for it, and some
+  /// languages always do.
+  bool countsTo24(BuildContext context) =>
+      MediaQuery.alwaysUse24HourFormatOf(context) ||
+      !DateFormat.jm(localeName).pattern!.contains('a');
+
   String clock(BuildContext context, DateTime time) =>
-      (MediaQuery.alwaysUse24HourFormatOf(context)
+      (countsTo24(context)
               ? DateFormat.Hm(localeName)
               : DateFormat.jm(localeName))
           .format(time.toLocal());
