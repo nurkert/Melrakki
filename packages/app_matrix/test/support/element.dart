@@ -106,6 +106,10 @@ final class ElementWeb {
   Future<void> openThread(String id) => _do('openThread', {'id': id});
   Future<String> sendInThread(String text) async =>
       (await _do('sendInThread', {'text': text}))! as String;
+
+  /// Answers the message [id] of the open thread.
+  Future<String> answerInThread(String id, String text) async =>
+      (await _do('answerInThread', {'id': id, 'text': text}))! as String;
   Future<List<ElementMessage>> readThread() => _messages('readThread');
 
   Future<void> vote(String question, String choice) =>
@@ -181,6 +185,8 @@ final class ElementMessage {
     : id = json['id']! as String,
       sender = json['sender'] as String?,
       text = json['text']! as String,
+      quote = json['quote'] as String?,
+      summary = json['summary'] as String?,
       pictures = (json['pictures']! as List<Object?>).cast(),
       choices = (json['choices']! as List<Object?>).cast();
 
@@ -189,6 +195,12 @@ final class ElementMessage {
 
   /// Everything that can be read in it, also a preview or a poll.
   final String text;
+
+  /// What it shows of the message that it answers.
+  final String? quote;
+
+  /// What stands below the first message of a thread.
+  final String? summary;
 
   /// Only those that were loaded and are visible.
   final List<Map<String, Object?>> pictures;
