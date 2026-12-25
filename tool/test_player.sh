@@ -34,9 +34,11 @@ if [ "$(uname -s)" = Darwin ]; then
   DYLD_INSERT_LIBRARIES="$tracer" "$program/MacOS/app" >"$log" 2>&1 &
 else
   (cd app && flutter build linux --debug --target integration_test/player_test.dart)
+  # A computer of many processors, whatever this one has.
+  clang -shared -fPIC -O tool/many_processors.c -o "$work/many_processors.so" -ldl
   # With -D the app is our child and gets the signal that ends it. -Y names the
   # threads, and GStreamer names those after its parts.
-  strace -D -f -Y --seccomp-bpf -qq -s 200 -e trace=open,openat,openat2,creat,bind,connect -o "$calls" \
+  strace -D -f -Y --seccomp-bpf -qq -s 200 -E LD_PRELOAD="$work/many_processors.so" -e trace=open,openat,openat2,creat,bind,connect -o "$calls" \
     "$(echo app/build/linux/*/debug/bundle/app)" >"$log" 2>&1 &
 fi
 app=$!
