@@ -203,10 +203,7 @@ void main() {
         (s) => s.messages.first.content is PlaceContent,
       );
       expect(state.messages.take(4).map((m) => m.content), [
-        const PlaceContent(
-          point: GeoPoint(12.3456, -98.7654),
-          isOwnPlace: true,
-        ),
+        const PlaceContent(point: GeoPoint(12.3456, -98.7654)),
         isA<StickerContent>().having((s) => s.name, 'name', 'A waving fox'),
         isA<PollEndedContent>(),
         isA<PollContent>().having((p) => p.options, 'options', hasLength(2)),

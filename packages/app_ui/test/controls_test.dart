@@ -23,6 +23,25 @@ Widget host(
 );
 
 void main() {
+  testWidgets('a key that is held is one press', (tester) async {
+    var presses = 0;
+    await tester.pumpWidget(
+      host(AppButton(label: 'Go', autofocus: true, onPressed: () => presses++)),
+    );
+    await tester.pump();
+    for (final (i, key) in [
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+      LogicalKeyboardKey.space,
+    ].indexed) {
+      await tester.sendKeyDownEvent(key);
+      await tester.sendKeyRepeatEvent(key);
+      await tester.sendKeyRepeatEvent(key);
+      await tester.sendKeyUpEvent(key);
+      expect(presses, i + 1);
+    }
+  });
+
   group('AppTheme', () {
     Future<(AppThemeData, TextScaler)> read(
       WidgetTester tester, {

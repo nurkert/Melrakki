@@ -309,7 +309,7 @@ void _pictures(Look look) {
         ],
       );
       app.files.chosen = PickedFiles([pictures!.first]);
-      await _attach(app, t('Files', 'Dateien'), isDesktop: isDesktop);
+      await _attach(app, t('Files', 'Dateien'));
       await _decode(app);
       expect(find.byType(SendDialog), findsOneWidget);
       await app.picture('11-send-${look.name}');
@@ -351,11 +351,7 @@ Future<void> _decode(AppTester app) async {
   await app.settle();
 }
 
-Future<void> _attach(
-  AppTester app,
-  String files, {
-  required bool isDesktop,
-}) async {
+Future<void> _attach(AppTester app, String files) async {
   await app.tap(
     find
         .descendant(
@@ -364,5 +360,5 @@ Future<void> _attach(
         )
         .first,
   );
-  if (!isDesktop) await app.tap(find.text(files));
+  await app.tap(find.text(files));
 }

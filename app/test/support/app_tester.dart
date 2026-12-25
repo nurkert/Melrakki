@@ -346,6 +346,18 @@ final class AppTester {
     debugDisableShadows = false;
     repaint(boundary);
     await tester.pump();
+    // The letters are narrower now. A field that had to be moved to show its end
+    // would still be moved, and cut the beginning of a text that fits.
+    void straighten(RenderObject object) {
+      if (object case RenderEditable(offset: final ScrollPosition position)
+          when position.pixels > position.maxScrollExtent) {
+        position.jumpTo(position.maxScrollExtent);
+      }
+      object.visitChildren(straighten);
+    }
+
+    straighten(boundary);
+    await tester.pump();
     debugDisableShadows = true;
     await tester.runAsync(() async {
       final image = await boundary.toImage(pixelRatio: 2);

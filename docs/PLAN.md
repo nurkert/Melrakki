@@ -539,7 +539,9 @@ If a bridge cannot do something, Melrakki does not show it there.
 
 Scheduled **mail** waits in the vault and needs a running, unlocked Melrakki; the dialog says so. If the time has passed, Melrakki asks before sending.
 
-**Stickers** use Matrix image packs, imported from files or received through a bridge. **GIFs** are uploaded as encrypted media in encrypted chats, so recipients never contact a provider. They come from files, the clipboard and the keyboard. GIF search is off until the user enters the address of a small proxy on their own server; the search service then sees only that server. **Location** sends one position after a tap and shows coordinates with "Open in maps"; no map tiles are loaded, and live location is not in version 1.
+**Stickers** use Matrix image packs, imported from files or received through a bridge. **GIFs** are uploaded as encrypted media in encrypted chats, so recipients never contact a provider. They come from files, the clipboard and the keyboard. GIF search is off until the user enters the address of a small proxy on their own server; the search service then sees only that server.
+
+**Location** sends one position after a tap, exact or as an area of about one kilometre, and shows coordinates with "Open in maps". Coordinates can also be typed; that is sent as a place and not as where somebody is. No map tiles are loaded, and live location is not in version 1.
 
 **Ignoring a user** and **reporting a message** to the server admin are part of stage 1a.
 
