@@ -36,7 +36,7 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - **Pictures and files:** `Picture` with `PictureRoom`, `PictureTag`, `PictureButton` and `PictureProblem`, `Album`, `FileRow`, `Viewer` (one picture or film in large), `PlayerBar` (the controls of a film), `PlayingBar` (what plays elsewhere), `DropTarget`
 - **Reactions:** `Reactions`, `MessageMenu` with the row of symbols, `EmojiPicker`
 - **Connecting:** later `ScanCode`, `PairingCode`, `StepList`, `ServicePage`, `ChoiceRow`
-- **Input:** `TextField`, `SearchField`, `Composer`, `VoiceButton` and `VoiceRecorder` in it, `UnsentVoice` above it, `ReplyBar`, `TextMenu`; later `ChannelButton`
+- **Input:** `TextField`, `SearchField`, `Composer`, `VoiceButton` and `VoiceRecorder` in it, `UnsentVoice` and `ReplyBar` above it, `ComposerArea` (the field with everything around it), `TextMenu`; later `ChannelButton` and `LaneTabs`
 - **Layers:** `Page` (one question on an empty screen, with a place for a picture), `Dialog`, `ContextMenu` (beside a row or the pointer), `Notice` and its short form `NoticeLine`, `Toast` with one action such as undo, `KeySheet`, `Fact`, `PageStack` (screens lying on one another, with every way back), `Palette`, `FindBar`, `Stage` (one part of the app at a time, such as set-up or lock); later `Panel`, `Assistant`
 - **Touch:** `SwipeRecognizer`, `SwipeToReply`, `SwipeActions`, `KeyboardSpace` with `KeyboardHandle`, `Haptics`
 - **Window:** `WindowFrame`, `WindowColumn`, `WindowRow`, `WindowSpace`
@@ -68,6 +68,33 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 
 The draft shows call buttons in the header. Version 1.0 leaves them out; they return with calls.
 
+## Around the field
+
+- From the bottom up: the field, the tabs of the lanes if there are any, and **at most one bar**. A panel, such as the one for stickers, takes the place of the keyboard on a phone and stands above everything here on a desktop.
+- What is more urgent or more fleeting comes first. Within one rank the older bar stays, so that nothing pushes away what somebody reads.
+
+| | Bar | Why here |
+|---|---|---|
+| 1 | Nothing can be sent: a new identity | Somebody has to decide first, and only this says why the arrow is grey |
+| 2 | The recording ends soon | The only one that runs out by itself, after a minute at most. The recording itself counts down as well, for when this has to wait |
+| 3 | Something was not sent | A text nobody may believe to be out |
+| 4 | What the text answers or changes | It rules what the field does |
+| 5 | A preview of what the text brings along | It goes out with the text |
+| 6 | A voice message that is not sent yet, or one that has reached its end | It was begun, and it waits without harm |
+| 7 | Another version of the draft | Can be looked at any time |
+| 8 | Who cannot read along, and who is ignored | Good to know, and stays true |
+| 9 | What goes out later | Goes on by itself |
+
+- If others wait behind it, the bar ends with a button such as "+2", and a screen reader and the tooltip say what they are about. If something among them was not sent or stops sending, the button carries the sign of a warning. A press or `Alt+Shift+H` (`Command+Option+Shift+H` on a Mac) shows all, one above the other. The first stays at the field and does not move, nor does the button, which then shows an arrow down. Only if no other could be seen beside it, the first becomes one line.
+- The button is as narrow as a finger allows and always at the end of the first bar, whatever that is: the words need the width.
+- **"Not sent" is said in these words**, never only by a reason. "Answer not sent" and "Change not saved" name what waits behind, so Esc lets go of exactly that. The bar belongs to its text: it goes when the text is deleted, comes back with the chat, and has "Try again". A reaction or a pin that failed is no text; it is a toast. After a lock nobody knows about the failure any more, only the draft is there.
+- What somebody has just begun is never hidden from them. If an answer, a preview or a kept recording lands behind something else, all bars open and show it, however little room there is. The same happens when a bar with the keyboard in it, or a recording that is being heard, would be pushed behind another.
+- While a warning stops sending, the answer keeps its place in the draft and comes back. Nothing behind another bar is dropped by a key, unless that bar names it.
+- **Esc lets go of one thing at a time:** a menu or dialog, the panel, the open bars, the preview, the answer or edit, the search, the single lane. The step back of a phone closes the open bars in the same way. In a recording Esc still discards, except that with all bars open it closes them first.
+- At least 40 % of the height between the header and the keyboard belongs to the messages. If a bar does not fit, it becomes one line, and a press on that line leads to all of it. A bar is measured before that is decided. The line says the one thing that matters: "Sending is blocked", "Not sent". A warning is as dark as the text on it. A recording gives up its waveform first, and never that it is not sent. The open bars scroll, and so does a long text; the first bar stays, and a cut one is seen by half, never as an empty edge. Only where there is less room than one line for the field and one for a bar, and the words of another while all are open, do the messages give way.
+- Bars grow up from the field in `base` with 14 px of rise. What takes the place of another bar is there at once, so there is never nothing in between. The field, its text and the keyboard never move. The end of the chat goes along, and whoever reads further up is not moved by a pixel. With reduced motion everything is in its place at once.
+- **Outside this order:** what plays elsewhere. It is not about this field and often not about this chat, so it stays at the list, or under the title on a phone, where it counts as part of the header. The bar of a single lane is at the header too. A recording that runs is no bar, it is the field itself. Where nobody can write, a sentence takes the place of the field.
+
 ## Pictures and files
 
 - The room of a picture comes from the size its message names, before anything is loaded, so nothing moves later: at most 380 high, never larger than the picture, at least large enough for a finger. Until it is there its colours fill the room, then it fades in once. What is long or wide is cut in the chat and says "Long" or "Wide".
@@ -95,7 +122,7 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - **What a stranger claims** is only a first guess: the length of the player replaces it as soon as it is known, and a waveform that is missing, flat or odd is read from the file or drawn as a calm line. Files are read one after the other, only while somebody looks, and not beyond fifteen minutes.
 - **Recording.** The microphone stands where the arrow stands once there is a text. A finger that stays on it speaks and sends by letting go; sliding up locks, sliding towards the start discards. The way can change at any time, and the longer one counts. The lock closes and the hint fades with the finger, and both are felt. Only a finger lifted near the button sends: from half of a way on, or anywhere further off, lifting it locks. A short touch, a click or the key locks at once: nobody has to hold anything. If the system takes the finger away, for example to ask for the microphone, or if a call or the limit ends the recording below it, it is locked, never sent.
 - Locked, it has discard, pause, go on and send. Paused, it can be heard and moved through before it goes out. Enter sends, Esc discards, also while the name of a button is shown, and the space bar pauses. Discarding can be undone for as long as every toast stands, also after a look into another chat. From one minute on it is paused and asked first, with the keyboard on "Keep": nobody says minutes again just like that.
-- The limit is fifteen minutes. The last minute says so in a sentence above the field, and at the limit it can still be heard and sent.
+- The limit is fifteen minutes. The last minute says so in a sentence above the field and counts down in the recording, and at the limit it can still be heard and sent.
 - **Nothing is sent by leaving, and nothing is lost in silence.** Another chat, a covered phone, a closed window and the lock end the recording and free the microphone. What was said stays with its chat like an unsent text: the list shows it as a draft with its length, before the text if there is one too. In the chat it stands above the field as "Voice message, not sent yet", to be heard, sent or discarded, and the field stays free. The microphone is back once it is gone; until then its key leads to it. A call pauses it. On a computer another window or a hidden one changes nothing.
 - The system asks for the microphone at the first use and never before. A refusal is one sentence with the way to the settings, where the system has one.
 - **A film** shows its first picture and its length. It opens in large like a picture and plays there, because somebody pressed play; a film reached by turning the page waits. The controls are one bar: play, the time, the line, the length, the sound. They leave after `linger` while it plays and nobody moves, and come back with a move, a touch or a key. They stay as long as the keyboard or a screen reader is at them. With reduced motion they do not fade.
@@ -132,6 +159,12 @@ The draft shows call buttons in the header. Version 1.0 leaves them out; they re
 - A refusal is a warning with the way to the settings of the system. Nothing asks again by itself.
 - A notice says "New message" or how many, never what the app is called: the system does that. With content its title is the chat and its text the message on one line, with the sender only in a group.
 - A click leads to the chat, to the invitations, or to the list if it stood for many chats. It takes nobody away from an open dialog.
+
+## Set-up
+
+- The first page has one button for most people. Below it, quietly, stands the way for a device that somebody else manages; it leads to one page more, before the passphrase.
+- That page says once what holds on such a device and where its limit is, and asks for the days. Seven are chosen. That this cannot be changed later stands directly below the question. The keyboard starts on no button, so that nobody goes past what lies below the window. Afterwards nothing warns or marks it again.
+- A page never promises what is not built. Until it is, a notice says so above the choice.
 
 ## Identity
 

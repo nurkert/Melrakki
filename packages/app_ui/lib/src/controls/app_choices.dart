@@ -32,6 +32,10 @@ class AppChoices<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = AppTheme.of(context);
     final colors = theme.colors;
+    final title = theme.text(AppTextSizes.body, weight: FontWeight.w600);
+    // The mark stands in the middle of the first line, however large it is.
+    final line =
+        MediaQuery.textScalerOf(context).scale(title.fontSize!) * title.height!;
     return Semantics(
       container: true,
       explicitChildNodes: true,
@@ -74,9 +78,13 @@ class AppChoices<T> extends StatelessWidget {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 1),
-                          child: AppCheckMark(isOn: isOn),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: line),
+                          child: Center(
+                            widthFactor: 1,
+                            heightFactor: 1,
+                            child: AppCheckMark(isOn: isOn),
+                          ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -84,13 +92,7 @@ class AppChoices<T> extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                choice.title,
-                                style: theme.text(
-                                  AppTextSizes.body,
-                                  weight: FontWeight.w600,
-                                ),
-                              ),
+                              Text(choice.title, style: title),
                               if (choice.text != null)
                                 Text(
                                   choice.text!,

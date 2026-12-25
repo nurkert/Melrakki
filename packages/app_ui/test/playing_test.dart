@@ -492,6 +492,80 @@ void main() {
       }
     });
 
+    testWidgets('says on every line that it is not sent', (tester) async {
+      for (final (width, scale) in const [
+        (330.0, 1.0),
+        (240.0, 1.0),
+        (240.0, 1.3),
+        (280.0, 2.0),
+      ]) {
+        calls.clear();
+        await tester.pumpWidget(
+          app(
+            SizedBox(
+              width: width,
+              child: AppUnsentVoice(
+                isTight: true,
+                recorder: AppVoiceRecorder(
+                  state: AppRecorderState.resting,
+                  texts: _words,
+                  unsent: 'Unsent',
+                  time: '0:27',
+                  levels: const [0.2, 0.9, 0.4],
+                  onDiscard: () => calls.add('discard'),
+                  onPlay: () => calls.add('play'),
+                  onSend: () => calls.add('send'),
+                ),
+              ),
+            ),
+            settings: AppearanceSettings(textScale: scale),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining('Unsent').hitTestable(), findsOneWidget);
+        expect(find.byType(AppWaveform), findsNothing);
+        // Play is a button or the words themselves.
+        for (final what in [_words.discard, _words.play, _words.send]) {
+          await tester.tap(find.bySemanticsLabel(what));
+        }
+        expect(calls, ['discard', 'play', 'send']);
+        await tester.pump(const Duration(seconds: 1));
+      }
+    });
+
+    testWidgets('gives up its waveform before the time gets small', (
+      tester,
+    ) async {
+      for (final (width, hasWave) in const [(330.0, true), (200.0, false)]) {
+        await tester.pumpWidget(
+          app(
+            SizedBox(
+              width: width,
+              child: AppVoiceRecorder(
+                state: AppRecorderState.resting,
+                texts: _words,
+                time: '0:27',
+                levels: const [0.2, 0.9, 0.4],
+                onDiscard: () {},
+                onPlay: () {},
+                onSend: () {},
+              ),
+            ),
+          ),
+        );
+        expect(
+          find.byType(AppWaveform).evaluate().isNotEmpty,
+          hasWave,
+          reason: '$width',
+        );
+        final time = find.text('0:27');
+        final box = tester.renderObject<RenderBox>(time);
+        final scale = box.getTransformTo(null).getMaxScaleOnAxis();
+        final size = tester.widget<Text>(time).style!.fontSize!;
+        expect(size * scale, greaterThanOrEqualTo(AppTextSizes.small));
+      }
+    });
+
     testWidgets('has its own keys', variant: desktop, (tester) async {
       final focus = FocusNode();
       addTearDown(focus.dispose);

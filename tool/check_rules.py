@@ -48,6 +48,10 @@ NO_OWN_TARGETS = ("final String? replyTo;", "SendTarget(replyTo: id)", "const Dr
                   "if (row case {'r': final String? replyTo}) {}", "case A(:final String replyTo) =>",
                   "if (a case final String replyTo) {}", "for (final String replyTo in all) {}",
                   "openThread(String threadId)", "add(String threadId, int at)")
+# The workplace profile protects nothing yet, so released builds must not offer it. Goes with the switch itself.
+SWITCHES = "app/lib/src/start/environment.dart"
+HIDDEN = re.compile(r"^    this\.offersWorkplace = kDebugMode,$", re.M)
+FOR_DEBUGGING = "import 'package:flutter/foundation.dart' show kDebugMode;"
 INVENTED_IMPRINT = "site/tests/"
 INVENTED = re.compile(r"Musterstraße \d+|12345 Musterstadt|Platz 42")  # the last one is a seat on a train
 errors = []
@@ -214,6 +218,16 @@ def check_tokens():
             fail("docs/design", 0, f"--{name} is not a token")
 
 
+def check_unfinished(path, text):
+    """Tests run in a debug build, where they cannot see what a released one offers."""
+    if path == SWITCHES:
+        if not HIDDEN.search(text) or FOR_DEBUGGING not in text or len(re.findall(r"\bkDebugMode\b", text)) != 2:
+            fail(path, 0, "offersWorkplace must be kDebugMode of Flutter until the profile is finished")
+    elif path.startswith("app/lib/"):
+        for m in re.finditer(r"\boffersWorkplace\s*:", text):
+            fail(path, line_of(text, m.start()), "offersWorkplace is only set in tests")
+
+
 def check_name(path, text):
     if PRODUCT_NAMES.search(path):
         fail(path, 0, "product name in a file or folder name")
@@ -314,6 +328,7 @@ def main():
             check_css(path, text)
         elif path.endswith(".dart"):
             check_dart(path, text)
+            check_unfinished(path, text)
         elif path.endswith(".md"):
             check_links(path, text)
         elif path.endswith(".pbxproj"):

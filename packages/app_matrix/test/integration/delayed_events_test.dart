@@ -127,8 +127,7 @@ void main() {
     final bob = await signedIn(await register('bob'));
     await bob.createIdentity();
     final chat = await alice.createChat([bob.identity!.userId]);
-    await bob.sdkClient!.joinRoom(RoomId(chat));
-    await bob.sdkClient!.waitForRoomInSync(RoomId(chat), join: true);
+    await enter(bob.sdkClient!, RoomId(chat));
     await eventually(
       'Bob in the chat',
       () async =>
