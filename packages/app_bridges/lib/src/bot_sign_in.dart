@@ -102,8 +102,8 @@ final class BotSignIn implements SignIn {
   _Question? _question;
   final _asked = <_Question>[];
 
-  /// Whether the bot has said something since the last entry that makes it
-  /// plain why it asks the same again.
+  /// Whether the bot has refused the last entry, or said something that may
+  /// mean so. Only then it can ask the same again.
   bool _isExplained = false;
   SignInProblem? _problem;
   BridgeText? _note;
@@ -118,7 +118,9 @@ final class BotSignIn implements SignIn {
 
   /// Whether the bot has said that it worked.
   bool _isClaimed = false;
-  bool _hasRetried = false;
+
+  /// Whether an earlier sign-in of this app may have been left open.
+  bool _wasOurs = false;
   bool _endsAtBot = false;
 
   /// The message with the last entry or the command.
@@ -157,12 +159,12 @@ final class BotSignIn implements SignIn {
     _note = null;
     _unknown = null;
     if (!question.isOfBot) {
-      _wait(_startLimit);
+      _wait(_startLimit, at: _At.starting);
       return _start();
     }
     _asked.add(question);
     _desk.dropCommand();
-    _wait(_answerLimit);
+    _wait(_answerLimit, at: _At.answered);
     try {
       final id = await _desk.send(
         entry,
@@ -262,6 +264,8 @@ final class BotSignIn implements SignIn {
 
   // The way through
 
+  bool get isOver => _at == _At.over;
+
   /// Ends when it is over and the bot has had its time to end it as well.
   Future<void> run() async {
     if (_at == _At.over) {
@@ -273,6 +277,10 @@ final class BotSignIn implements SignIn {
     await _over.future;
     if (!_endsAtBot) {
       _finishCancel(isOver: true);
+      // Some bots name a second reason after the first.
+      if (_step is SignInFailed && action != null) {
+        await Future<void>.delayed(BotTalk.settleTime);
+      }
       return;
     }
     final isOver = await _desk.cancelAtBot();
@@ -299,7 +307,8 @@ final class BotSignIn implements SignIn {
     } on BridgeFailure catch (failure) {
       return _fail(failure.reason, text: failure.text);
     }
-    if (takeOver || _desk.mayBeOpen) await _endOldOne();
+    _wasOurs = takeOver || _desk.mayBeOpen;
+    if (_wasOurs) await _endOldOne();
     if (_at == _At.over) return;
     await _start();
   }
@@ -413,8 +422,8 @@ final class BotSignIn implements SignIn {
     _note = null;
   }
 
-  void _wait(Duration limit) {
-    if (_at != _At.answered && _at != _At.starting) _at = _At.waiting;
+  void _wait(Duration limit, {_At at = _At.waiting}) {
+    _at = at;
     _limitTo(limit);
     _emit(WaitStep(id: _nextId(), instructions: _note, expiresAt: _in(limit)));
   }
@@ -432,7 +441,7 @@ final class BotSignIn implements SignIn {
 
   void onSaid(BotSaid said, BotReply reply) {
     if (reply is ShowReply) _desk.sweep.add(said.id);
-    if (_at == _At.preparing || _at == _At.over) {
+    if (_at == _At.preparing || _at == _At.over || action == null) {
       if (reply is ShowReply) _desk.sweep.flush();
       return;
     }
@@ -485,7 +494,7 @@ final class BotSignIn implements SignIn {
       case _At.asking:
         // Said twice. Another one without an entry in between: nobody can tell
         // which of them the bot waits for.
-        if (_question!.isOfBot && question.isLike(_question!)) return;
+        if (question.isLike(_question!)) return;
         _giveUp();
       case _At.answered || _At.waiting
           when !_isExplained && _asked.any(question.isLike):
@@ -540,7 +549,6 @@ final class BotSignIn implements SignIn {
 
   void _onNote(BridgeText text) {
     if (_at == _At.asking || _at == _At.showing) return;
-    _isExplained = true;
     _note = text;
     // It can be all there is, such as "approve this on your phone".
     _wait(_waitLimit);
@@ -575,15 +583,14 @@ final class BotSignIn implements SignIn {
     switch (reason) {
       case FailReason.busy:
         if (_at != _At.starting) return;
-        if (_desk.mayBeOpen && _wasOurs && !_hasRetried) {
-          _hasRetried = true;
+        if (_wasOurs) {
+          _wasOurs = false;
           _at = _At.preparing;
           unawaited(
             _endOldOne().then((_) => _at == _At.over ? null : _start()),
           );
           return;
         }
-        _desk.mayBeOpen = false;
         _fail(reason, text: text);
       case FailReason.cancelled when _at == _At.starting:
         // The end of the one before.
@@ -636,6 +643,7 @@ final class BotSignIn implements SignIn {
       final now = await _desk.accounts();
       final login = _newIn(now);
       if (login == null || !_canCheck) return false;
+      _desk.mayBeOpen = false;
       _end(SignInDone(id: _nextId(), login: login));
       return true;
     } on BridgeFailure {
@@ -686,6 +694,8 @@ final class BotSignIn implements SignIn {
   void _fail(FailReason reason, {BridgeText? text, bool isOpenAtBot = false}) {
     if (_at == _At.over) return;
     _endsAtBot = isOpenAtBot && action != null;
+    // What the bot calls failed is over there too.
+    if (!isOpenAtBot && reason.isFromBot) _desk.mayBeOpen = false;
     _end(
       SignInFailed(
         id: _nextId(),
@@ -698,7 +708,6 @@ final class BotSignIn implements SignIn {
   void _end(SignInStep step) {
     if (_at == _At.over) return;
     _at = _At.over;
-    if (step is SignInDone) _desk.mayBeOpen = false;
     _limit?.cancel();
     _again?.cancel();
     _whole?.cancel();

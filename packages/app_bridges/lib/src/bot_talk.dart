@@ -98,12 +98,13 @@ final class BotTalk {
 
   /// Whether a sign-in of this talk may still be open at the bot.
   bool _mayBeOpen = false;
-  SecretSweep? _sweep;
+  late final _sweep = SecretSweep(room);
   Timer? _forget;
 
   /// What the bot said while a message was on its way: only then it is clear
   /// what it can be an answer to.
   List<BotRoomEvent>? _held;
+  var _sent = Completer<void>();
 
   // Commands
 
@@ -213,28 +214,28 @@ final class BotTalk {
 
   /// See [BridgeConnector.signIn].
   SignIn signIn(SignInMethod method, {LoginId? renew, bool takeOver = false}) {
-    if (_signIn != null) throw const BridgeFailure(FailReason.busy);
+    if (_isSigningIn) throw const BridgeFailure(FailReason.busy);
     if (_isClosed) throw const BridgeFailure(FailReason.unreachable);
     _forget?.cancel();
-    _sweep?.forget();
-    final sweep = _sweep = SecretSweep(room);
     final started = _signIn = BotSignIn(
-      SignInDesk._(this, sweep),
+      SignInDesk._(this),
       method,
       renew: renew,
       takeOver: takeOver,
     );
     // Commands that wait already come first.
-    unawaited(_inTurn(started.run).whenComplete(() => _signInOver(sweep)));
+    unawaited(_inTurn(started.run).whenComplete(() => _signInOver(started)));
     return started;
   }
 
-  void _signInOver(SecretSweep sweep) {
-    _signIn = null;
-    sweep.flush();
-    // The bot can still repeat an entry for a while.
-    _forget = Timer(const Duration(minutes: 5), sweep.forget);
+  bool get _isSigningIn => !(_signIn?.isOver ?? true);
+
+  void _signInOver(BotSignIn ended) {
     _hint(null);
+    if (_signIn != ended || _isClosed) return;
+    _signIn = null;
+    // The bot can still repeat an entry for a while.
+    _forget = Timer(const Duration(minutes: 5), _sweep.forget);
   }
 
   Future<void> close() async {
@@ -251,7 +252,7 @@ final class BotTalk {
       late.end();
     }
     _forget?.cancel();
-    _sweep?.forget();
+    _sweep.forget();
     unawaited(_hints.close());
   }
 
@@ -270,7 +271,7 @@ final class BotTalk {
     Map<String, String> values = const {},
     bool withPrefix = true,
   }) async {
-    if (_signIn != null) throw const BridgeFailure(FailReason.busy);
+    if (_isSigningIn) throw const BridgeFailure(FailReason.busy);
     return _inTurn(
       () => _ask(name, values: values, pick: pick, withPrefix: withPrefix),
     );
@@ -298,9 +299,10 @@ final class BotTalk {
         isWanted: ({required isQuiet}) => !exchange.isOver,
         onSettled: (id) {
           if (id == null) return;
-          exchange
-            ..event = id
-            ..wait(action.timeout, () => _missed(action));
+          exchange.event = id;
+          // Given up while it was on its way.
+          if (exchange.isOver) return _missed(action);
+          exchange.wait(action.timeout, () => _missed(action));
         },
       );
       return await exchange.answer;
@@ -335,6 +337,10 @@ final class BotTalk {
     required bool Function({required bool isQuiet}) isWanted,
     required void Function(String? id) onSettled,
   }) async {
+    while (_held != null) {
+      await _sent.future;
+    }
+    _sent = Completer();
     final held = _held = [];
     var isInTime = true;
     String? sent;
@@ -361,6 +367,7 @@ final class BotTalk {
       _held = null;
       onSettled(sent);
       held.forEach(_onEvent);
+      _sent.complete();
     }
   }
 
@@ -387,8 +394,8 @@ final class BotTalk {
   void _onSaid(BotSaid said) {
     final BotSaid(:id, :message) = said;
     final body = message.body ?? '';
-    _sweep?.check(id, message.body);
-    if (_signIn == null) _prefix = profile.prefixIn(body) ?? _prefix;
+    _sweep.check(id, message.body);
+    if (!_isSigningIn) _prefix = profile.prefixIn(body) ?? _prefix;
 
     final exchange = _exchange;
     final signIn = _signIn;
@@ -411,7 +418,7 @@ final class BotTalk {
     }
     if (exchange != null) {
       final reply = _reader.read(message, action: exchange.action);
-      if (exchange.takeFailure(reply, isAlone: signIn == null)) return;
+      if (exchange.takeFailure(reply, isAlone: !_isSigningIn)) return;
     }
     final reply = _reader.read(message, action: signIn?.action);
     if (reply is AccountReply) _hint(reply.login);
@@ -435,11 +442,11 @@ final class BotTalk {
 
 /// What a running sign-in may do in the talk.
 final class SignInDesk {
-  SignInDesk._(this._talk, this.sweep);
+  SignInDesk._(this._talk);
 
   final BotTalk _talk;
-  final SecretSweep sweep;
 
+  SecretSweep get sweep => _talk._sweep;
   BotProfile get profile => _talk.profile;
   DateTime now() => _talk.now();
   bool looksLikeOwnKey(String entry) => _talk.looksLikeOwnKey(entry);
@@ -461,7 +468,7 @@ final class SignInDesk {
   void dropCommand() {
     final exchange = _talk._exchange;
     if (exchange == null || exchange.isOver) return;
-    _talk._missed(exchange.action);
+    if (exchange.event != null) _talk._missed(exchange.action);
     exchange.fail(const BridgeFailure(FailReason.cancelled));
   }
 
