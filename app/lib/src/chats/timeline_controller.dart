@@ -202,7 +202,7 @@ final class TimelineController extends Notifier<TimelineView> {
   }) async {
     if (insteadOf != null) {
       final isStored = await _change(
-        (t) => t.attachments.send(files, replyTo: insteadOf.replyTo),
+        (t) => t.attachments.send(files, target: insteadOf.target),
       );
       if (isStored) {
         for (final id in insteadOf.messageIds) {
@@ -215,10 +215,7 @@ final class TimelineController extends Notifier<TimelineView> {
     final target = drafts.targetOf(chatId);
     final isReply = target?.use == DraftUse.reply;
     final isStored = await _change(
-      (t) => t.attachments.send(
-        files,
-        replyTo: isReply ? target!.messageId : null,
-      ),
+      (t) => t.attachments.send(files, target: _sendTarget(target)),
     );
     if (isStored) drafts.onSent(chatId, draft, isReply ? target : null);
     return isStored;
@@ -279,6 +276,12 @@ final class TimelineController extends Notifier<TimelineView> {
 
   void stopSearch() => _search++;
 
+  /// Where something new goes while the field is for [target].
+  static SendTarget _sendTarget(DraftTarget? target) =>
+      target?.use == DraftUse.reply
+      ? SendTarget(replyTo: target!.messageId)
+      : SendTarget.main;
+
   /// Whether [text] is stored: as a new message, or in the place of the old
   /// text. Only then its draft goes, see [Drafts.onSent].
   Future<bool> send(String text) async {
@@ -289,8 +292,7 @@ final class TimelineController extends Notifier<TimelineView> {
     final isStored = await _change(
       (t) => switch (target?.use) {
         DraftUse.edit => t.edit(target!.messageId, sent),
-        DraftUse.reply => t.send(sent, replyTo: target!.messageId),
-        null => t.send(sent),
+        DraftUse.reply || null => t.send(sent, target: _sendTarget(target)),
       },
     );
     if (isStored) drafts.onSent(chatId, text, target);

@@ -112,7 +112,10 @@ void main() {
     test('shows the message it answers, also when that changes', () async {
       final first = text('first', sender: bob);
       final timeline = await chat([first]);
-      await timeline.send('yes', replyTo: first['event_id']! as String);
+      await timeline.send(
+        'yes',
+        target: SendTarget(replyTo: first['event_id']! as String),
+      );
       var message = await timeline.message('yes', Delivery.sent);
       expect(message.replyTo!.state, ReferenceState.found);
       expect(textOf(message.replyTo!.message!), 'first');
@@ -253,7 +256,7 @@ void main() {
       server.goOffline();
       await timeline.send('question');
       final question = await timeline.message('question', Delivery.sending);
-      await timeline.send('more', replyTo: question.id);
+      await timeline.send('more', target: SendTarget(replyTo: question.id));
       await timeline.react(question.id, '👍');
       final again = await restart();
       expect(
@@ -291,7 +294,7 @@ void main() {
       server.goOffline();
       await timeline.send('question');
       final question = await timeline.message('question', Delivery.sending);
-      await timeline.send('more', replyTo: question.id);
+      await timeline.send('more', target: SendTarget(replyTo: question.id));
       await timeline.cancel(question.id);
       server.isOnline = true;
       final more = await timeline.message('more', Delivery.sent);
@@ -308,11 +311,11 @@ void main() {
       final id = first['event_id']! as String;
       final timeline = await chat([first, redaction(id, sender: bob)]);
       await expectLater(
-        timeline.send('x', replyTo: id),
+        timeline.send('x', target: SendTarget(replyTo: id)),
         failsWith(AccountFailure.refused),
       );
       await expectLater(
-        timeline.send('x', replyTo: r'$unknown'),
+        timeline.send('x', target: const SendTarget(replyTo: r'$unknown')),
         failsWith(AccountFailure.refused),
       );
       expect(sent(), isEmpty);

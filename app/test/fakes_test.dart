@@ -57,7 +57,7 @@ void main() {
 
     test('keeps the key of a message that is sent', () async {
       timeline.answer = FakeAnswer.waits;
-      await timeline.send('answer', replyTo: other.id);
+      await timeline.send('answer', target: SendTarget(replyTo: other.id));
       final before = at(0);
       expect(before.delivery, Delivery.sending);
       expect(before.replyTo!.message!.content, other.content);

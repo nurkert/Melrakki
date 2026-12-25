@@ -46,7 +46,7 @@ final class TimelineAttachments implements ChatAttachments {
   final MessageIndex _index;
 
   /// What a new message says besides its content. Fails if none can be sent.
-  final Map<String, Object?> Function(String? replyTo) _prepare;
+  final Map<String, Object?> Function(SendTarget target) _prepare;
 
   final _watchers = <MultiStreamController<AttachmentStatus>>{};
   var _isClosed = false;
@@ -205,32 +205,36 @@ final class TimelineAttachments implements ChatAttachments {
   Future<int?> uploadLimit() => quietly(_files.uploadLimit);
 
   @override
-  Future<void> send(List<NewAttachment> files, {String? replyTo}) =>
-      quietly(() async {
-        if (files.isEmpty) return;
-        final first = _prepare(replyTo);
-        final further = replyTo == null ? first : _prepare(null);
-        final waiting = <String, Map<String, Object?>>{};
-        try {
-          for (final file in files) {
-            final id = _client.generateUniqueTransactionId();
-            waiting[id] = const {};
-            waiting[id] = {
-              ...await _store(file, id),
-              ...waiting.length == 1 ? first : further,
-            };
-          }
-          for (final MapEntry(key: id, value: content)
-              in waiting.entries.toList()) {
-            await _client.post(_room, content, id: id);
-            waiting.remove(id);
-          }
-        } finally {
-          for (final id in waiting.keys) {
-            await _files.forget(_room.id, id).onError((_, _) {});
-          }
-        }
-      });
+  Future<void> send(
+    List<NewAttachment> files, {
+    SendTarget target = SendTarget.main,
+  }) => quietly(() async {
+    if (files.isEmpty) return;
+    final first = _prepare(target);
+    final further = target.replyTo == null
+        ? first
+        : _prepare(target.withoutAnswer);
+    final waiting = <String, Map<String, Object?>>{};
+    try {
+      for (final file in files) {
+        final id = _client.generateUniqueTransactionId();
+        waiting[id] = const {};
+        waiting[id] = {
+          ...await _store(file, id),
+          ...waiting.length == 1 ? first : further,
+        };
+      }
+      for (final MapEntry(key: id, value: content)
+          in waiting.entries.toList()) {
+        await _client.post(_room, content, id: id);
+        waiting.remove(id);
+      }
+    } finally {
+      for (final id in waiting.keys) {
+        await _files.forget(_room.id, id).onError((_, _) {});
+      }
+    }
+  });
 
   /// Returns the content of the message.
   Future<Map<String, Object?>> _store(NewAttachment file, String id) async {

@@ -186,7 +186,7 @@ void main() {
       // An answer and a reaction reach the one who sent it.
       final own = await attachment(atAlice, 'sea.jpg', Delivery.sent);
       await atBob.react(received.id, '👍');
-      await atBob.send('nice', replyTo: received.id);
+      await atBob.send('nice', target: SendTarget(replyTo: received.id));
       final answer = await atAlice.message('nice');
       expect(answer.replyTo!.id, own.id);
       expect(answer.replyTo!.message!.content, isA<AttachmentContent>());
