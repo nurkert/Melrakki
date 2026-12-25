@@ -179,6 +179,24 @@ void main() {
       expect(find.text('What was said'), findsOneWidget);
     });
 
+    test('shows what was not heard yet with enough contrast', () {
+      double light(Color c) => c.computeLuminance() + 0.05;
+      for (final colors in [AppColors.light, AppColors.dark]) {
+        for (final (ink, ground) in [
+          (colors.text, colors.bubbleTheirs),
+          (colors.onAccent, colors.accent),
+          (colors.text, colors.dialog),
+        ]) {
+          final bar = Color.alphaBlend(
+            ink.withValues(alpha: AppWaveform.quiet),
+            ground,
+          );
+          final (a, b) = (light(bar), light(ground));
+          expect(a > b ? a / b : b / a, greaterThanOrEqualTo(3));
+        }
+      }
+    });
+
     testWidgets('keeps its waveform as wide while it is heard', (tester) async {
       double width() => tester.getSize(find.byType(AppWaveform)).width;
       await tester.pumpWidget(app(SizedBox(width: 280, child: voice())));
@@ -332,6 +350,57 @@ void main() {
       expect(calls, ['start held', 'discard']);
     });
 
+    testWidgets('changes its mind with the finger', variant: phone, (
+      tester,
+    ) async {
+      final at = await show(tester);
+      Future<void> move(List<Offset> steps) async {
+        calls.clear();
+        final finger = await hold(tester, at);
+        for (final step in steps) {
+          await finger.moveBy(step);
+        }
+        await finger.up(timeStamp: const Duration(seconds: 2));
+      }
+
+      // Up first, then aside, and the other way round.
+      await move(const [Offset(-4, -14), Offset(-60, 10), Offset(-60, 0)]);
+      expect(calls, ['start held', 'discard']);
+      await move(const [Offset(-14, -4), Offset(8, -50), Offset(0, -40)]);
+      expect(calls, ['start held', 'lock']);
+      // There and back is no way at all.
+      await move(const [Offset(-70, 0), Offset(68, -3)]);
+      expect(calls, ['start held', 'send']);
+    });
+
+    testWidgets('sends only near the button', variant: phone, (tester) async {
+      final at = await show(tester);
+      for (final (place, isSent) in [
+        (const Offset(-20, -10), true),
+        (const Offset(12, 20), true),
+        (const Offset(-105, 0), false),
+        (const Offset(-60, 0), false),
+        (const Offset(0, -70), false),
+        (const Offset(-70, -70), false),
+        (const Offset(-20, 90), false),
+      ]) {
+        calls.clear();
+        final finger = await hold(tester, at);
+        await finger.moveBy(place);
+        await finger.up(timeStamp: const Duration(seconds: 2));
+        expect(calls, ['start held', if (isSent) 'send' else 'lock']);
+      }
+    });
+
+    testWidgets('does not hear a finger that outlasts it', variant: phone, (
+      tester,
+    ) async {
+      final finger = await hold(tester, await show(tester));
+      await tester.pumpWidget(const SizedBox());
+      await finger.up(timeStamp: const Duration(seconds: 2));
+      expect(calls, ['start held']);
+    });
+
     testWidgets(
       'never sends when the system takes the finger',
       variant: phone,
@@ -394,6 +463,32 @@ void main() {
           await tester.pump(const Duration(seconds: 1));
           expect(tester.takeException(), isNull);
         }
+      }
+    });
+
+    testWidgets('says what it is above the field, and fits', (tester) async {
+      for (final scale in [1.0, 1.3, 2.0]) {
+        await tester.pumpWidget(
+          app(
+            SizedBox(
+              width: 332,
+              child: AppUnsentVoice(
+                recorder: AppVoiceRecorder(
+                  state: AppRecorderState.resting,
+                  texts: _words,
+                  time: '0:12 / 14:18',
+                  levels: const [0.2, 0.9, 0.4],
+                  onDiscard: () {},
+                  onPlay: () {},
+                  onSend: () {},
+                ),
+              ),
+            ),
+            settings: AppearanceSettings(textScale: scale),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.text('Recording a voice message'), findsOneWidget);
       }
     });
 

@@ -43,6 +43,10 @@ class _AppTooltipState extends State<AppTooltip>
   Timer? _timer;
   OverlayEntry? _entry;
 
+  /// Whether the pointer has moved since it is over the control. One that comes
+  /// up below a resting pointer was not asked for.
+  bool _isMeant = false;
+
   @override
   void initState() {
     super.initState();
@@ -131,7 +135,14 @@ class _AppTooltipState extends State<AppTooltip>
     if (status.isDismissed) _remove();
   }
 
-  /// Escape takes only the name away, not the dialog below it.
+  void _onHover(PointerHoverEvent _) {
+    if (_isMeant) return;
+    _isMeant = true;
+    _shown == null ? _after(AppDurations.hint, _show) : _show();
+  }
+
+  /// Escape takes only the name away, not the dialog below it. See
+  /// [AppOwnEscape].
   KeyEventResult _onKey(KeyEvent event) {
     if (event is KeyUpEvent ||
         event.logicalKey != LogicalKeyboardKey.escape ||
@@ -139,7 +150,10 @@ class _AppTooltipState extends State<AppTooltip>
       return KeyEventResult.ignored;
     }
     _hide();
-    return KeyEventResult.handled;
+    final focus = FocusManager.instance.primaryFocus?.context;
+    return focus?.findAncestorWidgetOfExactType<AppOwnEscape>() == null
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
   }
 
   Widget _build(BuildContext _) {
@@ -197,8 +211,8 @@ class _AppTooltipState extends State<AppTooltip>
   Widget build(BuildContext context) {
     if (Overlay.maybeOf(context) == null) return widget.child;
     return MouseRegion(
-      onEnter: (_) =>
-          _shown == null ? _after(AppDurations.hint, _show) : _show(),
+      onEnter: (_) => _isMeant = false,
+      onHover: _onHover,
       onExit: (_) => _after(AppDurations.press, _hide),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -219,6 +233,18 @@ class _AppTooltipState extends State<AppTooltip>
       ),
     );
   }
+}
+
+/// While the keyboard is in here, Escape means what it means here, also if a name
+/// is shown. For what must not go on because of a pointer that rests somewhere,
+/// such as a microphone.
+class AppOwnEscape extends StatelessWidget {
+  const AppOwnEscape({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
 }
 
 /// Below the control, or above it where there is no room.

@@ -70,7 +70,8 @@ final class AppVoiceInput {
 ///
 /// A finger that stays on it speaks, and sends by letting go. Towards the
 /// start of the line it discards, upwards it locks: then both hands are free. A
-/// short touch, a click or a key locks at once.
+/// short touch, a click or a key locks at once, and so does a finger that is
+/// lifted on its way somewhere: only one near the button sends.
 class AppVoiceButton extends StatefulWidget {
   const AppVoiceButton({
     super.key,
@@ -96,6 +97,9 @@ class _AppVoiceButtonState extends State<AppVoiceButton> {
   static const _toDiscard = 110.0;
   static const _toLock = 76.0;
 
+  /// From this part of a way on, lifting the finger sends nothing.
+  static const _doubt = 0.5;
+
   /// The finger that holds it.
   int? _pointer;
 
@@ -104,10 +108,21 @@ class _AppVoiceButtonState extends State<AppVoiceButton> {
   bool _isFinger = false;
   Offset _start = Offset.zero;
   Duration _since = Duration.zero;
-
-  /// Which way it goes, once that is clear.
-  Axis? _way;
   double _up = 0;
+
+  @override
+  void didUpdateWidget(AppVoiceButton old) {
+    super.didUpdateWidget(old);
+    // It ended without the finger, for example by a call.
+    if (old.isListening && !widget.isListening) _pointer = null;
+  }
+
+  @override
+  void dispose() {
+    // Its lifting is still told to a button that is gone already.
+    _pointer = null;
+    super.dispose();
+  }
 
   void _onDown(PointerDownEvent event) {
     _isFinger = switch (event.kind) {
@@ -119,28 +134,28 @@ class _AppVoiceButtonState extends State<AppVoiceButton> {
     _pointer = event.pointer;
     _start = event.position;
     _since = event.timeStamp;
-    _way = null;
     AppHaptics.of(context).mark();
-    setState(() {});
+    widget.onSlide(0);
+    setState(() => _up = 0);
     onStart(isHeld: true);
+  }
+
+  /// How far a finger at [place] is on both ways, from 0 to 1. The larger one
+  /// counts at every moment: a thumb rolls before it slides. In between neither
+  /// does, and nothing jumps.
+  ({double aside, double up}) _waysTo(Offset place) {
+    final moved = place - _start;
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final aside = math.max(0.0, isRtl ? moved.dx : -moved.dx);
+    final up = math.max(0.0, -moved.dy);
+    double share(double way, double other, double whole) =>
+        (math.min(way, 2 * (way - other)) / whole).clamp(0.0, 1.0);
+    return (aside: share(aside, up, _toDiscard), up: share(up, aside, _toLock));
   }
 
   void _onMove(PointerMoveEvent event) {
     if (event.pointer != _pointer) return;
-    final moved = event.position - _start;
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final towardsStart = isRtl ? moved.dx : -moved.dx;
-    _way ??= moved.distance < 12
-        ? null
-        : -moved.dy > towardsStart
-        ? Axis.vertical
-        : Axis.horizontal;
-    final aside = _way == Axis.horizontal
-        ? (towardsStart / _toDiscard).clamp(0.0, 1.0)
-        : 0.0;
-    final up = _way == Axis.vertical
-        ? (-moved.dy / _toLock).clamp(0.0, 1.0)
-        : 0.0;
+    final (:aside, :up) = _waysTo(event.position);
     if (up != _up) setState(() => _up = up);
     widget.onSlide(aside);
     if (aside < 1 && up < 1) return;
@@ -151,8 +166,6 @@ class _AppVoiceButtonState extends State<AppVoiceButton> {
 
   void _letGo() {
     _pointer = null;
-    // It goes away with the end of what was recorded.
-    if (!mounted) return;
     widget.onSlide(0);
     setState(() => _up = 0);
   }
@@ -163,11 +176,17 @@ class _AppVoiceButtonState extends State<AppVoiceButton> {
   void _onUp(PointerUpEvent event) {
     _forgetFinger();
     if (event.pointer != _pointer) return;
+    final (:aside, :up) = _waysTo(event.position);
+    final isNear =
+        aside < _doubt &&
+        up < _doubt &&
+        (event.position - _start).distance < _toDiscard * _doubt;
     _letGo();
-    // A touch means the button, not somebody who had nothing to say.
-    event.timeStamp - _since < AppDurations.hint
-        ? widget.voice.onLock()
-        : widget.voice.onSend();
+    // A touch means the button, not somebody who had nothing to say. Further
+    // away nobody knows what was meant, and what is sent is sent.
+    isNear && event.timeStamp - _since >= AppDurations.hint
+        ? widget.voice.onSend()
+        : widget.voice.onLock();
   }
 
   void _onCancel(PointerCancelEvent event) {
@@ -301,7 +320,7 @@ class _LockHint extends StatelessWidget {
             Transform.translate(
               offset: Offset(0, 8 * share),
               child: AppIcon(
-                share < 0.6 ? AppIcons.unlocked : AppIcons.lock,
+                share < 0.5 ? AppIcons.unlocked : AppIcons.lock,
                 color: colors.text,
               ),
             ),
@@ -547,35 +566,74 @@ class _AppVoiceRecorderState extends State<AppVoiceRecorder> {
         ),
       );
     }
-    return Focus(
-      focusNode: widget.focusNode,
-      onKeyEvent: _onKey,
-      child: Builder(
-        builder: (context) => Semantics(
-          container: true,
-          explicitChildNodes: true,
-          liveRegion: true,
-          // The time runs too fast to be read aloud with it.
-          label: texts.title,
-          child: AppFocusRing(
-            isVisible:
-                !isTouchPlatform &&
-                Focus.of(context).hasPrimaryFocus &&
-                FocusManager.instance.highlightMode ==
-                    FocusHighlightMode.traditional,
-            radius: AppRadii.xxl,
-            child: SizedBox(
-              height: math.max(
-                AppControlSizes.touch,
-                MediaQuery.textScalerOf(context).scale(AppTextSizes.body) * 1.4,
+    return AppOwnEscape(
+      child: Focus(
+        focusNode: widget.focusNode,
+        onKeyEvent: _onKey,
+        child: Builder(
+          builder: (context) => Semantics(
+            container: true,
+            explicitChildNodes: true,
+            liveRegion: true,
+            // The time runs too fast to be read aloud with it.
+            label: texts.title,
+            child: AppFocusRing(
+              isVisible:
+                  !isTouchPlatform &&
+                  Focus.of(context).hasPrimaryFocus &&
+                  FocusManager.instance.highlightMode ==
+                      FocusHighlightMode.traditional,
+              radius: AppRadii.xxl,
+              child: SizedBox(
+                height: math.max(
+                  AppControlSizes.touch,
+                  MediaQuery.textScalerOf(context).scale(AppTextSizes.body) *
+                      1.4,
+                ),
+                child: content,
               ),
-              child: content,
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// A recording that is not sent yet. It stands above the field, which stays
+/// free: somebody may have to write something else first.
+class AppUnsentVoice extends StatelessWidget {
+  const AppUnsentVoice({super.key, required this.recorder});
+
+  final AppVoiceRecorder recorder;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: AppGlass(
+      radius: AppRadii.xl,
+      isSolid: true,
+      padding: const EdgeInsets.fromLTRB(5, 8, 5, 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            // Its recorder says it to a screen reader.
+            child: ExcludeSemantics(
+              child: Text(
+                recorder.texts.title,
+                style: AppTheme.of(context)
+                    .text(AppTextSizes.small, weight: FontWeight.w600),
+              ),
+            ),
+          ),
+          recorder,
+        ],
+      ),
+    ),
+  );
 }
 
 /// A point that breathes while the microphone listens.

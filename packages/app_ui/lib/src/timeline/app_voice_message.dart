@@ -34,6 +34,10 @@ class AppWaveform extends StatelessWidget {
   final bool isLive;
   final double height;
 
+  /// How strong the bars are that were not heard yet. On every bubble they
+  /// stand out with at least 3:1: new messages are not to look switched off.
+  static const quiet = 0.5;
+
   @override
   Widget build(BuildContext context) => SizedBox(
     height: height,
@@ -95,7 +99,7 @@ class _Bars extends CustomPainter {
     final bars = ((size.width + _step - _width) / _step).floor();
     if (bars <= 0) return;
     final heard = value * size.width;
-    final quiet = color.withValues(alpha: 0.34);
+    final quiet = color.withValues(alpha: AppWaveform.quiet);
     for (var i = 0; i < bars; i++) {
       final isEmpty = isLive && i < bars - count;
       final height = isEmpty
@@ -261,7 +265,8 @@ TextStyle countingStyle(TextStyle style) =>
     style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 
 /// A voice message in its bubble: a button, its waveform to move through it,
-/// and the time. Everything else appears once it is used.
+/// and the time. Everything else appears once it is used, at a place that is
+/// empty until then.
 class AppVoiceMessage extends StatelessWidget {
   const AppVoiceMessage({
     super.key,
@@ -417,7 +422,7 @@ class AppVoiceMessage extends StatelessWidget {
                       ground: ground,
                       touch: touch,
                     ),
-                  _ => AppIcon(AppIcons.mic, color: muted),
+                  _ => const SizedBox(),
                 },
               ),
             ),
