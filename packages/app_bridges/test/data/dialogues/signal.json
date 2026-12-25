@@ -42,7 +42,7 @@
     "is": "done mautrix-signal 26.11",
     "content": {
      "msgtype": "m.notice",
-     "body": "[mautrix-signal](https://github.com/mautrix/signal) [v26.11](https://github.com/mautrix/signal/releases/v0.2611.0) (built at Mon, 16 Nov 2026 20:11:01 UTC with go1.27.4)"
+     "body": "[mautrix-signal](https://github.com/mautrix/signal) [v26.11](https://github.com/mautrix/signal/releases/v0.2611.0) (built at Mon, 16 Nov 2026 12:00:00 UTC with go1.27.4)"
     }
    }
   ]
@@ -138,7 +138,7 @@
     "is": "done mautrix-signal 26.11",
     "content": {
      "msgtype": "m.notice",
-     "body": "[mautrix-signal](https://github.com/mautrix/signal) [v26.11](https://github.com/mautrix/signal/releases/v0.2611.0) (built at Mon, 16 Nov 2026 20:11:01 UTC with go1.27.4)"
+     "body": "[mautrix-signal](https://github.com/mautrix/signal) [v26.11](https://github.com/mautrix/signal/releases/v0.2611.0) (built at Mon, 16 Nov 2026 12:00:00 UTC with go1.27.4)"
     }
    }
   ]
