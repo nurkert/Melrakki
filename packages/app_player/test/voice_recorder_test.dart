@@ -183,6 +183,21 @@ void main() {
     expect(microphone.calls, ['stop']);
   });
 
+  test('the end does not wait for the answer of the system', () async {
+    final asking = Completer<void>();
+    final microphone = FakeMicrophone(asking: asking.future);
+    final app = AppPlayer(microphone: () => microphone);
+    final recorder = app.record();
+    final started = recorder.start();
+    // As at the lock.
+    expect(await app.finishRecording(), isNull);
+    await app.closeAll();
+    expect(recorder.phase, RecorderPhase.closed);
+    asking.complete();
+    await started;
+    expect(microphone.calls, isNot(contains('start')));
+  });
+
   test('says each time that it is about to listen', () async {
     final microphone = FakeMicrophone();
     final phases = <(RecorderPhase, int)>[];

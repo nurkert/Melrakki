@@ -158,9 +158,11 @@ final class VoiceRecorder extends ChangeNotifier {
   }
 
   /// Ends the recording and hands it out. Null if there is nothing, if it was
-  /// cancelled, or if it was never started.
+  /// cancelled, or if it was never started. While the system still asks it does
+  /// not wait for the answer: the microphone would begin only to end, and maybe
+  /// long after everything else is closed.
   Future<VoiceRecording?> stop() async {
-    await _starting;
+    if (_phase == RecorderPhase.starting) await cancel();
     if (_isOver) return null;
     final encoder = _encoder;
     if (encoder == null) {

@@ -291,6 +291,22 @@ void main() {
     expect(await app.firstPicture(memory('video/mp4')), isNull);
   });
 
+  test('tells also of a failure that it knows at once', () async {
+    for (final (platform, length, problem) in [
+      (TargetPlatform.windows, 1000, PlayerProblem.notAvailable),
+      (TargetPlatform.macOS, 0, PlayerProblem.damaged),
+    ]) {
+      debugDefaultTargetPlatformOverride = platform;
+      final heard = <PlayerProblem?>[];
+      final player = app.open(memory('audio/mpeg', length));
+      player.addListener(() => heard.add(player.problem));
+      unawaited(player.play());
+      await player.opened;
+      expect(heard.last, problem);
+      expect(player.isPlaying, isFalse);
+    }
+  });
+
   test('gives up on a file that never loads, but not on a slow source', () {
     fakeAsync((async) {
       final slow = Completer<Uint8List>();
@@ -521,6 +537,27 @@ void main() {
     );
     expect(bars, hasLength(20));
     expect(await app.waveform(memory('audio/ogg')), isNull);
+  });
+
+  test('gives no waveform of what is too long or not wanted', () async {
+    final voice = MediaSource.memory(
+      voiceFile(tone(const Duration(seconds: 3))),
+      type: 'audio/ogg',
+    );
+    Future<List<int>?> bars(int seconds) =>
+        app.waveform(voice, longest: Duration(seconds: seconds));
+    expect(await bars(2), isNull);
+    expect(await bars(4), isNotNull);
+    // This one never ends by itself.
+    final still = MediaSource.memory(
+      standingStill(voiceFile(tone(const Duration(minutes: 5)))),
+      type: 'audio/ogg',
+    );
+    final gone = Completer<void>();
+    final read = app.waveform(still, cancelled: gone.future);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    gone.complete();
+    expect(await read.timeout(const Duration(seconds: 3)), isNull);
   });
 
   testWidgets('the first picture is small and the right way round', (

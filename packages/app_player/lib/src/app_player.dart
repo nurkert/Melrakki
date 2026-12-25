@@ -89,15 +89,23 @@ final class AppPlayer {
   }
 
   /// Reads an Ogg/Opus file without playing it, and returns [bars] values from
-  /// 0 to [loudest]. Null if it cannot be read.
-  Future<List<int>?> waveform(MediaSource source, {int bars = 100}) async {
+  /// 0 to [loudest]. Null if it cannot be read, if it lasts more than
+  /// [longest], or once [cancelled] completes.
+  Future<List<int>?> waveform(
+    MediaSource source, {
+    int bars = 100,
+    Duration? longest,
+    Future<void>? cancelled,
+  }) async {
     _checkOpen();
+    final end = Future.any([_closed.future, ?cancelled]);
     VoiceFile? voice;
     try {
-      voice = await VoiceFile.open(source, cancelled: _closed.future);
+      voice = await VoiceFile.open(source, cancelled: end);
       if (_closing != null) return null;
       _voices.add(voice);
-      return await voice.waveform(bars);
+      if (longest != null && voice.duration > longest) return null;
+      return await Future.any([voice.waveform(bars), end.then((_) => null)]);
     } on Exception {
       return null;
     } finally {

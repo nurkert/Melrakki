@@ -157,6 +157,9 @@ final class MediaPlayer extends ChangeNotifier implements NativePlayerListener {
   }
 
   Future<void> _open() async {
+    // Whoever opens it can listen first, so that no failure is missed.
+    await null;
+    if (!_isOpen) return;
     if (!isAvailable) return _fail(PlayerProblem.notAvailable);
     try {
       if (_source.length <= 0) return _fail(PlayerProblem.damaged);
