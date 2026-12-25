@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:re2/re2.dart';
 
+/// The library that runs the patterns cannot be loaded on this device. Without
+/// it no reply of a bot can be read safely, so there is no replacement.
+final class BridgesUnavailable implements Exception {
+  const BridgesUnavailable();
+
+  @override
+  String toString() => 'BridgesUnavailable';
+}
+
 /// A pattern from a profile. It always has to describe the whole text, and its
 /// time grows only with the length of the text, whoever wrote it.
 final class SafePattern {
@@ -22,6 +31,17 @@ final class SafePattern {
       groups,
       Re2('\\A(?:$source)\\z', maxBytes: _maxBytes),
     );
+  }
+
+  /// Throws [BridgesUnavailable] if no pattern can run. [run] is for tests.
+  static void probe([void Function()? run]) {
+    try {
+      run == null ? Re2('a').dispose() : run();
+      // What Dart throws for a native function that is not there.
+      // ignore: avoid_catching_errors
+    } on ArgumentError {
+      throw const BridgesUnavailable();
+    }
   }
 
   static const maxLength = 600;

@@ -2,6 +2,7 @@
 import 'bridge_text.dart';
 import 'connector.dart';
 import 'fail_reason.dart';
+import 'safe_pattern.dart';
 import 'web_page.dart';
 
 /// One running sign-in, from its first step to [SignInDone] or [SignInFailed].
@@ -150,6 +151,8 @@ final class SignInField {
     this.hint,
     this.isOptional = false,
     this.options = const [],
+    this.initial,
+    this.pattern,
   });
 
   final String id;
@@ -158,4 +161,10 @@ final class SignInField {
   final BridgeText? hint;
   final bool isOptional;
   final List<FieldOption> options;
+
+  /// What the bridge suggests, to be changed or confirmed.
+  final BridgeText? initial;
+
+  /// What an entry has to look like. The bridge checks it as well.
+  final SafePattern? pattern;
 }

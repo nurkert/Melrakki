@@ -182,6 +182,7 @@ final class BotProfile {
     required this.states,
     required this.web,
     required this.risk,
+    this.isAdded = false,
   });
 
   final String id;
@@ -209,6 +210,10 @@ final class BotProfile {
   final Map<String, LoginState> states;
   final Map<String, WebPage> web;
   final RiskLevel risk;
+
+  /// Whether the user added it. It can name any service, also one of the app,
+  /// so whoever offers it has to say that it did not come with the app.
+  final bool isAdded;
 
   /// What this bot offers beyond signing in.
   Set<String> get abilities => _abilities.intersection({...actions.keys});

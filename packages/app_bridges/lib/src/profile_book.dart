@@ -3,6 +3,7 @@ import 'bot_profile.dart';
 import 'bot_reply.dart';
 import 'bridge_text.dart';
 import 'profile_reader.dart';
+import 'safe_pattern.dart';
 
 /// What kind of bot answers.
 final class RecognisedBot {
@@ -20,6 +21,9 @@ final class RecognisedBot {
   /// Whether only the general profile fits: signing in works, but the app knows
   /// nothing about the service.
   final bool isGeneral;
+
+  /// See [BotProfile.isAdded].
+  bool get isAdded => profile.isAdded;
 }
 
 /// All profiles of this device.
@@ -29,10 +33,14 @@ final class ProfileBook {
   /// Reads the profiles that come with the app and those that the user added,
   /// both by the name of their file. One that is broken does not stop the
   /// others, and none can take the place of one that comes with the app.
+  ///
+  /// Throws [BridgesUnavailable] if this device cannot run any pattern. Chats
+  /// have nothing to do with that and go on.
   factory ProfileBook.read(
     Map<String, String> bundled, {
     Map<String, String> added = const {},
   }) {
+    SafePattern.probe();
     final reader = ProfileReader();
     final problems = <String, ProfileException>{};
     final json = <String, Map<String, Object?>>{};
@@ -48,11 +56,15 @@ final class ProfileBook {
     // Only a profile of the app can be extended.
     final bases = {for (final own in json.values) own['id']: own};
     final profiles = <String, BotProfile>{};
-    void read(String file) {
+    void read(String file, {bool isAdded = false}) {
       final own = json[file];
       if (own == null) return;
       try {
-        final profile = reader.read(own, base: bases[own['extends']]);
+        final profile = reader.read(
+          own,
+          base: bases[own['extends']],
+          isAdded: isAdded,
+        );
         if (profiles.containsKey(profile.id)) {
           throw const ProfileException('id', 'taken');
         }
@@ -69,7 +81,7 @@ final class ProfileBook {
         continue;
       }
       decode(file, text);
-      read(file);
+      read(file, isAdded: true);
     }
     return ProfileBook._(
       List.unmodifiable(profiles.values),
@@ -91,7 +103,8 @@ final class ProfileBook {
   }
 
   /// The profile for a bot that greets with [greeting]. A hint for a choice of
-  /// the user: anybody can copy the words. Null if nothing fits.
+  /// the user: anybody can copy the words. Those of the app are tried first.
+  /// Null if nothing fits.
   RecognisedBot? recognise(String greeting, {BotVersion? version}) {
     if (greeting.length > 2000) return null;
     RecognisedBot? general;

@@ -414,7 +414,10 @@
                     "cookieHeader",
                     "header",
                     "storage",
-                    "userAgent"
+                    "userAgent",
+                    "requestBody",
+                    "redirectUrl",
+                    "special"
                   ]
                 },
                 "key": {
@@ -431,6 +434,41 @@
                 },
                 "optional": {
                   "type": "boolean"
+                },
+                "or": {
+                  "description": "Other places in which the same value can be found.",
+                  "type": "array",
+                  "maxItems": 400,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "from"
+                    ],
+                    "properties": {
+                      "from": {
+                        "enum": [
+                          "cookie",
+                          "cookieHeader",
+                          "header",
+                          "storage",
+                          "userAgent",
+                          "requestBody",
+                          "redirectUrl",
+                          "special"
+                        ]
+                      },
+                      "key": {
+                        "$ref": "#/$defs/word"
+                      },
+                      "domain": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "$ref": "#/$defs/pattern"
+                      }
+                    }
+                  }
                 }
               }
             }
