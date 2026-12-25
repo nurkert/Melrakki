@@ -98,7 +98,8 @@ void main() {
     return '${keys.masterKeys?.values.map((k) => k.publicKey)} $data $version';
   }
 
-  /// Both users look at their screens and see the same.
+  /// Both users look at their screens and see the same. Where a device asks
+  /// whose the other one is, it is the user's.
   Future<void> compare(IdentityComparison a, IdentityComparison b) async {
     await a.reaches(ComparisonState.comparing);
     await b.reaches(ComparisonState.comparing);
@@ -108,6 +109,9 @@ void main() {
     await b.answer(isSame: true);
     await a.reaches(ComparisonState.confirmed);
     await b.reaches(ComparisonState.confirmed);
+    for (final side in [a, b]) {
+      if (side.asksOwner) await side.setOwner(isMine: true);
+    }
   }
 
   Future<Message> readsOld(

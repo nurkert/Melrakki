@@ -307,21 +307,37 @@ void main() {
     expect(received, isNot(contains(EventTypes.ForwardedRoomKey)));
     expect(await readable(work, chat), isNot(contains('old')));
 
+    // What the SDK calls verified is no comparison.
+    await expectLater(
+      alice.ownIdentity.setOwner(work.deviceID!, isMine: true),
+      failsWith(AccountFailure.wrongState),
+    );
+
     // Control: the same requests work once the device is listed.
-    await alice.addFullDevice(work.deviceID!, work.fingerprintKey);
+    work.verificationMethods = {KeyVerificationMethod.emoji};
+    await compare(alice, work);
+    await alice.ownIdentity.setOwner(work.deviceID!, isMine: true);
     await askForAll();
     await eventually(
       'the answers',
       () async =>
-          received.where((t) => t == EventTypes.SecretSend).length == 3 &&
+          // More if those from before were not dropped yet.
+          received.where((t) => t == EventTypes.SecretSend).length >= 3 &&
               received.contains(EventTypes.ForwardedRoomKey)
           ? true
           : null,
     );
 
     // And stop when it is taken off the list.
+    await alice.ownIdentity.setOwner(work.deviceID!, isMine: false);
+    // Answers to what it asked before the no are on their way until here.
+    await atAlice.send('taken back');
+    await eventually(
+      'what was sent before',
+      () async =>
+          (await readable(work, chat)).contains('taken back') ? true : null,
+    );
     received.clear();
-    await alice.removeFullDevice(work.deviceID!);
     await askForAll();
     await atAlice.send('last');
     await eventually(

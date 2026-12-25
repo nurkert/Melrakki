@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:app_core/app_core.dart' show Protection;
@@ -13,7 +14,11 @@ import 'matrix_client.dart';
 /// Servers check who may delete a message or change a chat, but they cannot
 /// look into an encrypted event. The SDK treats what comes out of one like any
 /// other event, so every member could delete the messages of others here. All
-/// its ways to decrypt an event end in the method overridden below.
+/// its ways to decrypt an event end in [decryptRoomEventSync].
+///
+/// At the end of a comparison the other side names the keys that it is about.
+/// The SDK takes any of that user's, and signs each. The user has compared one
+/// device, so here it is about that one and the identity, and nothing else.
 final class CarefulEncryption extends Encryption {
   CarefulEncryption({required MatrixClient super.client}) : _client = client;
 
@@ -33,6 +38,55 @@ final class CarefulEncryption extends Encryption {
       payload = await _client.files.complete(room, payload, isEncrypted: true);
     }
     return super.encryptGroupMessagePayload(roomId, payload, type: type);
+  }
+
+  static const _comparedKeys = 'm.key.verification.mac';
+
+  @override
+  Future<void> handleToDeviceEvent(ToDeviceEvent event) async {
+    if (event.type == _comparedKeys && _refuses(event.content, null)) return;
+    await super.handleToDeviceEvent(event);
+  }
+
+  @override
+  Future<void> handleEventUpdate(Event event, EventUpdateType type) async {
+    if (type != EventUpdateType.history &&
+        event.senderId != _client.userID &&
+        (event.type == _comparedKeys ||
+            event.content['msgtype'] == _comparedKeys) &&
+        _refuses(event.content, event.eventId)) {
+      return;
+    }
+    await super.handleEventUpdate(event, type);
+  }
+
+  /// Ends the comparison if [content] names other keys than it may.
+  bool _refuses(Map<String, dynamic> content, String? eventId) {
+    final id = KeyVerification.getTransactionId(content) ?? eventId;
+    final request = id == null ? null : keyVerificationManager.getRequest(id);
+    if (request == null || request.isDone) return false;
+    final keys = _client.userDeviceKeys[request.userId];
+    final device = 'ed25519:${request.deviceId}';
+    final master = keys?.masterKey?.publicKey;
+    if (keys != null && !hasDeviceNamedAsIdentity(keys)) {
+      if (content['mac'] case final Map<Object?, Object?> named
+          when named[device] is String &&
+              named.keys.every(
+                (name) =>
+                    name == device ||
+                    master != null && name == 'ed25519:$master',
+              )) {
+        return false;
+      }
+    }
+    const code = 'm.key_mismatch';
+    unawaited(
+      request
+          .cancel(code)
+          // Here it ends in any case.
+          .onError((_, _) => request.cancel(code, true)),
+    );
+    return true;
   }
 
   @override
@@ -105,3 +159,8 @@ final class CarefulEncryption extends Encryption {
               event.type != EventTypes.Message &&
               event.type != EventTypes.Encrypted);
 }
+
+/// A device chooses its ID itself. With the public key of the identity as its
+/// ID, the SDK would take the device for what was compared.
+bool hasDeviceNamedAsIdentity(DeviceKeysList keys) =>
+    keys.deviceKeys.containsKey(keys.masterKey?.publicKey);

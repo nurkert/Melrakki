@@ -820,7 +820,7 @@ SQLCipher comes from `package:sqlite3` 3.x with `source: sqlcipher`. Before any 
 | The network sees which server you talk to | No, only the content is protected |
 
 The **workplace profile** is chosen before sign-in and limits what the computer stores:
-- It is verified from the phone and never requests, accepts or stores the key backup key, the Matrix recovery key or cross-signing keys. The user's other Melrakki devices give secrets and older room keys only to devices on a list of full devices; unknown means no. The workplace device is never on it. Older messages stay locked there. Other Matrix clients of the user do not know this mark and may answer such requests; setup says so. A test sends these requests from a manipulated workplace client.
+- It is verified from the phone, which then asks "Whose device is this?", see below. It never requests, accepts or stores the key backup key, the Matrix recovery key or cross-signing keys. The user's other Melrakki devices give secrets and older room keys only to devices on a list of full devices; unknown means no. The workplace device is never on it. Older messages stay locked there. Other Matrix clients of the user do not know this mark and may answer such requests; setup says so. A test sends these requests from a manipulated workplace client.
 - It keeps only selected chats and the chosen number of days. Message keys for other chats are discarded.
 - No mail accounts or PGP keys unless added one by one with a notice. No sync of people and rules, no cloud AI, no link previews.
 - The user can confirm a bridge there, so chats look native. It never writes to a bot and has no bridge management.
@@ -831,6 +831,21 @@ The app says: "Limits what is stored here. Someone who controls this computer wh
 Stage 0 proves that the SDK can run without requesting these secrets. A test confirms they never reach the device.
 
 Bridges inevitably decrypt on the user's server. Melrakki states this openly in the chat info.
+
+### Whose device is this?
+
+A comparison shows that nobody is between two devices. It does not show whose the other one is. So the device that has the secrets asks afterwards, and only "Mine" puts the other one on its list of full devices, by ID and key.
+
+- **Every other end is a no:** "Somebody else manages it", closing, Esc, going back, a lock, or the end of the app. The device stays signed, so new messages reach it. Nothing asks again by itself; the list of devices offers the question for every device that was compared here, without a new comparison.
+- **A comparison is about one device.** The other side may name only itself and the identity at its end. If it names anything else, the comparison ends without a result and nothing is signed. This device notes itself which one was compared, by ID and key, and takes a yes for no other. What the SDK calls verified is not enough.
+- **The question names the other device,** with its name and ID, because the person holds one of the two in their hand.
+- **A yes is answered at once.** What the other device asked for in the 15 minutes before is handed to the Matrix SDK once more, which checks it again. Later, the other device asks by itself when it is opened, and otherwise at most every 15 minutes.
+- **A device without the secrets does not ask.** Whoever sends it the right signing key of the identity goes on its list, because that device has shown that it holds the secrets, unless the user has said before that somebody else manages it. The key of the backup alone does not count.
+- **A yes can be taken back** in the list of devices. That stops only what this device would give from then on, and the app says so. What the other one has stays there; signing it out is the way to shut it out of the account.
+- **Each device keeps its own list.** It is not shared, so another device of the user asks for itself after its own comparison.
+- A new identity empties the list, and every device has to be compared again. A no survives it.
+- **Signing a device out stops it from getting anything at once.** If the person does not approve the sign-out, the server has done nothing and the yes holds again. After any other failure, also on the account page of the server, it stays off the list, and the list says so.
+- Entries from before this question existed are dropped once, when the database is brought forward: nobody was asked for them, and no release had them. Such a device is compared once more, and then the question comes.
 
 ### State across devices
 
@@ -1051,7 +1066,7 @@ Accessibility, both languages, keyboard operation, reduced motion and the defaul
 - Services with a web login are connected through an in-app browser window; nobody copies cookies (decided on 2026-12-23).
 - libsodium through the Dart package `sodium` is approved for Argon2id, key wrapping, random keys and the export file (2026-12-23).
 - The passphrase slot lies in the system's key store on Apple and Android instead of a second layer of encryption (2026-12-23).
-- Devices are trusted with secrets through a list of full devices, not refused through a mark, because the mark could arrive too late (result of prototype 3).
+- Devices are trusted with secrets through a list of full devices, not refused through a mark, because the mark could arrive too late (result of prototype 3). Only the user's answer to "Whose device is this?" puts a compared device on it (2026-12-25).
 - The Matrix SDK loses a message in rare cases after a restart. It is reported as [matrix-dart-sdk #2641](https://github.com/famedly/matrix-dart-sdk/issues/2641). Until it is fixed there, a pinned, tested correction of `Box.get`, `Box.getAll` and `Box.getAllKeys` is carried (2026-12-23).
 - Flutter moves to 3.50.2 before stage 1a, because the current SQLCipher and libsodium packages need it (2026-12-23).
 - Hidden text in mail is detected as well as possible, with the source text on every mail. A 1 MB mail is parsed away from the interface; the interface isolate is blocked for at most 16 ms in 99 % of the passes, measured without a timer, and no frame takes longer than 16 ms to build (result of prototype 7, 2026-12-23).
