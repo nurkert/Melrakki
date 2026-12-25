@@ -173,13 +173,13 @@ final class MatrixStore extends MatrixSdkDatabase {
         await _files.markSent(roomId, sentAs, event.eventId);
       }
     }
-    if (before != null && isEdit(before)) {
-      final edit = (await getEventById(deleted!, room!))!;
-      edit.unsigned = {...?edit.unsigned, deletedEdit: true};
+    if (before != null && isHiddenMessage(before)) {
+      final gone = (await getEventById(deleted!, room!))!;
+      gone.unsigned = {...?gone.unsigned, deletedNoMessage: true};
       // As history it keeps its place.
       await super.storeEventUpdate(
         roomId,
-        edit,
+        gone,
         EventUpdateType.history,
         client,
       );

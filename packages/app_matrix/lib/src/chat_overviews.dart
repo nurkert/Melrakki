@@ -20,17 +20,17 @@ typedef _Counts = ({int messages, int mentions});
 
 /// What the chat list shows of each chat besides its name.
 ///
-/// The server counts every encrypted event, also an edit, and cannot know who
-/// is named in one. The SDK shows an edit of the last message as a message,
-/// also by somebody else. So the newest events are looked at here.
+/// The server counts every encrypted event but edits, also a vote, and cannot
+/// know who is named in one. The SDK shows an edit of the last message as a
+/// message, also by somebody else. So the newest events are looked at here.
 final class ChatOverviews {
   ChatOverviews(this._client, this._queue);
 
   /// Read again on every news of an unread chat, so not too many.
   static const _maxEvents = 100;
 
-  /// How far it goes on behind votes and edits, which the server of an
-  /// encrypted chat counts like messages.
+  /// How far it goes on behind votes, which the server of an encrypted chat
+  /// counts like messages, and behind edits, which it does not count.
   static const _mostEvents = 2000;
 
   final MatrixClient _client;
@@ -39,7 +39,7 @@ final class ChatOverviews {
 
   /// What the server counted when a chat was looked at. A sync changes its
   /// numbers a moment before its messages are looked at, and the list must not
-  /// show them meanwhile: they count edits too.
+  /// show them meanwhile: they count votes too.
   final _server = <String, _Counts>{};
 
   Future<void> refresh(Iterable<Room> rooms) async {

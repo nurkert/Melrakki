@@ -24,6 +24,63 @@ void main() {
 
   setUpAll(loadLibrary);
 
+  // What is taken off the number of the server has to be what it counts.
+  test('an encrypted event counts unless it is an edit or deleted', () async {
+    final bob = await RawUser.signUp('bob');
+    final watcher = await RawUser.signUp('watcher');
+    final alice = await signedIn(await register('alice'));
+    final chat = await bob.createRoom(
+      invite: [watcher.id, alice.identity!.userId],
+      isEncrypted: true,
+    );
+    await watcher.join(chat);
+    await enter(alice.sdkClient!, RoomId(chat));
+    await inside(alice.sdkClient!, RoomId(chat));
+    // Synapse remembers its answer to the same request for a while.
+    var since = '';
+    Future<Object?> counted() async {
+      final sync = await watcher.call('GET', '/sync?timeout=0$since');
+      since = '&since=${sync['next_batch']}';
+      final joined = (sync['rooms']! as Map)['join']! as Map;
+      final counts = (joined[chat]! as Map)['unread_notifications']! as Map;
+      return counts['notification_count'];
+    }
+
+    // The server sees nothing but the relation, and nobody has the key.
+    Future<String> hide([String? type, String? about]) => bob.send(
+      chat,
+      'm.room.encrypted',
+      {
+        'algorithm': 'm.megolm.v1.aes-sha2',
+        'ciphertext': 'invented',
+        'session_id': 'invented',
+        if (type != null) 'm.relates_to': {'rel_type': type, 'event_id': about},
+      },
+    );
+    final messages = [for (var i = 0; i < 150; i++) await hide()];
+    expect(await counted(), 150);
+    final votes = [
+      for (var i = 0; i < 30; i++) await hide('m.reference', messages.first),
+    ];
+    expect(await counted(), 180);
+    for (var i = 0; i < 40; i++) {
+      await hide('m.replace', messages.last);
+    }
+    expect(await counted(), 180);
+    Future<void> isListed(int unread) => until<List<Chat>>(
+      alice.chatUpdates,
+      () => alice.chats,
+      (chats) => chats.any((c) => c.id == chat && c.unread == unread),
+    );
+    await isListed(150);
+    for (var i = 0; i < 5; i++) {
+      await bob.redact(chat, votes[i]);
+      await bob.redact(chat, messages[i]);
+    }
+    expect(await counted(), 170);
+    await isListed(145);
+  });
+
   for (final isEncrypted in [true, false]) {
     final what = isEncrypted ? 'an encrypted' : 'an open';
     test('votes are nothing new in $what chat', () async {
@@ -41,7 +98,8 @@ void main() {
             ),
         ],
       );
-      await alice.sdkClient!.joinRoom(id);
+      await enter(alice.sdkClient!, id);
+      await inside(alice.sdkClient!, id);
       final room = await eventually('both in the chat', () async {
         final room = bob.getRoomById(id);
         return room?.summary.mJoinedMemberCount == 2 &&

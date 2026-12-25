@@ -91,7 +91,7 @@ enum _Kind { message, edit, reaction, other }
 
 _Kind _kindOf(Event event) {
   if (event.type == EventTypes.Reaction) return _Kind.reaction;
-  if (event.unsigned?[deletedEdit] == true) return _Kind.other;
+  if (event.unsigned?[deletedNoMessage] == true) return _Kind.other;
   // The first step of a comparison comes as a message.
   if (event.messageType == EventTypes.KeyVerificationRequest) {
     return _Kind.other;
@@ -128,12 +128,18 @@ String? _endedBy(Event event) =>
 /// Whether [event] gives another message a new text.
 bool isEdit(Event event) => _kindOf(event) == _Kind.edit;
 
+/// Whether [event] would look like a message once it is deleted, but is none.
+bool isHiddenMessage(Event event) =>
+    shownTypes.contains(event.type) && _kindOf(event) != _Kind.message;
+
 Map<String, Object?>? _newContent(Event event) =>
     event.content.tryGetMap<String, Object?>('m.new_content');
 
-/// Our own note in the database at an edit that was deleted. The server cannot
-/// set it: the client removes everything it does not know.
-const deletedEdit = 'deleted_edit';
+/// Our own note in the database at an event that was deleted and was no message
+/// before: an edit, or something about another message that could not be opened.
+/// The server cannot set it: the client removes everything it does not know. The
+/// name is from when it was for edits only.
+const deletedNoMessage = 'deleted_edit';
 
 /// An event as it was when it was looked at last. The SDK changes some in
 /// place.
@@ -229,8 +235,9 @@ final class MessageIndex {
   final _fetched = <String, FetchedMessage?>{};
   final _deleted = <String, Event>{};
 
-  /// Without its content a deleted edit looks like a deleted message.
-  final _deletedEdits = <String>{};
+  /// Without its content a deleted edit looks like a deleted message, and so
+  /// does a vote that could not be opened.
+  final _deletedOthers = <String>{};
   final _fetchedProtection = <String, Protection>{};
   final _dirty = <String>{};
   var _round = 0;
@@ -276,10 +283,14 @@ final class MessageIndex {
   }
 
   /// Other people may delete messages now, and with that end polls.
-  void refreshRights() => _dirty.addAll([
-    for (final MapEntry(key: id, value: entry) in _entries.entries)
-      if (entry.ends != null) id,
-  ]);
+  void refreshRights() {
+    for (final MapEntry(key: id, value: entry) in _entries.entries) {
+      if (entry.ends != null) _touch(id, entry);
+    }
+    for (final MapEntry(key: id, value: fetched) in _fetched.entries) {
+      if (fetched != null && _endedBy(fetched.event) != null) _touchShowing(id);
+    }
+  }
 
   /// Looks again at messages of which nothing showed who wrote them. Their key
   /// can still come from the device of the sender.
@@ -302,7 +313,7 @@ final class MessageIndex {
       if (open.contains(before) &&
           fetched != null &&
           _client.protectionOf(fetched.event) != before) {
-        _dirty.addAll(_answers[id] ?? const {});
+        _touchShowing(id);
       }
     }
   }
@@ -310,7 +321,13 @@ final class MessageIndex {
   void addFetched(String id, FetchedMessage? message) {
     _fetched[id] = message;
     wanted.remove(id);
-    _dirty.addAll(_answers[id] ?? const {});
+    // An end that is only quoted changes with its poll too.
+    if (message != null) {
+      if (_endedBy(message.event) case final poll?) {
+        (_answers[_now(poll)] ??= {}).add(id);
+      }
+    }
+    _touchShowing(id);
   }
 
   /// Keys have arrived that may open fetched messages.
@@ -318,7 +335,7 @@ final class MessageIndex {
     _fetched.removeWhere((id, message) {
       final isUnreadable =
           message?.event.type == EventTypes.Encrypted && !_isDeleted(id);
-      if (isUnreadable) _dirty.addAll(_answers[id] ?? const {});
+      if (isUnreadable) _touchShowing(id);
       return isUnreadable;
     });
   }
@@ -377,12 +394,13 @@ final class MessageIndex {
       if (entry == null || !entry.isStill(event)) {
         final old = entry;
         if (old != null) _unlink(old);
-        if (old?.kind == _Kind.edit && event.redacted) {
-          _deletedEdits.add(event.eventId);
+        if (const {_Kind.edit, _Kind.other}.contains(old?.kind) &&
+            event.redacted) {
+          _deletedOthers.add(event.eventId);
         }
         entry = _entries[event.eventId] = _Entry(
           event,
-          kind: _deletedEdits.contains(event.eventId) ? _Kind.other : null,
+          kind: _deletedOthers.contains(event.eventId) ? _Kind.other : null,
           wasIn: event.redacted ? old?.thread ?? _threadOfDeleted(event) : null,
         );
         if (old != null) {
@@ -430,7 +448,7 @@ final class MessageIndex {
     }
     if (event.type == EventTypes.Redaction && event.redacts != null) {
       _deleted[event.redacts!] = event;
-      _dirty.addAll(_answers[event.redacts!] ?? const {});
+      _touchShowing(event.redacts!);
     }
     _relations(entry)?.add(id);
     for (final other in [?entry.answers, ?entry.ends]) {
@@ -464,9 +482,21 @@ final class MessageIndex {
       _Kind.edit || _Kind.reaction => _now(entry.target ?? id),
       _ => id,
     };
-    _dirty
-      ..add(shownBy)
-      ..addAll(_answers[shownBy] ?? const {});
+    _dirty.add(shownBy);
+    _touchShowing(shownBy);
+  }
+
+  /// What shows something of the message [id] has to be built again: its
+  /// answers, and the ends of a poll with the answers to them. Nothing goes
+  /// further than that.
+  void _touchShowing(String id) {
+    for (final other in _answers[id] ?? const <String>{}) {
+      _dirty.add(other);
+      final fetched = _fetched[other]?.event;
+      final ends =
+          _entries[other]?.ends ?? (fetched == null ? null : _endedBy(fetched));
+      if (ends != null) _dirty.addAll(_answers[other] ?? const {});
+    }
   }
 
   String? _threadOfDeleted(Event event) =>
@@ -608,6 +638,12 @@ final class MessageIndex {
   MessageContent _endOf(Event event) {
     final pollId = _endedBy(event);
     if (pollId == null) return const UnsupportedContent();
+    final id = _now(pollId);
+    // Only a poll is built. Ends can name each other, also in a circle.
+    final known = _entries[id]?.event ?? _fetched[id]?.event;
+    if (known != null && !pollTypes.contains(known.type)) {
+      return PollEndedContent(pollId: id);
+    }
     final poll = reference(pollId);
     return switch (poll.message) {
       Message(
@@ -731,8 +767,8 @@ final class MessageIndex {
       : Delivery.sent;
 
   /// The message [id] for one that answers it, or as a pinned one. It names no
-  /// answered message itself, so there is no circle. With [isWanted] it is
-  /// fetched if it is not here.
+  /// answered message itself, and an end looks only at a poll, see [_endOf]. So
+  /// there is no circle. With [isWanted] it is fetched if it is not here.
   MessageReference reference(String id, {bool isWanted = true}) {
     final now = _now(id);
     final entry = _entries[now];
@@ -1008,7 +1044,9 @@ final class MessageIndex {
   /// is above.
   ///
   /// [others] is how many events of others are among them that are no messages,
-  /// such as votes and edits, and that a server cannot tell from messages.
+  /// such as votes, and that a server cannot tell from messages. Edits are not
+  /// among them: their relation is not encrypted, and the usual rules leave them
+  /// out. Nor is what was deleted, which a server takes off its number.
   ({List<Message> messages, bool isAll, int others}) get unread {
     final position = _readPosition ?? _events.length;
     final own = _events.indexWhere(
@@ -1031,7 +1069,9 @@ final class MessageIndex {
 
   bool _onlyLooksLikeNews(Event event) =>
       event.senderId != _me &&
+      !event.redacted &&
       (event.type == EventTypes.Encrypted || event.originalSource != null) &&
+      relatedTo(event, RelationshipTypes.edit) == null &&
       !(_entries[event.eventId]?.message?.content.isNews ?? false);
 
   /// The event to name to the server when the user has read up to [messageId]:

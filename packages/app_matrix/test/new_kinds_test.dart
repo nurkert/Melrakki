@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_device.dart';
 import 'support/fake_server.dart';
+import 'support/matchers.dart';
 import 'support/storage.dart';
 
 const bob = '@bob:example.test';
@@ -436,6 +437,7 @@ void main() {
         'At geo:12,-98',
         '12.3456, -98.7654',
         '12,3456',
+        'GEO:pier',
         5,
         '\u200B',
       ])
@@ -584,6 +586,69 @@ void main() {
       expect(shown().isConfirmed, isFalse);
     });
 
+    /// By Carol, who may not end the poll of Bob until she is a moderator.
+    /// Then the poll is deleted. [of] is what the content is read from.
+    Future<void> changes(
+      ChatTimeline timeline,
+      Object? poll,
+      MessageContent? Function() of,
+    ) async {
+      await timeline.shows((_) => of() is PollEndedContent);
+      expect((of()! as PollEndedContent).isConfirmed, isFalse);
+      server.pushRoom(
+        timeline: [
+          event('m.room.power_levels', {
+            'users': {carol: 50},
+          }, stateKey: ''),
+        ],
+      );
+      await timeline.shows(
+        (_) =>
+            of() ==
+            PollEndedContent(
+              pollId: '$poll',
+              question: 'Lunch?',
+              isConfirmed: true,
+            ),
+      );
+      server.pushRoom(timeline: [redaction(poll, sender: bob)]);
+      await timeline.shows((_) => of() == PollEndedContent(pollId: '$poll'));
+    }
+
+    MessageContent? quoteIn(ChatTimeline timeline, Object? answer) =>
+        find(timeline, answer).replyTo?.message?.content;
+
+    test('is followed by the quote in an answer to it', () async {
+      final poll = event(_start, _poll(), sender: bob);
+      final end = _endOf(poll['event_id'], sender: carol);
+      final answer = reply(end['event_id'], 'a pity', sender: bob);
+      final timeline = await chat([poll, end, answer]);
+      await changes(
+        timeline,
+        poll['event_id'],
+        () => quoteIn(timeline, answer['event_id']),
+      );
+    });
+
+    test('is followed by a quote of one that is not here', () async {
+      final poll = event(_start, _poll(), sender: bob);
+      final end = _endOf(poll['event_id'], sender: carol);
+      final answer = reply(end['event_id'], 'a pity', sender: bob);
+      server.overrides['/rooms/${Uri.encodeComponent(roomId)}/event/'] =
+          (call) => (
+            200,
+            call.path.endsWith(Uri.encodeComponent('${end['event_id']}'))
+                ? end
+                : poll,
+          );
+      final timeline = await chat([answer]);
+      await changes(
+        timeline,
+        poll['event_id'],
+        () => quoteIn(timeline, answer['event_id']),
+      );
+    });
+
     test('from the server does not end an encrypted poll', () async {
       await chat([text('begin', sender: bob)], state: [encryption()]);
       final device = FakeDevice(bob, 'BOBSPHONE');
@@ -654,7 +719,99 @@ void main() {
     expect(message.edit!.hidesNewer, isFalse);
   });
 
+  test('a live place that is not loaded can be deleted', () async {
+    final place = event(_live, {'live': true}, sender: bob, stateKey: bob);
+    final over = event(_live, {'live': false}, sender: carol, stateKey: carol);
+    await chat(
+      [place, over, for (var i = 0; i < 60; i++) text('later $i', sender: bob)],
+      state: [
+        event('m.room.power_levels', {
+          'users': {userId: 50},
+        }, stateKey: ''),
+      ],
+    );
+    await account!.close();
+    final timeline = await (await open()).openTimeline(roomId);
+    final id = '${place['event_id']}';
+    expect(timeline.state.messages.any((m) => m.id == id), isFalse);
+    await timeline.delete(id);
+    await until<Object?>(
+      Stream<void>.periodic(const Duration(milliseconds: 20)),
+      () => null,
+      (_) => server.calls.any(
+        (c) =>
+            c.path.contains('/redact/') &&
+            c.path.contains(Uri.encodeComponent(id)),
+      ),
+    );
+    // Its end is no message.
+    await expectLater(
+      timeline.delete('${over['event_id']}'),
+      failsWith(AccountFailure.refused),
+    );
+  });
+
   group('votes are no messages', () {
+    test('also not one that nobody could open, once it is deleted', () async {
+      await chat([text('begin', sender: bob)], state: [encryption()]);
+      final device = FakeDevice(bob, 'BOBSPHONE');
+      final session = device.shareSession(server);
+      final locked = device.newSession();
+      final poll = session.hide(_start, _poll(), sender: bob);
+      final id = poll['event_id'];
+      final votes = [
+        for (var i = 0; i < 2; i++)
+          locked.hide(
+            _response,
+            {
+              _response: {
+                'answers': ['a'],
+              },
+            },
+            sender: carol,
+            relation: _about(id),
+          ),
+      ];
+      var timeline = await account!.openTimeline(roomId);
+      server.pushRoom(timeline: [poll, ...votes], unread: 3);
+      await timeline.shows((s) => s.messages.any((m) => m.id == id));
+      // One while the chat is open, one while it is closed.
+      server.pushRoom(
+        timeline: [
+          redaction(votes[0]['event_id'], sender: carol),
+          text('between', sender: bob),
+        ],
+      );
+      await timeline.message('between');
+      Future<void> check(int others) async {
+        expect(
+          timeline.state.messages.map((m) => m.content),
+          isNot(contains(isA<RedactedContent>())),
+        );
+        expect(timeline.state.messages, hasLength(2 + others));
+      }
+
+      await check(1);
+      await timeline.close();
+      final last = _poll(question: {_text: 'Dinner?'});
+      server.pushRoom(
+        timeline: [
+          session.hide(_start, last, sender: bob),
+          redaction(votes[1]['event_id'], sender: carol),
+        ],
+      );
+      bool isLast(Chat chat) => switch (chat.lastMessage?.content) {
+        PollContent(question: 'Dinner?') => true,
+        _ => false,
+      };
+      await listed(isLast);
+      await account!.close();
+      await open();
+      await listed(isLast);
+      timeline = await account!.openTimeline(roomId);
+      await check(2);
+    });
+
     /// A poll by Bob in an encrypted chat, a thousand votes and an end.
     Future<void> voted({required bool isReadable}) async {
       await chat([text('begin', sender: bob)], state: [encryption()]);
@@ -727,6 +884,54 @@ void main() {
 
     test('a thousand that can be read', () => voted(isReadable: true));
     test('a thousand that cannot', () => voted(isReadable: false));
+
+    test('are taken off the number of the server, edits are not', () async {
+      await chat([text('begin', sender: bob)], state: [encryption()]);
+      await account!.markRead(roomId, tellOthers: false);
+      final session = FakeDevice(bob, 'BOBSPHONE').newSession();
+      final messages = [
+        for (var i = 0; i < 150; i++) session.message('$i', sender: bob),
+      ];
+      final edits = [
+        for (var i = 0; i < 40; i++)
+          session.message(
+            'edited $i',
+            sender: bob,
+            replaces: messages.last['event_id'],
+          ),
+      ];
+      // As Synapse counts, see the test with a real one.
+      server.pushRoom(timeline: [...messages, ...edits], unread: 150);
+      await listed((c) => c.unread == 150);
+      final votes = [
+        for (var i = 0; i < 30; i++)
+          session.hide(
+            _response,
+            const <String, Object?>{},
+            sender: carol,
+            relation: _about(messages.first['event_id']),
+          ),
+      ];
+      server.pushRoom(timeline: votes, unread: 180);
+      await until<Object?>(
+        Stream<void>.periodic(const Duration(milliseconds: 20)),
+        () => null,
+        (_) => heard.any(
+          (n) => n.chats.any((c) => c.arrived.contains(votes.last['event_id'])),
+        ),
+      );
+      expect(account!.chats.single.unread, 150);
+      server.pushRoom(
+        timeline: [
+          for (var i = 0; i < 5; i++) ...[
+            redaction(votes[i]['event_id'], sender: carol),
+            redaction(messages[i]['event_id'], sender: bob),
+          ],
+        ],
+        unread: 170,
+      );
+      await listed((c) => c.unread == 145);
+    });
 
     test('nor in an open chat', () async {
       final poll = event(_start, _poll(), sender: bob);
@@ -842,6 +1047,50 @@ void main() {
       );
       expect(index, hasLength(3));
       expect(index.join(), isNot(matches('3456|7654|6789')));
+    });
+
+    test('a place is not found by a name that can say where it is', () async {
+      final names = [
+        '12°34\'56.0"N pier',
+        'pier 12.34, -98.76',
+        'pier 12·3456 98·7654',
+        'pier \uFF11\uFF12 north',
+        'pier \u0661\u0662 north',
+        'pier CFG8+HJ',
+        'pier https://maps.example.test/abc',
+        'pier maps.example.test/abc',
+        'pier geo:north',
+      ];
+      final events = [
+        for (final name in [...names, 'The pier of St. Example, north: left'])
+          event('m.room.message', _place(_uri, description: name), sender: bob),
+      ];
+      final timeline = await chat(events);
+      await storage.isIndexed(account!);
+      final [hit] = await hits('pier');
+      expect(hit.messageId, events.last['event_id']);
+      for (final words in ['12', '98', 'maps', 'abc', 'geo', 'CFG8']) {
+        expect(await hits(words), isEmpty, reason: words);
+      }
+      // The conversation still has them, but for plain coordinates.
+      expect(
+        [
+          for (final event in events)
+            (find(timeline, event['event_id']).content as PlaceContent)
+                .description,
+        ],
+        [
+          for (final name in names) name.contains('geo:') ? null : name,
+          'The pier of St. Example, north: left',
+        ],
+      );
+      await account!.close();
+      account = null;
+      final index = await storage.inspect(
+        'matrix_search',
+        (db) async => (await db.query('texts')).length,
+      );
+      expect(index, 1);
     });
 
     test('also those that an older version has left out', () async {
