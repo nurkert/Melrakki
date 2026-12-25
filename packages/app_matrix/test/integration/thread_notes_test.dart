@@ -26,17 +26,21 @@ void main() {
 
   setUpAll(loadLibrary);
 
-  test('the threads of deleted messages are known after a restart', () async {
-    var storage = await Storage.temporary();
-    final storages = [storage];
-    MatrixAccount? account;
+  late Storage storage;
+  late List<Storage> storages;
+  late MatrixAccount alice;
+
+  /// Signs Alice in and puts the notes into her database.
+  setUp(() async {
+    storage = await Storage.temporary();
+    storages = [storage];
+    alice = await storage.openAccount();
     addTearDown(() async {
-      await account?.close();
+      await alice.close();
       for (final storage in storages) {
         storage.delete();
       }
     });
-    var alice = account = await storage.openAccount();
     await alice.signInAs(await register('alice'));
     await alice.createIdentity();
     await alice.close();
@@ -47,9 +51,34 @@ void main() {
         {'recursive_triggers': 0},
       ]);
     });
-    alice = account = await storage.openAccount();
+    alice = await storage.openAccount();
     await alice.reaches(AccountState.online);
+  });
 
+  MatrixClient client() => alice.sdkClient! as MatrixClient;
+
+  Map<String, Object?> relation(String root) => {
+    'rel_type': RelationshipTypes.thread,
+    'event_id': root,
+    'is_falling_back': true,
+    'm.in_reply_to': {'event_id': root},
+  };
+
+  Future<Map<String, String>> notes(Storage storage) => storage.inspect(
+    'matrix',
+    (db) async => {
+      for (final row in await db.query('thread_events'))
+        partsOfKey(row['k']! as String)!.eventId: row['root']! as String,
+    },
+  );
+
+  Future<Storage> killed() async {
+    final copy = storage.snapshot();
+    storages.add(copy);
+    return copy;
+  }
+
+  test('the threads of deleted messages are known after a restart', () async {
     final carol = await otherDevice(await register('carol'));
     addTearDown(carol.dispose);
     await carol.initCryptoIdentity();
@@ -64,7 +93,6 @@ void main() {
     await dan.join(chat);
     final timeline = await alice.openTimeline(chat);
     await timeline.shows((state) => state.issues.length <= 1);
-    MatrixClient client() => alice.sdkClient! as MatrixClient;
     Room here() => client().getRoomById(id)!;
     final there = carol.getRoomById(id)!;
 
@@ -75,12 +103,6 @@ void main() {
     for (var i = 0; i < 20; i++) {
       roots.add((await there.sendTextEvent('root $i'))!);
     }
-    Map<String, Object?> relation(String root) => {
-      'rel_type': RelationshipTypes.thread,
-      'event_id': root,
-      'is_falling_back': true,
-      'm.in_reply_to': {'event_id': root},
-    };
     // Written here, by somebody else, and unreadable, all at once.
     await Future.wait([
       () async {
@@ -133,13 +155,6 @@ void main() {
                     jsonDecode(row['v']! as String) as Map<String, Object?>,
           },
         );
-    Future<Map<String, String>> notes(Storage storage) => storage.inspect(
-      'matrix',
-      (db) async => {
-        for (final row in await db.query('thread_events'))
-          partsOfKey(row['k']! as String)!.eventId: row['root']! as String,
-      },
-    );
     Object? relationIn(Object? event) => switch (event) {
       {'content': {'m.relates_to': {'event_id': final Object root}}} => root,
       _ => null,
@@ -149,11 +164,6 @@ void main() {
           final stored = {...await client().store.eventIds(here())};
           return stored.containsAll(ids) ? true : null;
         });
-    Future<Storage> killed() async {
-      final copy = storage.snapshot();
-      storages.add(copy);
-      return copy;
-    }
 
     await isStored(threads.keys);
     final before = await rows(await killed());
@@ -213,7 +223,7 @@ void main() {
       if (i == 119) newest = sent!;
     }
     storage = afterKill;
-    alice = account = await storage.openAccount();
+    alice = await storage.openAccount();
     await alice.reaches(AccountState.online);
     await isStored([newest]);
     final behindGap = await client().store.eventIds(here());
@@ -257,5 +267,132 @@ void main() {
       await db.delete('box_events');
       expect(await db.query('thread_events'), isEmpty);
     });
+  });
+
+  test('odd messages neither stop the account nor lose their thread', () async {
+    final carol = await otherDevice(await register('carol'));
+    addTearDown(carol.dispose);
+    await carol.initCryptoIdentity();
+    final dan = await RawUser.signUp('dan');
+    final chat = await alice.createChat([
+      carol.userID!,
+      dan.id,
+    ], name: 'Invented');
+    final other = await alice.createChat([carol.userID!], name: 'Other');
+    for (final id in [chat, other]) {
+      await carol.joinRoom(RoomId(id));
+      await carol.waitForRoomInSync(RoomId(id), join: true);
+    }
+    await dan.join(chat);
+    final timeline = await alice.openTimeline(chat);
+    final id = RoomId(chat);
+    final there = carol.getRoomById(id)!;
+    Future<Event> stored(String event, [String? inChat]) =>
+        eventually('the message', () async {
+          final room = client().getRoomById(RoomId(inChat ?? chat))!;
+          return client().store.getEventById(EventId(event), room);
+        });
+    Map<String, Object?> text(String body, [String? root]) => {
+      'msgtype': 'm.text',
+      'body': body,
+      if (root != null) 'm.relates_to': relation(root),
+    };
+
+    final root = (await there.sendTextEvent('root'))!;
+    // SQLite reads no JSON as deep as this, and the server cannot see it.
+    final deep = await there.sendEvent({
+      ...text('deep', root),
+      'extra': jsonDecode('${'[' * 1200}${']' * 1200}'),
+    });
+    final after = await there.sendEvent(text('after', root));
+    final elsewhere = await carol
+        .getRoomById(RoomId(other))!
+        .sendTextEvent('elsewhere');
+    expect((await stored(deep!)).text, 'deep');
+    expect((await stored(after!)).text, 'after');
+    expect((await stored(elsewhere!, other)).text, 'elsewhere');
+    expect(alice.state, AccountState.online);
+
+    // A message whose key comes later.
+    final keys = carol.encryption!.keyManager;
+    carol.shareKeysWith = ShareKeysWith.verifiedOnly;
+    await keys.clearOrUseOutboundGroupSession(id, wipe: true);
+    final late = (await there.sendEvent(text('late', root)))!;
+    expect((await stored(late)).type, EventTypes.Encrypted);
+    expect(await notes(await killed()), {after: root, late: root});
+    final sending = keys.getOutboundGroupSession(id)!.outboundGroupSession!;
+    final session = sending.sessionId;
+    final known = keys.getInboundGroupSession(id, session)!;
+    // Another app may put the relation only inside the encryption.
+    final inside = await dan.send(chat, 'm.room.encrypted', {
+      'algorithm': AlgorithmTypes.megolmV1AesSha2,
+      'ciphertext': sending.encrypt(
+        jsonEncode({
+          'type': EventTypes.Message,
+          'room_id': chat,
+          'content': text('inside', root),
+        }),
+      ),
+      'session_id': session,
+      'sender_key': carol.identityKey,
+      'device_id': carol.deviceID,
+    });
+    expect((await stored(inside)).type, EventTypes.Encrypted);
+    expect(await notes(await killed()), {after: root, late: root});
+    await client().encryption!.keyManager.setInboundGroupSession(
+      id,
+      session,
+      known.senderKey,
+      {
+        'algorithm': AlgorithmTypes.megolmV1AesSha2,
+        'room_id': chat,
+        'session_id': session,
+        'session_key': known.inboundGroupSession!.exportAtFirstKnownIndex(),
+        'sender_key': known.senderKey,
+        'forwarding_curve25519_key_chain': <String>[],
+      },
+      forwarded: true,
+      senderClaimedKeys: known.senderClaimedKeys,
+    );
+    for (final message in [late, inside]) {
+      await eventually(
+        'the opened message',
+        () async =>
+            (await stored(message)).type == EventTypes.Message ? true : null,
+      );
+    }
+    // The row alone puts the last one into a thread too. The server does not,
+    // and refuses to read it there.
+    expect(await notes(await killed()), {
+      after: root,
+      late: root,
+      inside: root,
+    });
+    Future<int> receipt(String event, String thread) async =>
+        (await dan.request(
+          'POST',
+          '/_matrix/client/v3/rooms/${Uri.encodeComponent(chat)}/receipt/'
+              'm.read/${Uri.encodeComponent(event)}',
+          {'thread_id': thread},
+        )).statusCode;
+    expect(await receipt(inside, root), 400);
+    expect(await receipt(inside, 'main'), 200);
+    expect(await receipt(late, root), 200);
+    await timeline.close();
+
+    // The same rows in a database that is older than the notes.
+    final old = await killed();
+    await old.inspect('matrix', (db) async {
+      await db.delete('thread_events');
+      await noteStoredThreads(db);
+    });
+    expect(await notes(old), {after: root, late: root, inside: root});
+
+    // And it still opens and goes on.
+    await alice.close();
+    alice = await storage.openAccount();
+    await alice.reaches(AccountState.online);
+    carol.shareKeysWith = ShareKeysWith.crossVerifiedIfEnabled;
+    await stored((await there.sendTextEvent('at last'))!);
   });
 }

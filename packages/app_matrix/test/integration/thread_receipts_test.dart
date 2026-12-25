@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:app_matrix/src/matrix_client.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/encryption.dart';
 import 'package:matrix/matrix.dart';
@@ -66,6 +67,13 @@ void main() {
   }
 
   var questions = 0;
+  var cases = 0;
+  var secondLooks = 0;
+  tearDownAll(
+    () => debugPrint(
+      'The server was behind at first in $secondLooks of $cases cases.',
+    ),
+  );
 
   /// What the server tells a client that asks for each thread.
   Future<Counts> askServer(RawUser reader, String chat) async {
@@ -99,7 +107,9 @@ void main() {
   /// chance, and what it says then counts.
   Future<Counts> countThere(RawUser reader, _Chat chat, Counts wanted) async {
     final counts = await askServer(reader, chat.id);
+    cases++;
     if (counts == wanted) return counts;
+    secondLooks++;
     await Future<void>.delayed(const Duration(seconds: 35));
     await chat.write('m-again');
     final (:main, :thread) = await askServer(reader, chat.id);
@@ -340,6 +350,61 @@ void main() {
         );
         expect(wrong, isEmpty);
       });
+
+      // Two signs that the server leaves out of its count.
+      test('the mark for everything read, and own messages', () async {
+        final found = <String, ({Counts here, Counts there})>{};
+        final wanted = <String, ({Counts here, Counts there})>{};
+        for (final (name, read, here, there)
+            in <(String, Future<void> Function(_Chat), Counts, Counts)>[
+              (
+                'the mark further than the receipt',
+                (chat) async {
+                  await chat.readLane('m2', _private);
+                  await chat.markAll('m4');
+                },
+                (main: 2, thread: 3),
+                (main: 4, thread: 3),
+              ),
+              (
+                'the receipt further than the mark',
+                (chat) async {
+                  await chat.markAll('m2');
+                  await chat.readLane('m4', _private);
+                },
+                (main: 2, thread: 3),
+                (main: 2, thread: 3),
+              ),
+              (
+                'an own message in the main lane',
+                (chat) => chat.writeOwn('m-own'),
+                (main: 1, thread: 3),
+                (main: 6, thread: 3),
+              ),
+              (
+                'an own message in the thread',
+                (chat) => chat.writeOwn('t-own'),
+                (main: 6, thread: 0),
+                (main: 6, thread: 3),
+              ),
+              (
+                'an own message in each',
+                (chat) async {
+                  await chat.writeOwn('t-own');
+                  await chat.writeOwn('m-own');
+                  await chat.write('t4');
+                },
+                (main: 1, thread: 1),
+                (main: 6, thread: 4),
+              ),
+            ]) {
+          final chat = await newChat();
+          await read(chat);
+          found[name] = await counted(chat, there);
+          wanted[name] = (here: here, there: there);
+        }
+        expect(found, wanted);
+      });
     });
   }
 
@@ -394,6 +459,21 @@ void main() {
     final root = await write('root');
     final answer = await write('answer', root);
     final other = await write('other');
+    final deleted = await write('deleted', root);
+    await alice.redact(room, deleted);
+    final edit = await alice.send(room, 'm.room.message', {
+      'msgtype': 'm.text',
+      'body': '* new',
+      'm.new_content': {'msgtype': 'm.text', 'body': 'new'},
+      'm.relates_to': {'rel_type': 'm.replace', 'event_id': answer},
+    });
+    final reaction = await alice.send(room, 'm.reaction', {
+      'm.relates_to': {
+        'rel_type': 'm.annotation',
+        'event_id': answer,
+        'key': 'x',
+      },
+    });
     Future<int> receipt(String type, String event, String thread) async =>
         (await bob.request(
           'POST',
@@ -409,6 +489,13 @@ void main() {
         'root in main': await receipt(_private, root, 'main'),
         'root in the thread': await receipt(_private, root, root),
         'answer in the thread': await receipt(_private, answer, root),
+        // The server forgets the thread of a deleted message.
+        'deleted in the thread': await receipt(_private, deleted, root),
+        'deleted in main': await receipt(_private, deleted, 'main'),
+        'edit in the thread': await receipt(_private, edit, root),
+        'edit in main': await receipt(_private, edit, 'main'),
+        'reaction in the thread': await receipt(_private, reaction, root),
+        'reaction in main': await receipt(_private, reaction, 'main'),
       },
       {
         'answer in main': 400,
@@ -417,6 +504,12 @@ void main() {
         'root in main': 200,
         'root in the thread': 200,
         'answer in the thread': 200,
+        'deleted in the thread': 400,
+        'deleted in main': 200,
+        'edit in the thread': 200,
+        'edit in main': 400,
+        'reaction in the thread': 200,
+        'reaction in main': 400,
       },
     );
   });
@@ -449,6 +542,18 @@ final class _Chat {
         },
     }))!;
   }
+
+  /// Written by the reader, on the device that reads.
+  Future<void> writeOwn(String name) => _reader.send(id, 'm.room.message', {
+    'msgtype': 'm.text',
+    'body': name,
+    if (name.startsWith('t'))
+      'm.relates_to': {'rel_type': 'm.thread', 'event_id': ids['root']},
+  });
+
+  /// Only the mark for everything read, without a receipt.
+  Future<void> markAll(String name) =>
+      _reader.call('POST', '$_path/read_markers', {'m.fully_read': ids[name]});
 
   /// As the app does: with the mark for everything read.
   Future<void> readAll(String name, String type) => _reader.call(

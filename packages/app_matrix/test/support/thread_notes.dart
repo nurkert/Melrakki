@@ -5,10 +5,15 @@ import 'package:sqflite_common/sqlite_api.dart';
 /// is open and for one that cannot be read.
 const _relation = r'$.content."m.relates_to"';
 
+/// Never raises: that would refuse the row and stop the account from syncing.
+/// SQLite reads no JSON of more than 1,000 levels, and anybody can send that.
+/// CASE, because the order within AND is not promised.
 String _isInThread(String row) =>
+    'CASE WHEN json_valid($row.v) THEN '
     "json_extract($row.v, '$_relation.rel_type') = 'm.thread' "
     "AND json_type($row.v, '$_relation.event_id') = 'text' "
-    "AND json_extract($row.v, '$_relation.event_id') GLOB '\$?*'";
+    "AND json_extract($row.v, '$_relation.event_id') GLOB '\$?*' "
+    'ELSE 0 END';
 
 /// Lets the database itself note the thread of every message, because a
 /// deletion takes the relation away.
