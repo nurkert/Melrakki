@@ -460,8 +460,10 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 5));
       // If this fails after an update of the SDK, the fault is repaired there.
       expect(isOver, isFalse, reason: 'the loop of the SDK has an end now');
-      // Only so that the test can end.
+      // Only so that the test can end. The loop looks again after a sync, and
+      // without news the server answers one only after half a minute.
       phone.accountData[type] = mine!;
+      await client.setAccountData(client.userID!, '$typePrefix.wake', {});
       await stored.timeout(const Duration(seconds: 40));
 
       // Ours does not wait for the sync at all.
