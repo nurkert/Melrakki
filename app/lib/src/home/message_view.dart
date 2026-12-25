@@ -12,6 +12,7 @@ import '../media/attachment_texts.dart';
 import '../media/heard_voices.dart';
 import '../media/message_media.dart';
 import '../media/sound_views.dart';
+import '../messages/place_view.dart';
 import '../shared/chat_texts.dart';
 import '../shared/links.dart';
 
@@ -36,6 +37,9 @@ abstract interface class MessageActions {
   void openReactions(Message message, Rect place);
   void openDetails(Message message);
   void openLink(Uri address);
+
+  /// The way to a map, which first says where it leads.
+  void openPlace(PlaceContent place);
   void reply(Message message);
   void showAnswered(Message message);
 
@@ -131,6 +135,10 @@ class MessageView extends ConsumerWidget {
       final AttachmentContent content when !isGone => content,
       _ => null,
     };
+    final place = switch (message.content) {
+      final PlaceContent content when !isGone => content,
+      _ => null,
+    };
     final isText = file != null || message.content is TextContent && !isGone;
     final isSaid = !isGone && saysSomething(message.content);
     final isPlain = isText || isSaid && message.content.isNews;
@@ -198,6 +206,14 @@ class MessageView extends ConsumerWidget {
     final text = isGone
         ? texts.contentDeleted
         : file?.caption ?? texts.words(message, ownId: ownId);
+    // What was found, where the words of the sender begin at [start].
+    List<TextRange> marksFrom(int start) => [
+      if (isSaid)
+        for (final mark
+            in found?.marksIn(ChatTexts.wordsIn(message.content) ?? '') ??
+                const <TextMark>[])
+          TextRange(start: start + mark.start, end: start + mark.end),
+    ];
     // What a screen reader says instead of the pictures.
     final spoken = file == null
         ? text
@@ -280,7 +296,8 @@ class MessageView extends ConsumerWidget {
           if (row.startsDay) AppDayLabel(texts.day(message.time, now)),
           if (startsNew) AppNewLabel(texts.newMessages),
           AppBubble(
-            text: text,
+            // A place stands above it, in a card.
+            text: place == null ? text : '',
             isMine: isMine,
             isQuiet: !isPlain,
             isLast: isLast,
@@ -306,6 +323,14 @@ class MessageView extends ConsumerWidget {
                   ),
             media: isDeleted
                 ? null
+                : place != null
+                ? placeMedia(
+                    message,
+                    place,
+                    now: now,
+                    found: marksFrom(0),
+                    onOpen: () => actions.openPlace(place),
+                  )
                 : mediaOf(
                     row,
                     chatId: chatId,
@@ -329,15 +354,10 @@ class MessageView extends ConsumerWidget {
             mark: mark,
             onMark: edit == null ? null : () => actions.openDetails(message),
             found: [
-              if (isSaid)
+              if (place == null)
                 if (ChatTexts.wordsIn(message.content) case final words?
                     when text.contains(words))
-                  for (final mark
-                      in found?.marksIn(words) ?? const <TextMark>[])
-                    TextRange(
-                      start: mark.start + text.lastIndexOf(words),
-                      end: mark.end + text.lastIndexOf(words),
-                    ),
+                  ...marksFrom(text.lastIndexOf(words)),
             ],
             links: [
               if (isText)

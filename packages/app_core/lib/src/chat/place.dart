@@ -35,6 +35,16 @@ final class PlaceContent extends MessageContent {
   int get hashCode => Object.hash(point, description, time, isOwnPlace);
 }
 
+/// A place that somebody chose to send. It is any place, and does not claim that
+/// somebody is there.
+///
+/// Whoever wants to send only about where it is gives [GeoPoint.area].
+final class NewPlace extends NewContent {
+  const NewPlace(this.point);
+
+  final GeoPoint point;
+}
+
 /// Somebody began to share where they are for a while. Nothing of it is read or
 /// shown but that.
 final class LivePlaceContent extends MessageContent {

@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../brand.g.dart';
 import '../media/attachment_texts.dart';
+import '../place/place_texts.dart';
 import 'chat_names.dart';
 import 'failure_text.dart';
 
@@ -97,13 +98,13 @@ extension ChatTexts on AppLocalizations {
     UnsupportedContent() => contentUnsupported(Brand.shortName),
   };
 
-  /// The same in the conversation, with the coordinates of a place. What its
-  /// sender calls it stands after them and can be false.
+  /// The same in the conversation, with the coordinates of a place and how exact
+  /// they are. What its sender calls it stands after them and can be false.
   String contentInFull(MessageContent content) => switch (content) {
     PlaceContent(:final point, :final description) => contentPlaceAt(
       [
-        // Numbers with a sign would be turned in Arabic, for example.
-        '\u2066${point.coordinates}\u2069',
+        placeCoordinates(point),
+        ?placeAccuracy(point),
         if (description != null) _oneLine(description),
       ].join(' · '),
     ),

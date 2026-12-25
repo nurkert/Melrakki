@@ -11,9 +11,13 @@ import '../chats/session_providers.dart';
 
 /// Shows where a link really leads. Only a press here opens it.
 class LinkDialog extends ConsumerStatefulWidget {
-  const LinkDialog({super.key, required this.address});
+  const LinkDialog({super.key, required this.address, this.title, this.text});
 
   final Uri address;
+
+  /// For an address that the app made itself: what it is for, and what follows.
+  final String? title;
+  final String? text;
 
   @override
   ConsumerState<LinkDialog> createState() => _LinkDialogState();
@@ -35,7 +39,7 @@ class _LinkDialogState extends ConsumerState<LinkDialog> {
     final theme = AppTheme.of(context);
     final address = widget.address;
     return AppDialog(
-      title: texts.linkTitle,
+      title: widget.title ?? texts.linkTitle,
       closeLabel: texts.close,
       actions: [
         AppButton(
@@ -58,14 +62,18 @@ class _LinkDialogState extends ConsumerState<LinkDialog> {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
             child: Text(
-              address.isScheme('https')
-                  ? texts.linkText
-                  : texts.linkUnencrypted,
+              widget.text ??
+                  (address.isScheme('https')
+                      ? texts.linkText
+                      : texts.linkUnencrypted),
               style: theme.text(AppTextSizes.body),
             ),
           ),
-          AppFact(label: texts.linkServer, value: address.host),
-          const SizedBox(height: 14),
+          // One for another app names no server.
+          if (address.host.isNotEmpty) ...[
+            AppFact(label: texts.linkServer, value: address.host),
+            const SizedBox(height: 14),
+          ],
           AppFact(label: texts.linkAddress, value: '$address'),
           if (_hasFailed) ...[
             const SizedBox(height: 14),

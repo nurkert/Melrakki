@@ -227,6 +227,20 @@ final class TimelineController extends Notifier<TimelineView> {
   /// the draft stays.
   Future<bool> sendVoice(NewAttachment voice) => sendFiles([voice], '');
 
+  /// Stores something new that is neither text nor file, and says why if that
+  /// fails. It answers what the draft answers, and the text of the draft stays.
+  Future<AccountFailure?> sendNew(NewContent content) async {
+    // This controller may be gone when it is stored.
+    final drafts = ref.read(draftsProvider);
+    final target = drafts.targetOf(chatId);
+    final sendTarget = drafts.sendTargetOf(chatId);
+    final failure = await _ask((t) => t.sendNew(content, target: sendTarget));
+    if (failure == null) {
+      drafts.onSent(chatId, '', target?.use == DraftUse.reply ? target : null);
+    }
+    return failure;
+  }
+
   void _show(TimelineState next) =>
       state = state.copyWith(state: next, rows: state.rows.next(next));
 

@@ -55,6 +55,7 @@ const _conversation = [
     AppAction.focusComposer,
     AppAction.attachFiles,
     AppAction.recordVoiceMessage,
+    AppAction.shareLocation,
     AppAction.showBars,
     AppAction.scrollUp,
     AppAction.scrollDown,

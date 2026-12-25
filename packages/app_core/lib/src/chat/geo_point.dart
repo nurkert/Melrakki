@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:math' as math;
+
 /// A point on the earth, as in the addresses that begin with `geo:` (RFC 5870).
 final class GeoPoint {
   const GeoPoint(this.latitude, this.longitude, {this.accuracy});
@@ -48,13 +50,49 @@ final class GeoPoint {
     return GeoPoint(latitude + 0.0, longitude + 0.0, accuracy: accuracy);
   }
 
-  /// Both numbers for people, to about a metre. The same in every language, so
-  /// that it can be typed in elsewhere.
-  String get coordinates => '${_short(latitude)}, ${_short(longitude)}';
+  /// How far off [area] can be, in metres.
+  static const _areaAccuracy = 1000.0;
 
-  static String _short(double value) {
-    final text = value.toStringAsFixed(5);
-    return text == '-0.00000' ? '0.00000' : text;
+  /// Only about where it is, to about a kilometre. Every point of the same
+  /// small field gives the same one. A random shift would not: over several
+  /// messages it averages out.
+  GeoPoint get area {
+    final east = _toHundredth(longitude);
+    return GeoPoint(
+      _toHundredth(latitude),
+      // The same line as 180.
+      east == -180 ? 180 : east,
+      accuracy: math.max(_areaAccuracy, accuracy ?? 0),
+    );
+  }
+
+  static double _toHundredth(double value) =>
+      double.parse(value.toStringAsFixed(2)) + 0.0;
+
+  bool get _isArea =>
+      (accuracy ?? 0) >= _areaAccuracy &&
+      latitude == _toHundredth(latitude) &&
+      longitude == _toHundredth(longitude);
+
+  /// Both numbers for people, to about a metre, and those of an [area] without
+  /// digits that would claim more. The same in every language, so that it can
+  /// be typed in elsewhere.
+  String get coordinates => '$_latitude, $_longitude';
+
+  /// The address that leaves this device. It says no more than [coordinates]
+  /// and how far off they may be, in whole metres.
+  String get uri => [
+    'geo:$_latitude,$_longitude',
+    if (accuracy case final metres?) 'u=${metres.ceil()}',
+  ].join(';');
+
+  String get _latitude => _short(latitude);
+  String get _longitude => _short(longitude);
+
+  String _short(double value) {
+    final text = value.toStringAsFixed(_isArea ? 2 : 5);
+    // A minus before nothing but zeros.
+    return double.parse(text) == 0 ? text.replaceFirst('-', '') : text;
   }
 
   @override

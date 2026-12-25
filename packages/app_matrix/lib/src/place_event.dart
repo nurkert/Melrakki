@@ -49,6 +49,21 @@ PlaceContent? placeIn(Map<String, Object?> content) {
   );
 }
 
+/// What Element sends for a place that somebody chose, not for where they are.
+/// It has nothing but the numbers: no name, no time and no picture.
+Map<String, Object?> placeContentFor(GeoPoint point) {
+  final words = 'Location ${point.uri}';
+  return {
+    'msgtype': MessageTypes.Location,
+    // For apps and bridges that know no places.
+    'body': words,
+    'geo_uri': point.uri,
+    'org.matrix.msc1767.text': words,
+    'org.matrix.msc3488.location': {'uri': point.uri},
+    'org.matrix.msc3488.asset': {'type': 'm.pin'},
+  };
+}
+
 /// The year 9999.
 const _latest = 253402300800000;
 

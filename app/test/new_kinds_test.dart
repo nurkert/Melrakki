@@ -179,13 +179,18 @@ void main() {
       await app.tap(find.text('Ben Brandt'));
       await app.settle();
       final bubbles = tester.widgetList<AppBubble>(find.byType(AppBubble));
-      final place = bubbles.singleWhere((b) => b.text.contains('old pier'));
+      final place = bubbles.singleWhere(
+        (b) => b.semanticLabel.contains('old pier'),
+      );
       expect(
-        place.text,
-        'Location: \u206612.34560, -98.76540\u2069 · '
-        '\u2068The old pier\u2069',
+        place.semanticLabel,
+        contains(
+          'Location: \u206612.34560, -98.76540\u2069 · '
+          '\u2068The old pier\u2069',
+        ),
       );
       expect(place.isQuiet, isFalse);
+      expect(place.media, isNotNull);
       final answer = bubbles.singleWhere((b) => b.quote != null);
       expect(answer.quote!.text, 'Location');
       // Two places: this one and the one without encryption.

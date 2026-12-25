@@ -301,7 +301,7 @@ void _screens(Look look) {
       );
       app.files.chosen = PickedFiles([chosen]);
       await app.tap(labelled(t('Attach', 'Anhängen')));
-      if (!isDesktop) await app.tap(find.text(t('Files', 'Dateien')));
+      await app.tap(find.text(t('Files', 'Dateien')));
       await app.until(
         () => find.textContaining('0:48 · ').evaluate().isNotEmpty,
       );
