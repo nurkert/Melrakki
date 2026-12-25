@@ -20,6 +20,12 @@ final eraseDeviceProvider = Provider<Future<void> Function()>(
   (_) => throw StateError('the vault is locked'),
 );
 
+/// Keeps messages for fewer days from now on. Locks, and what is too old then
+/// goes when the app is opened again.
+final shortenDaysProvider = Provider<Future<void> Function(KeptDays days)>(
+  (_) => throw StateError('the vault is locked'),
+);
+
 /// The IDs of the chosen chats.
 final chosenChatsProvider = NotifierProvider<ChosenChats, Set<String>>(
   ChosenChats.new,

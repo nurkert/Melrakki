@@ -31,5 +31,5 @@ Future<void> forgetOthers(
     store[noticeIdsName] = ids.isEmpty ? null : jsonEncode(ids);
   }
   HeardVoices.forgetBefore(store, oldest);
-  return store.settle();
+  return store.settleForGood();
 }

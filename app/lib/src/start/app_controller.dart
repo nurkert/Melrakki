@@ -239,6 +239,18 @@ final class AppController extends Notifier<AppPhase> {
     if (state is Locked) await ref.read(unlockProvider.notifier).erase();
   }
 
+  /// Everything that runs has the days from when it was opened. So it closes,
+  /// and the next opening deletes what is too old before it shows anything.
+  Future<void> _shortenDays(KeptDays days) async {
+    final session = _session;
+    if (session == null) return;
+    await ProfileStore.shorten(
+      await session.openDatabase(VaultSession.mainDatabase),
+      days,
+    );
+    await lock();
+  }
+
   /// Checking a passphrase takes seconds. Somebody may lock the computer or
   /// close its lid meanwhile, and must not find everything open afterwards.
   Future<void> _open(Future<VaultSession> Function() open) async {
@@ -375,6 +387,7 @@ final class AppController extends Notifier<AppPhase> {
       files: _files,
       closesWhenLeft: _closesWhenLeft,
       eraseDevice: _eraseDevice,
+      shortenDays: _shortenDays,
     );
     state = Unlocked(content.container);
   }
@@ -485,6 +498,7 @@ final class _Content {
     required WaitingFiles files,
     required bool closesWhenLeft,
     required Future<void> Function() eraseDevice,
+    required Future<void> Function(KeptDays days) shortenDays,
   }) : container = ProviderContainer(
          overrides: [
            accountProvider.overrideWithValue(_account),
@@ -503,6 +517,7 @@ final class _Content {
            waitingFilesProvider.overrideWithValue(files),
            closesWhenLeftProvider.overrideWithValue(closesWhenLeft),
            eraseDeviceProvider.overrideWithValue(eraseDevice),
+           shortenDaysProvider.overrideWithValue(shortenDays),
          ],
        ) {
     _store.belongTo(_account.identity?.userId);

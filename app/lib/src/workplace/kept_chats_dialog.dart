@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
 import '../chats/session_providers.dart';
-import '../lock/erase_dialog.dart';
 import '../media/recording.dart';
 import '../shared/chat_texts.dart';
 import '../shared/failure_text.dart';
@@ -116,6 +115,12 @@ class _KeptChatsDialogState extends ConsumerState<KeptChatsDialog> {
             isDirect: chat.isDirect,
           ),
     ];
+    final listed = {for (final chat in all) chat.id};
+    all.addAll([
+      // Chosen, but never fetched.
+      for (final id in ref.watch(chosenChatsProvider))
+        if (!listed.contains(id)) ChatName(id),
+    ]);
     final names = {
       for (final chat in all)
         chat.id: SearchText.fold(texts.nameToChoose(chat)),
@@ -173,53 +178,75 @@ class _KeptChatsDialogState extends ConsumerState<KeptChatsDialog> {
           autofocus: !isTouchPlatform,
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          note('${texts.chooseChatsText} ${texts.chooseChatsSeen}'),
-          const SizedBox(height: 14),
-          if (_notRead case final problem?) ...[
-            AppNotice(
-              icon: AppIcon(AppIcons.warning),
-              tone: AppNoticeTone.warning,
-              text: texts.problem(problem),
-              actions: [
-                AppButton(
-                  label: texts.tryAgain,
-                  onPressed: () {
-                    setState(() => _notRead = null);
-                    unawaited(_read());
-                  },
-                ),
+      isList: true,
+      // Only the rows that can be seen are built: there can be a thousand.
+      child: CustomScrollView(
+        shrinkWrap: true,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(22, 14, 22, 0),
+            sliver: SliverList.list(
+              children: [
+                note('${texts.chooseChatsText} ${texts.chooseChatsSeen}'),
+                const SizedBox(height: 14),
+                if (_notRead case final problem?) ...[
+                  AppNotice(
+                    icon: AppIcon(AppIcons.warning),
+                    tone: AppNoticeTone.warning,
+                    text: texts.problem(problem),
+                    actions: [
+                      AppButton(
+                        label: texts.tryAgain,
+                        onPressed: () {
+                          setState(() => _notRead = null);
+                          unawaited(_read());
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                ],
               ],
             ),
-            const SizedBox(height: 14),
-          ],
-          for (final chat in all)
-            _row(
-              texts,
-              chat,
-              isChosen: chosen.contains(chat.id) && !_adding.contains(chat.id),
-              isShared: names[texts.nameToChoose(chat)]! > 1,
-            ),
-          if (_names == null && _notRead == null)
-            Padding(
-              padding: const EdgeInsets.all(18),
-              child: Center(
-                child: Semantics(
-                  label: texts.chooseChatsLoading,
-                  child: const AppSpinner(),
-                ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 22),
+            sliver: SliverList.builder(
+              itemCount: all.length,
+              itemBuilder: (context, i) => _row(
+                texts,
+                all[i],
+                isChosen:
+                    chosen.contains(all[i].id) && !_adding.contains(all[i].id),
+                isShared: names[texts.nameToChoose(all[i])]! > 1,
               ),
-            )
-          else if (all.isEmpty && _notRead == null)
-            note(
-              _search.text.trim().isEmpty
-                  ? texts.chooseChatsEmpty
-                  : texts.chooseChatsNone,
             ),
-          const SizedBox(height: 14),
-          note(texts.chooseChatsLocked),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+            sliver: SliverList.list(
+              children: [
+                if (_names == null && _notRead == null)
+                  Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Center(
+                      child: Semantics(
+                        label: texts.chooseChatsLoading,
+                        child: const AppSpinner(),
+                      ),
+                    ),
+                  )
+                else if (all.isEmpty && _notRead == null)
+                  note(
+                    _search.text.trim().isEmpty
+                        ? texts.chooseChatsEmpty
+                        : texts.chooseChatsNone,
+                  ),
+                const SizedBox(height: 14),
+                note(texts.chooseChatsLocked),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -281,10 +308,16 @@ class _KeptChatsDialogState extends ConsumerState<KeptChatsDialog> {
         (r) => r.kept.containsKey(chat.id) || r.live?.chatId == chat.id,
       ),
     );
+    final files = ref
+        .read(waitingFilesProvider)
+        .of(ref.read(userIdProvider), chat.id)
+        ?.files
+        .length;
     final lost = [
       if (unsent.messages > 0) texts.removeChatMessages(unsent.messages),
       if (unsent.changes > 0) texts.removeChatChanges(unsent.changes),
       if (unsent.hasDraft) texts.removeChatDraft,
+      if (files != null) texts.removeChatFiles(files),
       if (hasRecording) texts.removeChatRecording,
     ];
     return AppDialogPage(
@@ -353,16 +386,4 @@ extension on ChatName {
     unread: 0,
     lastMessage: null,
   );
-}
-
-/// Asks before everything on this device is erased.
-Future<void> askToEraseDevice(BuildContext context, WidgetRef ref) async {
-  final erase = ref.read(eraseDeviceProvider);
-  final texts = AppLocalizations.of(context);
-  final sure = await showAppDialog<bool>(
-    context,
-    closeLabel: texts.close,
-    builder: (_) => EraseDialog(note: texts.eraseSignOutFirst),
-  );
-  if (sure ?? false) await erase();
 }

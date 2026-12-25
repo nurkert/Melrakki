@@ -8,10 +8,25 @@ import '../../l10n/generated/app_localizations.dart';
 /// The last way out. It takes reading and typing a word, so that nobody gets
 /// here by a wrong click.
 class EraseDialog extends StatefulWidget {
-  const EraseDialog({super.key, this.note});
+  const EraseDialog({
+    super.key,
+    this.text,
+    this.label,
+    this.warning,
+    this.isBusy = false,
+    this.onErase,
+  });
 
-  /// What helps before it.
-  final String? note;
+  /// What goes and what stays, if it is not the last way out.
+  final String? text;
+
+  /// On the button that does it.
+  final String? label;
+  final String? warning;
+  final bool isBusy;
+
+  /// Without it, the dialog closes and gives true.
+  final VoidCallback? onErase;
 
   @override
   State<EraseDialog> createState() => _EraseDialogState();
@@ -38,15 +53,21 @@ class _EraseDialogState extends State<EraseDialog> {
         return AppDialog(
           title: texts.eraseTitle,
           closeLabel: texts.close,
+          isHeld: widget.isBusy,
           actions: [
             AppButton(
               label: texts.cancel,
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: widget.isBusy
+                  ? null
+                  : () => Navigator.pop(context, false),
             ),
             AppButton(
-              label: texts.lockErase,
+              label: widget.label ?? texts.lockErase,
               kind: AppButtonKind.danger,
-              onPressed: matches ? () => Navigator.pop(context, true) : null,
+              busy: widget.isBusy,
+              onPressed: matches
+                  ? widget.onErase ?? () => Navigator.pop(context, true)
+                  : null,
             ),
           ],
           child: Column(
@@ -55,13 +76,17 @@ class _EraseDialogState extends State<EraseDialog> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Text(
-                  texts.eraseText,
+                  widget.text ?? texts.eraseText,
                   style: theme.text(AppTextSizes.body),
                 ),
               ),
-              if (widget.note case final note?) ...[
+              if (widget.warning case final warning?) ...[
                 const SizedBox(height: 14),
-                AppNotice(icon: AppIcon(AppIcons.info), text: note),
+                AppNotice(
+                  icon: AppIcon(AppIcons.warning),
+                  tone: AppNoticeTone.warning,
+                  text: warning,
+                ),
               ],
               const SizedBox(height: 20),
               AppTextField(

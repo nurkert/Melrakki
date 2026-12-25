@@ -24,6 +24,16 @@ abstract final class ProfileStore {
     });
   }
 
+  /// Keeps messages for fewer days on a workplace device. Changes nothing if
+  /// [days] are not fewer than now.
+  static Future<void> shorten(Database database, KeptDays days) =>
+      database.update(
+        'profile',
+        {'days': days.days},
+        where: 'kind = ? AND days > ?',
+        whereArgs: [_workplace, days.days],
+      );
+
   /// A vault from before there were profiles is personal and stays as it is.
   /// It has the table of `LocalStore`, which every opening made. Without that
   /// one the file is lost or damaged. That and anything unknown throws: it must

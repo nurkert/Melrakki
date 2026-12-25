@@ -60,6 +60,14 @@ final class LocalStore {
     }
   }
 
+  /// The same, and writes the file anew: SQLite can leave copies of a row in a
+  /// page when others move.
+  Future<void> settleForGood() async {
+    await flush();
+    await _database.execute('VACUUM');
+    await settle();
+  }
+
   Future<void> _write() async {
     final names = [..._changed];
     if (names.isEmpty) return;

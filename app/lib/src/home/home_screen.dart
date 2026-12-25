@@ -34,6 +34,7 @@ import '../start/system_links.dart';
 import '../start/waiting_picture.dart';
 import '../workplace/kept_chats.dart';
 import '../workplace/kept_chats_dialog.dart';
+import '../workplace/leave_device.dart';
 import 'account_dialog.dart';
 import 'chat_list.dart';
 import 'composer_bars.dart';
@@ -246,7 +247,7 @@ class _ChatsState extends ConsumerState<_Chats> {
             ? unlessDialog(chooseChats)
             : null,
         AppAction.eraseDevice: isWorkplace
-            ? unlessDialog(() => unawaited(askToEraseDevice(context, ref)))
+            ? unlessDialog(() => unawaited(_open(const LeaveDeviceDialog())))
             : null,
         AppAction.openIgnored: unlessDialog(
           () => unawaited(_open(const IgnoredDialog())),

@@ -129,7 +129,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
           ),
         ),
         const SizedBox(height: 4),
-        note(texts.workplaceFixed(texts.accountTitle, texts.actionEraseDevice)),
+        note(texts.workplaceFixed),
         const SizedBox(height: 8),
         AppChoices<KeptDays>(
           label: texts.workplaceDays,

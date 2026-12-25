@@ -1676,7 +1676,7 @@
   },
   "workplaceBegin": "Somebody else manages this device",
   "workplaceTitle": "Keep little here",
-  "workplaceText": "For a computer at work or one you borrow. You choose which chats are stored here. Everything else stays on your own devices. {appName} locks once you have not used it for a minute, even if you go on working in other programs.",
+  "workplaceText": "For a computer at work or one you borrow. You choose which chats are stored here. {appName} locks after a minute without use, even while you work in other programs.",
   "workplaceDays": "How long should messages stay here?",
   "workplaceKept": "{days, plural, =1{1 day} other{{days} days}}",
   "@workplaceKept": {
@@ -1686,14 +1686,8 @@
       }
     }
   },
-  "workplaceLimit": "Limits what is stored here. Someone who controls this computer while {appName} is open can still act as you.",
-  "workplaceFixed": "You cannot change this later. To start again, open “{account}” and choose “{erase}”.",
-  "@workplaceFixed": {
-    "placeholders": {
-      "account": {},
-      "erase": {}
-    }
-  },
+  "workplaceLimit": "Whoever controls this computer can still act as you while {appName} is open, and can make messages stay longer by changing its clock.",
+  "workplaceFixed": "Later you can only shorten this. For more days, erase everything here and start again.",
   "actionShowBars": "Show everything above the field",
   "barsMore": "+{count}",
   "@barsMore": {
@@ -1797,7 +1791,7 @@
   "identityLimitedLater": "Until then others may not be able to write to this device, your other devices cannot read what you write here, and what you write is marked as unconfirmed.",
   "identityLimitedChanged": "If you have just reset your account in another app, confirm this device by comparing it with that app. If not, somebody else may be using your account. Then change the account password first.",
   "personElsewhere": "This device cannot confirm others. Compare on a device of your own.",
-  "workplaceSweep": "While {appName} is locked or closed, nothing can be deleted. It happens as soon as you open it.",
+  "workplaceSweep": "Old messages are deleted when you open {appName}, not while it is locked or closed.",
   "@workplaceSweep": {
     "placeholders": {
       "appName": {
@@ -1808,7 +1802,6 @@
   "workplaceElsewhere": "Your server, your other devices and backups of this computer keep what they have.",
   "actionOpenWorkplaceChats": "Choose chats",
   "actionEraseDevice": "Erase everything here",
-  "eraseSignOutFirst": "Sign out first. Otherwise your account still lists this device.",
   "keptNoneTitle": "Nothing is stored here yet",
   "keptNoneText": "Only the chats you choose are stored. Older messages stay on your other devices.",
   "keptHere": "Stored here: {count, plural, =1{1 chat} other{{count} chats}}, {days, plural, =1{1 day} other{{days} days}}",
@@ -1825,7 +1818,7 @@
   "chooseChatsTitle": "Which chats do you need here?",
   "chooseChatsText": "Only these are stored. Older messages stay on your other devices.",
   "chooseChatsSeen": "Your server sees which chats you choose.",
-  "chooseChatsLocked": "In an encrypted chat, messages from before you add it stay locked here.",
+  "chooseChatsLocked": "In an encrypted chat, messages from before you add it stay locked here. For about a week, new ones can stay locked too.",
   "chooseChatsSearch": "Find a chat",
   "chooseChatsLoading": "Asking your server for your chats",
   "chooseChatsAdding": "Adding …",
@@ -1871,5 +1864,28 @@
     }
   },
   "endedAgain": "Sign in again",
-  "failureUnsent": "Something in this chat was not sent yet."
+  "failureUnsent": "Something in this chat was not sent yet.",
+  "failureClock": "The clock of this computer has jumped far ahead. By that time, everything here would be too old. Nothing was deleted. Set the clock right or connect to the internet, then try again.",
+  "leaveDeviceText": "This signs you out, so your account no longer lists this device. The messages and keys stored here are gone for good, and so is everything you have not sent. Your account stays, with what is on your server and on your other devices.",
+  "leaveDevice": "Sign out and erase",
+  "leaveDeviceListed": "If you erase now, your account goes on listing this device until you remove it on another one.",
+  "fewerDays": "Keep messages for fewer days",
+  "fewerDaysTitle": "Keep messages for fewer days?",
+  "fewerDaysText": "{appName} locks. When you open it again, older messages and texts you left in the field that long are deleted here. You cannot choose more days later.",
+  "@fewerDaysText": {
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
+  },
+  "fewerDaysDo": "Shorten and lock",
+  "removeChatFiles": "{count, plural, =1{1 file you have chosen} other{{count} files you have chosen}}",
+  "@removeChatFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

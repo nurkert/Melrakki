@@ -21,8 +21,10 @@ import '../shared/failure_text.dart';
 import '../sign_in/browser_sign_in_controller.dart';
 import '../sign_in/browser_steps.dart';
 import '../sign_in/sign_in_controller.dart';
+import '../workplace/fewer_days.dart';
 import '../workplace/kept_chats.dart';
 import '../workplace/kept_chats_dialog.dart';
+import '../workplace/leave_device.dart';
 import 'account_page_dialog.dart';
 import 'identity_dialog.dart' show inGroups;
 
@@ -104,7 +106,7 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
                 value: texts.backup(ref.watch(identityStatusProvider)),
               ),
               const SizedBox(height: 14),
-              if (ref.watch(keptChatsProvider) case final kept?)
+              if (ref.watch(keptChatsProvider) case final kept?) ...[
                 AppRow(
                   icon: AppIcons.check,
                   title: texts.actionOpenWorkplaceChats,
@@ -120,6 +122,19 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
                     ),
                   ),
                 ),
+                if (kept.days != KeptDays.values.first)
+                  AppRow(
+                    icon: AppIcons.clock,
+                    title: texts.fewerDays,
+                    onPressed: () => unawaited(
+                      showAppDialog<void>(
+                        context,
+                        closeLabel: texts.close,
+                        builder: (_) => const FewerDaysDialog(),
+                      ),
+                    ),
+                  ),
+              ],
               if (ref.read(accountProvider).hasAccountPage)
                 AppRow(
                   icon: AppIcons.shield,
@@ -165,7 +180,13 @@ class _AccountDialogState extends ConsumerState<AccountDialog> {
                   icon: AppIcons.trash,
                   title: texts.actionEraseDevice,
                   warns: true,
-                  onPressed: () => unawaited(askToEraseDevice(context, ref)),
+                  onPressed: () => unawaited(
+                    showAppDialog<void>(
+                      context,
+                      closeLabel: texts.close,
+                      builder: (_) => const LeaveDeviceDialog(),
+                    ),
+                  ),
                 ),
             ],
           ),
