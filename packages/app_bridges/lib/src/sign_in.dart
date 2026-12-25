@@ -24,9 +24,14 @@ extension type const StepId(int value) {}
 
 /// Fields or values of a page, by their IDs.
 final class SignInAnswer {
-  const SignInAnswer(this.values);
+  const SignInAnswer(this.values, {this.mayBeReadable = false});
 
   final Map<String, Secret> values;
+
+  /// Whether the user has agreed, for this very answer, that the server can
+  /// read it. Without that nothing goes into a chat that is not encrypted. The
+  /// app never remembers it for the next one.
+  final bool mayBeReadable;
 }
 
 sealed class SignInStep {
