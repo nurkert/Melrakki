@@ -16,6 +16,7 @@ void main() {
       FailReason.lost,
       FailReason.noAnswer,
       FailReason.unreachable,
+      FailReason.chatNotSafe,
       FailReason.notUnderstood,
     });
   });

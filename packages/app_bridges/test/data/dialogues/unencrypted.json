@@ -3,7 +3,7 @@
   "line": "invite-plain",
   "replies": [
    {
-    "is": "note",
+    "is": "aside",
     "content": {
      "msgtype": "m.text",
      "body": "Hello, I'm a Example bridge bot.\n\nUse `help` for help or `login` to log in.\n\nThis room has been marked as your management room."
@@ -32,7 +32,7 @@
   "line": "invite",
   "replies": [
    {
-    "is": "note",
+    "is": "aside",
     "content": {
      "msgtype": "m.text",
      "body": "Hello, I'm a Example bridge bot.\n\nUse `!ex help` for help."
