@@ -1078,6 +1078,38 @@ void main() {
       await waits((e) => e.endings.isEmpty);
     });
 
+    test('keeps what the user was writing, until the user leaves', () async {
+      await signIn();
+      await account!.receiveChat(server, []);
+      const draft = Draft('a long text');
+      await account!.saveDraft(roomId, draft);
+      final told = <String>[];
+      final watch = account!.draftChanges.listen(told.add);
+      end(roomId, put('leave', sender: carol));
+      await waits((e) => e.endings.isNotEmpty);
+      await settle();
+      expect(account!.draftOf(roomId), draft);
+      // To have seen it says nothing about the text, and neither does a ban.
+      await account!.directory.dismissEnding(roomId);
+      end(roomId, put('ban'));
+      await settle();
+      await watch.cancel();
+      expect(told, isEmpty);
+      await restart();
+      expect(account!.draftOf(roomId), draft);
+      await account!.receiveChat(server, []);
+      expect(account!.draftOf(roomId), draft);
+      // Left on another device.
+      end(roomId, put('leave', sender: userId));
+      await until<List<Chat>>(
+        account!.chatUpdates,
+        () => account!.chats,
+        (chats) => chats.isEmpty,
+      );
+      await settle();
+      expect(account!.draftOf(roomId), isNull);
+    });
+
     test('or do not open', () async {
       final directory = await signIn();
       server.overrides['/knock/'] = (_) => (200, {'room_id': invited});

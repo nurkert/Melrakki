@@ -54,8 +54,15 @@ final class MatrixDirectory implements ChatDirectory {
         await _work.removeAsked(id);
         await _work.removeEnding(id);
       }
-      for (final id in rooms.leave?.keys ?? const <String>[]) {
-        await _work.removeChat(id);
+      for (final MapEntry(key: id, value: left)
+          in (rooms.leave ?? const <String, LeftRoomUpdate>{}).entries) {
+        // What the user wrote is not for others to delete. It is there again if
+        // they let the user back in.
+        final last = _lastOwn(_signedIn(), left);
+        await _work.removeChat(
+          id,
+          keepsDraft: last != null && last.senderId != last.stateKey,
+        );
       }
       for (final MapEntry(key: id, value: update) in asked.entries) {
         if (!isChatId(id)) continue;
@@ -84,16 +91,22 @@ final class MatrixDirectory implements ChatDirectory {
     }
   }
 
+  static Iterable<MatrixEvent> _membersIn(LeftRoomUpdate left) => [
+    ...?left.state,
+    ...?left.timeline?.events,
+  ].where((e) => e.type == EventTypes.RoomMember);
+
+  /// How the user got out, as far as the server says it.
+  static MatrixEvent? _lastOwn(MatrixClient client, LeftRoomUpdate left) =>
+      _membersIn(left).where((e) => e.stateKey == client.userID).lastOrNull;
+
   Future<ChatEnding?> _endingOf(
     MatrixClient client,
     String id,
     LeftRoomUpdate left,
   ) async {
-    final members = [
-      ...?left.state,
-      ...?left.timeline?.events,
-    ].where((e) => e.type == EventTypes.RoomMember);
-    final last = members.where((e) => e.stateKey == client.userID).lastOrNull;
+    final members = _membersIn(left);
+    final last = _lastOwn(client, left);
     final sender = last?.senderId;
     if (last == null || sender == client.userID || !isUserId(sender)) {
       return null;

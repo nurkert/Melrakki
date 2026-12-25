@@ -66,6 +66,9 @@ final class AppTester {
   /// Called for each opening of the vault, because a closed account is gone.
   FakeAccount Function()? newAccount;
 
+  /// What every account finds again, see [FakeAccount.storedDrafts].
+  final storedDrafts = <String, Map<String, Draft>>{};
+
   /// Opening the account waits for this.
   Future<void> Function()? beforeAccount;
   Object? vaultError;
@@ -179,7 +182,9 @@ final class AppTester {
                   if (accountError case final failure?) {
                     throw AccountException(failure);
                   }
-                  return account = newAccount?.call() ?? account;
+                  final next = newAccount?.call() ?? account;
+                  return account = next
+                    ..storedDrafts = (storedDrafts..addAll(next.storedDrafts));
                 },
                 brightnessFile: () async => File('${root.path}/brightness'),
                 openLink: (address) async {

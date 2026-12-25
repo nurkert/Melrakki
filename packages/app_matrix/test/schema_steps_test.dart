@@ -26,7 +26,8 @@ typedef _Store = ({
   Future<Object> Function(Database db) open,
   void Function(Object store, int version) check,
 
-  /// Tables that a step empties on purpose, with the version it makes.
+  /// Tables that a step empties on purpose or gives up for another one, with
+  /// the version it makes. What came of them is for [check].
   Map<String, int> emptied,
 });
 
@@ -44,6 +45,25 @@ void _checkWork(Object store, int version) {
   expect(draft('b')!.text, 'A better one');
   expect(draft('b')!.editOf, 'edited');
   expect(draft('c'), isNull);
+  // Each of them once, with its version and time.
+  final rows = store.shared.of('@anna:example.test', SharedKind.drafts);
+  expect(rows, hasLength(3));
+  Stamp stamp(String chat) => rows['!$chat:example.test']!.record.stamp;
+  expect(stamp('a'), const Stamp(1000, 'PHONE'));
+  expect(stamp('b'), const Stamp(1001, 'PHONE'));
+  expect(stamp('c'), const Stamp(1002, 'PHONE'));
+  expect(draft('a')!.threadId, version < 2 ? null : 'root');
+  expect(draft('b')!.behind?.text, version < 2 ? null : 'Behind it');
+  final first = rows['!a:example.test']!;
+  expect(first.others.map((o) => o.value!['text']), [
+    if (version > 1) 'Another one',
+  ]);
+  if (version > 1) {
+    expect(first.shared, const Stamp(800, 'MAC'));
+    expect(first.record.seen, {'MAC': 900});
+    expect(first.record.unknown, {'later': 2});
+    expect(first.known, {'TABLET': 700});
+  }
   expect(store.actions.map((a) => a.id), ['first', 'second']);
   expect(store.actions.first.value, 'by mistake');
   expect(store.actions.map((a) => a.hasFailed), [true, false]);
@@ -75,7 +95,7 @@ final _stores = <_Store>[
     steps: WorkStore.steps,
     open: WorkStore.open,
     check: _checkWork,
-    emptied: {},
+    emptied: {'drafts': 2},
   ),
   (
     name: 'trust',
