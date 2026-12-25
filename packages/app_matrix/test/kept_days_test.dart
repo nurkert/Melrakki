@@ -8,7 +8,9 @@ import 'package:app_matrix/src/file_store.dart';
 import 'package:app_matrix/src/kept_clock.dart';
 import 'package:app_matrix/src/kept_days.dart';
 import 'package:app_matrix/src/matrix_client.dart';
+import 'package:app_matrix/src/matrix_store.dart';
 import 'package:app_matrix/src/message_search.dart';
+import 'package:app_matrix/src/schema_steps.dart';
 import 'package:app_matrix/src/trust_store.dart';
 import 'package:app_matrix/src/work_store.dart';
 import 'package:app_matrix/src/workplace.dart';
@@ -675,6 +677,30 @@ void main() {
     },
   );
 
+  test(
+    'a key at its very last number does not keep the account shut',
+    () async {
+      final keys = await fill();
+      await close();
+      await storage.inspect('matrix_trust', (db) async {
+        expect(
+          await db.update(
+            'kept_keys',
+            {'first': 0x100000000},
+            where: 'session_id = ?',
+            whereArgs: [keys.shared],
+          ),
+          1,
+        );
+      });
+      await open();
+      expect(
+        (await storage.rows('box_inbound_group_session')).keys,
+        isNot(contains(keys.shared)),
+      );
+    },
+  );
+
   group('the bytes of all five databases', () {
     const names = [
       'matrix', 'matrix_trust', 'matrix_work', 'matrix_files', //
@@ -778,6 +804,38 @@ void main() {
       expect(databasesWith(keys.shared), {'matrix_trust'});
       // The chats are still there.
       expect(databasesWith(roomId), containsAll(['matrix', 'matrix_trust']));
+    });
+
+    test('have nothing left after the end of a session', () async {
+      final keys = await fill();
+      await account!.saveDraft(roomId, const Draft('$fresh draft'));
+      await close();
+      await copy();
+      final words = [old, fresh, roomId, 'quiet:example.test', keys.shared];
+      for (final word in words) {
+        expect(filesWith(word), isNotEmpty, reason: word);
+      }
+      // That file is replaced as a whole.
+      await open.remove('matrix_search')!.close();
+      File('${plain.path}/matrix_search.db').deleteSync();
+      // As the account does it.
+      await deleteForGood(
+        open['matrix']!,
+        () => MatrixStore.wipe(open['matrix']!),
+      );
+      final trust = await TrustStore.open(open['matrix_trust']!);
+      await trust.clear();
+      await trust.keepOnly(chosen: const {}, known: (_) => false);
+      final work = await WorkStore.open(open['matrix_work']!, now: () => now);
+      await work.clearForGood();
+      final files = await FileStore.open(
+        open['matrix_files']!,
+        budget: FileStore.smallBudget,
+      );
+      await files.keepOnly(const {});
+      for (final word in words) {
+        expect(filesWith(word), isEmpty, reason: word);
+      }
     });
 
     test('have nothing left of a chat that is taken out', () async {

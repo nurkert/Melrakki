@@ -304,6 +304,8 @@ final class AppTester {
 
   Future<void> tap(Finder finder) async {
     await tester.ensureVisible(finder);
+    // A list that builds what is in sight does so in the next frame.
+    await tester.pump();
     await tester.tap(finder);
     await settle();
   }

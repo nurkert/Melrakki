@@ -32,6 +32,7 @@ import 'notices.dart';
 import 'oauth.dart';
 import 'own_identity.dart';
 import 'quiet.dart';
+import 'schema_steps.dart' show deleteForGood;
 import 'secure_http.dart';
 import 'trust_store.dart';
 import 'untrusted.dart';
@@ -1039,12 +1040,19 @@ final class MatrixAccount implements ChatAccount {
     _deletion?.cancel();
     _identity = null;
     await search.clear();
-    await MatrixStore.wipe(_messages);
-    await _trust.clear();
-    await _work.clear();
-    await _files.clear();
+    if (_limits == null) {
+      await MatrixStore.wipe(_messages);
+      await _trust.clear();
+      await _work.clear();
+      return _files.clear();
+    }
     // The app says that everything is gone, so this waits until it is.
-    if (_limits != null) await _files.keepOnly(const {});
+    await deleteForGood(_messages, () => MatrixStore.wipe(_messages));
+    await _trust.clear();
+    await _trust.keepOnly(chosen: const {}, known: (_) => false);
+    await _work.clearForGood();
+    await _files.clear();
+    await _files.keepOnly(const {});
   }
 
   Future<void> _step(Future<void> Function() step) =>

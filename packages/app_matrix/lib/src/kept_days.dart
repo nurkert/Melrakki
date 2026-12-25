@@ -375,6 +375,7 @@ final class KeptSweep {
         rotations[chat] ?? _usualRotation,
       );
       final isOver =
+          from > _lastNumber ||
           first == null && now.difference(note.since).inMilliseconds >= life;
       if (isOver || from > part.whole.firstKnownIndex) {
         changed[id] = isOver ? null : part.from(from);
@@ -412,6 +413,8 @@ final class KeptSweep {
       (await db.query('box_client', where: "k = 'user_id'")).firstOrNull?['v']
           as String?;
 
+  /// Anybody can begin at any number. After this one a key opens nothing.
+  static const _lastNumber = 0xFFFFFFFF;
   static const _usualRotation = 7 * Duration.millisecondsPerDay;
   static const _longestRotation = 30 * Duration.millisecondsPerDay;
 

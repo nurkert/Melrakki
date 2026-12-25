@@ -444,6 +444,7 @@ void main() {
         find.textContaining('goes on listing this device'),
         findsOneWidget,
       );
+      expect(find.textContaining('This signs you out'), findsNothing);
       await tester.tap(find.widgetWithText(AppButton, 'Erase everything'));
       await isErased(app);
       expect(

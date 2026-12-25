@@ -51,12 +51,14 @@ class _LeaveDeviceDialogState extends ConsumerState<LeaveDeviceDialog> {
   @override
   Widget build(BuildContext context) {
     final texts = AppLocalizations.of(context);
+    // Once that has failed, the dialog no longer promises it.
+    final signsOut =
+        _failure == null || _failure == AccountFailure.keysNotBackedUp;
     return EraseDialog(
-      text: texts.leaveDeviceText,
-      label: switch (_failure) {
-        null || AccountFailure.keysNotBackedUp => texts.leaveDevice,
-        _ => texts.lockErase,
-      },
+      text: signsOut
+          ? '${texts.leaveDeviceSignOut} ${texts.leaveDeviceText}'
+          : texts.leaveDeviceText,
+      label: signsOut ? texts.leaveDevice : texts.lockErase,
       warning: switch (_failure) {
         null => null,
         AccountFailure.keysNotBackedUp => texts.signOutKeysText,

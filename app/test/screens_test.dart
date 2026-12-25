@@ -7,6 +7,7 @@
 import 'dart:async';
 
 import 'package:app/src/start/app_controller.dart';
+import 'package:app/src/workplace/kept_chats_dialog.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:app_vault/app_vault.dart';
@@ -293,10 +294,25 @@ void main() {
         await app.picture('kept-1-empty-${look.name}');
         final choose = t('Choose chats', 'Unterhaltungen auswählen');
         await app.tap(find.widgetWithText(AppButton, choose).last);
-        await app.tap(find.text('Ben Brandt').last);
+        // The list builds only what is near.
+        Future<void> tapChat(String name) async {
+          final list = find.byType(KeptChatsDialog);
+          final row = find.descendant(of: list, matching: find.text(name));
+          await tester.scrollUntilVisible(
+            row,
+            row.evaluate().isEmpty ? -80 : 80,
+            scrollable: find
+                .descendant(of: list, matching: find.byType(Scrollable))
+                .last,
+          );
+          await app.settle();
+          await app.tap(row);
+        }
+
+        await tapChat('Ben Brandt');
         final wait = Completer<void>();
         kept.delay = wait.future;
-        await app.tap(find.text('Mira Falk').last);
+        await tapChat('Mira Falk');
         await app.picture('kept-2-choice-${look.name}', isCut: true);
         kept.failure = AccountFailure.unreachable;
         wait.complete();
@@ -307,7 +323,7 @@ void main() {
           changes: 1,
           hasDraft: true,
         );
-        await app.tap(find.text('Ben Brandt').last);
+        await tapChat('Ben Brandt');
         await app.picture('kept-4-question-${look.name}');
         await app.press(t('Cancel', 'Abbrechen'));
         await app.tap(find.bySemanticsLabel(t('Close', 'Schließen')).last);
@@ -325,8 +341,25 @@ void main() {
         await tester.ensureVisible(erase);
         await app.settle();
         await app.picture('kept-6-account-${look.name}', isCut: true);
+        await app.tap(
+          find.text(
+            t('Keep messages for fewer days', 'Nachrichten kürzer behalten'),
+          ),
+        );
+        await app.picture('kept-6-days-${look.name}');
+        await app.tap(
+          find.widgetWithText(AppButton, t('Cancel', 'Abbrechen')).last,
+        );
         await app.tap(erase);
         await app.picture('kept-7-erase-${look.name}');
+        await tester.enterText(
+          find.byType(EditableText).last,
+          t('ERASE', 'LÖSCHEN'),
+        );
+        await app.settle();
+        app.account.failure = AccountFailure.unreachable;
+        await app.press(t('Sign out and erase', 'Abmelden und löschen'));
+        await app.picture('kept-7-offline-${look.name}');
         for (var i = 0; i < 2; i++) {
           await app.tap(find.bySemanticsLabel(t('Close', 'Schließen')).last);
         }

@@ -384,6 +384,9 @@ final class WorkStore {
     await _db.delete('actions');
   }
 
+  /// For a workplace device, see [deleteForGood].
+  Future<void> clearForGood() => deleteForGood(_db, clear);
+
   Future<void> clear() async {
     await shared.clear();
     await clearActions();
