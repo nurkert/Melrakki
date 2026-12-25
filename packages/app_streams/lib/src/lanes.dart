@@ -68,7 +68,9 @@ final class LanesState {
   final List<Message> shown;
 
   /// By column, in the shared one by age. Empty if only the main lane is open
-  /// and nothing is hidden: then there are no tabs.
+  /// and nothing is hidden: then there are no tabs. The newest row need not
+  /// have the line of each: one that opened without a new message waits for the
+  /// next row.
   final List<OpenLane> open;
 
   /// The columns that shown lanes use, in order. The index in it is the place
