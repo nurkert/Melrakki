@@ -130,15 +130,30 @@ void main() {
       expect(open(200).next(chat(sent), all).open, isEmpty);
     });
 
-    test('reading it does not take the tab away, holding it brings it', () {
+    test('reading it does not take the tab away, a draft brings it only for '
+        'itself', () {
       final lanes = open(200)..next(chat(messages, unread: {'a': 1}), all);
       expect(tabs(lanes.next(chat(messages), all)), {null: 0, 'a': 1});
       final other = open(200);
       expect(other.next(chat(messages), all).open, isEmpty);
+      final before = drawn(other.next(chat(messages), all));
       final held = other.next(chat(messages), all, held: {threadOf('a')});
       expect(tabs(held), {null: 0, 'a': 1});
-      expect(drawn(held)['d'], '1:(a) above below');
-      expect(tabs(other.next(chat(messages), all)), {null: 0, 'a': 1});
+      // No row changes, and a line begins at the next one.
+      expect(drawn(held), before);
+      final more = other.next(
+        chat([...messages, at(200, 'e'), at(201, 'f')]),
+        all,
+        held: {threadOf('a')},
+      );
+      expect(drawn(more), {
+        ...before,
+        'e': '1:(a) below start',
+        'f': '1:(a) above below',
+      });
+      final gone = other.next(chat(messages), all);
+      expect(gone.open, isEmpty);
+      expect(drawn(gone), before);
     });
 
     test('a message with a clock that is years late still opens its lane', () {
@@ -199,6 +214,110 @@ void main() {
       }
     });
 
+    test('what waited when it was finished is sent and ends it', () {
+      final lanes = open(4);
+      List<Message> chatWith(Message last) => [...messages, last];
+      final unsent = at(4, 'x', thread: 'a', delivery: Delivery.sending);
+      final sent = at(5, 's', key: 'x', thread: 'a', delivery: Delivery.sent);
+      lanes.next(chat(chatWith(unsent)), all);
+      expect(lanes.finish(threadOf('a')), isTrue);
+      final waits = lanes.next(chat(chatWith(unsent)), all);
+      expect(tabs(waits), {null: 0, 'a': 1});
+      expect(drawn(waits)['c'], '1:(a) above below node');
+      final done = lanes.next(chat(chatWith(sent)), all);
+      expect(done.open, isEmpty);
+      expect(drawn(done)['c'], '1:(a) above below node');
+      expect(drawn(done)['s'], '1:(a) above node end into 0');
+      expect(done.changedNotes, [
+        LaneNote(threadOf('a'), column: 1, finishedAfter: 's'),
+      ]);
+      final more = [...chatWith(sent), at(6, 'y', thread: 'a')];
+      expect(tabs(lanes.next(chat(more), all)), {null: 0, 'a': 1});
+    });
+
+    test('what is written after the finish opens it again', () {
+      final lanes = open(4)..next(chat(messages), all);
+      lanes.finish(threadOf('a'));
+      expect(lanes.next(chat(messages), all).open, isEmpty);
+      final unsent = at(4, 'x', thread: 'a', delivery: Delivery.sending);
+      expect(tabs(lanes.next(chat([...messages, unsent]), all)), {
+        ...{null: 0, 'a': 1},
+      });
+      // Taken back it was nothing.
+      expect(lanes.next(chat(messages), all).open, isEmpty);
+      lanes.next(chat([...messages, unsent]), all);
+      final sent = at(5, 's', key: 'x', thread: 'a', delivery: Delivery.sent);
+      expect(tabs(lanes.next(chat([...messages, sent]), all)), {
+        ...{null: 0, 'a': 1},
+      });
+    });
+
+    test('a draft that is sent after the finish opens it, one that is thrown '
+        'away does not', () {
+      final held = {threadOf('a')};
+      final lanes = open(4)..next(chat(messages), all, held: held);
+      lanes.finish(threadOf('a'));
+      expect(tabs(lanes.next(chat(messages), all, held: held)), {
+        ...{null: 0, 'a': 1},
+      });
+      expect(lanes.next(chat(messages), all).open, isEmpty);
+    });
+
+    test('it stays finished over a gap, and until something new comes', () {
+      final lanes = open(4)..next(chat(messages), all);
+      lanes.finish(threadOf('a'));
+      final before = drawn(lanes.next(chat(messages), all));
+      final later = [at(5, 'n'), at(6, 'o')];
+      expect(lanes.next(chat(later, hasOlder: true), all).open, isEmpty);
+      final again = lanes.next(chat([...messages, ...later]), all);
+      expect(again.open, isEmpty);
+      expect(drawn(again), {...before, 'n': '', 'o': ''});
+      final more = [...messages, ...later, at(7, 'p', thread: 'a')];
+      expect(tabs(lanes.next(chat(more), all)), {null: 0, 'a': 1});
+    });
+
+    test('what came during a gap opens it when it is loaded', () {
+      final lanes = open(4)..next(chat(messages), all);
+      lanes.finish(threadOf('a'));
+      lanes.next(chat(messages), all);
+      final later = [at(5, 'n'), at(6, 'o')];
+      lanes.next(chat(later, hasOlder: true), all);
+      final missed = [at(4, 'm', thread: 'a'), ...later];
+      final state = lanes.next(chat(missed, hasOlder: true), all);
+      expect(tabs(state), {null: 0, 'a': 1});
+      expect(drawn(state)['n'], '');
+      // The line of 'm' ran up to the oldest row, so it goes on there.
+      final whole = lanes.next(chat([...messages, ...missed]), all);
+      expect(drawn(whole)['c'], '1:(a) above below node');
+    });
+
+    test('a lane whose messages a gap took away stays and can be finished', () {
+      final lanes = open(4)..next(chat(messages), all);
+      final later = [at(5, 'n'), at(6, 'o')];
+      expect(tabs(lanes.next(chat(later, hasOlder: true), all)), {
+        ...{null: 0, 'a': 1},
+      });
+      expect(lanes.finish(threadOf('a')), isTrue);
+      final done = lanes.next(chat(later, hasOlder: true), all);
+      expect(done.open, isEmpty);
+      expect(done.changedNotes.single.finishedAfter, 'c');
+      expect(lanes.next(chat([...messages, ...later]), all).open, isEmpty);
+    });
+
+    test('a lane that is known only by its unread messages can be finished, '
+        'and is noted once they are here', () {
+      final lanes = open(4);
+      final last = [at(3, 'd')];
+      lanes.next(chat(last, hasOlder: true, unread: {'a': 2}), all);
+      expect(lanes.finish(threadOf('a')), isTrue);
+      final read = lanes.next(chat(last, hasOlder: true), all);
+      expect(read.open, isEmpty);
+      expect(read.changedNotes, isEmpty);
+      final whole = lanes.next(chat(messages), all);
+      expect(whole.open, isEmpty);
+      expect(whole.changedNotes.single.finishedAfter, 'c');
+    });
+
     test('a message that is not sent is not named, its ID changes', () {
       final lanes = open(4);
       final unsent = at(4, 'x', thread: 'a', delivery: Delivery.sending);
@@ -209,20 +328,28 @@ void main() {
       expect(tabs(state), {null: 0, 'a': 1});
     });
 
-    test('the main lane, an unknown one and one without a sent message '
-        'cannot be finished', () {
-      final lanes = open(4)
-        ..next(
-          chat([
-            at(0, 'a'),
-            for (final id in ['x', 'y'])
-              at(1, id, thread: 'a', delivery: Delivery.sending),
-          ]),
-          all,
-        );
+    test('only an open lane can be finished, and never the main one', () {
+      final lanes = open(4)..next(chat(messages), all);
       expect(lanes.finish(mainLane), isFalse);
       expect(lanes.finish(threadOf('q')), isFalse);
+      expect(lanes.finish(threadOf('a')), isTrue);
+      lanes.next(chat(messages), all);
       expect(lanes.finish(threadOf('a')), isFalse);
+    });
+
+    test('two answers that were never sent leave nothing', () {
+      final lanes = open(4);
+      final waiting = [
+        at(0, 'a'),
+        for (final id in ['x', 'y'])
+          at(1, id, thread: 'a', delivery: Delivery.sending),
+      ];
+      expect(tabs(lanes.next(chat(waiting), all)), {null: 0, 'a': 1});
+      final gone = lanes.next(chat([at(0, 'a')]), all);
+      expect(gone.open, isEmpty);
+      expect(drawn(gone), {'a': ''});
+      final more = lanes.next(chat([at(0, 'a'), at(2, 'n')]), all);
+      expect(drawn(more), {'a': '', 'n': ''});
     });
   });
 
@@ -285,9 +412,18 @@ void main() {
       final lanes = open(13)..next(chat([at(12, 'p')], hasOlder: true), all);
       final messages = [...earlier, at(4, 'l', thread: 'a'), at(12, 'p')];
       final state = lanes.next(chat(messages), all);
-      expect(state.open, isEmpty);
+      expect(tabs(state), {null: 0, 'a': 1});
       expect(drawn(state)['l'], '1:(a) above node');
       expect(drawn(state)['p'], '');
+      // The line begins at the next row, whatever comes above it.
+      final next = [...messages, at(13, 'r')];
+      expect(drawn(lanes.next(chat(next), all)), {
+        ...drawn(open(13).next(chat(messages), all)),
+        ...{'l': '1:(a) above node', 'p': '', 'r': '1:(a) below start'},
+      });
+      final between = [...messages, at(12, 'q'), at(13, 'r')];
+      expect(drawn(lanes.next(chat(between), all)), containsPair('q', ''));
+      lanes.next(chat(messages), all);
       // Its next message joins what belongs together.
       messages.add(at(13, 'q', thread: 'a'));
       final joined = lanes.next(chat(messages), all);
@@ -304,6 +440,86 @@ void main() {
       expect(state.graphOf('n')!.own, mainLane);
       expect(drawn(state)['n'], '');
       expect(drawn(state)['b'], '1:(a) above node');
+      expect(tabs(state), {null: 0, 'a': 1});
+      // It joins them when the user changes what is shown.
+      final only = lanes.next(
+        chat([...earlier, ...answer]),
+        LaneFilter.only(threadOf('a')),
+      );
+      expect([for (final m in only.shown) m.id], ['n', 'b', 'a']);
+      final back = lanes.next(chat([...earlier, ...answer]), all);
+      expect(back.graphOf('n')!.own, threadOf('a'));
+      expect(
+        drawn(back),
+        drawn(open(13).next(chat([...earlier, ...answer]), all)),
+      );
+    });
+
+    test('a thread found further up that has rested gets no tab, an unread '
+        'one does', () {
+      for (final (unread, expected) in [
+        (<String, int>{}, <String?, int>{}),
+        ({'a': 1}, {null: 0, 'a': 1}),
+      ]) {
+        final lanes = open(500);
+        final answer = [at(10, 'm'), at(11, 'n', thread: 'a')];
+        final first = lanes.next(
+          chat(answer, hasOlder: true, unread: unread),
+          all,
+        );
+        expect(first.open, isEmpty);
+        final state = lanes.next(
+          chat([...earlier, ...answer], unread: unread),
+          all,
+        );
+        expect(tabs(state), expected);
+        expect(drawn(state)['n'], '');
+      }
+    });
+
+    test('a state left out in between changes no tab', () {
+      final later = [at(12, 'p')];
+      final page = [at(11, 'z'), ...later];
+      final unread = {'a': 3};
+      final both = open(13)..next(chat(later, hasOlder: true), all);
+      final atOnce = both.next(chat(page, hasOlder: true, unread: unread), all);
+      final steps = open(13)
+        ..next(chat(later, hasOlder: true), all)
+        ..next(chat(page, hasOlder: true), all);
+      final last = steps.next(chat(page, hasOlder: true, unread: unread), all);
+      expect(atOnce.open, last.open);
+      expect(tabs(atOnce), {null: 0, 'a': 1});
+      expect(atOnce.open.last.unread, 3);
+      expect(drawn(atOnce), drawn(last));
+    });
+
+    test('an old thread that becomes known late has no tab', () {
+      List<Message> messages({String? thread}) => [
+        at(0, 'a'),
+        at(1, 'b', thread: thread),
+        at(2, 'c', thread: thread),
+        at(299, 'd'),
+      ];
+      final lanes = open(300)..next(chat(messages()), all);
+      final state = lanes.next(chat(messages(thread: 'a')), all);
+      expect(state.open, isEmpty);
+      expect(
+        drawn(state),
+        drawn(open(300).next(chat(messages(thread: 'a')), all)),
+      );
+    });
+
+    test('nor has one of the days before a gap ended', () {
+      final lanes = open(300)..next(chat([at(0, 'q')]), all);
+      final state = lanes.next(
+        chat([
+          at(100, 'a'),
+          at(101, 'b', thread: 'a'),
+          at(102, 'c', thread: 'a'),
+          at(299, 'd'),
+        ], hasOlder: true),
+        all,
+      );
       expect(state.open, isEmpty);
     });
 
@@ -391,14 +607,25 @@ void main() {
       expect(tabs(state), {null: 0, 'r1': 1, 'r2': 2, 'r0': 3});
     });
 
-    test('a lane that wakes up moves if its column is taken', () {
+    test('a draft in a lane whose column is taken moves no row', () {
       final lanes = open(110);
       final messages = [...threads(1), ...threads(1).skip(3)];
       messages.addAll([for (final m in threads(2, hours: 100).skip(3)) m]);
-      expect(tabs(lanes.next(chat(messages), all)), {null: 0, 'r1': 1});
+      final before = lanes.next(chat(messages), all);
+      expect(tabs(before), {null: 0, 'r1': 1});
+      final rows = drawn(before);
       final held = lanes.next(chat(messages), all, held: {threadOf('r0')});
       expect(tabs(held), {null: 0, 'r1': 1, 'r0': 2});
-      expect(drawn(held)['r0'], '2:(r0) below from 0');
+      expect(drawn(held), rows);
+      expect(held.changedNotes, isEmpty);
+      final gone = lanes.next(chat(messages), all);
+      expect(tabs(gone), {null: 0, 'r1': 1});
+      expect(drawn(gone), rows);
+      // The next message has the new column, the old ones keep theirs.
+      final more = [...messages, at(102, 'z', thread: 'r0')];
+      final state = lanes.next(chat(more), all);
+      expect(drawn(state), containsPair('r0', rows['r0']));
+      expect(drawn(state)['z'], '1:(r1) above below | 2:(r0) below node start');
     });
 
     test('more lanes than anyone can follow stay in the main lane', () {
@@ -518,6 +745,88 @@ void main() {
       expect([for (final m in state.shown) m.id], ['s']);
     });
 
+    test('a gap that brings the ID of a first message leaves no dead lane', () {
+      final lanes = open(9);
+      final before = [
+        at(0, 'q'),
+        at(1, 'x', delivery: Delivery.sending),
+        at(2, 'b', thread: 'x'),
+        at(3, 'c', thread: 'x'),
+      ];
+      expect(tabs(lanes.next(chat(before), all)), {null: 0, 'x': 1});
+      final state = lanes.next(
+        chat([
+          at(4, 'n'),
+          at(2, 'b', thread: 's'),
+          at(3, 'c', thread: 's'),
+        ], hasOlder: true),
+        all,
+      );
+      expect(tabs(state).keys, [null, 's']);
+    });
+
+    test('a first message that moves while it is sent keeps its lane', () {
+      final lanes = open(9);
+      final before = [
+        at(1, 'x', key: 'k', delivery: Delivery.sending),
+        at(2, 'b', thread: 'x'),
+        at(3, 'c', thread: 'x'),
+        at(4, 'd'),
+      ];
+      lanes.next(chat(before), all);
+      final state = lanes.next(
+        chat([
+          at(4, 'd'),
+          at(5, 's', key: 'k', delivery: Delivery.sent),
+          at(2, 'b', thread: 's'),
+          at(3, 'c', thread: 's'),
+        ]),
+        all,
+      );
+      expect(tabs(state), {null: 0, 's': 1});
+      expect(lanes.current(threadOf('x')), threadOf('s'));
+    });
+
+    test('a name that changes twice is still found', () {
+      final lanes = open(9);
+      for (final id in ['x', 'y', 'z']) {
+        lanes.next(
+          chat([
+            at(0, id, key: 'x', delivery: Delivery.sending),
+            at(1, 'b', thread: id),
+            at(2, 'c', thread: id),
+          ]),
+          all,
+        );
+      }
+      expect(lanes.current(threadOf('x')), threadOf('z'));
+      expect(lanes.current(threadOf('y')), threadOf('z'));
+    });
+
+    test('a new name that is known already takes over', () {
+      final lanes = open(9);
+      lanes.next(
+        chat([
+          at(0, 'x', delivery: Delivery.sending),
+          at(1, 'b', thread: 'x'),
+          at(2, 'c', thread: 'x'),
+          at(3, 'd', thread: 's'),
+        ]),
+        all,
+      );
+      final state = lanes.next(
+        chat([
+          at(0, 's', key: 'x', delivery: Delivery.sent),
+          at(1, 'b', thread: 's'),
+          at(2, 'c', thread: 's'),
+          at(3, 'd', thread: 's'),
+        ]),
+        all,
+      );
+      expect(tabs(state).keys, [null, 's']);
+      expect(lanes.current(threadOf('x')), threadOf('s'));
+    });
+
     test('a message that moves is drawn in its new place', () {
       final lanes = open(9);
       final messages = [
@@ -588,6 +897,24 @@ void main() {
       expect(same.shown, same.shown);
       expect(identical(same.shown, state.shown), isTrue);
       expect(drawn(lanes.next(chat(messages), all)), before);
+    });
+
+    test('the main lane has its tab while it is hidden, also alone', () {
+      final lanes = open(9);
+      final only = LaneFilter.only(threadOf('a'));
+      final chats = messages.sublist(0, 5);
+      lanes
+        ..next(chat(chats), only)
+        ..finish(threadOf('a'));
+      final state = lanes.next(
+        chat([...chats, at(6, 'z')], unread: {null: 1}),
+        only,
+      );
+      expect(tabs(state), {null: 0});
+      expect(state.open.single.unread, 1);
+      expect(state.open.single.isShown, isFalse);
+      expect([for (final m in state.shown) m.id], ['c', 'b', 'a']);
+      expect(lanes.next(chat(chats), all).open, isEmpty);
     });
 
     test('a filter that would show nothing shows all', () {

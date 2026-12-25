@@ -137,7 +137,7 @@ final class History {
   void _happen(bool canPage) {
     final loadedAt = _from + _pick(_all.length - _from);
     final threads = {for (final m in _all) ?m.threadId}.toList();
-    final what = switch (_pick(16)) {
+    final what = switch (_pick(18)) {
       0 || 1 || 2 || 3 => 'add',
       4 || 5 || 6 => canPage && _from > 0 ? 'page' : 'add',
       7 || 8 => 'insert',
@@ -147,6 +147,8 @@ final class History {
       12 => 'sent',
       13 => 'hold',
       14 => 'read',
+      15 => _all.any((m) => m.delivery == Delivery.sending) ? 'cancel' : 'add',
+      16 when _in(2) => 'gap',
       _ => 'filter',
     };
     happened.add(what);
@@ -162,6 +164,16 @@ final class History {
         _all[loadedAt] = _copy(row, isDeleted: true);
       case 'remove':
         _all.removeAt(loadedAt);
+      case 'cancel':
+        _all.removeAt(_all.indexWhere((m) => m.delivery == Delivery.sending));
+        _from = min(_from, _all.length - 1);
+      case 'gap':
+        // Only the newest messages are left, and at times none from before.
+        final there = _all.length;
+        for (var n = _pick(4); n >= 0; n--) {
+          add();
+        }
+        _from = there - _pick(3);
       case 'thread':
         // It can come late, and a message can change in other ways.
         _all[loadedAt] = _copy(

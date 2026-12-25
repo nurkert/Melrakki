@@ -32,13 +32,11 @@ void forSeeds(String name, void Function(int seed) body) {
 /// The same lines as [SlowLanes.next] gives.
 List<String> describe(LanesState state) => [
   'shown ${[for (final m in state.shown.reversed) m.id]}',
-  if (state.columns.isNotEmpty) ...[
+  if (state.columns.isNotEmpty || state.open.isNotEmpty) ...[
     for (final m in state.shown.reversed) '${m.id} ${state.graphOf(m.id)}',
     'columns ${state.columns}',
-    ...[
-      for (final t in state.open)
-        'tab ${t.column} ${t.lane} ${t.unread} ${t.isShown}',
-    ]..sort(),
+    for (final t in state.open)
+      'tab ${t.column} ${t.lane} ${t.unread} ${t.isShown}',
   ],
   ...[for (final note in state.changedNotes) '$note']..sort(),
 ];
@@ -87,17 +85,20 @@ void expectWhole(LanesState state, String reason) {
       expect(l.mergeInto == null || l.isEnd, isTrue, reason: where);
     }
   }
-  // What reaches the end are the open lanes, each with its tab.
-  expect(
-    {for (final (column, _) in leaving ?? const <(int, LaneId?)>{}) column},
-    {
-      if (state.filter.shows(mainLane)) 0,
-      for (final t in state.open)
-        if (t.isShown) t.column,
-    },
-    reason: reason,
-  );
+  // What reaches the end are open lanes, each with its tab. A tab without a
+  // line there opened without a new message.
+  final tabs = {
+    if (state.filter.shows(mainLane)) 0,
+    for (final t in state.open)
+      if (t.isShown) t.column,
+  };
+  final ends = {for (final (column, _) in leaving!) column};
+  expect(tabs, containsAll(ends), reason: reason);
+  if (ends.length < tabs.length) _note('line waits for the next row');
 }
+
+bool isUnsent(Message m) =>
+    m.delivery == Delivery.sending || m.delivery == Delivery.failed;
 
 Lanes lanesOf(
   History history, {
@@ -162,6 +163,7 @@ void main() {
     final history = History(seed);
     final lanes = lanesOf(history, maxColumns: 2 + seed % 3);
     LanesState? before;
+    var heldBefore = <LaneId>{};
     for (var i = 0; i < 10; i++) {
       final reason = 'seed $seed, step $i ${history.happened}';
       final messages = history.loaded;
@@ -184,17 +186,19 @@ void main() {
           reason: reason,
         );
       }
-      // Nobody finished a lane, so only one that is wholly deleted can go.
+      // Nobody finished a lane. One can go only if it is wholly deleted, or if
+      // just a draft or something unsent had opened it.
       for (final OpenLane(:lane, :column, :isShared) in [...?before?.open]) {
         final after = now.open
             .where((t) => t.lane == lanes.current(lane))
             .firstOrNull;
         if (after == null) {
+          if (lane == mainLane || heldBefore.contains(lane)) continue;
           expect(
             messages
                 .where((m) => source.laneOf(m) == lanes.current(lane))
                 .every((m) => m.content is RedactedContent),
-            lane == mainLane ? anything : isTrue,
+            isTrue,
             reason: '$reason, $lane',
           );
         } else if (isShared) {
@@ -204,7 +208,114 @@ void main() {
         }
       }
       before = now;
+      heldBefore = {
+        ...history.held,
+        for (final m in messages)
+          if (isUnsent(m)) source.laneOf(m),
+      };
       history.step();
+    }
+  });
+
+  // None of this comes from how the lanes are worked out.
+  forSeeds('what a tab promises', (seed) {
+    final history = History(seed);
+    final random = Random(seed);
+    final lanes = lanesOf(history, maxColumns: 2 + seed % 3);
+    final stored = <LaneId, LaneNote>{};
+    // The keys of the messages of a lane that were here when the user finished
+    // it.
+    final finished = <LaneId, Set<String>>{};
+    for (var i = 0; i < 10; i++) {
+      final reason = 'seed $seed, step $i ${history.happened}';
+      final held = {...history.held};
+      LanesState show() =>
+          lanes.next(history.state, const LaneFilter.all(), held: held);
+      var state = show();
+      void store() {
+        for (final note in state.changedNotes) {
+          stored[note.lane] = note;
+        }
+      }
+
+      store();
+      Iterable<Message> loadedIn(LaneId lane) =>
+          history.loaded.where((m) => source.laneOf(m) == lane);
+      bool isHeld(LaneId lane) =>
+          held.contains(lane) ||
+          (history.unread[source.rootOf(lane)] ?? 0) > 0 ||
+          loadedIn(lane).any(isUnsent);
+      Set<LaneId> open(LanesState state) => {
+        for (final t in state.open)
+          if (t.lane != mainLane) t.lane,
+      };
+      final here = {for (final m in history.loaded) m.id};
+      for (final MapEntry(key: root, value: count) in history.unread.entries) {
+        if (root == null) continue;
+        final lane = threadOf(root);
+        if (loadedIn(lane).length > 1 || count > 1 && !here.contains(root)) {
+          expect(open(state), contains(lane), reason: '$reason, unread $root');
+          _note('unread tab');
+        }
+      }
+      for (final MapEntry(key: before, value: keys) in finished.entries) {
+        final lane = lanes.current(before);
+        if (!open(state).contains(lane) || isHeld(lane)) continue;
+        expect(
+          keys,
+          isNot(containsAll([for (final m in loadedIn(lane)) m.key])),
+          reason: '$reason, $lane came back without a new message',
+        );
+      }
+      finished.removeWhere((before, keys) {
+        final lane = lanes.current(before);
+        final isNew = loadedIn(lane).any((m) => !keys.contains(m.key));
+        if (isNew && open(state).contains(lane)) {
+          _note('finished tab came back');
+        }
+        return isNew;
+      });
+      // Opened anew, the chat has no tab that is missing now.
+      final anew = lanesOf(
+        history,
+        maxColumns: 2 + seed % 3,
+        notes: stored.values,
+      ).next(history.state, const LaneFilter.all(), held: held);
+      expect(open(state), containsAll(open(anew)), reason: '$reason, anew');
+      if (random.nextInt(3) == 0 && open(state).isNotEmpty) {
+        final lane = open(state).elementAt(random.nextInt(open(state).length));
+        expect(lanes.finish(lane), isTrue, reason: '$reason, $lane');
+        finished[lane] = {for (final m in loadedIn(lane)) m.key};
+        state = show();
+        store();
+        expect(
+          open(state).contains(lane),
+          isHeld(lane),
+          reason: '$reason, finished $lane',
+        );
+        if (isHeld(lane)) _note('finished while held');
+        if (loadedIn(lane).isEmpty) _note('finished without a message');
+      }
+      history.step();
+    }
+  });
+
+  forSeeds('it does not matter how much was loaded at first', (seed) {
+    final history = History(seed);
+    final lanes = lanesOf(history);
+    Set<LaneId> open(LanesState state) => {for (final t in state.open) t.lane};
+    while (true) {
+      final state = lanes.next(history.state, const LaneFilter.all());
+      final atOnce = lanesOf(history)
+          .next(history.state, const LaneFilter.all());
+      // What was open stays, such as one that is known only by its unread
+      // messages until its first one is here.
+      expect(open(state), containsAll(open(atOnce)), reason: 'seed $seed');
+      if (open(state).length > open(atOnce).length) _note('stays open');
+      final before = history.loaded.length;
+      history.page();
+      if (history.loaded.length == before) break;
+      _note('page compared');
     }
   });
 
@@ -213,6 +324,8 @@ void main() {
     final lanes = lanesOf(history);
     var state = lanes.next(history.state, const LaneFilter.all());
     history.step();
+    // Changing what is shown lets rows go to a lane that was found above them.
+    lanes.next(history.state, LaneFilter.only(mainLane));
     state = lanes.next(history.state, const LaneFilter.all());
     final all = [for (final t in state.open.take(4)) t.lane];
     final forks = {
@@ -255,10 +368,15 @@ void main() {
     for (var i = 0; i < 8; i++) {
       final reason = 'seed $seed, page $i';
       final rows = {for (final m in before.shown) m.id: before.graphOf(m.id)};
+      final loaded = history.loaded.length;
       history.page();
       final after = lanes.next(history.state, const LaneFilter.all());
       expectWhole(after, reason);
-      if (after.shown.length > rows.length) {
+      // An answer that stands before the first message of its thread takes the
+      // start of the line from it.
+      final page = history.loaded.take(history.loaded.length - loaded);
+      page.map((m) => m.threadId).forEach(rows.remove);
+      if (page.isNotEmpty) {
         for (final MapEntry(key: id, value: row) in rows.entries) {
           // Without lanes nothing is drawn; with some further up, the line of
           // the main lane is there.
@@ -270,7 +388,11 @@ void main() {
             expect(now, row, reason: '$reason, $id');
           }
         }
-        expect(after.open, hasLength(before.open.length), reason: reason);
+        final open = {for (final t in after.open) t.lane};
+        for (final t in before.open) {
+          expect(open, contains(t.lane), reason: reason);
+        }
+        if (open.length > before.open.length) _note('tab found further up');
         _note('page of older messages');
       }
       if (seed.isEven) history.step(canPage: false);
@@ -292,11 +414,13 @@ void main() {
         if (!later.contains(m)) m,
     ];
     // Wide enough that no lane has to share.
-    final atOnce = lanesOf(history, maxColumns: 60)
-      ..next(chat(first), const LaneFilter.all());
     final oneByOne = lanesOf(history, maxColumns: 60)
       ..next(chat(first), const LaneFilter.all());
-    final expected = atOnce.next(chat(loaded), const LaneFilter.all());
+    // Opened when everything is there.
+    final expected = lanesOf(
+      history,
+      maxColumns: 60,
+    ).next(chat(loaded), const LaneFilter.all());
     final there = {...first};
     late LanesState last;
     for (final m in [...later]..shuffle(random)) {
@@ -308,7 +432,27 @@ void main() {
       _note('single arrival');
     }
     if (later.isEmpty) return;
-    expect(shapes(last), shapes(expected), reason: 'seed $seed');
+    // One exception: what arrives at the end opens its lane, however old it
+    // says it is.
+    final open = {for (final t in expected.open) t.lane};
+    final more = {
+      for (final t in last.open)
+        if (t.lane != mainLane && !open.contains(t.lane)) t.lane,
+    };
+    for (final lane in more) {
+      final newest = loaded.lastWhere((m) => source.laneOf(m) == lane);
+      expect(
+        newest.time.add(source.rest).isAfter(history.openedAt),
+        isFalse,
+        reason: 'seed $seed, $lane',
+      );
+      _note('old message at the end');
+    }
+    expect({for (final t in last.open) t.lane}, containsAll(open));
+    if (more.isEmpty) {
+      expect(shapes(last), shapes(expected), reason: 'seed $seed');
+      _note('arrived like at once');
+    }
   });
 
   forSeeds('removing a message undoes its coming', (seed) {
@@ -323,6 +467,14 @@ void main() {
     final ownBefore = {
       for (final m in before.shown) m.id: before.graphOf(m.id)?.own,
     };
+    // What comes draws a line that waited for it.
+    if (before.shown.isEmpty) return;
+    final drawnAtEnd = {
+      for (final l
+          in before.graphOf(before.shown.first.id)?.lanes ?? <RowLane>[])
+        if (l.below) l.column,
+    };
+    if (before.open.any((t) => !drawnAtEnd.contains(t.column))) return;
     seed.isEven ? history.add() : history.insert();
     final between = lanes.next(
       chat(
@@ -392,7 +544,14 @@ void main() {
     }
 
     check('at first');
-    state = lanes.next(chat(all, unread: unread), const LaneFilter.all());
+    while (state.shown.length < all.length) {
+      final count = min(all.length, state.shown.length + 7);
+      state = lanes.next(
+        chat(all.sublist(all.length - count), hasOlder: true, unread: unread),
+        const LaneFilter.all(),
+      );
+      check('with $count');
+    }
     final wasOpen = {for (final t in state.open) t.lane};
     // Reading takes no tab away while the chat is open.
     state = lanes.next(chat(all), const LaneFilter.all());
@@ -403,11 +562,16 @@ void main() {
   tearDownAll(() {
     for (final name in [
       ...['add', 'page', 'insert', 'delete', 'remove', 'thread', 'sent'],
+      ...['cancel', 'gap', 'unread tab', 'finished tab came back'],
+      ...['finished while held', 'finished without a message'],
+      ...['line waits for the next row', 'tab found further up'],
+      ...['page compared', 'arrived like at once'],
       ...['hold', 'read', 'filter', 'filtered', 'finish', 'shared column'],
       ...['three threads open', 'set of lanes', 'first lane further up'],
       ...['page of older messages', 'single arrival', 'undone', 'unread lane'],
     ]) {
       expect(_happened[name] ?? 0, greaterThan(500), reason: name);
     }
+    expect(_happened['old message at the end'], greaterThan(200));
   });
 }

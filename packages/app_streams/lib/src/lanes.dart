@@ -67,7 +67,8 @@ final class LanesState {
   /// that is shown without its lane of origin keeps the message it answers.
   final List<Message> shown;
 
-  /// By column. Empty if only the main lane is open: then there are no tabs.
+  /// By column, in the shared one by age. Empty if only the main lane is open
+  /// and nothing is hidden: then there are no tabs.
   final List<OpenLane> open;
 
   /// The columns that shown lanes use, in order. The index in it is the place
@@ -91,8 +92,10 @@ final class LanesState {
 /// Works out the lanes of a chat, step by step. One for each time a chat is
 /// opened.
 ///
-/// While it is open, only the user ends a lane, and older messages change
-/// nothing in the rows that are there.
+/// While it is open, only the user ends a lane, and only messages that arrive
+/// or change alter the rows that are there. A lane that opens for another
+/// reason, such as a draft or older messages, has its tab at once and its line
+/// from the next row on.
 final class Lanes {
   /// [maxColumns] counts the main lane and not the shared column after them.
   /// [notes] are the stored ones of this chat. At [openedAt] it is decided
@@ -138,12 +141,32 @@ final class Lanes {
   final _byId = <String, _Row>{};
   var _hasOlder = true;
   var _derived = 0;
+  var _age = 0;
+
+  /// Never goes down, so that a row at the end is after all that were there.
+  RowPlace? _highest;
+
+  /// The keys of messages that waited to be sent when the user finished their
+  /// lane. They do not open it again, also if a gap took them away meanwhile.
+  final _waited = <String>{};
 
   Set<LaneId> _held = const {};
   Map<String?, int> _unread = const {};
 
-  /// Lanes to be worked out anew, and those with a note to be stored.
+  /// Null before the first state.
+  LaneFilter? _wanted;
+
+  /// Lanes to be worked out anew. Of these: those that got a message which is
+  /// not from an older page.
   final _touched = <_Lane>{};
+  final _grown = <_Lane>{};
+
+  /// Lanes that a page of older messages belongs to, and those that had none on
+  /// the server before it.
+  final _paged = <_Lane>{};
+  final _found = <_Lane>{};
+
+  /// Those with a note to be stored.
   final _noted = <_Lane>{};
 
   List<_Row> _shownRows = const [];
@@ -155,20 +178,17 @@ final class Lanes {
   LaneId current(LaneId lane) => _renamed[lane] ?? lane;
 
   /// Ends an open lane by hand; the next state has the note to be stored. It
-  /// stays open as long as something in it is unread, held or not sent. False
-  /// if it cannot be ended.
+  /// stays open as long as something in it is unread, held or not sent, and
+  /// what waits to be sent now does not open it again. False if it is not open.
   bool finish(LaneId id) {
     final lane = _lanes[current(id)];
     if (lane == null || !lane.isLane || !lane.isOpen) return false;
-    final last = lane.rows.where((r) => !r.message.isUnsent).lastOrNull;
-    if (last == null) return false;
-    lane.note = LaneNote(
-      lane.id,
-      column: lane.note?.column,
-      finishedAfter: last.message.id,
-    );
+    lane.isFinished = true;
+    _waited.addAll([
+      for (final row in lane.rows)
+        if (row.message.isUnsent) row.message.key,
+    ]);
     _touched.add(lane);
-    _noted.add(lane);
     return true;
   }
 
@@ -180,28 +200,31 @@ final class Lanes {
     LaneFilter filter, {
     Set<LaneId> held = const {},
   }) {
-    var isOnlyPage = false;
-    var oldest = _rows.lastOrNull?.place, newest = _rows.firstOrNull?.place;
+    final boundary = _rows.lastOrNull?.place;
+    var stayed = _rows.isEmpty ? null : (boundary!, _rows.first.place);
     if (!identical(state.messages, _messages)) {
+      final last = _rows.lastOrNull;
       final changes = changesBetween(_messages, state.messages);
       if (_isPage(changes, state.messages.length)) {
         final page = changes.removeLast();
-        isOnlyPage = changes.isEmpty;
         _addPage(state.messages.sublist(page.index));
       }
-      oldest = _rows.lastOrNull?.place;
-      newest = _rows.firstOrNull?.place;
-      _apply(changes, state.messages);
+      stayed = _apply(changes, state.messages, last);
       _messages = state.messages;
     }
     _hasOlder = state.hasOlder;
     _hold({for (final lane in held) current(lane)});
-    // With a page the count can grow by older messages. These open no lane,
-    // because its line would run through the rows that are there.
-    if (!isOnlyPage) _count(state.unreadOf);
-    _unread = state.unreadOf;
-    _settle(oldest, newest);
-    return _show(state, filter);
+    _count(state.unreadOf);
+    final wanted = filter.renamed(current);
+    if (_wanted != null && wanted != _wanted) _joinLater();
+    _wanted = wanted;
+    _settle(stayed == null ? null : boundary);
+    _place({..._touched, ..._paged}, stayed);
+    _touched.clear();
+    _paged.clear();
+    _grown.clear();
+    _found.clear();
+    return _show(state, wanted);
   }
 
   /// Whether the last change adds messages older than all that stay.
@@ -218,40 +241,44 @@ final class Lanes {
   }
 
   void _addPage(List<Message> page) {
-    final oldest = _rows.last.place, newest = _rows.first.place;
+    final oldest = _rows.last.place;
     for (final lane in _lanes.values) {
       if (lane.isLane) lane.keepStart();
+      // The rows before it are gone after a gap; these are the next ones.
+      if (lane.until case final until? when until < oldest) lane.until = oldest;
     }
     final touched = <_Lane>{};
     for (final row in _insert(_rows.length, page)) {
-      final lane = _laneOf(row.message);
+      final lane = row.lane = _laneOf(row.message);
       if (lane != _main) {
-        lane.add(row);
-        touched.add(lane);
+        if (lane.newestSent == null) _found.add(lane);
+        touched.add(lane..add(row));
       }
-      row.lane = lane;
       if (_byRoot[row.message.id] case final lane?) touched.add(lane);
     }
-    for (final lane in touched) {
-      if (!lane.isLane && _isKnown(lane, 0)) {
-        _become(lane);
-        lane.until = oldest;
-      }
-    }
-    _place(touched, oldest, newest);
+    _place(touched, (oldest, _rows.first.place));
+    _paged.addAll(touched);
   }
 
-  void _apply(List<MessageChange> changes, List<Message> after) {
-    final isFirst = _rows.isEmpty;
-    final added = <_Row>[], updated = <_Row>[];
+  /// Gives the oldest and the newest place of the rows that are still there, or
+  /// null without any. [oldest] was the last one before.
+  (RowPlace, RowPlace)? _apply(
+    List<MessageChange> changes,
+    List<Message> after,
+    _Row? oldest,
+  ) {
+    final inserted = <_Row>[], updated = <_Row>[];
+    final removed = <String, _Row>{};
     final renamed = <(String, String)>[];
+    final sent = <_Row>[];
     for (final change in changes) {
       switch (change) {
         case MessagesInserted(:final index, :final count):
-          added.addAll(_insert(index, after.sublist(index, index + count)));
+          inserted.addAll(_insert(index, after.sublist(index, index + count)));
         case MessagesRemoved(:final index, :final count):
           for (final row in _rows.getRange(index, index + count)) {
             final id = row.message.id;
+            removed[row.message.key] = row;
             // The same message can already stand in another place.
             if (_byId[id] == row) _byId.remove(id);
             _touchRoot(id);
@@ -260,18 +287,31 @@ final class Lanes {
           _rows.removeRange(index, index + count);
         case MessageUpdated(:final index):
           final row = _rows[index];
-          final before = row.message.id;
+          final before = row.message;
           row.message = after[index];
           updated.add(row);
-          if (row.message.id == before) continue;
-          _byId.remove(before);
+          if (before.isUnsent && !row.message.isUnsent) sent.add(row);
+          if (row.message.id == before.id) continue;
+          _byId.remove(before.id);
           _byId[row.message.id] = row;
-          renamed.add((before, row.message.id));
+          renamed.add((before.id, row.message.id));
+      }
+    }
+    // The lanes of messages that were here before, in this place or another.
+    final before = {for (final row in updated) row: row.lane};
+    for (final row in inserted) {
+      final old = removed[row.message.key];
+      if (old == null) continue;
+      before[row] = old.lane;
+      if (old.message.isUnsent && !row.message.isUnsent) sent.add(row);
+      if (old.message.id != row.message.id) {
+        renamed.add((old.message.id, row.message.id));
       }
     }
     for (final (before, id) in renamed) {
       _rename(before, id);
     }
+    final added = [...inserted];
     for (final row in updated) {
       if (_laneOf(row.message) == row.lane) {
         if (row.lane != _main) _touched.add(row.lane!);
@@ -280,14 +320,98 @@ final class Lanes {
         added.add(row);
       }
     }
+    // Lanes of which a message is gone, or in another lane now.
+    final left = {for (final row in removed.values) row.lane!};
+    final lost = <_Lane>{};
+    final arrived = <_Row>{};
     for (final row in added) {
       final lane = row.lane = _laneOf(row.message);
       _touchRoot(row.message.id);
+      if (before[row] case final old? when old != lane) {
+        lost.add(old);
+        arrived.add(row);
+      } else if (!before.containsKey(row)) {
+        arrived.add(row);
+      }
       if (lane == _main) continue;
       lane
         ..add(row)
         ..until = null
-        ..isAwake |= !isFirst && lane.rows.last == row;
+        ..from = null;
+      _grown.add(lane);
+      _touched.add(lane);
+    }
+    for (final row in sent) {
+      if (!_waited.contains(row.message.key)) row.lane!.wake();
+    }
+    final others = inserted.toSet();
+    bool isOld(_Row row) => !others.contains(row);
+    final stayed = _rows.length > inserted.length
+        ? (_rows.lastWhere(isOld).place, _rows.firstWhere(isOld).place)
+        : null;
+    if (stayed == null) _forgetPlaces();
+    _keepStarts();
+    _wakeWith(arrived, before.keys.toSet(), others);
+    // Without its oldest rows the chat was cut off after a gap, and nobody took
+    // the messages back.
+    final isCut = oldest != null && _byId[oldest.message.id] != oldest;
+    for (final lane in left.union(lost)) {
+      if (lane.rows.isNotEmpty) continue;
+      if (isCut && !lost.contains(lane)) lane.hasUnloaded = true;
+      if (!lane.hasUnloaded) lane.isAwake = false;
+    }
+    return stayed;
+  }
+
+  /// A lane whose newest message has [arrived] opens. That one can be old: then
+  /// only if it stands after everything that stayed, as with a wrong clock.
+  void _wakeWith(Set<_Row> arrived, Set<_Row> known, Set<_Row> inserted) {
+    if (arrived.isEmpty) return;
+    final stayed = _rows
+        .where((r) => !inserted.contains(r) && !r.message.isUnsent)
+        .firstOrNull
+        ?.place;
+    for (final lane in _grown) {
+      final last = lane.newestSent;
+      if (last == null ||
+          !arrived.contains(last) ||
+          _isBeforeFinish(lane, last)) {
+        continue;
+      }
+      final isNewest =
+          !known.contains(last) && stayed != null && stayed < last.place;
+      if (isNewest || !_hasRested(last)) lane.wake();
+    }
+  }
+
+  /// All rows are others now.
+  void _forgetPlaces() {
+    for (final lane in _lanes.values) {
+      if (lane.until == null && lane.from == null) continue;
+      lane.until = lane.from = null;
+      _touched.add(lane);
+    }
+  }
+
+  /// A line that begins at the next row keeps that one, also if another comes
+  /// before it later.
+  void _keepStarts() {
+    for (final lane in _lanes.values) {
+      final from = lane.from;
+      if (from == null || _rows.first.place < from) continue;
+      final next = _rows[_firstBefore(_rows, from) - 1].place;
+      if (next == from) continue;
+      lane.from = next;
+      _touched.add(lane);
+    }
+  }
+
+  /// Rows that were left in the main lane, only so that they do not change
+  /// while one reads, go to their lane when the user changes what is shown.
+  void _joinLater() {
+    for (final lane in _lanes.values) {
+      if (lane.until == null) continue;
+      lane.until = lane.from = null;
       _touched.add(lane);
     }
   }
@@ -295,10 +419,15 @@ final class Lanes {
   /// Oldest first.
   List<_Row> _insert(int index, List<Message> messages) {
     final places = RowPlace.between(
-      index < _rows.length ? _rows[index].place : null,
+      index == 0
+          ? _highest
+          : index < _rows.length
+          ? _rows[index].place
+          : null,
       index > 0 ? _rows[index - 1].place : null,
       messages.length,
     );
+    if (index == 0 && places.isNotEmpty) _highest = places.last;
     final rows = [
       for (final (i, place) in places.indexed)
         _Row(place, messages[messages.length - 1 - i]),
@@ -324,7 +453,14 @@ final class Lanes {
   void _rename(String before, String id) {
     final lane = _byRoot.remove(before);
     final name = source.laneFrom(id);
-    if (lane == null || name == null || _lanes.containsKey(name)) return;
+    if (lane == null || name == null) return;
+    if (_lanes.containsKey(name)) {
+      // Its messages go there one by one.
+      _renamed[lane.id] = name;
+      lane.isAwake = false;
+      _touched.add(lane);
+      return;
+    }
     _lanes.remove(lane.id);
     for (final MapEntry(:key, :value) in _renamed.entries.toList()) {
       if (value == lane.id) _renamed[key] = name;
@@ -360,11 +496,7 @@ final class Lanes {
   }
 
   void _hold(Set<LaneId> held) {
-    for (final id in held.difference(_held)) {
-      // Something is written in it now, so its line may reach the end.
-      _touched.add(_lane(id)..until = null);
-    }
-    for (final id in _held.difference(held)) {
+    for (final id in held.difference(_held).union(_held.difference(held))) {
       _touched.add(_lane(id));
     }
     _held = held;
@@ -375,6 +507,7 @@ final class Lanes {
       if (root == null || _unread[root] == unread[root]) continue;
       if (source.laneFrom(root) case final id?) _touched.add(_lane(id));
     }
+    _unread = unread;
   }
 
   int _unreadIn(_Lane lane) => _unread[lane.rootId] ?? 0;
@@ -387,35 +520,87 @@ final class Lanes {
           (lane.note != null || unread >= source.least) &&
           (lane.rows.isNotEmpty || unread > 0 || _held.contains(lane.id));
 
-  void _become(_Lane lane) {
-    if (_derived >= most) return;
-    _derived++;
-    lane.isLane = true;
+  /// As if it was seen for the first time.
+  void _judge(_Lane lane) {
+    final last = lane.newestSent;
+    // Finished before one of its messages was here.
+    if (last == null || lane.isFinished && lane.note?.finishedAfter == null) {
+      return;
+    }
+    lane.isFinished = _isBeforeFinish(lane, last);
+    if (!_hasRested(last)) lane.isAwake = true;
   }
 
-  void _settle(RowPlace? oldest, RowPlace? newest) {
-    for (final lane in _touched) {
-      final last = lane.rows.lastOrNull;
-      if (!lane.isLane && _isKnown(lane, _unreadIn(lane))) {
-        _become(lane);
-        if (last != null && !_hasRested(last)) lane.isAwake = true;
+  /// [oldest] is the one of the rows that were there before, or null if none
+  /// is left. These do not change for a lane without a new message.
+  void _settle(RowPlace? oldest) {
+    final started = <_Lane>[];
+    for (final lane in {..._touched, ..._paged}) {
+      final hasNew = oldest == null || _grown.contains(lane);
+      final unread = _unreadIn(lane);
+      if (!lane.isLane && _derived < most && _isKnown(lane, unread)) {
+        _derived++;
+        started.add(lane..isLane = true);
+        if (lane.rows.length < source.least) lane.hasUnloaded = true;
+        _judge(lane);
+        if (!hasNew) lane.until = oldest;
+      } else if (_found.contains(lane) &&
+          lane.isLane &&
+          (lane.isFinished || !lane.isAwake)) {
+        _judge(lane);
       }
-      lane.isOpen = lane.isLane && lane.until == null && _isOpen(lane, last);
+      if (!lane.isLane) continue;
+      if (unread > 0 && !lane.isFinished) lane.isAwake = true;
+      final wasOpen = lane.isOpen;
+      lane.isOpen =
+          _isHeld(lane) ||
+          lane.isAwake && !lane.isOver ||
+          // Older messages take no tab away.
+          wasOpen && !_touched.contains(lane);
+      if (!lane.isOpen) {
+        lane.from = null;
+      } else if (!wasOpen && !hasNew) {
+        lane.from = RowPlace.between(_highest, null, 1).single;
+        if (_found.contains(lane)) lane.until ??= oldest;
+      }
+      _noteFinish(lane);
     }
-    _place(_touched, oldest, newest);
-    _touched.clear();
+    started.sort((a, b) {
+      final first = a.rows.firstOrNull?.place,
+          other = b.rows.firstOrNull?.place;
+      final byPlace = first != null && other != null
+          ? first.compareTo(other)
+          : (first == null ? 1 : 0) - (other == null ? 1 : 0);
+      return byPlace != 0 ? byPlace : a.id.key.compareTo(b.id.key);
+    });
+    for (final lane in started) {
+      lane.age = _age++;
+    }
   }
 
-  bool _isOpen(_Lane lane, _Row? last) {
-    if (_held.contains(lane.id) ||
-        _unreadIn(lane) > 0 ||
-        lane.rows.any((r) => r.message.isUnsent)) {
-      return lane.isAwake = true;
+  bool _isBeforeFinish(_Lane lane, _Row row) =>
+      row.message.id == lane.note?.finishedAfter ||
+      _waited.contains(row.message.key);
+
+  bool _isHeld(_Lane lane) =>
+      _held.contains(lane.id) ||
+      _unreadIn(lane) > 0 ||
+      lane.rows.any((r) => r.message.isUnsent);
+
+  /// What waited when the user finished it is sent later and belongs to what is
+  /// over then.
+  void _noteFinish(_Lane lane) {
+    final last = lane.lastSentId =
+        lane.newestSent?.message.id ?? lane.lastSentId;
+    if (!lane.isFinished || last == null || last == lane.note?.finishedAfter) {
+      return;
     }
-    if (last == null) return lane.isAwake;
-    return lane.isAwake &&
-        last.message.id != lane.note?.finishedAfter &&
-        lane.rows.any((r) => r.message.content is! RedactedContent);
+    lane.note = LaneNote(
+      lane.id,
+      column: lane.note?.column,
+      finishedAfter: last,
+    );
+    _noted.add(lane);
   }
 
   bool _hasRested(_Row last) {
@@ -423,18 +608,16 @@ final class Lanes {
     return rest != null && !last.message.time.add(rest).isAfter(openedAt);
   }
 
-  void _place(Iterable<_Lane> lanes, RowPlace? oldest, RowPlace? newest) {
-    _map.place(
-      {
-        for (final lane in lanes)
-          if (lane.isLane) lane: _stretchesOf(lane),
-      },
-      oldest,
-      newest,
-    );
+  void _place(Iterable<_Lane> lanes, (RowPlace, RowPlace)? stayed) {
+    _map.place({
+      for (final lane in lanes)
+        if (lane.isLane) lane: _stretchesOf(lane),
+    }, stayed);
     for (final lane in lanes) {
       final column = lane.column;
       if (!lane.isOpen || column == null || column == _map.shared) continue;
+      // Its messages stand in another one, and a draft can be thrown away.
+      if (lane.from != null) continue;
       if (lane.note?.column == column) continue;
       lane.note = LaneNote(
         lane.id,
@@ -447,25 +630,28 @@ final class Lanes {
 
   /// Oldest first.
   List<_Stretch> _stretchesOf(_Lane lane) {
-    final until = lane.until;
+    final _Lane(:until, :from) = lane;
     final rows = until == null
         ? lane.rows
         : lane.rows.sublist(0, lane.firstFrom(until));
     final root = _byId[lane.rootId]?.place;
-    if (rows.isEmpty) {
-      return [
-        if (lane.isOpen) _Stretch(lane, root, null, isFork: root != null),
-      ];
-    }
+    final isRunning = lane.isOpen && from == null;
+    final last = [
+      if (lane.isOpen && from != null)
+        _Stretch(lane, from, null, isFork: false)
+      else if (isRunning && rows.isEmpty)
+        _Stretch(lane, root, null, isFork: root != null),
+    ];
+    if (rows.isEmpty) return last;
     final found = <_Stretch>[];
     var first = 0;
     for (var i = 1; i <= rows.length; i++) {
       final isLast = i == rows.length;
       if (!isLast && !_isApart(lane, rows[i - 1], rows[i])) continue;
-      final from = rows[first].place;
+      final start = rows[first].place;
       final before = first == 0 ? null : rows[first - 1].place;
       final isFork =
-          root != null && root < from && (before == null || before < root);
+          root != null && root < start && (before == null || before < root);
       found.add(
         _Stretch(
           lane,
@@ -473,8 +659,8 @@ final class Lanes {
               ? root
               : before == null && root == null
               ? null
-              : from,
-          isLast && lane.isOpen ? null : rows[i - 1].place,
+              : start,
+          isLast && isRunning ? null : rows[i - 1].place,
           isFork: isFork,
           isOver:
               !isLast ||
@@ -485,19 +671,22 @@ final class Lanes {
       );
       first = i;
     }
-    return found;
+    return found..addAll(last);
   }
 
   /// Whether [lane] was over between two of its messages.
   bool _isApart(_Lane lane, _Row a, _Row b) {
     if (b.isApart case final isApart?) return isApart;
-    if (a.message.id == lane.note?.finishedAfter) return true;
+    if (a.message.id == lane.note?.finishedAfter &&
+        !_waited.contains(b.message.key)) {
+      return true;
+    }
     final rest = source.rest;
     return rest != null && b.message.time.difference(a.message.time) >= rest;
   }
 
   LanesState _show(TimelineState state, LaneFilter wanted) {
-    var filter = wanted.renamed(current);
+    var filter = wanted;
     if (!filter.isAll &&
         !filter.shows(_main.id) &&
         !_lanes.values.any((l) => l.isLane && filter.shows(l.id))) {
@@ -533,7 +722,7 @@ final class Lanes {
     return _newest = LanesState._(
       this,
       shown: _shown,
-      open: _tabs(state.unreadOf),
+      open: _tabs(state.unreadOf, isNeeded: _derived > 0 && !filter.isAll),
       columns: _derived == 0 ? const [] : _map.columnsShown,
       filter: filter,
       changedNotes: [for (final lane in notes) lane.note!],
@@ -557,17 +746,16 @@ final class Lanes {
         _byId[lane.rootId]!,
   ];
 
-  List<OpenLane> _tabs(Map<String?, int> unread) {
+  /// With hidden lanes the tab of the main one [isNeeded], also alone.
+  List<OpenLane> _tabs(Map<String?, int> unread, {required bool isNeeded}) {
     final open = [
       for (final lane in _lanes.values)
         if (lane.isLane && lane.isOpen) lane,
     ];
-    if (open.isEmpty) return const [];
+    if (open.isEmpty && !isNeeded) return const [];
     open.sort((a, b) {
       final byColumn = a.column!.compareTo(b.column!);
-      return byColumn != 0
-          ? byColumn
-          : a.stretches.last.compareTo(b.stretches.last);
+      return byColumn != 0 ? byColumn : a.age - b.age;
     });
     var rest = unread.values.fold(0, (sum, n) => sum + n);
     OpenLane tab(_Lane lane, int unread) => OpenLane(
@@ -620,7 +808,7 @@ final class Lanes {
           : null;
       final isEnd = !below && stretch.isOver;
       return RowLane(
-        lane: column == _map.shared ? null : lane.id,
+        lane: lane.id,
         column: column,
         above: above,
         below: below,
@@ -632,42 +820,76 @@ final class Lanes {
       );
     }
 
-    final shared = [
-      for (final stretch in _map.sharedAt(row.place))
-        if (stretch.lane.isShown) draw(stretch),
-    ];
+    /// One line for all lanes of the shared column. There can be thousands, so
+    /// it makes nothing for each. A message starts, ends and forks at most one
+    /// lane each, so nothing is lost.
+    RowLane? join() {
+      var above = false, below = false, isNode = false;
+      var isStart = false, isEnd = false, isMerged = false;
+      int? forkFrom;
+      for (final stretch in _map._shared) {
+        final _Stretch(:lane, :start, :end) = stretch;
+        if (!lane.isShown) continue;
+        if (start == null
+            ? older != null || _hasOlder
+            : older != null && start <= older) {
+          if (end != null && end < row.place) continue;
+          above = true;
+        } else if (start != null && row.place < start) {
+          continue;
+        } else if (stretch.isFork && start == row.place && standing.isShown) {
+          forkFrom = _map.columnAt(standing, row.place);
+        } else {
+          isStart = true;
+        }
+        if (end == null || newer != null && newer <= end) {
+          below = true;
+        } else if (stretch.isOver) {
+          isEnd = true;
+          isMerged = isMerged || _main.isShown;
+        }
+        isNode = isNode || lane == own;
+      }
+      if (!(above || below || isNode || isStart || forkFrom != null)) {
+        return null;
+      }
+      return RowLane(
+        lane: null,
+        column: _map.shared,
+        above: above,
+        below: below,
+        isNode: isNode,
+        isStart: isStart,
+        isEnd: isEnd,
+        forkFrom: forkFrom,
+        mergeInto: isMerged ? 0 : null,
+      );
+    }
+
     return RowGraph([
       for (final stretch in _map.at(row.place))
         if (stretch.lane.isShown) draw(stretch),
-      if (shared.isNotEmpty) _joined(shared),
+      ?join(),
     ], own: own.id);
   }
 
-  /// One line for all lanes of the shared column. A message starts, ends and
-  /// forks at most one lane each, so nothing is lost.
-  RowLane _joined(List<RowLane> lanes) => RowLane(
-    lane: null,
-    column: _map.shared,
-    above: lanes.any((l) => l.above),
-    below: lanes.any((l) => l.below),
-    isNode: lanes.any((l) => l.isNode),
-    isStart: lanes.any((l) => l.isStart),
-    isEnd: lanes.any((l) => l.isEnd),
-    forkFrom: lanes.map((l) => l.forkFrom).nonNulls.firstOrNull,
-    mergeInto: lanes.map((l) => l.mergeInto).nonNulls.firstOrNull,
-  );
-
   static int? _indexOf(List<_Row> rows, RowPlace place) {
+    final index = _firstBefore(rows, place) - 1;
+    return index >= 0 && rows[index].place == place ? index : null;
+  }
+
+  /// The index of the newest row before [place].
+  static int _firstBefore(List<_Row> rows, RowPlace place) {
     var low = 0, high = rows.length;
     while (low < high) {
       final middle = (low + high) >> 1;
-      if (place < rows[middle].place) {
+      if (place <= rows[middle].place) {
         low = middle + 1;
       } else {
         high = middle;
       }
     }
-    return low < rows.length && rows[low].place == place ? low : null;
+    return low;
   }
 }
 

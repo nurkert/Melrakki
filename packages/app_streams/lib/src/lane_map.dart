@@ -33,19 +33,55 @@ final class _Lane {
   bool isOpen = false;
 
   /// Whether it had not rested when the chat was opened, or something woke it
-  /// since. It does not fall asleep while the chat is open.
+  /// since. It does not fall asleep while the chat is open, also not if a gap
+  /// takes its messages away.
   bool isAwake = false;
+
+  /// Whether it has messages that are not here, as after a gap. Without any
+  /// message at all it is over.
+  bool hasUnloaded = false;
+
+  /// Whether the user ended it, and nothing came after that.
+  bool isFinished = false;
   bool isShown = true;
 
-  /// The lane has only rows before this one, because it became one with older
-  /// messages, when the later rows were there already.
+  /// The one that became a lane first has the lowest.
+  int age = 0;
+
+  /// Its newest message on the server, also if that is not here any more.
+  String? lastSentId;
+
+  /// The lane has only rows before this one, because it became one without a
+  /// new message, when the later rows were there already.
   RowPlace? until;
+
+  /// It opened without a new message, so its line begins only here, after the
+  /// rows that were there. What it had before is drawn as over.
+  RowPlace? from;
 
   /// Oldest first.
   List<_Stretch> stretches = const [];
 
   /// Of the newest stretch, or the one that is remembered.
   int? column;
+
+  _Row? get newestSent {
+    for (var i = rows.length - 1; i >= 0; i--) {
+      if (!rows[i].message.isUnsent) return rows[i];
+    }
+    return null;
+  }
+
+  /// Whether nothing but a reason to hold it keeps it open.
+  bool get isOver =>
+      isFinished ||
+      rows.isNotEmpty &&
+          rows.every((r) => r.message.content is RedactedContent);
+
+  void wake() {
+    isAwake = true;
+    isFinished = false;
+  }
 
   void add(_Row row) => rows.insert(firstFrom(row.place), row);
   void remove(_Row row) {
@@ -71,6 +107,8 @@ final class _Lane {
   /// the oldest row, nor join a lane whose start is there.
   void keepStart() {
     if (rows.isEmpty || stretches.isEmpty) return;
+    // Its messages here stand in the main lane.
+    if (until case final until? when until <= rows.first.place) return;
     rows.first.isApart = stretches.first.start != null;
   }
 }
@@ -115,6 +153,16 @@ final class _Stretch implements Comparable<_Stretch> {
       (start == null || to == null || start! <= to) &&
       (end == null || from == null || from <= end!);
 
+  /// Whether one could see it before as [old].
+  bool continues(_Stretch old, (RowPlace, RowPlace)? stayed) {
+    if (end == null && old.end == null) return true;
+    if (stayed == null) return false;
+    var (from, to) = stayed;
+    if (old.start case final start? when from < start) from = start;
+    if (old.end case final end? when end < to) to = end;
+    return from <= to && reaches(from, to);
+  }
+
   bool covers(RowPlace place) =>
       (start == null || start! <= place) && (end == null || place <= end!);
 
@@ -156,9 +204,6 @@ final class _LaneMap {
     for (final stretches in _columns) ?_at(stretches, place),
   ];
 
-  Iterable<_Stretch> sharedAt(RowPlace place) =>
-      _shared.where((s) => s.covers(place));
-
   int columnAt(_Lane lane, RowPlace place) =>
       lane.stretches.firstWhere((s) => s.covers(place)).column;
 
@@ -167,13 +212,9 @@ final class _LaneMap {
   /// lane or the lowest free one. A lane does not leave the shared column while
   /// it is open: its colour would change.
   ///
-  /// [oldest] and [newest] are the ends of the rows before the change: a line
-  /// that ran beyond them was not in the rows that came there.
-  void place(
-    Map<_Lane, List<_Stretch>> lanes,
-    RowPlace? oldest,
-    RowPlace? newest,
-  ) {
+  /// [stayed] are the ends of the rows that were there before the change and
+  /// still are: only in them, or at its tab, a line can be the one it was.
+  void place(Map<_Lane, List<_Stretch>> lanes, (RowPlace, RowPlace)? stayed) {
     final changed = <_Stretch>[];
     for (final MapEntry(key: lane, value: next) in lanes.entries) {
       final old = lane.stretches;
@@ -195,7 +236,7 @@ final class _LaneMap {
       }
       for (final stretch in fresh) {
         final before = gone
-            .where((s) => stretch.reaches(s.start ?? oldest, s.end ?? newest))
+            .where((s) => stretch.continues(s, stayed))
             .lastOrNull;
         stretch
           ..before = before?.column

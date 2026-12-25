@@ -34,6 +34,7 @@ final class SlowLanes {
   Set<LaneId> _held = const {};
   Map<String?, int> _unread = const {};
   LaneFilter filter = const LaneFilter.all();
+  LaneFilter? _wanted;
   final _finished = <LaneId>{};
   final _toStore = <LaneId>{};
 
@@ -72,17 +73,16 @@ final class SlowLanes {
   bool finish(LaneId id) {
     final lane = _name(id);
     if (!(_lanes[lane]?.isOpen ?? false)) return false;
-    final sent = _all(lane).where((i) => !_isUnsent(rows[i]));
-    if (sent.isEmpty) return false;
-    _of(lane).note = LaneNote(
-      lane,
-      column: _of(lane).note?.column,
-      finishedAfter: rows[sent.last].id,
-    );
+    _of(lane).isFinished = true;
+    for (final i in _all(lane)) {
+      if (_isUnsent(rows[i])) _waited.add(rows[i].key);
+    }
     _finished.add(lane);
-    _toStore.add(lane);
     return true;
   }
+
+  Message? _lastSent(LaneId lane) =>
+      _all(lane).map((i) => rows[i]).where((m) => !_isUnsent(m)).lastOrNull;
 
   static bool _isUnsent(Message m) =>
       m.delivery == Delivery.sending || m.delivery == Delivery.failed;
@@ -98,6 +98,12 @@ final class SlowLanes {
     final after = state.messages.reversed.toList();
     final oldest = after.indexWhere((m) => keys.contains(m.key));
     final page = oldest > 0 ? after.sublist(0, oldest) : const <Message>[];
+    final hasStayed = oldest >= 0;
+    // Lanes of which nothing sent was here before the page.
+    final found = {
+      for (final lane in page.map(laneOf))
+        if (!lane.isMain && _lastSent(lane) == null) lane,
+    };
 
     if (page.isNotEmpty) {
       for (final MapEntry(key: lane, value: memory) in _lanes.entries) {
@@ -111,17 +117,6 @@ final class SlowLanes {
       final keysInPage = {for (final m in page) m.key};
       for (final memory in _lanes.values) {
         memory.only?.addAll(keysInPage);
-      }
-      for (final lane in {...page.map(laneOf), ..._lanes.keys}) {
-        if (lane.isMain || _of(lane).isLane) continue;
-        final isInPage =
-            page.any((m) => laneOf(m) == lane) ||
-            page.any((m) => m.id == source.rootOf(lane));
-        if (isInPage && _isKnown(lane, 0)) {
-          _of(lane)
-            ..isLane = true
-            ..only = {...keysInPage};
-        }
       }
       _arrange();
     }
@@ -156,46 +151,95 @@ final class SlowLanes {
     hasOlder = state.hasOlder;
     final inPage = {for (final m in page) m.key};
     final gone = {...old.keys}..removeAll(after.map((m) => m.key));
+    final paged = <LaneId>{
+      for (final m in page) ...[
+        laneOf(m),
+        for (final lane in _lanes.keys)
+          if (source.rootOf(lane) == m.id) lane,
+      ],
+    };
     final touched = <LaneId>{..._finished};
     _finished.clear();
     for (final key in gone) {
-      touched.add(_name(old[key]!.$2));
+      final lane = _name(old[key]!.$2);
+      touched.add(lane);
+      if (!lane.isMain) _of(lane).apart.remove(key);
     }
+
+    // What is newer than all that stayed stands beyond the lines that wait
+    // for the next row.
+    final stayed = after.lastIndexWhere((m) => old.containsKey(m.key));
+    final top = {
+      if (hasStayed)
+        for (final m in after.skip(stayed + 1)) m.key,
+    };
+    for (final MapEntry(key: lane, value: memory) in _lanes.entries) {
+      memory.beyond
+        ?..removeAll(gone)
+        ..addAll(top);
+      if (hasStayed || memory.only == null && memory.beyond == null) continue;
+      memory.only = memory.beyond = null;
+      touched.add(lane);
+    }
+
+    final grown = <LaneId>{};
+    final woken = <LaneId>{};
+    final lost = <LaneId>{};
     for (final m in after) {
       if (inPage.contains(m.key)) continue;
       final lane = laneOf(m), was = old[m.key];
-      if (was != null && _name(was.$2) == lane) {
-        if (was.$1 != m) touched.add(lane);
+      final wasIn = was == null ? null : _name(was.$2);
+      if (wasIn == lane) {
+        if (was!.$1 != m) touched.add(lane);
+      } else {
+        if (wasIn != null) {
+          touched.add(wasIn);
+          lost.add(wasIn);
+          if (!wasIn.isMain) _of(wasIn).apart.remove(m.key);
+        }
+        touched.add(lane);
+        grown.add(lane);
+        if (!lane.isMain) _of(lane).only = _of(lane).beyond = null;
+      }
+      if (lane.isMain) continue;
+      final memory = _of(lane);
+      if (was != null && _isUnsent(was.$1) && !_isUnsent(m)) {
+        if (!_waited.contains(m.key)) woken.add(lane);
+      }
+      if (wasIn == lane || _lastSent(lane)?.key != m.key) continue;
+      if (m.id == memory.note?.finishedAfter || _waited.contains(m.key)) {
         continue;
       }
-      if (was != null) {
-        touched.add(_name(was.$2));
-        if (!was.$2.isMain) _of(was.$2).apart.remove(m.key);
-      }
-      touched.add(lane);
-      if (lane.isMain) continue;
-      _of(lane).only = null;
-      if (before.isNotEmpty && rows[_all(lane).last].key == m.key) {
-        _of(lane).isAwake = true;
-      }
+      final isNewest =
+          was == null &&
+          after.any((o) => old.containsKey(o.key) && !_isUnsent(o)) &&
+          !after
+              .skip(after.indexOf(m))
+              .any((o) => old.containsKey(o.key) && !_isUnsent(o));
+      if (isNewest || !_rested(m)) woken.add(lane);
     }
+    for (final lane in woken) {
+      _of(lane)
+        ..isAwake = true
+        ..isFinished = false;
+    }
+    final isCut = before.isNotEmpty && gone.contains(before.first.key);
+    for (final MapEntry(key: lane, value: memory) in _lanes.entries) {
+      final hadRows = old.values.any((o) => _name(o.$2) == lane);
+      if (!hadRows || _all(lane).isNotEmpty) continue;
+      if (isCut && !lost.contains(lane)) memory.hasMore = true;
+      if (!memory.hasMore) memory.isAwake = false;
+    }
+
     final now = {for (final lane in held) _name(lane)};
     final heldBefore = {for (final lane in _held) _name(lane)};
-    for (final lane in now.difference(heldBefore)) {
-      _of(lane).only = null;
-      touched.add(lane);
-    }
-    touched.addAll(heldBefore.difference(now));
+    touched
+      ..addAll(now.difference(heldBefore))
+      ..addAll(heldBefore.difference(now));
     _held = now;
-    final isOnlyPage =
-        page.isNotEmpty &&
-        before.length + page.length == after.length &&
-        before.every((m) => after.contains(m));
-    if (!isOnlyPage) {
-      for (final root in {..._unread.keys, ...state.unreadOf.keys}) {
-        if (root != null && _unread[root] != state.unreadOf[root]) {
-          touched.add(_name(source.laneFrom(root)!));
-        }
+    for (final root in {..._unread.keys, ...state.unreadOf.keys}) {
+      if (root != null && _unread[root] != state.unreadOf[root]) {
+        touched.add(_name(source.laneFrom(root)!));
       }
     }
     _unread = state.unreadOf;
@@ -204,18 +248,54 @@ final class SlowLanes {
         touched.add(lane);
       }
     }
-    for (final lane in touched) {
-      if (!lane.isMain) _decide(lane);
+    final wish = wanted.renamed(_name);
+    if (_wanted != null && _wanted != wish) {
+      for (final MapEntry(key: lane, value: memory) in _lanes.entries) {
+        if (memory.only == null) continue;
+        memory.only = memory.beyond = null;
+        touched.add(lane);
+      }
+    }
+    _wanted = wish;
+    final started = <LaneId>[];
+    for (final lane in {...touched, ...paged}) {
+      if (lane.isMain) continue;
+      final wasLane = _of(lane).isLane, wasOpen = _of(lane).isOpen;
+      _decide(lane, isFound: found.contains(lane));
+      final memory = _of(lane);
+      if (!memory.isLane) continue;
+      if (wasOpen && !touched.contains(lane)) memory.isOpen = true;
+      if (!wasLane) started.add(lane);
+      if (!memory.isOpen) memory.beyond = null;
+      if (hasStayed && !grown.contains(lane)) {
+        if (!wasLane || found.contains(lane) && memory.isOpen && !wasOpen) {
+          memory.only ??= {...inPage};
+        }
+        if (memory.isOpen && !wasOpen) memory.beyond = {};
+      }
+    }
+    int start(LaneId lane) => _all(lane).firstOrNull ?? rows.length;
+    started.sort((a, b) {
+      final byRow = start(a) - start(b);
+      return byRow != 0 ? byRow : a.key.compareTo(b.key);
+    });
+    for (final lane in started) {
+      _of(lane).age = _ages++;
     }
     _arrange();
 
-    filter = wanted.renamed(_name);
+    filter = wish;
     if (!filter.shows(main) &&
         !_lanes.keys.any((l) => _lanes[l]!.isLane && filter.shows(l))) {
       filter = const LaneFilter.all();
     }
     return _describe(state.unreadOf);
   }
+
+  var _ages = 0;
+
+  /// The keys of messages that waited to be sent when their lane was finished.
+  final _waited = <String>{};
 
   static const main = LaneId.main();
 
@@ -228,38 +308,56 @@ final class SlowLanes {
         (own > 0 || unread > 0 || _held.contains(lane));
   }
 
-  void _decide(LaneId lane) {
+  void _decide(LaneId lane, {required bool isFound}) {
     final memory = _of(lane);
     final unread = _unread[source.rootOf(lane)] ?? 0;
     final wasLane = memory.isLane;
-    if (!wasLane && _isKnown(lane, unread)) memory.isLane = true;
-    if (!memory.isLane) return;
-    final own = [for (final i in _all(lane)) rows[i]];
-    if (!wasLane && own.isNotEmpty && !_rested(own.last)) memory.isAwake = true;
-    if (memory.only != null) return;
-    if (_held.contains(lane) || unread > 0 || own.any(_isUnsent)) {
-      memory.isAwake = true;
-      memory.isOpen = true;
-    } else {
-      final isFinished =
-          own.isNotEmpty && own.last.id == memory.note?.finishedAfter;
-      final isDeleted =
-          own.isNotEmpty && own.every((m) => m.content is RedactedContent);
-      memory.isOpen = memory.isAwake && !isFinished && !isDeleted;
+    if (!wasLane && _isKnown(lane, unread)) {
+      memory.isLane = true;
+      if (_all(lane).length < source.least) memory.hasMore = true;
     }
+    if (!memory.isLane) return;
+    final last = _lastSent(lane);
+    final noted = memory.note?.finishedAfter;
+    if (last != null &&
+        (!wasLane || isFound && (!memory.isAwake || memory.isFinished)) &&
+        !(memory.isFinished && noted == null)) {
+      memory.isFinished = last.id == noted || _waited.contains(last.key);
+      if (!_rested(last)) memory.isAwake = true;
+    }
+    if (unread > 0 && !memory.isFinished) memory.isAwake = true;
+    final own = [for (final i in _all(lane)) rows[i]];
+    final isDeleted =
+        own.isNotEmpty && own.every((m) => m.content is RedactedContent);
+    final isHeld = _held.contains(lane) || unread > 0 || own.any(_isUnsent);
+    memory
+      ..isOpen = isHeld || memory.isAwake && !memory.isFinished && !isDeleted
+      ..lastSent = last?.id ?? memory.lastSent;
+    final end = memory.lastSent;
+    if (!memory.isFinished || end == null || end == noted) return;
+    memory.note = LaneNote(
+      lane,
+      column: memory.note?.column,
+      finishedAfter: end,
+    );
+    _toStore.add(lane);
   }
 
   bool _rested(Message m) => openedAt.difference(m.time) >= source.rest!;
 
   bool _isApart(LaneId lane, int a, int b) =>
       _of(lane).apart[rows[b].key] ??
-      (rows[a].id == _of(lane).note?.finishedAfter ||
+      (rows[a].id == _of(lane).note?.finishedAfter &&
+              !_waited.contains(rows[b].key) ||
           rows[b].time.difference(rows[a].time) >= source.rest!);
 
   /// Whether the line of [lane] runs from row [i] to the next newer one. Below
   /// zero: whether its start is not loaded.
   bool _crosses(LaneId lane, int i) {
     if (lane.isMain) return true;
+    final isWaiting = _of(lane).beyond != null;
+    if (isWaiting && i >= _firstBeyond(lane)) return true;
+    final isRunning = _of(lane).isOpen && !isWaiting;
     final own = _own(lane);
     final a = own.where((o) => o <= i).lastOrNull;
     final b = own.where((o) => o > i).firstOrNull;
@@ -268,21 +366,34 @@ final class SlowLanes {
       if (!_isApart(lane, a, b)) return true;
       return root != null && a < root && root <= i;
     }
-    if (a != null) return _of(lane).isOpen;
+    if (a != null) return isRunning;
     if (b != null) return root == null || root <= i;
-    return _of(lane).isOpen && (root == null || root <= i);
+    return isRunning && (root == null || root <= i);
   }
 
-  /// The rows of each stretch of [lane].
+  /// The first row that came after [lane] opened without a new message of its
+  /// own. If there is none, the end of the chat.
+  int _firstBeyond(LaneId lane) {
+    final row = rows.indexWhere((m) => _of(lane).beyond!.contains(m.key));
+    return row < 0 ? rows.length : row;
+  }
+
+  /// The rows of each stretch of [lane]. The end of the chat, where the tabs
+  /// are, counts as one more row.
   List<Set<int>> _touching(LaneId lane) {
     final own = _own(lane);
     final found = <Set<int>>[];
     var isRunning = false;
-    for (var i = 0; i < rows.length; i++) {
-      final above = _crosses(lane, i - 1), below = _crosses(lane, i);
+    final isWaiting = _of(lane).beyond != null;
+    for (var i = 0; i <= rows.length; i++) {
+      final isTab = i == rows.length;
+      final above = _crosses(lane, i - 1), below = !isTab && _crosses(lane, i);
       if (above && isRunning) {
         found.last.add(i);
-      } else if (above || below || own.contains(i)) {
+      } else if (above ||
+          below ||
+          own.contains(i) ||
+          isTab && isWaiting && _firstBeyond(lane) == i) {
         found.add({i});
       }
       isRunning = below;
@@ -301,12 +412,18 @@ final class SlowLanes {
       final stretches = _touching(lane);
       for (final (n, touched) in stretches.indexed) {
         final isOpen = n == stretches.length - 1 && memory.isOpen;
-        final keys = [for (final i in touched) rows[i].key];
+        final keys = [
+          for (final i in touched) i == rows.length ? 'tab' : rows[i].key,
+        ];
         final picture = _Picture(
           lane,
           touched,
           keys.toSet(),
-          first: touched.first == 0 && _crosses(lane, -1) ? null : keys.first,
+          first: isOpen && memory.beyond != null
+              ? 'later'
+              : touched.first == 0 && _crosses(lane, -1)
+              ? null
+              : keys.first,
           last: isOpen ? null : keys.last,
         );
         memory.pictures.add(picture);
@@ -355,6 +472,7 @@ final class SlowLanes {
           ? null
           : last.column;
       if (!memory.isOpen || last.column == maxColumns) continue;
+      if (memory.beyond != null) continue;
       if (memory.note?.column == last.column) continue;
       memory.note = LaneNote(
         lane,
@@ -378,7 +496,10 @@ final class SlowLanes {
     }
 
     bool forksAt(LaneId lane, int i) =>
-        _root(lane) == i && _crosses(lane, i) && !_crosses(lane, i - 1);
+        _root(lane) == i &&
+        _crosses(lane, i) &&
+        !_crosses(lane, i - 1) &&
+        !(_of(lane).beyond != null && _firstBeyond(lane) == i);
     final shown = <int, LaneId>{};
     for (var i = 0; i < rows.length; i++) {
       final own = standing(i);
@@ -488,7 +609,12 @@ final class SlowLanes {
         for (final lane in lanes)
           if (_of(lane).isOpen) lane,
       ];
-      if (open.isNotEmpty) {
+      open.sort((a, b) {
+        final byColumn =
+            _of(a).pictures.last.column - _of(b).pictures.last.column;
+        return byColumn != 0 ? byColumn : _of(a).age - _of(b).age;
+      });
+      if (open.isNotEmpty || !filter.isAll) {
         var rest = unread.values.fold(0, (a, b) => a + b);
         final tabs = <String>[];
         for (final lane in open) {
@@ -499,10 +625,7 @@ final class SlowLanes {
             '${filter.shows(lane)}',
           );
         }
-        lines.addAll([
-          'tab 0 $main $rest ${filter.shows(main)}',
-          ...tabs..sort(),
-        ]);
+        lines.addAll(['tab 0 $main $rest ${filter.shows(main)}', ...tabs]);
       }
     }
     final stored = [
@@ -522,8 +645,20 @@ final class _Memory {
   bool isLane = false;
   bool isOpen = false;
 
-  /// Whether there was a reason to keep it open once.
+  /// Whether there was a reason to keep it open once, and whether the user
+  /// finished it since.
   bool isAwake = false;
+  bool isFinished = false;
+
+  /// Whether some of its messages were never here, or are gone after a gap.
+  bool hasMore = false;
+  int age = 0;
+
+  String? lastSent;
+
+  /// Only while it is open without a new message of its own: the keys of the
+  /// rows at the end that came since. Its line is only in them.
+  Set<String>? beyond;
   LaneNote? note;
   int? column;
 
