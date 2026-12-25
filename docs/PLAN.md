@@ -548,7 +548,8 @@ The leitmotif is a branch graph. It answers two questions: which things run in p
 - **State sits at the live end:** unread count in the tab. A "your turn" mark comes later and only when it is certain.
 - **Gaps over six hours** break the lanes with a dashed section and a caption. Distance never represents time.
 - **When a lane's start has scrolled away,** its symbol stays at the top edge. Color is never the only cue.
-- **No reply tabs** where a chat has only one lane, and no graph at all where every lane has one message.
+- **No reply tabs and no graph** where a chat has only one lane. A thread with a single answer counts as none: it has a caption and a quote. From the second answer on it has its line and its tab, and keeps them while the chat is open.
+- **A thread rests** after three days without a message, and its tab goes. The next message opens it again. It never rests while it has unread messages, a draft, or something that waits to be sent, nor while the chat is open. It can be finished by hand, on this device only for now.
 - **Limits:** three columns on a phone, four on a desktop. Further lanes share one neutral "+N" column. A finished lane frees its column.
 
 ### Showing single lanes
@@ -566,7 +567,7 @@ Tests: every combination of up to four lanes keeps order and graph rules; no rec
 
 ### Deriving lanes
 
-Pure Dart in `streams`; membership, column and color are stored in the encrypted database.
+Pure Dart in `app_streams`, worked out from the messages each time a chat is opened. Stored are only the column a lane had on this device and the message after which the user finished it. The color follows from the column.
 
 | Lane | Identity |
 |---|---|
@@ -576,15 +577,25 @@ Pure Dart in `streams`; membership, column and color are stored in the encrypted
 | Mail topic | Root of `References` / `In-Reply-To`; the subject is only a fallback |
 | Order | Rule plus order number |
 
-Messages sort by timestamp plus event ID, frozen on arrival. A lane takes the lowest free column and keeps it. Loading older history never changes rows that already exist.
+Inside one room, messages keep the order of the server: receipts follow that order, and a false timestamp must not hide a message far above. Only where several rooms or mail meet, the time plus the event ID decides, frozen on arrival and never against the order inside one of them.
+
+A lane takes the lowest free column and keeps it. Loading older history never changes rows that already exist.
 
 Rules from prototype 9 and check C:
 
-- Each lane stores whether its first message is loaded. Until then it is drawn up to the oldest loaded row, so loading history changes nothing below.
+- Each lane knows whether its first message is loaded. Until then it is drawn up to the oldest loaded row, so loading history changes nothing below.
 - Column 0 belongs to the main service.
-- A late message older than its lane's start is placed right after that start. A late finish never cuts off later messages of the lane.
+- Where time decides the order, a late message older than its lane's start is placed right after that start. A late finish never cuts off later messages of the lane.
 - Threads are accepted in every room. "Reply in thread" is offered in bridged chats only where the room reports the `thread` capability or the profile names it: WhatsApp announcement groups, Facebook community chats and, to be checked in stage 2, Discord. Each Telegram topic is a room of its own.
 - The SDK drops unread counts per thread, so Melrakki counts them from the receipts. The server's own count can lag behind a first receipt.
+
+Rules of the lanes as built:
+
+- A lane that is found only in older history ends there and gets no tab, also if it has not rested. A new message, or something written in it, brings it to the end of the chat.
+- Unread messages name a lane before one of them is loaded, so a busy chat does not hide it.
+- Lanes in the "+N" column stay there while the chat is open. A lane moves to another column only if its own was taken in the meantime.
+- A thread that is shown without the main lane keeps the message it answers.
+- At most 2,000 lanes are worked out for each open chat. The messages of further threads stay in the main lane.
 
 Rules from [prototype 14](prototypes/14-threads-and-holding.md):
 
