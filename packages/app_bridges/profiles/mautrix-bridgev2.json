@@ -55,7 +55,7 @@
     },
     "cancel": {
       "send": "cancel",
-      "replies": [{ "when": "[A-Z][A-Za-z ]{0,30} cancelled\\.|No ongoing command\\.", "then": "done" }]
+      "replies": [{ "when": "Login cancelled\\.|No ongoing command\\.", "then": "done" }]
     },
     "search": {
       "send": "search {account} {query}",
@@ -88,7 +88,7 @@
       "params": { "account": { "kind": "account" } },
       "timeout": 60,
       "replies": [
-        { "when": "Successfully created group `(?P<id>[^`]+)`(?s:\\n.*)?", "then": "done" }
+        { "when": "Successfully created group `(?P<id>[^`]+)`(?:\\n+(?P<remark>(?s:.+)))?", "then": "done" }
       ]
     }
   },
@@ -107,7 +107,7 @@
     { "when": "Some keys can't be extracted from a cURL request: (?s:.*)", "then": "retry", "reason": "wrongInput" },
     { "when": "Input is not valid JSON|Failed to parse (?:input as JSON|curl|cookie [^\\n]+?): (?s:.*)", "then": "retry", "reason": "wrongInput" },
     { "when": "(?i:incorrect|invalid) (?:phone number|code|login code|password|verification code|email|username)(?:[.,:!] ?[^\\n]*)?", "then": "retry", "reason": "wrongInput" },
-    { "when": "[A-Z][A-Za-z ]{0,30} cancelled\\.", "then": "fail", "reason": "cancelled" },
+    { "when": "Login cancelled\\.", "then": "fail", "reason": "cancelled" },
     { "when": "Login failed: context canceled", "then": "fail", "reason": "cancelled" },
     { "when": "You already have an ongoing [^\\n]+", "then": "fail", "reason": "busy" },
     { "when": "You have reached the maximum number of logins (?s:.*)", "then": "fail", "reason": "tooManyAccounts" },

@@ -25,20 +25,28 @@ List<Map<String, Object?>> jsonList(String path) =>
 /// What a reply is, in one line, without anything that changes nothing.
 String describe(BotReply reply) => switch (reply) {
   AskReply(:final name, :final kind, :final options, :final skipWord) => [
-    'ask ${kind.name} "$name"',
-    if (options.isNotEmpty) options.map((o) => '${o.value}=${o.label}'),
+    'ask ${kind.name} "${name.value}"',
+    if (options.isNotEmpty) options.map((o) => '${o.value}=${o.label.value}'),
     if (skipWord != null) 'skip=$skipWord',
   ].join(' '),
   ShowReply(:final kind, :final data) =>
     'show ${kind.name} ${data.use((value) => value)}',
   WebReply(:final page) => 'web ${page.start}',
-  DoneReply(:final id, :final name, :final user, :final room, :final version) =>
+  DoneReply(
+    :final id,
+    :final name,
+    :final user,
+    :final room,
+    :final version,
+    :final remark,
+  ) =>
     [
       'done',
       if (id != null) 'id=$id',
-      if (name != null) 'name=$name',
+      if (name != null) 'name=${name.value}',
       if (user != null) 'user=$user',
       if (room != null) 'room=$room',
+      if (remark != null) 'remark=${remark.value}',
       if (version != null) '${version.program} ${version.version}',
     ].join(' '),
   FailedReply(:final reason) => 'failed ${reason.name}',
@@ -46,10 +54,16 @@ String describe(BotReply reply) => switch (reply) {
   ItemsReply(:final items, :final isComplete) => [
     isComplete ? 'items' : 'items incomplete',
     for (final item in items)
-      '[${[item.id, item.name, ?item.state, ?item.user, ?item.room].join(' | ')}]',
+      '[${[item.id, item.name.value, ?item.state, ?item.user, ?item.room].join(' | ')}]',
   ].join(' '),
   NoteReply() => 'note',
   UnsupportedReply() => 'unsupported',
   AccountReply(:final login) => 'account ${login.id.value} ${login.state.name}',
   NotUnderstoodReply(:final why) => 'not understood ${why.name}',
 };
+
+extension CommandText on BotAction {
+  /// The command as a text, for comparing.
+  String line([Map<String, String> values = const {}]) =>
+      command(values).use((text) => text);
+}

@@ -56,7 +56,6 @@ abstract final class BridgeAbility {
   static const createGroup = 'createGroup';
   static const joinByLink = 'joinByLink';
   static const communities = 'communities';
-  static const history = 'history';
 }
 
 /// What this bridge offers this user right now. What is missing here is not
@@ -177,7 +176,10 @@ final class BridgePerson {
   final String? chat;
 }
 
+/// What of it works stands in [BridgeAbilities.actions]. The rest fails with
+/// [FailReason.notSupported].
 abstract interface class PeopleSearch {
+  Future<List<BridgePerson>> contacts(LoginId login);
   Future<List<BridgePerson>> search(LoginId login, String query);
 
   /// Null if the service does not know [identifier].

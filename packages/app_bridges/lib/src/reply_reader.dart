@@ -40,18 +40,27 @@ final class ReplyReader {
     final body = message.body;
     if (body == null) return const NotUnderstoodReply(NotUnderstood.unreadable);
     final time = Stopwatch()..start();
-    for (final rule in [...?action?.replies, ...profile.replies]) {
+    final own = action?.replies ?? const <ReplyRule>[];
+    for (final (index, rule) in [...own, ...profile.replies].indexed) {
       if (rule.isImage != message.isImage) continue;
       if (time.elapsed > _maxTime) {
         return NotUnderstoodReply(NotUnderstood.unreadable, BridgeText(body));
       }
       final parts = rule.when.read(body);
-      if (parts != null) return _reply(rule, parts, BridgeText(body));
+      if (parts != null) {
+        final isOwn = index < own.length;
+        return _reply(rule, parts, BridgeText(body), isOwn: isOwn);
+      }
     }
     return NotUnderstoodReply(NotUnderstood.unknown, BridgeText(body));
   }
 
-  BotReply _reply(ReplyRule rule, Map<String, String> parts, BridgeText text) {
+  BotReply _reply(
+    ReplyRule rule,
+    Map<String, String> parts,
+    BridgeText text, {
+    required bool isOwn,
+  }) {
     final data = parts['data'] ?? '';
     return switch (rule.then) {
       ReplyKind.qr => _show(ShowKind.qr, data, text),
@@ -60,7 +69,7 @@ final class ReplyReader {
       ReplyKind.web => _web(parts['url'] ?? '', text),
       ReplyKind.ask => _ask(rule, parts, text),
       ReplyKind.items => _items(rule, parts['list'] ?? ''),
-      ReplyKind.done => _done(parts),
+      ReplyKind.done => _done(parts, isOwn: isOwn),
       ReplyKind.fail => FailedReply(rule.reason!, text),
       ReplyKind.retry => RetryReply(rule.reason!, text),
       ReplyKind.note => NoteReply(text),
@@ -143,28 +152,41 @@ final class ReplyReader {
         isComplete = false;
         continue;
       }
+      // People choose their names, and a name can hold a link of its own. With
+      // more links than parts nobody can tell which one is meant.
+      final links = _personOrRoom.allMatches(line).length;
+      final isClear = links <= [parts['user'], parts['room']].nonNulls.length;
+      if (!isClear) isComplete = false;
       items.add(
         BotItem(
           id: id,
           name: BridgeText(_or(parts['name'], id), max: 200),
           state: parts['state'] ?? rule.state,
-          user: _user(parts['user']),
-          room: _room(parts['room']),
+          user: isClear ? _user(parts['user']) : null,
+          room: isClear ? _room(parts['room']) : null,
         ),
       );
     }
     return ItemsReply(items, isComplete: isComplete);
   }
 
+  static final _personOrRoom = RegExp(
+    r'\]\(\s*https?://matrix\.to/',
+    caseSensitive: false,
+  );
+
   static String _or(String? text, String other) =>
       text == null || text.trim().isEmpty ? other : text;
 
-  BotReply _done(Map<String, String> parts) {
+  BotReply _done(Map<String, String> parts, {required bool isOwn}) {
     final id = parts['id'];
     final name = parts['name'];
     final program = parts['program'];
     final version = parts['version'];
+    final remark = parts['remark'];
     return DoneReply(
+      isOwn: isOwn,
+      remark: remark == null ? null : BridgeText(remark),
       id: id != null && isPlainId(id) ? id : null,
       name: name == null ? null : BridgeText(name, max: 200),
       user: _user(parts['user']),

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'bot_profile.dart';
+import 'bridge_text.dart';
 import 'profile_reader.dart' show commandGap;
 import 'reply_reader.dart' show isPlainId;
 
@@ -22,8 +23,9 @@ final _control = RegExp(r'[\u0000-\u001F\u007F-\u009F\u2028\u2029]');
 
 extension CommandOf on BotAction {
   /// The command with [values] in its gaps, without the prefix. Throws a
-  /// [ParamException] if one is missing or does not belong there.
-  String command([Map<String, String> values = const {}]) {
+  /// [ParamException] if one is missing or does not belong there. It can hold a
+  /// token, so it does not print itself.
+  Secret command([Map<String, String> values = const {}]) {
     for (final name in values.keys) {
       if (!params.containsKey(name)) throw ParamException(name);
     }
@@ -32,7 +34,7 @@ extension CommandOf on BotAction {
         key: _checked(key, value, values[key] ?? ''),
     };
     // All at once, so that a value with braces is never filled in itself.
-    return send.replaceAllMapped(commandGap, (gap) => checked[gap[1]]!);
+    return Secret(send.replaceAllMapped(commandGap, (gap) => checked[gap[1]]!));
   }
 }
 

@@ -13,14 +13,14 @@ void main() {
   test('a command is filled in once', () {
     final search = action('whatsapp', 'search');
     expect(
-      search.command({'account': '1', 'query': ' {account} x '}),
+      search.line({'account': '1', 'query': ' {account} x '}),
       'search 1 {account} x',
     );
-    expect(() => search.command({'account': '1'}), refuses);
-    expect(() => search.command({'account': '1 2', 'query': 'x'}), refuses);
-    expect(() => search.command({'account': '1', 'query': 'x\ny'}), refuses);
+    expect(() => search.line({'account': '1'}), refuses);
+    expect(() => search.line({'account': '1 2', 'query': 'x'}), refuses);
+    expect(() => search.line({'account': '1', 'query': 'x\ny'}), refuses);
     expect(
-      () => search.command({'account': '1', 'query': 'x', 'more': ''}),
+      () => search.line({'account': '1', 'query': 'x', 'more': ''}),
       refuses,
     );
     expect('${const ParamException('query')}', 'ParamException(query)');
@@ -30,7 +30,7 @@ void main() {
     String start(String profile, String person) => action(
       profile,
       'createDm',
-    ).command({'account': '1', 'person': person}).split(' ').last;
+    ).line({'account': '1', 'person': person}).split(' ').last;
 
     expect(start('whatsapp', '+49 (30) 555-0100'), '+49305550100');
     expect(() => start('whatsapp', '@erika'), refuses);
@@ -48,7 +48,7 @@ void main() {
   test('a link has to lead to the service', () {
     final join = action('whatsapp', 'joinByLink');
     expect(
-      join.command({'link': 'https://chat.whatsapp.com/abc'}),
+      join.line({'link': 'https://chat.whatsapp.com/abc'}),
       'join https://chat.whatsapp.com/abc',
     );
     for (final link in [
@@ -57,13 +57,13 @@ void main() {
       'javascript:alert(1)',
       '',
     ]) {
-      expect(() => join.command({'link': link}), refuses, reason: link);
+      expect(() => join.line({'link': link}), refuses, reason: link);
     }
     expect(
       action(
         'telegram',
         'joinByLink',
-      ).command({'account': '1', 'link': 't.me/+abc'}),
+      ).line({'account': '1', 'link': 't.me/+abc'}),
       'join 1 t.me/+abc',
     );
   });
@@ -73,9 +73,9 @@ void main() {
         .firstWhere((login) => login.flow == 'browser')
         .action!;
     expect(login.params['token']!.web, 'discord');
-    expect(login.command({'token': 'a.b.c'}), 'login-token user a.b.c');
-    expect(() => login.command({'token': 'a.b c'}), refuses);
-    expect(() => login.command({'token': 'abc'}), refuses);
+    expect(login.line({'token': 'a.b.c'}), 'login-token user a.b.c');
+    expect(() => login.line({'token': 'a.b c'}), refuses);
+    expect(() => login.line({'token': 'abc'}), refuses);
   });
 
   test('an entry that the bot would run is recognised', () {
@@ -138,13 +138,16 @@ void main() {
   test('a value of a page has its form', () {
     final values = {
       for (final value in book['mautrix-linkedin']!.web['linkedin']!.values)
-        value.key: value,
+        value.places.first.key: value,
     };
     final cookie = values['fi.mau.linkedin.login.cookie_header']!;
     expect(cookie.accepts('a=b; JSESSIONID="invented"; c=d'), isTrue);
     expect(cookie.accepts('XJSESSIONID=x'), isFalse);
     expect(cookie.accepts(''), isFalse);
-    expect(values['X-LI-Track']!.source, WebSource.header);
-    expect(cookie.url!.matches('https://www.linkedin.com/feed'), isTrue);
+    expect(values['X-LI-Track']!.places.single.source, WebSource.header);
+    expect(
+      cookie.places.single.url!.matches('https://www.linkedin.com/feed'),
+      isTrue,
+    );
   });
 }

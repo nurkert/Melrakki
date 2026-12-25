@@ -2,6 +2,7 @@
 import 'dart:convert';
 
 import 'bot_profile.dart';
+import 'bridge_text.dart';
 import 'connector.dart';
 import 'fail_reason.dart';
 import 'safe_pattern.dart';
@@ -75,7 +76,11 @@ final class ProfileReader {
 
   /// Reads [json], put on top of [base] if it extends that one. Throws a
   /// [ProfileException].
-  BotProfile read(Map<String, Object?> json, {Map<String, Object?>? base}) {
+  BotProfile read(
+    Map<String, Object?> json, {
+    Map<String, Object?>? base,
+    bool isAdded = false,
+  }) {
     final top = _Node('', json);
     final parent = top.text('extends');
     if (parent != null && (base == null || base['id'] != parent)) {
@@ -87,7 +92,7 @@ final class ProfileReader {
     return _Build(
       _Node('', parent == null ? json : _merge(base!, json)),
       _patterns,
-    ).profile();
+    ).profile(isAdded: isAdded);
   }
 
   /// Named parts replace those of the base, lists of rules go in front, words
@@ -173,9 +178,7 @@ final class _Node {
     final value = _get<String>(key, 'text');
     if (value == null) return null;
     if (value.isEmpty || value.length > max) fail(key, 'empty or too long');
-    if (value.runes.any((rune) => rune < 0x20 || rune == 0x7F)) {
-      fail(key, 'control character');
-    }
+    if (!isVisibleLine(value)) fail(key, 'invisible character');
     if (like != null && !like.hasMatch(value)) fail(key, 'not allowed');
     return value;
   }
@@ -247,7 +250,7 @@ final class _Build {
   final Map<String, SafePattern> _patterns;
   var _patternCount = 0;
 
-  BotProfile profile() {
+  BotProfile profile({required bool isAdded}) {
     if (_top.number('schema', 0, 1 << 30) != 1) {
       _top.fail('schema', 'not version 1');
     }
@@ -294,6 +297,7 @@ final class _Build {
       ),
       web: web,
       risk: _top.oneOf('risk', RiskLevel.values) ?? RiskLevel.normal,
+      isAdded: isAdded,
     );
     _top.done();
     return result;
@@ -328,7 +332,10 @@ final class _Build {
     if (node == null) return BotSigns(called: {?serviceName});
     final names = [
       for (final name in node.list('called'))
-        name is String && name.isNotEmpty && name.length <= 40
+        name is String &&
+                name.isNotEmpty &&
+                name.length <= 40 &&
+                isVisibleLine(name)
             ? name
             : node.fail('called', 'not allowed'),
     ];
@@ -463,6 +470,7 @@ final class _Build {
             'room',
             'program',
             'version',
+            'remark',
           },
           ReplyKind.ask => const {'hint', 'options', 'skip'},
           ReplyKind.items => const {'list'},
@@ -545,6 +553,26 @@ final class _Build {
 
   WebValue _webValue(_Node node, Set<String> domains) {
     final id = node.need('name', node.text('name', like: _word));
+    final value = WebValue(
+      id: id,
+      places: [
+        _webPlace(node, id, domains),
+        for (final other in node.nodes('or'))
+          _webPlace(other, id, domains, isWhole: true),
+      ],
+      pattern: _pattern(node, 'pattern'),
+      isOptional: node.flag('optional'),
+    );
+    node.done();
+    return value;
+  }
+
+  WebPlace _webPlace(
+    _Node node,
+    String id,
+    Set<String> domains, {
+    bool isWhole = false,
+  }) {
     final source = node.need('from', node.oneOf('from', WebSource.values));
     final key = node.text('key', like: _word);
     if (source == WebSource.header && key == null) node.fail('key', 'missing');
@@ -552,17 +580,14 @@ final class _Build {
     if (domain != null && !domains.any((own) => isWithin(domain, own))) {
       node.fail('domain', 'outside the domains of the page');
     }
-    final value = WebValue(
-      id: id,
+    final place = WebPlace(
       source: source,
       key: key ?? id,
       domain: domain,
       url: _pattern(node, 'url'),
-      pattern: _pattern(node, 'pattern'),
-      isOptional: node.flag('optional'),
     );
-    node.done();
-    return value;
+    if (isWhole) node.done();
+    return place;
   }
 
   /// An address must lead to one page only.

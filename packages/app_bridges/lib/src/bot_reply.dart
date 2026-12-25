@@ -48,8 +48,20 @@ final class WebReply extends BotReply {
 /// It says that something has worked. Only a claim: a sign-in is over when the
 /// list of accounts says so.
 final class DoneReply extends BotReply {
-  const DoneReply({this.id, this.name, this.user, this.room, this.version});
+  const DoneReply({
+    required this.isOwn,
+    this.id,
+    this.name,
+    this.user,
+    this.room,
+    this.version,
+    this.remark,
+  });
 
+  /// Whether the sentence belongs to the action that was asked for. Otherwise
+  /// it is a general one, such as a sign-in that succeeds late, and says
+  /// nothing about that action.
+  final bool isOwn;
   final String? id;
   final BridgeText? name;
 
@@ -59,6 +71,10 @@ final class DoneReply extends BotReply {
   /// The ID of the chat it is about.
   final String? room;
   final BotVersion? version;
+
+  /// What did not work although the rest did, such as people who could not be
+  /// added to a new group.
+  final BridgeText? remark;
 }
 
 /// The program that answers, and its version.

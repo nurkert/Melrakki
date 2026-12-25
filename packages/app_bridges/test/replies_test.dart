@@ -74,6 +74,15 @@ void main() {
           expect(reply, isNot(isA<DoneReply>()), reason: changed);
         }
         if (reply is ItemsReply && !wasSuccess) fail('list: $changed');
+        for (final word in ['not', 'could not be', 'will be', 'never']) {
+          final denied = body.replaceFirst(' ', ' $word ');
+          if (denied == body || i > 0) continue;
+          expect(
+            own.read(_message(denied), action: action),
+            isNot(isA<DoneReply>()),
+            reason: denied,
+          );
+        }
         for (final before in ['Login failed: ', 'No. ', '> ', ' ']) {
           expect(
             own.read(_message('$before$body'), action: action),

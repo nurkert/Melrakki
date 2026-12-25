@@ -355,7 +355,7 @@ void main() {
       String read(String action, String body) => describe(
         reader.read(BotMessage(body: body), action: profile.actions[action]),
       );
-      expect(profile.actions['login']!.command({'flow': 'qr'}), 'login qr');
+      expect(profile.actions['login']!.line({'flow': 'qr'}), 'login qr');
       expect(
         read(
           'flows',

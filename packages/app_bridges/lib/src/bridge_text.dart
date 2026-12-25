@@ -7,8 +7,13 @@ final _invisible = RegExp(
   '\\u200E\\u200F\\u2028-\\u202E\\u2060-\\u206F\\uFEFF]+',
 );
 
+/// Whether [text] is one line in which everything can be seen.
+bool isVisibleLine(String text) =>
+    !text.contains('\n') && !text.contains(_invisible);
+
 /// Text that a bridge wrote. Untrusted: shown as plain text, never as markup,
-/// and never a reason to do something.
+/// and never a reason to do something. Never prints itself, since a bridge can
+/// repeat a secret that was entered.
 final class BridgeText {
   const BridgeText._(this.value);
 
@@ -33,7 +38,7 @@ final class BridgeText {
   int get hashCode => value.hashCode;
 
   @override
-  String toString() => value;
+  String toString() => 'BridgeText';
 }
 
 /// Something secret. Lives in memory only and never prints itself.
