@@ -31,6 +31,7 @@ class AppTextField extends StatefulWidget {
     this.action = TextInputAction.next,
     this.autofillHints,
     this.formatters,
+    this.beside,
     this.onChanged,
     this.onSubmitted,
   }) : assert((revealLabel == null) == (concealLabel == null));
@@ -58,6 +59,9 @@ class AppTextField extends StatefulWidget {
   /// anything here; an empty list would not.
   final List<String>? autofillHints;
   final List<TextInputFormatter>? formatters;
+
+  /// On the line of the field, after it, for what belongs to its text.
+  final Widget? beside;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
@@ -67,6 +71,16 @@ class AppTextField extends StatefulWidget {
 
 class _AppTextFieldState extends State<AppTextField> {
   bool _isRevealed = false;
+
+  Widget _line(Widget field) => widget.beside == null
+      ? field
+      : Row(
+          children: [
+            Expanded(child: field),
+            const SizedBox(width: 8),
+            widget.beside!,
+          ],
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -89,47 +103,49 @@ class _AppTextFieldState extends State<AppTextField> {
               ),
             ),
           ),
-          AppFieldFrame(
-            warns: widget.error != null,
-            radius: widget.maxLines == 1 ? AppRadii.full : AppRadii.xl,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 11),
-                    child: AppTextInput(
-                      controller: widget.controller,
-                      focusNode: widget.focusNode,
-                      label: widget.label,
-                      placeholder: widget.placeholder,
-                      enabled: widget.enabled,
-                      autofocus: widget.autofocus,
-                      obscure: reveal != null && !_isRevealed,
-                      maxLines: widget.maxLines,
-                      minLines: widget.maxLines == 1 ? null : 2,
-                      capitalization: widget.capitalization,
-                      keyboardType: widget.keyboardType,
-                      action: widget.action,
-                      autofillHints: widget.autofillHints,
-                      formatters: widget.formatters,
-                      onChanged: widget.onChanged,
-                      onSubmitted: widget.onSubmitted,
+          _line(
+            AppFieldFrame(
+              warns: widget.error != null,
+              radius: widget.maxLines == 1 ? AppRadii.full : AppRadii.xl,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      child: AppTextInput(
+                        controller: widget.controller,
+                        focusNode: widget.focusNode,
+                        label: widget.label,
+                        placeholder: widget.placeholder,
+                        enabled: widget.enabled,
+                        autofocus: widget.autofocus,
+                        obscure: reveal != null && !_isRevealed,
+                        maxLines: widget.maxLines,
+                        minLines: widget.maxLines == 1 ? null : 2,
+                        capitalization: widget.capitalization,
+                        keyboardType: widget.keyboardType,
+                        action: widget.action,
+                        autofillHints: widget.autofillHints,
+                        formatters: widget.formatters,
+                        onChanged: widget.onChanged,
+                        onSubmitted: widget.onSubmitted,
+                      ),
                     ),
                   ),
-                ),
-                if (reveal != null)
-                  AppIconButton(
-                    icon: AppIcon(
-                      _isRevealed ? AppIcons.eyeOff : AppIcons.eye,
-                      color: colors.textMuted,
+                  if (reveal != null)
+                    AppIconButton(
+                      icon: AppIcon(
+                        _isRevealed ? AppIcons.eyeOff : AppIcons.eye,
+                        color: colors.textMuted,
+                      ),
+                      label: _isRevealed ? widget.concealLabel! : reveal,
+                      touch: isTouchPlatform,
+                      onPressed: widget.enabled
+                          ? () => setState(() => _isRevealed = !_isRevealed)
+                          : null,
                     ),
-                    label: _isRevealed ? widget.concealLabel! : reveal,
-                    touch: isTouchPlatform,
-                    onPressed: widget.enabled
-                        ? () => setState(() => _isRevealed = !_isRevealed)
-                        : null,
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
           if (widget.error ?? widget.hint case final text?)
