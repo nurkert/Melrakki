@@ -100,24 +100,27 @@ class AppPlaceCard extends StatelessWidget {
           ),
         ),
         if (name != null)
-          Padding(
-            padding: EdgeInsets.fromLTRB(4, theme.space(10), 4, 0),
-            child: ExcludeSemantics(
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    for (final (start, end, isFound) in splitAt(
-                      found,
-                      0,
-                      name.length,
-                    ))
-                      TextSpan(
-                        text: name.substring(start, end),
-                        style: isFound ? foundTextStyle(theme) : null,
-                      ),
-                  ],
+          // Signs that pile up on a letter must not reach the numbers.
+          ClipRect(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(4, theme.space(10), 4, 0),
+              child: ExcludeSemantics(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      for (final (start, end, isFound) in splitAt(
+                        found,
+                        0,
+                        name.length,
+                      ))
+                        TextSpan(
+                          text: name.substring(start, end),
+                          style: isFound ? foundTextStyle(theme) : null,
+                        ),
+                    ],
+                  ),
+                  style: theme.text(AppTextSizes.body, color: color),
                 ),
-                style: theme.text(AppTextSizes.body, color: color),
               ),
             ),
           ),

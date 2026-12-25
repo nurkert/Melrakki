@@ -2,9 +2,12 @@
 //
 // Places in the conversation and the dialog that sends one. The coordinates are
 // those of public landmarks.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:app/l10n/generated/app_localizations.dart';
+import 'package:app/src/chats/session_providers.dart';
+import 'package:app/src/home/home_screen.dart';
 import 'package:app/src/home/link_dialog.dart';
 import 'package:app/src/place/map_address.dart';
 import 'package:app/src/place/place_dialog.dart';
@@ -15,6 +18,7 @@ import 'package:app_ui/app_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/app_tester.dart';
@@ -166,6 +170,50 @@ void main() {
       semantics.dispose();
     }, variant: _onMac);
 
+    testWidgets('hides no number behind a hostile name', variant: _onMac, (
+      tester,
+    ) async {
+      final names = [
+        'T${'\u0301' * 199}',
+        'W' * 200,
+        '\u05D0' * 200,
+        '${'\u{1F468}\u200D' * 60}x',
+        'Location · within 5 m',
+      ];
+      await open(tester, [
+        for (final name in names)
+          place(
+            PlaceContent(
+              point: const GeoPoint(-22.95194, -143.21056, accuracy: 4e7),
+              description: name,
+            ),
+          ),
+      ], size: const Size(1280, 2600));
+      expect(tester.takeException(), isNull);
+      expect(find.byType(AppPlaceCard), findsNWidgets(names.length));
+      for (final name in names) {
+        final words = find.textContaining(name, findRichText: true);
+        final card = find.ancestor(
+          of: words.first,
+          matching: find.byType(AppPlaceCard),
+        );
+        final numbers = find.descendant(
+          of: card,
+          matching: find.textContaining('-22.95194'),
+        );
+        expect(numbers, findsOneWidget);
+        // It is cut where it would reach them.
+        final clip = find.ancestor(
+          of: words.first,
+          matching: find.descendant(of: card, matching: find.byType(ClipRect)),
+        );
+        expect(
+          tester.getTopLeft(clip.first).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(numbers).dy),
+        );
+      }
+    });
+
     testWidgets('is paler until the server has it', variant: _onMac, (
       tester,
     ) async {
@@ -257,6 +305,28 @@ void main() {
       expect(find.byType(LinkDialog), findsOneWidget);
       await key(app, LogicalKeyboardKey.enter);
       expect(app.opened, hasLength(1));
+    });
+
+    testWidgets('a key that is held opens no map', variant: _onMac, (
+      tester,
+    ) async {
+      final app = await open(tester, [place(const PlaceContent(point: _gate))]);
+      // To the button on the card, and Enter stays down.
+      Focus.of(tester.element(find.text('Open in maps'))).requestFocus();
+      await app.settle();
+      for (final held in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+        await tester.sendKeyDownEvent(held);
+        await app.settle();
+        expect(find.byType(LinkDialog), findsOneWidget);
+        for (var i = 0; i < 5; i++) {
+          await tester.sendKeyRepeatEvent(held);
+          await tester.pump(const Duration(milliseconds: 40));
+        }
+        await tester.sendKeyUpEvent(held);
+        await app.settle();
+        expect(app.opened, isEmpty);
+        await key(app, LogicalKeyboardKey.escape);
+      }
     });
 
     testWidgets('marks what is searched in the words of the sender', (
@@ -558,6 +628,75 @@ void main() {
       expect(find.textContaining('52.5'), findsNothing);
     });
 
+    testWidgets('goes to its chat, also if another one is open by then', (
+      tester,
+    ) async {
+      final app = await open(tester, talk);
+      final other = FakeTimeline([message('elsewhere')]);
+      app.account
+        ..timelines['b'] = other
+        ..addChat(chat('b', name: 'Mira'));
+      await openDialog(app);
+      await tester.enterText(field, '52.51628, 13.37770');
+      await app.settle();
+      await app.tap(find.text('Exact place'));
+      ProviderScope.containerOf(tester.element(find.byType(HomeScreen)))
+          .read(openChatProvider.notifier)
+          .open('b');
+      await app.settle();
+      await app.press('Send');
+      expect(tester.takeException(), isNull);
+      expect(timeline.sentNew, hasLength(1));
+      expect(other.sentNew, isEmpty);
+      expect(find.byType(PlaceDialog), findsNothing);
+    }, variant: _onMac);
+
+    testWidgets('goes once, however often Send is pressed', variant: _onMac, (
+      tester,
+    ) async {
+      final app = await open(tester, talk);
+      await openDialog(app);
+      await tester.enterText(field, '52.51628, 13.37770');
+      await app.settle();
+      await app.tap(find.text('Approximate area'));
+      final stored = Completer<void>();
+      timeline.storing = stored.future;
+      final send = find.widgetWithText(AppButton, 'Send');
+      await tester.tap(send);
+      await tester.tap(send, warnIfMissed: false);
+      await tester.pump();
+      await tester.tap(send, warnIfMissed: false);
+      // Neither beside it nor by Esc is it gone before it is known.
+      await key(app, LogicalKeyboardKey.escape);
+      expect(find.byType(PlaceDialog), findsOneWidget);
+      stored.complete();
+      await tester.pump();
+      await tester.tap(send, warnIfMissed: false);
+      await app.settle();
+      expect(timeline.sentNew, hasLength(1));
+      // The rounded point is given on, not one that is only shown rounded.
+      expect((timeline.sentNew.single as NewPlace).point, _gate.area);
+    });
+
+    testWidgets('notices what changes in the chat meanwhile', (tester) async {
+      final app = await open(tester, talk, isEncrypted: false);
+      await openDialog(app);
+      final warning = find.textContaining('can read the place');
+      expect(warning, findsOneWidget);
+      app.account.changeChat('a', isEncrypted: true);
+      await app.settle();
+      expect(warning, findsNothing);
+      await tester.enterText(field, '52.51628, 13.37770');
+      await app.settle();
+      await app.tap(find.text('Exact place'));
+      timeline.rights = const ChatRights();
+      await app.settle();
+      await app.press('Send');
+      expect(timeline.sentNew, isEmpty);
+      expect(find.byType(PlaceDialog), findsOneWidget);
+      expect(typedIn(tester).controller.text, '52.51628, 13.37770');
+    }, variant: _onMac);
+
     testWidgets('O is east in German', variant: _onMac, (tester) async {
       final app = await open(tester, talk, locale: const Locale('de'));
       await openDialog(app);
@@ -576,7 +715,7 @@ void main() {
           app.files.calls.where((call) => call.startsWith('pick'));
       expect(picked(), isEmpty);
       expect(find.text('Files'), findsOneWidget);
-      await app.tap(find.text('Location'));
+      await app.tap(find.text('Place'));
       expect(find.byType(PlaceDialog), findsOneWidget);
       await key(app, LogicalKeyboardKey.escape);
       // The key for files still chooses them at once.
@@ -609,7 +748,7 @@ void main() {
           isEncrypted: false,
         );
         await app.tap(find.bySemanticsLabel('Anhängen'));
-        await app.tap(find.text('Standort'));
+        await app.tap(find.text('Ort'));
         await tester.enterText(field, '52,51628 N 13,37770 O');
         await app.settle();
         await app.tap(find.text('Ungefähre Gegend'));

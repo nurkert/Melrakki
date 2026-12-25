@@ -960,27 +960,22 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     place,
     others: [
       AppContextMenuEntry(
-        AppLocalizations.of(context).contentPlace,
+        AppLocalizations.of(context).placeOther,
         AppIcons.place,
         _sharePlace,
       ),
     ],
   );
 
-  void _sharePlace() {
-    final chat = _chatIn(ref.read(chatsProvider));
-    _open(
-      PlaceDialog(
-        to: chatName,
-        isEncrypted: chat?.isEncrypted ?? true,
-        onSend: (point) async {
-          final failure = await _timeline.sendNew(NewPlace(point));
-          if (failure == null && mounted) onStored();
-          return failure;
-        },
-      ),
-    );
-  }
+  void _sharePlace() => _open(
+    PlaceDialog(
+      chatId: widget.chatId,
+      to: chatName,
+      onStored: () {
+        if (mounted) onStored();
+      },
+    ),
+  );
 
   @override
   void openAttachment(Message message) {

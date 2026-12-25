@@ -5,8 +5,11 @@ import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../chats/session_providers.dart';
+import '../chats/timeline_controller.dart';
 import '../shared/failure_text.dart';
 import 'place_texts.dart';
 
@@ -14,28 +17,30 @@ import 'place_texts.dart';
 /// system nor a server for anything.
 ///
 /// What was typed stays in this dialog: it is no draft and is stored nowhere.
-class PlaceDialog extends StatefulWidget {
+class PlaceDialog extends ConsumerStatefulWidget {
   const PlaceDialog({
     super.key,
+    required this.chatId,
     required this.to,
-    required this.isEncrypted,
-    required this.onSend,
+    this.onStored,
   });
+
+  /// The place goes there, whichever chat is open below by then.
+  final String chatId;
 
   /// The name of the chat.
   final String to;
-  final bool isEncrypted;
 
-  /// Why the place could not be stored. Null once it is, and will go out.
-  final Future<AccountFailure?> Function(GeoPoint point) onSend;
+  /// The place is stored, and will go out.
+  final VoidCallback? onStored;
 
   @override
-  State<PlaceDialog> createState() => _PlaceDialogState();
+  ConsumerState<PlaceDialog> createState() => _PlaceDialogState();
 }
 
 enum _Exactness { exact, area }
 
-class _PlaceDialogState extends State<PlaceDialog> {
+class _PlaceDialogState extends ConsumerState<PlaceDialog> {
   final _text = TextEditingController();
   final _focus = FocusNode();
 
@@ -109,7 +114,10 @@ class _PlaceDialogState extends State<PlaceDialog> {
       _isStoring = true;
       _failure = null;
     });
-    final failure = await widget.onSend(point);
+    final failure = await ref
+        .read(timelineProvider(widget.chatId).notifier)
+        .sendNew(NewPlace(point));
+    if (failure == null) widget.onStored?.call();
     if (!mounted) return;
     if (failure == null) {
       // The dialog can have been taken away meanwhile.
@@ -124,6 +132,14 @@ class _PlaceDialogState extends State<PlaceDialog> {
 
   @override
   Widget build(BuildContext context) {
+    // Keeps the messages open as long as this is.
+    ref.listen(timelineProvider(widget.chatId), (_, _) {});
+    final isOpenToAll = ref.watch(
+      chatsProvider.select(
+        (chats) =>
+            chats.any((chat) => chat.id == widget.chatId && !chat.isEncrypted),
+      ),
+    );
     final texts = AppLocalizations.of(context);
     final theme = AppTheme.of(context);
     final quiet = theme.text(AppTextSizes.small, color: theme.colors.textMuted);
@@ -149,7 +165,7 @@ class _PlaceDialogState extends State<PlaceDialog> {
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
             child: Text(texts.sendTo(widget.to), style: quiet),
           ),
-          if (!widget.isEncrypted) ...[
+          if (isOpenToAll) ...[
             AppNotice(
               icon: AppIcon(AppIcons.warning),
               tone: AppNoticeTone.warning,
