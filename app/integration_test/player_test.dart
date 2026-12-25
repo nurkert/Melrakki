@@ -415,7 +415,10 @@ void main() {
   // asks for a frame just there got the skipped one, nobody asked the engine
   // for another, and the next pumpWidget waited for ever.
   testWidgets('a frame that is waited for comes', (tester) async {
-    tester.binding.scheduleFrame();
+    // While the window is not to be seen yet, scheduleFrame does nothing.
+    tester.binding
+      ..ensureFrameCallbacksRegistered()
+      ..scheduleFrame();
     final dispatcher = tester.binding.platformDispatcher;
     final begin = dispatcher.onBeginFrame!;
     final between = Completer<void>();
