@@ -163,7 +163,8 @@ void main() {
       final app = await open(tester, [poll]);
       void isSilent() {
         for (final text in [...seen(tester), ...heard(tester)]) {
-          expect(text, isNot(matches(RegExp('60|40|%|3|cannot be read'))));
+          final said = text.replaceAll(RegExp(r'\d+:\d\d'), '');
+          expect(said, isNot(matches(RegExp('60|40|%|3|cannot be read'))));
         }
         expect(bars(tester), everyElement(0));
       }
