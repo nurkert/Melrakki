@@ -100,6 +100,21 @@ Future<T> eventually<T extends Object>(
   throw StateError('Timed out waiting for $what');
 }
 
+/// Joins a chat and waits until a sync has brought it.
+///
+/// It listens before it joins: `waitForRoomInSync` waits for the next sync, so
+/// asked afterwards it can miss the only one and wait for ever.
+Future<void> enter(Client client, RoomId id) =>
+    Future.wait([client.waitForRoomInSync(id, join: true), client.joinRoom(id)])
+        .timeout(const Duration(minutes: 1));
+
+/// Waits until [client] knows that it is in a chat, one it has made itself too.
+Future<void> inside(Client client, RoomId id) => eventually(
+  'the chat',
+  () async =>
+      client.getRoomById(id)?.membership == Membership.join ? true : null,
+);
+
 /// Somebody who talks to the server without any app, to send what no app would.
 final class RawUser {
   RawUser._(this.name, this.id, this._token);

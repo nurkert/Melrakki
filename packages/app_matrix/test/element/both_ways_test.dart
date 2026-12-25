@@ -64,8 +64,7 @@ void main() {
         final bob = await signedIn(await register('bob'));
         await bob.createIdentity();
         final chat = await bob.createChat([alice.identity!.userId]);
-        await alice.sdkClient!.joinRoom(RoomId(chat));
-        await alice.sdkClient!.waitForRoomInSync(RoomId(chat), join: true);
+        await enter(alice.sdkClient!, RoomId(chat));
         final atAlice = await alice.openTimeline(chat);
         final atBob = await bob.openTimeline(chat);
         await atBob.shows((state) => state.issues.isEmpty);
