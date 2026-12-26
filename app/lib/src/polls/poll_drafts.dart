@@ -58,8 +58,8 @@ final class PollDraft {
   int get hashCode => Object.hash(question, answers.length, most, results);
 }
 
-/// Unfinished polls, one new and one changed for each chat. They lie in the
-/// vault like the drafts of texts, so neither a closed form nor the lock loses
+/// Unfinished polls: for each chat one that is new, and every one that is being
+/// changed. They lie in the vault like the drafts of texts, so neither a closed form nor the lock loses
 /// them.
 ///
 /// A value that cannot be read counts as none.
@@ -71,13 +71,11 @@ final class PollDrafts {
 
   final LocalStore _store;
 
-  static String _name(String chatId, String? changes) =>
-      '${changes == null ? _new : _changed}$chatId';
-
   /// The new poll, or the one that [changes] the message with this key.
   PollDraft? of(String chatId, {String? changes}) {
-    final json = _read(_store, _name(chatId, changes));
-    if (json == null || json['of'] != changes) return null;
+    final json = changes == null
+        ? _read(_store, '$_new$chatId')
+        : _read(_store, '$_changed$chatId')?[changes];
     return switch (json) {
       {
         'question': final String question,
@@ -96,17 +94,31 @@ final class PollDrafts {
   }
 
   /// Null forgets it.
-  void keep(String chatId, PollDraft? draft, {String? changes}) =>
-      _store[_name(chatId, changes)] = draft == null
-      ? null
-      : jsonEncode({
-          'of': ?changes,
-          'question': draft.question,
-          'answers': draft.answers,
-          'most': draft.most,
-          'hidden': draft.results == PollResults.hidden,
-          'time': DateTime.now().millisecondsSinceEpoch,
-        });
+  void keep(String chatId, PollDraft? draft, {String? changes}) {
+    final json = draft == null
+        ? null
+        : {
+            'question': draft.question,
+            'answers': draft.answers,
+            'most': draft.most,
+            'hidden': draft.results == PollResults.hidden,
+            'time': DateTime.now().millisecondsSinceEpoch,
+          };
+    if (changes == null) {
+      _store['$_new$chatId'] = json == null ? null : jsonEncode(json);
+      return;
+    }
+    final name = '$_changed$chatId';
+    _write(_store, name, {...?_read(_store, name), changes: json});
+  }
+
+  /// By the keys of the polls. Null for one that goes.
+  static void _write(LocalStore store, String name, Map<String, Object?> all) {
+    final left = {
+      for (final MapEntry(:key, :value) in all.entries) key: ?value,
+    };
+    store[name] = left.isEmpty ? null : jsonEncode(left);
+  }
 
   void leaveChat(String chatId) {
     for (final prefix in const [_new, _changed]) {
@@ -117,14 +129,19 @@ final class PollDrafts {
   /// For a workplace device: takes out of [store] what was written last before
   /// [oldest].
   static void forgetBefore(LocalStore store, DateTime oldest) {
-    for (final prefix in const [_new, _changed]) {
-      for (final name in store.namesWith(prefix)) {
-        final time = switch (_read(store, name)?['time']) {
-          final int time => time,
-          _ => 0,
-        };
-        if (time < oldest.millisecondsSinceEpoch) store[name] = null;
-      }
+    bool isOld(Object? json) => switch (json) {
+      {'time': final int time} => time < oldest.millisecondsSinceEpoch,
+      _ => true,
+    };
+    for (final name in store.namesWith(_new)) {
+      if (isOld(_read(store, name))) store[name] = null;
+    }
+    for (final name in store.namesWith(_changed)) {
+      _write(store, name, {
+        for (final MapEntry(:key, :value)
+            in (_read(store, name) ?? const <String, Object?>{}).entries)
+          if (!isOld(value)) key: value,
+      });
     }
   }
 

@@ -388,6 +388,9 @@ void main() {
       await openForm(app);
       timeline.rights = const ChatRights(canSend: true);
       await app.settle();
+      expect(inForm(find.text(texts.pollNoStart)), findsOneWidget);
+      timeline.rights = const ChatRights();
+      await app.settle();
       expect(inForm(find.text(texts.readOnly)), findsOneWidget);
       expect(button(tester, texts.pollStart).onPressed, isNull);
     });
@@ -665,6 +668,21 @@ void main() {
       }
     });
 
+    testWidgets('says why it is not possible any more', variant: _mac, (
+      tester,
+    ) async {
+      final own = message('', sender: anna, content: _lunch.counted([]));
+      final app = await open(tester, [own]);
+      await openMenu(app);
+      await app.tap(entry(texts.pollEnd));
+      expect(find.text(texts.pollEndNotNow), findsNothing);
+      // On another device of the same person.
+      await timeline.endPoll(own.id);
+      await app.settle();
+      expect(find.text(texts.pollEndNotNow), findsOneWidget);
+      expect(button(tester, texts.pollEnd).onPressed, isNull);
+    });
+
     testWidgets('of others is for who may delete', variant: _mac, (
       tester,
     ) async {
@@ -756,7 +774,17 @@ void main() {
       await app.settle();
       expect(inForm(find.text(texts.pollBarrierVoted)), findsOneWidget);
       expect(button(tester, texts.editSave).onPressed, isNull);
+      // Then nothing of the words that nobody can use any more stays.
+      final drafts = (app.phase as Unlocked).content.read(pollDraftsProvider);
+      final typed = drafts.of('a', changes: own.key)!;
+      await press(app, LogicalKeyboardKey.escape);
+      await openMenu(app);
+      await app.tap(entry(texts.pollChange));
+      expect(drafts.of('a', changes: own.key), isNull);
+      drafts.keep('a', typed, changes: own.key);
       timeline.polls.barrier = null;
+      await openMenu(app);
+      await app.tap(entry(texts.pollChange));
       timeline.receive(message('No, sorry'));
       await app.settle();
       await app.press(texts.editSave);

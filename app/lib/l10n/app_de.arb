@@ -1149,5 +1149,7 @@
   "pollChoicesFull": "Mehr als {count} Antworten gehen nicht. Nimm zuerst eine zurück.",
   "changeFailedVote": "Deine Stimme wurde nicht gesendet",
   "pollSpokenOwnWaits": "deine Stimme, noch nicht gesendet",
-  "pollChangeNote": "Manche Apps zeigen noch eine Weile die Fassung von vorher."
+  "pollChangeNote": "Manche Apps zeigen weiter die Fassung von vorher. Eine Stimme für Wörter, die es nicht mehr gibt, zählt nicht.",
+  "pollNoStart": "Du darfst hier keine Umfrage starten.",
+  "pollEndNotNow": "Diese Umfrage lässt sich nicht mehr beenden."
 }

@@ -50,10 +50,13 @@ mixin PollHandling<T extends ConsumerStatefulWidget> on FileSending<T> {
               .read(timelineProvider(chatId).notifier)
               .polls
               ?.changeBarrier(message.id);
+    if (barrier == null) return unawaited(_openForm(changes: message.key));
+    if (barrier != PollBarrier.unknown) {
+      // Nobody could get at it any more.
+      ref.read(pollDraftsProvider).keep(chatId, null, changes: message.key);
+    }
     // Only now, or a hidden poll would tell its author that somebody voted.
-    barrier == null
-        ? unawaited(_openForm(changes: message.key))
-        : say(AppLocalizations.of(context).pollBarrierOf(barrier));
+    say(AppLocalizations.of(context).pollBarrierOf(barrier));
   }
 
   Future<void> _openForm({String? changes}) async {

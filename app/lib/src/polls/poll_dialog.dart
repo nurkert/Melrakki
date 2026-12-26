@@ -287,9 +287,8 @@ class _PollDialogState extends ConsumerState<PollDialog> {
           ? null
           : texts.pollBarrierOf(barrier);
     }
-    if (!view.canSend || !view.state.rights.canStartPoll) {
-      return view.isOpen ? texts.readOnly : null;
-    }
+    if (!view.canSend) return view.isOpen ? texts.readOnly : null;
+    if (!view.state.rights.canStartPoll) return texts.pollNoStart;
     return switch (lanes.block) {
       LaneBlock.notAllowed => texts.threadBlockedText,
       LaneBlock.isGone => texts.threadGoneText,

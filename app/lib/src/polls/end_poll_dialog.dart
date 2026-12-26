@@ -102,6 +102,15 @@ class _EndPollDialogState extends ConsumerState<EndPollDialog> {
               style: theme.text(AppTextSizes.body),
             ),
           ),
+          // Somebody was faster, or the right to do it is gone.
+          if (!canEnd && !_isBusy && view.isOpen) ...[
+            const SizedBox(height: 14),
+            AppNotice(
+              icon: AppIcon(AppIcons.warning),
+              tone: AppNoticeTone.warning,
+              text: texts.pollEndNotNow,
+            ),
+          ],
           if (_failure case final failure?) ...[
             const SizedBox(height: 14),
             AppNotice(

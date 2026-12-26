@@ -2212,5 +2212,7 @@
   },
   "changeFailedVote": "Your vote was not sent",
   "pollSpokenOwnWaits": "your vote, not sent yet",
-  "pollChangeNote": "Some apps go on showing the words from before for a while."
+  "pollChangeNote": "Some apps go on showing the words from before. A vote for words that are gone does not count.",
+  "pollNoStart": "You are not allowed to start polls here.",
+  "pollEndNotNow": "This poll cannot be ended any more."
 }
