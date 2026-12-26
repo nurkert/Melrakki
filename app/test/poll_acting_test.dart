@@ -629,6 +629,29 @@ void main() {
       },
     );
 
+    testWidgets('waits until a changed identity is confirmed', variant: _mac, (
+      tester,
+    ) async {
+      final own = message('', sender: anna, content: _lunch.counted([]));
+      final app = await open(tester, [own]);
+      timeline.issues = const [
+        RecipientIssue(ben, RecipientProblem.identityChanged, identity: 'k'),
+      ];
+      await app.settle();
+      await tester.tap(find.text('Soup'));
+      await app.settle();
+      await openMenu(app);
+      for (final gone in [texts.pollByKeys, texts.pollEnd, texts.pollChange]) {
+        expect(entry(gone), findsNothing);
+      }
+      await press(app, LogicalKeyboardKey.escape);
+      expect(acts(), isEmpty);
+      timeline.issues = const [];
+      await app.settle();
+      await app.tap(find.text('Soup'));
+      expect(acts(), ['vote ${own.id} a']);
+    });
+
     testWidgets('without the right the card says so', variant: _mac, (
       tester,
     ) async {

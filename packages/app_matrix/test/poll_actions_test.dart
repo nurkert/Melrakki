@@ -191,6 +191,7 @@ void main() {
         ['b'],
       ]);
       expect(sent('response').single['m.relates_to'], _about(id));
+      expect(sent('response').single['m.mentions'], isEmpty);
       expect(shown(timeline).pending, isEmpty);
     });
 
@@ -369,6 +370,41 @@ void main() {
         isEmpty,
       );
       account = null;
+    });
+
+    test('that was stored right before the end is sent once', () async {
+      final start = _poll();
+      final id = '${start['event_id']}';
+      final timeline = await chat([start]);
+      server.goOffline();
+      await timeline.polls.vote(id, {'a'});
+      final event = shown(timeline).pending.single.id;
+      await account!.close();
+      // The program ended before its note was taken back.
+      await storage.inspect(
+        'matrix_work',
+        (db) => db.insert('actions', {
+          'id': event,
+          'chat_id': roomId,
+          'kind': 'vote',
+          'target': id,
+          'value': '["a"]',
+          'has_failed': 0,
+        }),
+      );
+      server.isOnline = true;
+      server.calls.clear();
+      account = await storage.openAccount(httpClient: server);
+      final again = await account!.openTimeline(roomId);
+      await again.shows((_) => !tally(again).isOwnSending);
+      await pause(300);
+      expect(votes(), [
+        ['a'],
+      ]);
+      expect(
+        await storage.inspect('matrix_work', (db) => db.query('actions')),
+        isEmpty,
+      );
     });
 
     test('leaves also when a gap has taken the poll away', () async {
@@ -797,6 +833,7 @@ void main() {
       final content = sent('end').single;
       expect(content['m.relates_to'], _about(id));
       expect(content['$_old.end'], isEmpty);
+      expect(content['m.mentions'], isEmpty, reason: 'it calls nobody');
       expect(content[_text], isA<String>());
       await expectLater(
         timeline.polls.end(id),
