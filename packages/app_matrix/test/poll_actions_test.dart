@@ -469,6 +469,33 @@ void main() {
       expect(poll(timeline).options, read.options);
     });
 
+    test('with a link says that nobody shall fetch a preview', () async {
+      final timeline = await chat([]);
+      await timeline.sendNew(
+        NewPoll(
+          question: 'Which hut?',
+          options: ['https://huts.example.test/one', 'The other'],
+        ),
+      );
+      await timeline.shows(
+        (_) => timeline.state.messages.firstOrNull?.delivery == Delivery.sent,
+      );
+      await timeline.polls.edit(
+        shown(timeline).id,
+        NewPoll(question: 'Which hut?', options: ['huts.example.test', 'None']),
+      );
+      while (sent('start').length < 2) {
+        await pause(20);
+      }
+      for (final content in [
+        sent('start').first,
+        sent('start').last['m.new_content']! as Map,
+      ]) {
+        expect(content['m.url_previews'], isEmpty);
+        expect(content['com.beeper.linkpreviews'], isEmpty);
+      }
+    });
+
     test('is refused as long as something is wrong with it', () async {
       final timeline = await chat([]);
       for (final odd in [

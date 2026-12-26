@@ -80,6 +80,19 @@ final class FakeAttachments with FakeCalls implements ChatAttachments {
       .where((m) => m.id == id || m.key == id)
       .firstOrNull;
 
+  /// Of the preview that came with the message or edit [source].
+  AttachmentContent? _linkPicture(String source) => _timeline.state.messages
+      .map((m) => m.content)
+      .whereType<TextContent>()
+      .map((content) => content.preview)
+      .where((preview) => preview?.source == source)
+      .firstOrNull
+      ?.picture;
+
+  /// Puts the picture of [preview] on the server.
+  void addLinkPicture(LinkPreview preview, AttachmentFile file) =>
+      _server[(preview.source, AttachmentPart.linkPicture)] = file;
+
   /// Puts a file of [message] on the server, or on this device.
   void add(
     Message message,
@@ -115,11 +128,13 @@ final class FakeAttachments with FakeCalls implements ChatAttachments {
 
   @override
   Future<void> loadUnasked(String messageId, AttachmentPart part) async {
-    final content = switch (_message(messageId)?.content) {
-      final AttachmentContent content => content,
-      StickerContent(:final picture) => picture,
-      _ => null,
-    };
+    final content = part == AttachmentPart.linkPicture
+        ? _linkPicture(messageId)
+        : switch (_message(messageId)?.content) {
+            final AttachmentContent content => content,
+            StickerContent(:final picture) => picture,
+            _ => null,
+          };
     if (!loadsByItself || content == null || !loadsUnasked(content, part)) {
       return;
     }

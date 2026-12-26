@@ -92,6 +92,7 @@ class AppBubble extends StatefulWidget {
     this.isPending = false,
     this.quote,
     this.media,
+    this.card,
     this.mark,
     this.onMark,
     this.reactions,
@@ -133,6 +134,10 @@ class AppBubble extends StatefulWidget {
   /// The message that this one answers, see [AppQuote].
   final AppQuote? quote;
   final AppBubbleMedia? media;
+
+  /// Below a text without [media], see `AppLinkCard`. It may be built twice, as
+  /// [media].
+  final Widget? card;
 
   /// Said about the text at its end, such as "edited", and what a press on it
   /// opens.
@@ -565,7 +570,8 @@ class _AppBubbleLookState extends State<AppBubbleLook> {
 
   @override
   Widget build(BuildContext context) {
-    final AppBubble(:isMine, :isLast, :isQuiet, :quote, :media) = widget.bubble;
+    final AppBubble(:isMine, :isLast, :isQuiet, :quote, :media, :card) =
+        widget.bubble;
     final theme = AppTheme.of(context);
     final colors = theme.colors;
     final corner = theme.radius(AppRadii.xl).topLeft;
@@ -677,26 +683,37 @@ class _AppBubbleLookState extends State<AppBubbleLook> {
       );
     }
     return Container(
-      padding: quote == null
+      padding: quote == null && card == null
           ? EdgeInsets.fromLTRB(16, theme.space(9), 16, theme.space(10))
-          : EdgeInsets.fromLTRB(6, 6, 6, theme.space(10)),
+          : EdgeInsets.fromLTRB(
+              6,
+              quote == null ? theme.space(9) : 6,
+              6,
+              card == null ? theme.space(10) : 6,
+            ),
       decoration: BoxDecoration(
         color: ground,
         border: isQuiet ? Border.all(color: colors.separator) : null,
         borderRadius: corners,
       ),
-      child: quote == null
+      child: quote == null && card == null
           ? text
           : IntrinsicWidth(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  quote,
+                  ?quote,
                   Padding(
-                    padding: EdgeInsets.fromLTRB(10, theme.space(7), 10, 0),
+                    padding: EdgeInsets.fromLTRB(
+                      10,
+                      quote == null ? 0 : theme.space(7),
+                      10,
+                      card == null ? 0 : theme.space(8),
+                    ),
                     child: text,
                   ),
+                  ?card,
                 ],
               ),
             ),

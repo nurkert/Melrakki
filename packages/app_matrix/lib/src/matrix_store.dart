@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:app_core/app_core.dart';
@@ -10,6 +11,7 @@ import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
 import 'file_transfers.dart';
+import 'link_preview_event.dart';
 import 'message_index.dart';
 import 'search_notes.dart';
 import 'thread_notes.dart';
@@ -203,6 +205,7 @@ final class MatrixStore extends MatrixSdkDatabase {
           event.originServerTs.isAfter(now)) {
         await _trust.noteArrival(roomId, event.eventId, now);
       }
+      if (event is MatrixEvent) _cutPreviews(event);
     }
     // An invitation only claims it: whoever sends one could make a chat of
     // others unusable here.
@@ -237,6 +240,19 @@ final class MatrixStore extends MatrixSdkDatabase {
     await super.storeEventUpdate(roomId, event, type, client);
     for (final id in [?deleted, if (isDeleted) event.eventId]) {
       await _files.forget(roomId, id);
+      // Once this has been written.
+      if (client.getRoomById(roomId) case final room?) {
+        unawaited(_forgetFilesOfEdits(room, id).onError((_, _) {}));
+      }
+    }
+    if (event is MatrixEvent && type == EventUpdateType.timeline) {
+      final edited = relatedTo(event, RelationshipTypes.edit);
+      final room = client.getRoomById(roomId);
+      if (isEventId(edited) && isEventId(event.eventId) && room != null) {
+        unawaited(
+          _forgetFormerPictures(room, edited!, event).onError((_, _) {}),
+        );
+      }
     }
     // An own message can come back before the answer to it does, or without one.
     // Its files go with it at once, or a second try would not find them.
@@ -258,6 +274,52 @@ final class MatrixStore extends MatrixSdkDatabase {
         EventUpdateType.history,
         client,
       );
+    }
+  }
+
+  /// A workplace device never shows the preview of a link, so it keeps none.
+  static void _cutPreviews(MatrixEvent event) {
+    if (event.type != EventTypes.Message) return;
+    event.content = withoutPreviews(event.content);
+    if (event.unsigned case final unsigned?) {
+      event.unsigned = withoutPreviews(unsigned);
+    }
+  }
+
+  /// The picture of a preview belongs to the edit that brought it.
+  Future<void> _forgetFilesOfEdits(Room room, String messageId) async {
+    if (!await _files.hasLinkPictures(room.id)) return;
+    for (final edit
+        in (await editsOf(room, {messageId}))[messageId] ?? <Event>[]) {
+      await _files.forget(room.id, edit.eventId);
+    }
+  }
+
+  /// Only the newest words of a message show a preview, so the pictures of the
+  /// others go. If one of them counts again, its picture is loaded again.
+  Future<void> _forgetFormerPictures(
+    Room room,
+    String messageId,
+    MatrixEvent edit,
+  ) async {
+    if (!await _files.hasLinkPictures(room.id)) return;
+    final sender = edit.senderId;
+    // Nobody else can change it.
+    if ((await getEventById(EventId(messageId), room))?.senderId != sender) {
+      return;
+    }
+    // This one is perhaps not written yet.
+    final times = {
+      for (final other
+          in (await editsOf(room, {messageId}))[messageId] ?? <Event>[])
+        if (other.senderId == sender) other.eventId: other.originServerTs,
+      edit.eventId: edit.originServerTs,
+    };
+    final newest = times.keys.reduce(
+      (a, b) => times[a]!.isAfter(times[b]!) ? a : b,
+    );
+    for (final id in {messageId, ...times.keys}..remove(newest)) {
+      await _files.forget(room.id, id, part: AttachmentPart.linkPicture);
     }
   }
 
@@ -360,6 +422,7 @@ final class MatrixStore extends MatrixSdkDatabase {
             _limits != null && roomUpdate is! JoinedRoomUpdate)) {
       return;
     }
+    if (_limits != null && lastEvent != null) _cutPreviews(lastEvent);
     await super.storeRoomUpdate(roomId, roomUpdate, lastEvent, client);
   }
 

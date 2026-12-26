@@ -781,7 +781,11 @@ const Map<String, Map<String, String>> keptKinds = {
   'matrix_work.lanes': _laneKinds,
   'matrix_work.lane_columns': _laneKinds,
   'matrix_work.moved': {'drafts': 'they were taken over'},
-  'matrix_files.files': {'preview': 'a small picture', 'full': 'the file'},
+  'matrix_files.files': {
+    'preview': 'a small picture',
+    'full': 'the file',
+    'linkPicture': 'never here: previews are cut out of every message',
+  },
   'app.profile': {'personal': 'never here', 'workplace': 'always here'},
   'app.local': {
     'account': 'ID of the account all of it belongs to',
@@ -803,6 +807,8 @@ const Map<String, Map<String, String>> keptKinds = {
     'notice_ids': 'numbers of shown notices and their chats',
     'issues:': 'which notes on a chat were read',
     'identity_later': 'a note that was put off',
+    'link_previews': 'never here: this device shows none and has no switch',
+    'link_previews_encrypted': 'the same',
     'thread:':
         'ID of the thread that an empty field writes to, and when it was '
         'chosen, by its chat; goes after the days as well',

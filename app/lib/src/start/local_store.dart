@@ -53,6 +53,8 @@ final class LocalStore {
     'notice_ids',
     'issues:',
     'identity_later',
+    'link_previews',
+    'link_previews_encrypted',
     'thread:',
     'poll:',
     'pollChange:',

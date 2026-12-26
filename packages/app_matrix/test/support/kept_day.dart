@@ -137,6 +137,12 @@ final class KeptDay {
       'format': 'org.matrix.custom.html',
       'formatted_body':
           '<a href="https://matrix.to/#/${Uri.encodeComponent('@${of('told', isOther: true)}:example.test')}">x</a>',
+      'm.url_previews': [
+        {
+          'matrix:matched_url': 'https://example.org/',
+          'og:title': of('preview'),
+        },
+      ],
     }, sender: person);
     final content = <String, Object?>{
       'summary': {
@@ -622,6 +628,17 @@ final class KeptDay {
         bytes: Stream.value(utf8.encode('${of('content')} ' * 30000)),
       ),
     ]);
+    // Otherwise the server refuses it below, or not, by chance.
+    await timeline.shows(
+      (s) => s.messages.any(
+        (m) =>
+            m.delivery == Delivery.sent &&
+            switch (m.content) {
+              AttachmentContent(:final name) => name == '${word.plain}mine.txt',
+              _ => false,
+            },
+      ),
+    );
     // Their file, opened, so that it is stored.
     for (final message in timeline.state.messages) {
       if (message.content case AttachmentContent(:final name)

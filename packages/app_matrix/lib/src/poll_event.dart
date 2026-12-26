@@ -2,6 +2,8 @@
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart' show PollEventContent, RelationshipTypes;
 
+import 'link_preview_event.dart';
+
 /// Everybody sends the second name of each pair (MSC3381). The first one waits
 /// for a version of rooms that does not exist yet.
 const pollTypes = {'m.poll.start', PollEventContent.startType};
@@ -83,12 +85,14 @@ Map<String, Object?> pollContentFor(NewPoll poll, {PollContent? before}) {
     if (before != null && before.question == poll.question)
       for (final option in before.options.reversed) option.text: option.id,
   };
+  final words = [
+    poll.question,
+    for (final (i, option) in poll.options.indexed) '${i + 1}. $option',
+  ].join('\n');
   return {
     // For apps that know no polls.
-    _textType: [
-      poll.question,
-      for (final (i, option) in poll.options.indexed) '${i + 1}. $option',
-    ].join('\n'),
+    _textType: words,
+    ...noPreviewsFor(words),
     PollEventContent.startType: {
       'question': {_textType: poll.question},
       'kind': switch (poll.results) {

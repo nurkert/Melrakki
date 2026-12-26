@@ -211,7 +211,7 @@ void _screens(Look look) {
       if (isDesktop) {
         await app.tap(find.text(t('Choir', 'Chor')));
         await app.until(
-          () => find.textContaining('0:07').evaluate().isNotEmpty,
+          () => find.textContaining('· 0:07').evaluate().isNotEmpty,
         );
         await app.picture('12-kept-${look.name}');
       } else {

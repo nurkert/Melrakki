@@ -241,6 +241,9 @@ void main() {
       'body': '/create @bob:example.test',
       // Bob is not called because his name is in it.
       'm.mentions': <String, Object?>{},
+      // The name of a server could be taken for a link.
+      'm.url_previews': <Object?>[],
+      'com.beeper.linkpreviews': <Object?>[],
     });
   });
 

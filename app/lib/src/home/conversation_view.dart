@@ -43,7 +43,6 @@ import '../search/find_bar.dart';
 import '../shared/action_button.dart';
 import '../shared/chat_texts.dart';
 import '../shared/failure_text.dart';
-import '../shared/links.dart';
 import '../shared/people_texts.dart';
 import '../workplace/kept_chats.dart';
 import 'chat_toast.dart';
@@ -1808,11 +1807,14 @@ class _ConversationViewState extends ConsumerState<ConversationView>
               ),
           ],
           if (_words(message.content) case final text?)
-            for (final link in linksIn(text).take(3))
+            // All of them: a keyboard has no other way to them.
+            for (final address in {
+              for (final link in linksIn(text)) link.address,
+            })
               AppContextMenuEntry(
-                _linkLabel(texts, link.address),
+                _linkLabel(texts, address),
                 AppIcons.link,
-                () => openLink(link.address),
+                () => openLink(address),
               ),
           if (view.canEdit(message))
             entry(texts.menuEditMessage, AppIcons.edit, edit),

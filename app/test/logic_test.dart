@@ -7,7 +7,6 @@ import 'package:app/src/chats/timeline_rows.dart';
 import 'package:app/src/setup/setup_screen.dart';
 import 'package:app/src/shared/chat_texts.dart';
 import 'package:app/src/shared/failure_text.dart';
-import 'package:app/src/shared/links.dart';
 import 'package:app/src/sign_in/sign_in_controller.dart';
 import 'package:app/src/start/data_directory.dart';
 import 'package:app/src/start/environment.dart';

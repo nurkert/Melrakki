@@ -47,6 +47,7 @@ void main() {
     ) => eventually('"$text"', () async {
       final page = await account.search.find(SearchQuery(text));
       final found = [for (final hit in page.hits) hit.text];
+      printOnFailure('"$text": $found');
       return found.join('|') == wanted.join('|') ? true : null;
     });
 
