@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
+import '../messages/poll_view.dart';
 import '../people/contact_dialog.dart';
 import '../shared/chat_texts.dart';
 import '../shared/failure_text.dart';
@@ -89,6 +90,8 @@ class MessageDetailsDialog extends ConsumerWidget {
                     Protection.restored => texts.protectionRestored,
                     Protection.confirmed => texts.protectionConfirmed,
                   }),
+                if (message.content case final PollContent poll)
+                  ..._aboutResult(texts, ref, message, poll, note),
                 if (message.edit case final edit?) ...[
                   AppSectionLabel(texts.versionsTitle),
                   if (edit.hidesNewer) note(texts.versionHiddenText),
@@ -124,6 +127,26 @@ class MessageDetailsDialog extends ConsumerWidget {
               ],
             ),
     );
+  }
+
+  /// In the order of the card.
+  List<Widget> _aboutResult(
+    AppLocalizations texts,
+    WidgetRef ref,
+    Message message,
+    PollContent poll,
+    Widget Function(String text) note,
+  ) {
+    final (:own, :doubts, :rules) = remarksOn(
+      texts,
+      poll,
+      isShown: ref.watch(shownResultsProvider).contains(message.key),
+    );
+    final all = [?own, for (final doubt in doubts) doubt.text, ...rules];
+    return [
+      if (all.isNotEmpty) AppSectionLabel(texts.pollAboutResult),
+      for (final text in all) note(text),
+    ];
   }
 
   List<Widget> _versions(

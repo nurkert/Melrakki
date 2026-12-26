@@ -25,14 +25,15 @@ final class PollOption {
   int get hashCode => Object.hash(id, text);
 }
 
-/// A question with answers to choose from, as its author wrote it. How people
-/// voted is not in it.
+/// A question with answers to choose from, as its author wrote it.
 final class PollContent extends MessageContent {
   PollContent({
     required this.question,
     required List<PollOption> options,
     this.maxChoices = 1,
     this.results = PollResults.hidden,
+    this.tally,
+    this.wasChangedLate = false,
   }) : options = List.unmodifiable(options);
 
   /// What is read of a poll. Further options do not exist for any app, and
@@ -46,9 +47,32 @@ final class PollContent extends MessageContent {
   /// One at least, each with its own ID.
   final List<PollOption> options;
 
-  /// From 1 to the number of [options].
+  /// From 1 to [mostOptions]. Votes are cut at this number, which can be higher
+  /// than that of the [options], see [choices].
   final int maxChoices;
   final PollResults results;
+
+  /// How people voted. Only for a message of an open conversation: null in the
+  /// list of chats, in a quote, in the search and in a notice.
+  final PollTally? tally;
+
+  /// The author changed the poll after somebody had voted or after its end.
+  /// This is still the version before. Not said while the result is withheld:
+  /// it would say that somebody has voted.
+  final bool wasChangedLate;
+
+  /// How many answers somebody can choose.
+  int get choices => math.min(maxChoices, options.length);
+
+  PollContent withVotes(PollTally? tally, {bool wasChangedLate = false}) =>
+      PollContent(
+        question: question,
+        options: options,
+        maxChoices: maxChoices,
+        results: results,
+        tally: tally,
+        wasChangedLate: wasChangedLate && !(tally?.isWithheld ?? false),
+      );
 
   @override
   bool operator ==(Object other) =>
@@ -56,7 +80,9 @@ final class PollContent extends MessageContent {
       other.question == question &&
       sameItems(other.options, options) &&
       other.maxChoices == maxChoices &&
-      other.results == results;
+      other.results == results &&
+      other.tally == tally &&
+      other.wasChangedLate == wasChangedLate;
 
   @override
   int get hashCode => Object.hash(question, options.length, maxChoices);
