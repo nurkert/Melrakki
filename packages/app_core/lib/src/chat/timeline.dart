@@ -368,8 +368,10 @@ abstract interface class ChatPolls {
   ///
   /// It shows at once as [PollTally.isOwnSending], and leaves once nothing more
   /// was chosen for a second, or when the conversation is closed: whoever looks
-  /// for their answer sends one vote and not five. Completes when it is stored,
-  /// or when another choice has taken its place.
+  /// for their answer sends one vote and not five. If the program ends before, it
+  /// leaves at the next start. Completes when it is an event, or when another
+  /// choice has taken its place. Refused if the words of the poll have changed
+  /// meanwhile.
   Future<void> vote(String pollId, Set<String> optionIds);
 
   /// Ends a poll for everybody. That cannot be taken back once it is sent.

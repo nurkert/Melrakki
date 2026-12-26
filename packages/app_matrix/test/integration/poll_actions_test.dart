@@ -317,4 +317,83 @@ void main() {
       expect(poll(atBob)!.tally!.voters[ids[0]], [bob.identity!.userId]);
     });
   }
+
+  test('two devices of one person end with one vote, the last one', () async {
+    final name = await register('alice');
+    final line = Meddler();
+    final storage = await Storage.temporary();
+    addTearDown(storage.delete);
+    final home = await signedIn(name);
+    final phone = await storage.openAccount(httpClient: line);
+    addTearDown(phone.close);
+    await phone.signInAs(name);
+    await phone.reaches(AccountState.online);
+    final watcher = await RawUser.signUp('watcher');
+    final id = RoomId(
+      await watcher.createRoom(
+        name: 'Polls',
+        invite: [home.identity!.userId],
+        isEncrypted: false,
+      ),
+    );
+    await enter(home.sdkClient!, id);
+    await inside(phone.sdkClient!, id);
+    Future<ChatTimeline> open(MatrixAccount account) => eventually(
+      'the chat',
+      () async => account.chats.any((c) => c.id == '$id')
+          ? await account.openTimeline('$id')
+          : null,
+    );
+    final (atHome, atPhone) = (await open(home), await open(phone));
+    await atHome.sendNew(NewPoll(question: 'Lunch?', options: ['Yes', 'No']));
+    PollContent? poll(ChatTimeline timeline) => timeline.state.messages
+        .where((m) => m.delivery != Delivery.sending)
+        .map((m) => m.content)
+        .whereType<PollContent>()
+        .firstOrNull;
+    await atHome.shows((_) => poll(atHome) != null);
+    await atPhone.shows((_) => poll(atPhone) != null);
+    final start = atPhone.state.messages
+        .firstWhere((m) => m.content is PollContent)
+        .id;
+    final [yes, no] = [for (final o in poll(atHome)!.options) o.id];
+    Future<Set<String>> settled() => eventually('one result', () async {
+      final tallies = [
+        for (final timeline in [atHome, atPhone]) poll(timeline)!.tally!,
+      ];
+      final [a, b] = tallies;
+      final isDone =
+          tallies.every((t) => !t.isOwnSending && t.voterCount == 1) &&
+          a.ownOptionIds.single == b.ownOptionIds.single;
+      return isDone ? a.ownOptionIds : null;
+    });
+
+    // At once, again and again: whoever is last, both say the same.
+    for (var round = 0; round < 5; round++) {
+      await Future.wait([
+        atHome.polls.vote(start, {round.isEven ? yes : no}),
+        atPhone.polls.vote(start, {round.isEven ? no : yes}),
+      ]);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(await settled(), hasLength(1));
+    }
+    // One without a connection is the last one once it is back.
+    await atHome.polls.vote(start, {yes});
+    await atPhone.shows(
+      (_) => poll(atPhone)!.tally!.ownOptionIds.contains(yes),
+    );
+    line.isCut = true;
+    await atPhone.polls.vote(start, {no});
+    await atHome.polls.vote(start, const {});
+    await atHome.shows((_) {
+      final tally = poll(atHome)!.tally!;
+      return tally.voterCount == 0 && !tally.isOwnSending;
+    });
+    await mend(line, watcher, '$id');
+    await eventually(
+      'the vote of the phone',
+      () async => poll(atHome)!.tally!.ownOptionIds.contains(no) ? true : null,
+    );
+    expect(await settled(), {no});
+  });
 }
