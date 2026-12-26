@@ -278,7 +278,8 @@ final class MatrixStore extends MatrixSdkDatabase {
   /// The picture of a preview belongs to the edit that brought it.
   Future<void> _forgetFilesOfEdits(Room room, String messageId) async {
     if (!await _files.store.hasLinkPictures(room.id)) return;
-    for (final edit in (await editsOf(room, {messageId}))[messageId] ?? []) {
+    for (final edit
+        in (await editsOf(room, {messageId}))[messageId] ?? <Event>[]) {
       await _files.forget(room.id, edit.eventId);
     }
   }

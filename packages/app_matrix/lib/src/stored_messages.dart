@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
@@ -7,6 +8,7 @@ import 'package:matrix/matrix.dart';
 import 'action_queue.dart';
 import 'matrix_client.dart';
 import 'message_index.dart';
+import 'poll_event.dart';
 import 'search_notes.dart';
 import 'untrusted.dart';
 
@@ -110,6 +112,52 @@ final class StoredMessages {
     }, pauses);
   }
 
+  /// How many events after a poll are looked at. Somebody who corrects a poll
+  /// does it soon.
+  static const _mostAfter = 200;
+
+  /// The stored votes for the changed polls among [events] of [room]. [settled]
+  /// are those polls of which it is known whether somebody had voted before
+  /// they were changed.
+  Future<({List<Event> votes, List<String> settled})> _votesFor(
+    Room room,
+    List<Event> events,
+    WorkPauses pauses,
+  ) async {
+    final votes = <Event>[];
+    final settled = <String>[];
+    final edits = <String, Set<String>>{};
+    for (final event in events) {
+      if (!pollTypes.contains(event.type) || !isEdit(event)) continue;
+      final poll = relatedTo(event, RelationshipTypes.edit)!;
+      (edits[poll] ??= {}).add(event.eventId);
+    }
+    if (edits.isEmpty) return (votes: votes, settled: settled);
+    // The newest first, without a gap.
+    final ids = await _client.store.eventIds(room);
+    for (final MapEntry(key: poll, value: changes) in edits.entries) {
+      final at = ids.indexOf(poll);
+      if (at < 0) continue;
+      final after = ids.sublist(max(0, at - _mostAfter), at);
+      if (!after.toSet().containsAll(changes)) continue;
+      final rows = await _notes.rows([
+        for (final id in after) rowKey(room.id, id),
+      ]);
+      for (final MapEntry(:key, :value) in rows.entries) {
+        if (!value.contains(poll)) continue;
+        final event = parse(key, value);
+        if (event != null &&
+            relatedTo(event, RelationshipTypes.reference) == poll &&
+            !_client.ignored.contains(event.senderId)) {
+          votes.add(event);
+        }
+      }
+      settled.add(poll);
+      await pauses.pause();
+    }
+    return (votes: votes, settled: settled);
+  }
+
   /// The messages that [events] and their [edits] make, by their rows. Missing
   /// are those that show nothing, such as those of ignored people. With a
   /// [queue] a message that is being deleted shows as deleted. [withIgnored] is
@@ -129,13 +177,18 @@ final class StoredMessages {
     final result = <String, Message>{};
     for (final MapEntry(key: room, value: list) in byRoom.entries) {
       try {
-        final index = MessageIndex(_client, room, queue, withIgnored)
-          ..update(list);
+        final index = MessageIndex(_client, room, queue, withIgnored);
+        final (:votes, :settled) = await _votesFor(room, list, pauses);
+        list.addAll(votes);
+        for (final poll in settled) {
+          index.setVotes(poll, PollVotesState.complete);
+        }
+        index.update(list, inRow: 0);
         if (withNames && index.unknownPeople.isNotEmpty) {
           await _client.loadMembers(room, {...index.unknownPeople});
           index
             ..refreshNames()
-            ..update(list);
+            ..update(list, inRow: 0);
         }
         for (final message in index.messages) {
           final key = rowKey(room.id, message.id);

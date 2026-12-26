@@ -74,6 +74,10 @@ const _uri = 'geo:12.3456,-98.7654';
 const _point = GeoPoint(12.3456, -98.7654);
 final _turned = '\u202Eabc\u0000 \n d';
 
+/// What the author wrote, without the votes.
+MessageContent _written(MessageContent content) =>
+    content is PollContent ? content.withVotes(null) : content;
+
 void main() {
   late FakeServer server;
   late Storage storage;
@@ -214,7 +218,7 @@ void main() {
     ];
     final timeline = await chat([for (final (event, _) in sent) event]);
     for (final (event, content) in sent) {
-      expect(find(timeline, event['event_id']).content, content);
+      expect(_written(find(timeline, event['event_id']).content), content);
     }
     expect(timeline.state.messages, hasLength(sent.length));
     for (final message in timeline.state.messages) {
@@ -295,12 +299,14 @@ void main() {
         PollContent(
           question: 'Lunch?',
           options: const [PollOption('a', 'first')],
+          // Votes are cut where every other app cuts them.
+          maxChoices: 2,
         ),
       ),
       for (final (most, choices) in [
         (0, 1),
         (-1, 1),
-        (1e300, 2),
+        (1e300, 20),
         (1.9, 1),
         ('2', 1),
         (<Object?>[], 1),
@@ -486,7 +492,7 @@ void main() {
     expect(timeline.state.messages, hasLength(cases.length));
     for (final MapEntry(key: name, value: (_, _, wanted)) in cases.entries) {
       expect(
-        find(timeline, events[name]!['event_id']).content,
+        _written(find(timeline, events[name]!['event_id']).content),
         identical(wanted, nothing) ? isA<UnsupportedContent>() : wanted,
         reason: name,
       );
@@ -584,10 +590,7 @@ void main() {
     test('follows its poll: a new question, and its deletion', () async {
       final poll = event(_start, _poll(), sender: bob);
       final id = poll['event_id'];
-      final end = _endOf(id);
-      final timeline = await chat([poll, end]);
-      PollEndedContent shown() =>
-          find(timeline, end['event_id']).content as PollEndedContent;
+      final timeline = await chat([poll]);
       server.pushRoom(
         timeline: [
           event(_start, {
@@ -596,7 +599,20 @@ void main() {
           }, sender: bob),
         ],
       );
-      await timeline.shows((_) => shown().question == 'Dinner?');
+      // Whether somebody had voted before is not known until it was asked.
+      await timeline.shows((_) => find(timeline, id).edit != null);
+      timeline.polls.loadVotes('$id');
+      await timeline.shows(
+        (_) => (find(timeline, id).content as PollContent).question != 'Lunch?',
+      );
+      final end = _endOf(id);
+      server.pushRoom(timeline: [end]);
+      PollEndedContent shown() =>
+          find(timeline, end['event_id']).content as PollEndedContent;
+      await timeline.shows(
+        (s) => s.messages.any((m) => m.id == end['event_id']),
+      );
+      expect(shown().question, 'Dinner?');
       expect(find(timeline, id).edit, isNotNull);
       expect(timeline.versionsOf('$id'), hasLength(2));
       server.pushRoom(timeline: [redaction(id, sender: bob)]);

@@ -284,6 +284,13 @@ final class TimelineState {
       (message.isMine ? rights.canDeleteOwn : rights.canDeleteOthers);
 }
 
+/// The polls of one chat. Their results are in [PollContent.tally].
+abstract interface class ChatPolls {
+  /// Asks the server for all votes of a poll that somebody looks at, and tries
+  /// again by itself until they are here. [PollTally.votes] says how far it is.
+  void loadVotes(String pollId);
+}
+
 /// The open messages of one chat.
 ///
 /// What is done with a message is stored first, also while offline, and shows
@@ -306,6 +313,8 @@ abstract interface class ChatTimeline {
 
   /// The files of this chat, and how new ones are sent.
   ChatAttachments get attachments;
+
+  ChatPolls get polls;
 
   /// Completes once [text] is stored; its delivery shows in [states].
   Future<void> send(String text, {SendTarget target = SendTarget.main});
