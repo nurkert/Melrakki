@@ -360,6 +360,49 @@ void main() {
       expect(asked(), isEmpty);
     });
 
+    test('is not loaded from somebody who is ignored', () async {
+      server.overrides['/media/thumbnail/'] = (_) => (200, _picture);
+      const plain = {'og:image': 'mxc://example.test/plain'};
+      final before = _message(_link, [_entry('Before', more: plain)]);
+      final timeline = await known([before, text('mine')]);
+      final id = before['event_id']! as String;
+      expect(previewOf(find(timeline, id))!.picture, isNotNull);
+      server.pushAccountDataOfAll('m.ignored_user_list', {
+        'ignored_users': {bob: <String, Object?>{}},
+      });
+      await timeline.shows((s) => s.messages.every((m) => m.id != id));
+      expect(await load(timeline, id), isNull);
+      expect(await timeline.attachments.load(id, _part), isNull);
+      final after = _message(_link, [_entry('After', more: plain)]);
+      server.pushRoom(timeline: [after, text('last')]);
+      await timeline.message('last', Delivery.sent);
+      expect(await load(timeline, after['event_id']! as String), isNull);
+      expect(asked(), isEmpty);
+    });
+
+    test('is encrypted if the edit is that brought it', () async {
+      const plain = {'og:image': 'mxc://example.test/plain'};
+      final message = _message(_link, null);
+      final id = message['event_id']! as String;
+      final timeline = await known([message]);
+      final session = FakeDevice(bob, 'PHONE').shareSession(server);
+      const relation = {'rel_type': 'm.replace'};
+      final edit = session.hide('m.room.message', {
+        'msgtype': 'm.text',
+        'body': '* $_link',
+        'm.new_content': {
+          'msgtype': 'm.text',
+          'body': _link,
+          _older: [_entry('A garden', more: plain)],
+        },
+        'm.relates_to': {...relation, 'event_id': id},
+      }, sender: bob);
+      server.pushRoom(timeline: [edit]);
+      expect((await shown(timeline, id, 'A garden'))!.picture, isNull);
+      expect(await load(timeline, edit['event_id']! as String), isNull);
+      expect(asked(), isEmpty);
+    });
+
     test('of an edit is another one, and only the one that is shown', () async {
       final message = _message(_link, [
         _entry('First', more: await encrypted()),
@@ -375,6 +418,44 @@ void main() {
       expect(await load(timeline, id), isNull);
       expect(await load(timeline, edit['event_id']! as String), isNotNull);
       expect(asked(), hasLength(2));
+      // The one before is not kept.
+      final files = storage.opened['matrix_files']!;
+      Future<List<Object?>> kept() async => [
+        for (final row in await files.query('files')) row['message_id'],
+      ];
+      await eventually(
+        () async => '${await kept()}' == '[${edit['event_id']}]',
+      );
+      // Somebody else changes nothing about it.
+      server.pushRoom(
+        timeline: [
+          _edit(id, _link, null, sender: userId),
+          text('later'),
+        ],
+      );
+      await timeline.message('later', Delivery.sent);
+      server.pushRoom(timeline: [_edit(id, 'No link', null)]);
+      await shown(timeline, id, null);
+      await eventually(() async => (await kept()).isEmpty);
+    });
+
+    test('stays when somebody else claims to change the message', () async {
+      final message = _message(_link, [
+        _entry('First', more: await encrypted()),
+      ]);
+      final id = message['event_id']! as String;
+      final timeline = await known([message], isEncrypted: true);
+      expect(await load(timeline, id), isNotNull);
+      server.pushRoom(
+        timeline: [
+          _edit(id, _link, null, sender: userId),
+          text('later'),
+        ],
+      );
+      await timeline.message('later', Delivery.sent);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(await load(timeline, id), isNotNull);
+      expect(asked(), hasLength(1));
     });
 
     for (final isHere in [true, false]) {
@@ -394,7 +475,7 @@ void main() {
         await shown(timeline, id, 'Second');
         expect(await load(timeline, edit['event_id']! as String), isNotNull);
         final files = storage.opened['matrix_files']!;
-        expect(await files.query('files'), hasLength(2));
+        expect(await files.query('files'), isNotEmpty);
         if (isHere) {
           await timeline.delete(id);
         } else {

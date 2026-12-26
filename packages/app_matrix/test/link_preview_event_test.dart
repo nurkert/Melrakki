@@ -2,6 +2,8 @@
 //
 // What the sender of a message says about its links is their word. These tests
 // are the lies.
+import 'dart:convert';
+
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/src/link_preview_event.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -192,6 +194,23 @@ void main() {
     expect(time.elapsedMilliseconds, lessThan(1500));
   });
 
+  test('one link many times with slow words takes no time', () {
+    // Each looks like an address only after everything else was tried.
+    final slow = '${'!!!!' * 25}${'a:.aa/!!' * 22}';
+    expect(_read({'og:title': slow}), isNull);
+    final time = Stopwatch()..start();
+    for (var i = 0; i < 20; i++) {
+      expect(
+        _find([
+          for (var i = 0; i < 5; i++)
+            _entry(title: slow, more: {'og:description': slow}),
+        ], text: '$_link ' * 20),
+        isNull,
+      );
+    }
+    expect(time.elapsedMilliseconds, lessThan(3000));
+  });
+
   test('invalid types show nothing and throw nothing', () {
     const odd = <Object?>[
       null,
@@ -268,6 +287,8 @@ void main() {
         'bank.example:443',
         'bank。example',
         'bank\uFF0Eexample',
+        'bank\u2024example',
+        'bank\uFE52example',
         'b\u00E4nk.example/x',
         '\u202Eelpmaxe.knab',
         'bank.example.',
@@ -506,6 +527,46 @@ void main() {
       expect(keptPreview(before, 'no link'), isEmpty);
       expect(keptPreview(null, _link), isEmpty);
     });
+  });
+
+  test('an edit sends only numbers that a server takes', () {
+    for (final (said, sent) in <(Object?, Object?)>[
+      ('630', 630),
+      (630.4, 630),
+      ('1e999', null),
+      (double.infinity, null),
+      (double.nan, null),
+      (-1, null),
+      (1 << 60, null),
+      ('x', null),
+    ]) {
+      final found = _find([
+        _entry(
+          more: {
+            'og:image': _mxc,
+            'og:image:width': said,
+            'matrix:image:size': said,
+          },
+        ),
+      ])!;
+      for (final entry in found.entries) {
+        expect(entry['og:image:width'], sent, reason: '$said');
+        expect(entry['matrix:image:size'], sent, reason: '$said');
+        expect(jsonEncode(entry), isNotEmpty);
+      }
+    }
+  });
+
+  test('an endless event is cut without an end of this app', () {
+    var deep = <String, Object?>{'body': _link};
+    for (var i = 0; i < 100000; i++) {
+      deep = {'a': deep};
+    }
+    final cut = withoutPreviews({
+      ...deep,
+      _older: [_entry()],
+    });
+    expect(cut.keys, ['a']);
   });
 
   test('nothing of a preview is left in an event', () {
