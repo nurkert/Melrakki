@@ -54,6 +54,9 @@ final class ChatRights {
     this.canPin = false,
     this.canStartThread = false,
     this.sendsThreads = false,
+    this.canStartPoll = false,
+    this.canVote = false,
+    this.canEndPoll = false,
   });
 
   final bool canSend;
@@ -69,6 +72,13 @@ final class ChatRights {
   /// sending with [SendTarget.threadId] is refused.
   final bool sendsThreads;
 
+  final bool canStartPoll;
+  final bool canVote;
+
+  /// Whether the end of a poll would be accepted. Whose poll somebody may end
+  /// is said by [TimelineState.canEndPoll].
+  final bool canEndPoll;
+
   @override
   bool operator ==(Object other) =>
       other is ChatRights &&
@@ -78,7 +88,10 @@ final class ChatRights {
       other.canDeleteOthers == canDeleteOthers &&
       other.canPin == canPin &&
       other.canStartThread == canStartThread &&
-      other.sendsThreads == sendsThreads;
+      other.sendsThreads == sendsThreads &&
+      other.canStartPoll == canStartPoll &&
+      other.canVote == canVote &&
+      other.canEndPoll == canEndPoll;
 
   @override
   int get hashCode => Object.hash(
@@ -89,6 +102,9 @@ final class ChatRights {
     canPin,
     canStartThread,
     sendsThreads,
+    canStartPoll,
+    canVote,
+    canEndPoll,
   );
 }
 
@@ -277,6 +293,39 @@ final class TimelineState {
         _ => false,
       };
 
+  /// Whether the poll [message] is open, and here in a way that a vote can name.
+  static bool _isOpenPoll(Message message) => switch (message.content) {
+    PollContent(:final tally?) =>
+      !tally.isEnded &&
+          !tally.isEnding &&
+          message.delivery != Delivery.failed &&
+          !message.pending.any(
+            (c) =>
+                c.kind == ChangeKind.delete && c.delivery == Delivery.sending,
+          ),
+    _ => false,
+  };
+
+  /// Whether the user can choose in the poll [message], or take the vote back.
+  bool canVote(Message message) => rights.canVote && _isOpenPoll(message);
+
+  /// Whether the user can end the poll [message]: their own, or as somebody who
+  /// may delete the messages of others.
+  bool canEndPoll(Message message) =>
+      rights.canEndPoll &&
+      (message.isMine || rights.canDeleteOthers) &&
+      _isOpenPoll(message);
+
+  /// Whether the user may change the poll [message]. Votes can still stand
+  /// against it, see [ChatPolls.changeBarrier]. This says nothing of them, or a
+  /// hidden poll would tell that somebody has voted.
+  bool canChangePoll(Message message) =>
+      rights.canStartPoll &&
+      message.isMine &&
+      (_isOpenPoll(message) ||
+          message.content is PollContent &&
+              message.delivery == Delivery.failed);
+
   bool canReact(Message message) =>
       rights.canReact && message.content is! RedactedContent;
 
@@ -293,8 +342,43 @@ final class TimelineState {
       (message.isMine ? rights.canDeleteOwn : rights.canDeleteOthers);
 }
 
-/// The polls of one chat. Their results are in [PollContent.tally].
+/// Why a poll stays as it is, although its author wants to change it.
+enum PollBarrier {
+  /// Somebody has voted. What was a yes could become a no.
+  voted,
+  ended,
+
+  /// Votes may be missing here.
+  unknown,
+}
+
+/// The polls of one chat. Their results are in [PollContent.tally], and a new
+/// one starts with [ChatTimeline.sendNew].
+///
+/// As with every message, what is done is stored first, also while offline.
 abstract interface class ChatPolls {
+  /// Chooses exactly these answers. None takes the vote back.
+  ///
+  /// It shows at once as [PollTally.isOwnSending], and leaves once nothing more
+  /// was chosen for a second, or when the conversation is closed: whoever looks
+  /// for their answer sends one vote and not five. Completes when it is stored,
+  /// or when another choice has taken its place.
+  Future<void> vote(String pollId, Set<String> optionIds);
+
+  /// Ends a poll for everybody. That cannot be taken back once it is sent.
+  Future<void> end(String pollId);
+
+  /// Null if the poll can still be changed.
+  PollBarrier? changeBarrier(String pollId);
+
+  /// Gives an own poll other words. Refused where [changeBarrier] says why. A
+  /// vote can come first on the way: then everybody keeps the version before.
+  Future<void> edit(String pollId, NewPoll poll);
+
+  /// The people whose votes count now, by their ID and with their names, which
+  /// may have to be read first.
+  Future<Map<String, Person>> votersOf(String pollId);
+
   /// Asks the server for all votes of a poll that somebody looks at, and tries
   /// again by itself until they are here. [PollTally.votes] says how far it is.
   void loadVotes(String pollId);

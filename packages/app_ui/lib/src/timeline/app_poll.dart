@@ -20,11 +20,14 @@ final class AppPollOption {
     this.isOwn = false,
     this.share,
     this.found = const [],
+    this.isAt = false,
+    this.onPressed,
   });
 
   final String text;
 
-  /// All that is to be seen of it, in words.
+  /// What is to be seen of it, in words. That it is chosen is said besides, if
+  /// it can be pressed.
   final String label;
 
   /// Whether the user chose it.
@@ -35,6 +38,13 @@ final class AppPollOption {
 
   /// What a search found in [text], in its order, without overlaps.
   final List<TextRange> found;
+
+  /// Whether the keyboard is at this answer. The message around it has the
+  /// focus.
+  final bool isAt;
+
+  /// Chooses it, or takes it back. Null where nobody can choose.
+  final VoidCallback? onPressed;
 }
 
 /// A poll in a bubble: its question, the answers with how many chose them, and
@@ -51,6 +61,9 @@ class AppPoll extends StatelessWidget {
     this.takesSeveral = false,
     required this.options,
     required this.status,
+    this.votesLabel,
+    this.onVotes,
+    this.isWaiting = false,
     this.ownNote,
     this.doubt,
     this.moreLabel,
@@ -74,6 +87,13 @@ class AppPoll extends StatelessWidget {
 
   /// How many have voted and whether it is over.
   final String status;
+
+  /// The way to who voted for what, on the line of the [status].
+  final String? votesLabel;
+  final VoidCallback? onVotes;
+
+  /// Whether the own choice is not at the server yet. The [status] says it too.
+  final bool isWaiting;
 
   /// Why the own vote does not count. No warning, but never hidden.
   final String? ownNote;
@@ -104,7 +124,7 @@ class AppPoll extends StatelessWidget {
     final muted = onAccent ? color.withValues(alpha: 0.78) : colors.textMuted;
     final ground = onAccent ? colors.quoteOnAccent : colors.quoteTheirs;
     final small = theme.text(AppTextSizes.small, color: muted);
-    final hasOwn = options.any((o) => o.isOwn);
+    final hasMarks = options.any((o) => o.isOwn || o.onPressed != null);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Column(
@@ -133,7 +153,8 @@ class AppPoll extends StatelessWidget {
                   for (final option in options)
                     _Option(
                       option,
-                      hasMark: hasOwn,
+                      hasMark: hasMarks,
+                      isWaiting: isWaiting,
                       isSquare: takesSeveral,
                       isNarrow: box.maxWidth < 14 * size,
                       color: color,
@@ -144,7 +165,22 @@ class AppPoll extends StatelessWidget {
             },
           ),
           SizedBox(height: theme.space(6)),
-          Semantics(container: true, child: Text(status, style: small)),
+          if (onVotes == null)
+            Semantics(container: true, child: Text(status, style: small))
+          else
+            AppPressable(
+              label: [status, votesLabel!].join(', '),
+              onPressed: onVotes,
+              radius: AppRadii.s,
+              minSize: AppControlSizes.touch,
+              builder: (context, state) => _LeadingLine(
+                text: status,
+                label: votesLabel!,
+                color: muted,
+                labelColor: color,
+                line: state.hovered ? color : muted,
+              ),
+            ),
           if (ownNote case final note?)
             Padding(
               padding: EdgeInsets.only(top: theme.space(4)),
@@ -166,8 +202,9 @@ class AppPoll extends StatelessWidget {
               onPressed: onMore,
               radius: AppRadii.s,
               minSize: AppControlSizes.touch,
-              builder: (context, state) => _More(
-                doubt: doubt,
+              builder: (context, state) => _LeadingLine(
+                text: doubt,
+                warns: doubt != null,
                 label: moreLabel!,
                 color: color,
                 line: state.hovered ? color : muted,
@@ -219,6 +256,7 @@ class _Option extends StatelessWidget {
     this.option, {
     required this.hasMark,
     required this.isSquare,
+    required this.isWaiting,
     required this.isNarrow,
     required this.color,
     required this.track,
@@ -227,10 +265,13 @@ class _Option extends StatelessWidget {
   final AppPollOption option;
 
   /// Whether there is room for the sign of the own choice, so that all answers
-  /// begin at the same place. What was not chosen has no empty circle there: it
-  /// would look like something to press.
+  /// begin at the same place. An empty one is something to press: where nobody
+  /// can choose, what was not chosen has none.
   final bool hasMark;
   final bool isSquare;
+
+  /// The own choice is paler, as a message on its way.
+  final bool isWaiting;
 
   /// With large text the numbers get a line of their own, or they would leave
   /// no room for the words.
@@ -239,6 +280,30 @@ class _Option extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final onPressed = option.onPressed;
+    return onPressed == null
+        ? Semantics(
+            container: true,
+            label: option.label,
+            excludeSemantics: true,
+            child: _look(context, isHovered: false),
+          )
+        : AppFocusRing(
+            isVisible: option.isAt,
+            radius: AppRadii.m,
+            child: AppPressable(
+              label: option.label,
+              selected: option.isOwn,
+              onPressed: onPressed,
+              radius: AppRadii.m,
+              shrinks: false,
+              builder: (context, state) =>
+                  _look(context, isHovered: state.hovered || state.pressed),
+            ),
+          );
+  }
+
+  Widget _look(BuildContext context, {required bool isHovered}) {
     final theme = AppTheme.of(context);
     final share = option.share;
     final weight = share?.isWinner ?? false ? FontWeight.w700 : FontWeight.w400;
@@ -262,85 +327,93 @@ class _Option extends StatelessWidget {
         ],
       );
     }
-    return Semantics(
-      container: true,
-      label: option.label,
-      excludeSemantics: true,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: AppControlSizes.touch),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: EdgeInsets.only(top: theme.space(6), bottom: 5),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (hasMark) ...[
-                    _OnFirstLine(
-                      style: style,
-                      child: option.isOwn
-                          ? _ChosenMark(isSquare: isSquare, color: color)
-                          : const SizedBox(width: _ChosenMark.size),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(
-                    child: _Words(
-                      option.text,
-                      found: option.found,
-                      style: style,
-                    ),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: AppControlSizes.touch),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(top: theme.space(6), bottom: 5),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (hasMark) ...[
+                  _OnFirstLine(
+                    style: style,
+                    child: option.isOwn || option.onPressed != null
+                        ? _ChosenMark(
+                            isOn: option.isOwn,
+                            isWaiting: isWaiting,
+                            isSquare: isSquare,
+                            color: color,
+                            ground: isHovered ? track : null,
+                          )
+                        : const SizedBox(width: _ChosenMark.size),
                   ),
-                  if (numbers != null && !isNarrow) ...[
-                    const SizedBox(width: 10),
-                    numbers,
-                  ],
+                  const SizedBox(width: 10),
                 ],
-              ),
-            ),
-            if (numbers != null && isNarrow)
-              Align(alignment: AlignmentDirectional.centerEnd, child: numbers),
-            SizedBox(
-              height: 5,
-              width: double.infinity,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: share == null ? const Color(0x00000000) : track,
-                  borderRadius: theme.radius(AppRadii.full),
+                Expanded(
+                  child: _Words(option.text, found: option.found, style: style),
                 ),
-                child: AnimatedFractionallySizedBox(
-                  duration: theme.duration(AppDurations.base),
-                  curve: Curves.easeOutCubic,
-                  alignment: AlignmentDirectional.centerStart,
-                  widthFactor: (share?.part ?? 0).clamp(0, 1),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: color,
-                      borderRadius: theme.radius(AppRadii.full),
-                    ),
+                if (numbers != null && !isNarrow) ...[
+                  const SizedBox(width: 10),
+                  numbers,
+                ],
+              ],
+            ),
+          ),
+          if (numbers != null && isNarrow)
+            Align(alignment: AlignmentDirectional.centerEnd, child: numbers),
+          SizedBox(
+            height: 5,
+            width: double.infinity,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: share == null ? const Color(0x00000000) : track,
+                borderRadius: theme.radius(AppRadii.full),
+              ),
+              child: AnimatedFractionallySizedBox(
+                duration: theme.duration(AppDurations.base),
+                curve: Curves.easeOutCubic,
+                alignment: AlignmentDirectional.centerStart,
+                widthFactor: (share?.part ?? 0).clamp(0, 1),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: theme.radius(AppRadii.full),
                   ),
                 ),
               ),
             ),
-            SizedBox(height: theme.space(5)),
-          ],
-        ),
+          ),
+          SizedBox(height: theme.space(5)),
+        ],
       ),
     );
   }
 }
 
-/// A circle or a square with a filled one in it, so that it is not the colour
-/// that says what was chosen. A check mark would say who has won.
+/// A circle or a square, with a filled one in it if it [isOn], so that it is not
+/// the colour that says what was chosen. A check mark would say who has won.
 class _ChosenMark extends StatelessWidget {
-  const _ChosenMark({required this.isSquare, required this.color});
+  const _ChosenMark({
+    required this.isOn,
+    required this.isWaiting,
+    required this.isSquare,
+    required this.color,
+    required this.ground,
+  });
 
   static const size = 18.0;
 
+  final bool isOn;
+  final bool isWaiting;
   final bool isSquare;
   final Color color;
+
+  /// While a mouse is at it.
+  final Color? ground;
 
   @override
   Widget build(BuildContext context) {
@@ -353,42 +426,58 @@ class _ChosenMark extends StatelessWidget {
               ? BorderRadius.circular(radius)
               : theme.radius(AppRadii.full),
         );
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: shape(
-        AppRadii.xs - 1,
-        edge: Border.all(color: color, width: 1.5),
-      ),
+    return AnimatedOpacity(
+      opacity: isOn && isWaiting ? 0.62 : 1,
+      duration: theme.duration(AppDurations.base),
       child: Container(
-        width: 9,
-        height: 9,
-        decoration: shape(AppRadii.xs / 2, fill: color),
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: shape(
+          AppRadii.xs - 1,
+          fill: ground,
+          edge: Border.all(color: color, width: 1.5),
+        ),
+        child: AnimatedScale(
+          scale: isOn ? 1 : 0,
+          duration: theme.duration(AppDurations.fast),
+          curve: Curves.easeOutCubic,
+          child: Container(
+            width: 9,
+            height: 9,
+            decoration: shape(AppRadii.xs / 2, fill: color),
+          ),
+        ),
       ),
     );
   }
 }
 
-/// The one line about what is uncertain, with the way to the rest.
-class _More extends StatelessWidget {
-  const _More({
-    required this.doubt,
+/// A line that ends with the way to more.
+class _LeadingLine extends StatelessWidget {
+  const _LeadingLine({
+    required this.text,
+    this.warns = false,
     required this.label,
     required this.color,
+    Color? labelColor,
     required this.line,
-  });
+  }) : labelColor = labelColor ?? color;
 
-  final String? doubt;
+  final String? text;
+  final bool warns;
   final String label;
-  final Color color, line;
+  final Color color, labelColor;
+
+  /// Below the [label].
+  final Color line;
 
   @override
   Widget build(BuildContext context) {
     final style = AppTheme.of(context).text(AppTextSizes.small, color: color);
     return Row(
       children: [
-        if (doubt != null) ...[
+        if (warns) ...[
           AppIcon(AppIcons.warning, size: AppTextSizes.body, color: color),
           const SizedBox(width: 6),
         ],
@@ -396,10 +485,11 @@ class _More extends StatelessWidget {
           child: Text.rich(
             TextSpan(
               children: [
-                if (doubt != null) TextSpan(text: '$doubt · '),
+                if (text != null) TextSpan(text: '$text · '),
                 TextSpan(
                   text: label,
                   style: TextStyle(
+                    color: labelColor,
                     fontWeight: FontWeight.w600,
                     decoration: TextDecoration.underline,
                     decorationColor: line,

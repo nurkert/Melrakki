@@ -88,6 +88,7 @@ final class PollTally {
     this.endedAt,
     this.isWithheld = false,
     this.isOwnSending = false,
+    this.isEnding = false,
     this.ownProblem,
     this.unreadable = 0,
     this.unconfirmed = 0,
@@ -122,6 +123,10 @@ final class PollTally {
 
   /// The server does not have the own vote yet.
   final bool isOwnSending;
+
+  /// The user has ended it, but the server does not know that yet. Until then
+  /// others can vote.
+  final bool isEnding;
 
   /// Null if the newest own vote counts, or if there is none. An older one can
   /// count all the same, see [ownOptionIds].
@@ -178,6 +183,7 @@ final class PollTally {
           other.endedAt == endedAt &&
           other.isWithheld == isWithheld &&
           other.isOwnSending == isOwnSending &&
+          other.isEnding == isEnding &&
           other.ownProblem == ownProblem &&
           other.unreadable == unreadable &&
           other.unconfirmed == unconfirmed &&
@@ -234,6 +240,7 @@ PollTally countPoll(
   required Iterable<PollVote> votes,
   required Iterable<PollEnd> ends,
   bool leavesOutIgnored = false,
+  bool isEnding = false,
   PollVotesState state = PollVotesState.complete,
 }) {
   final end = _firstEnd(ends, ofPoll);
@@ -307,6 +314,7 @@ PollTally countPoll(
       ownOptionIds: own,
       isWithheld: true,
       isOwnSending: isOwnSending,
+      isEnding: isEnding,
       ownProblem: ownProblem,
       hasFalseEnd: hasFalseEnd,
       votes: state,
@@ -323,6 +331,7 @@ PollTally countPoll(
     voterCount: voterCount,
     endedAt: end?.time,
     isOwnSending: isOwnSending,
+    isEnding: isEnding && end == null,
     ownProblem: ownProblem,
     unreadable: unreadable.length,
     unconfirmed: unconfirmed,

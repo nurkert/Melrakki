@@ -118,3 +118,88 @@ final class PollEndedContent extends MessageContent {
   @override
   int get hashCode => Object.hash(pollId, question, isConfirmed);
 }
+
+/// Why a [NewPoll] cannot be sent.
+enum PollProblem {
+  noQuestion,
+  questionTooLong,
+  tooFew,
+  tooMany,
+  optionTooLong,
+
+  /// Two answers are the same, so nobody could tell what a vote is for.
+  twice,
+}
+
+/// A poll that somebody writes. Its texts are what others will read: on one line
+/// and without signs that show nothing.
+final class NewPoll extends NewContent {
+  NewPoll({
+    required String question,
+    required Iterable<String> options,
+    this.most = 1,
+    this.results = PollResults.visible,
+  }) : question = cleanPollText(question),
+       options = List.unmodifiable(
+         options.map(cleanPollText).where((text) => text.isNotEmpty),
+       );
+
+  static const fewestOptions = 2;
+  static const mostOptions = PollContent.mostOptions;
+
+  /// Element takes no more.
+  static const longestQuestion = 340;
+  static const longestOption = 240;
+
+  final String question;
+
+  /// Without the empty ones.
+  final List<String> options;
+
+  /// How many answers one may choose. Null for as many as there are.
+  final int? most;
+  final PollResults results;
+
+  int get maxChoices => switch (most) {
+    final most? when most < options.length => math.max(1, most),
+    _ => math.max(1, options.length),
+  };
+
+  /// Null if it can be sent.
+  PollProblem? get problem => question.isEmpty
+      ? PollProblem.noQuestion
+      : isTooLong(question, longestQuestion)
+      ? PollProblem.questionTooLong
+      : options.length < fewestOptions
+      ? PollProblem.tooFew
+      : options.length > mostOptions
+      ? PollProblem.tooMany
+      : options.any((text) => isTooLong(text, longestOption))
+      ? PollProblem.optionTooLong
+      : options.toSet().length < options.length
+      ? PollProblem.twice
+      : null;
+
+  static bool isTooLong(String text, int longest) =>
+      text.runes.length > longest;
+
+  /// [text] as it stands in a poll. It is not cut.
+  static String cleanPollText(String text) => cleanName(
+    text.replaceAll(_spaces, ' '),
+    // More than anybody types, so that what is too long can be said.
+    longest: 1000,
+  );
+
+  static final _spaces = RegExp(r'\s+');
+
+  @override
+  bool operator ==(Object other) =>
+      other is NewPoll &&
+      other.question == question &&
+      sameItems(other.options, options) &&
+      other.maxChoices == maxChoices &&
+      other.results == results;
+
+  @override
+  int get hashCode => Object.hash(question, options.length, maxChoices);
+}

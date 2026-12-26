@@ -511,6 +511,7 @@ final class MatrixClient extends Client with IdentityGuard {
     int? timeout,
     bool? useStateAfter,
   }) async {
+    _isReading = false;
     final arrival = !_hasSynced
         ? Arrival.first
         : _inStep
@@ -539,8 +540,20 @@ final class MatrixClient extends Client with IdentityGuard {
     _arrivals[update] = arrival;
     _inStep = _hasSynced = true;
     _askedFor = chosen ?? const {};
+    _isReading = true;
     return update;
   }
+
+  /// Whether the answer to a sync is being read. The status of the SDK alone
+  /// does not tell: it stays at that also after a message was stored here, until
+  /// the next answer.
+  bool get isReadingSync =>
+      _isReading &&
+      const {
+        SyncStatus.processing,
+        SyncStatus.cleaningUp,
+      }.contains(onSyncStatus.value?.status);
+  bool _isReading = false;
 
   /// The chats that the last answer to a sync is about, on a workplace device.
   Set<String> get askedFor => _askedFor;

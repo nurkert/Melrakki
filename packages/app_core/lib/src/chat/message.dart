@@ -186,7 +186,17 @@ final class MessageVersion {
   final Protection protection;
 }
 
-enum ChangeKind { edit, reaction, takeBackReaction, delete, pin, unpin }
+enum ChangeKind {
+  edit,
+  reaction,
+  takeBackReaction,
+  delete,
+  pin,
+  unpin,
+
+  /// An own vote in a poll, also one that takes the vote before back.
+  vote,
+}
 
 /// Something done with a message that the server has not accepted yet. The
 /// message already shows it while it is sent, and no longer when it failed.
