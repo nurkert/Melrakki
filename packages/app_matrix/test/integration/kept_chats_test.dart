@@ -249,14 +249,15 @@ void main() {
     await isHere(world.chosen, reply);
     expect(await shown(quiet), contains('marmot in the quiet chat'));
     expect(await shown(world.chosen), contains('marmot changed'));
-    // Between two moments of the server.
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    final fresh = await there.sendTextEvent('badger 0');
+    // The limit stands before anything new is sent, or a sync could bring that
+    // while everything is still made older.
     final event = await eventually(
       'its time',
-      () async => await there.getEventById(EventId(fresh!)),
+      () async => await there.getEventById(EventId(reply!)),
     );
-    aged.end = event.originServerTs.subtract(const Duration(milliseconds: 1));
+    aged.end = event.originServerTs.add(const Duration(milliseconds: 1));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final fresh = await there.sendTextEvent('badger 0');
     // New ones about old ones, and with the same keys.
     final late = await there.sendTextEvent(
       'badger changed late',
@@ -264,6 +265,7 @@ void main() {
     );
     await there.sendReaction(EventId(old[4]), 'y');
     final newest = await there.sendTextEvent('badger 1');
+    await isHere(world.chosen, fresh);
     await isHere(world.chosen, late);
     await isHere(world.chosen, newest);
     // Written here and never sent.
@@ -288,6 +290,7 @@ void main() {
         if ((value['origin_server_ts']! as int) < limit && key.contains(r'|$'))
           key,
     };
+    expect(gone, isNot(contains('${world.chosen}|$fresh')));
     expect(
       openedBy(keys, before, gone, world.me.id),
       hasLength(greaterThan(12)),
