@@ -91,7 +91,12 @@ final class MatrixComparison implements IdentityComparison {
       case KeyVerificationState.askChoice:
         _show(ComparisonState.waiting);
         _start ??= Timer(_patience, () {
-          if (_request.state != KeyVerificationState.askChoice) return;
+          if (_request.state != KeyVerificationState.askChoice || _hasBegun) {
+            return;
+          }
+          // The pictures depend on who has sent the start. The SDK takes it for
+          // the one who asked, and both sides would see others.
+          _request.startedVerification = true;
           unawaited(_request.continueVerification(EventTypes.Sas));
         });
       case KeyVerificationState.askSSSS:
@@ -127,6 +132,12 @@ final class MatrixComparison implements IdentityComparison {
         _show(ComparisonState.waiting);
     }
   }
+
+  /// Whether the other side has begun. The SDK goes on asking for a choice until
+  /// the keys are there, and a second start would end the comparison.
+  bool get _hasBegun =>
+      _request.lastStep == EventTypes.KeyVerificationStart ||
+      _request.sasTypes.isNotEmpty;
 
   var _isChecked = false;
 
