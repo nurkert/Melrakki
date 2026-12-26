@@ -322,6 +322,8 @@ void main() {
         timeline.polls.vote(id, {'a'}),
         timeline.polls.vote(id, {'a', 'c'}),
       ];
+      // The queue has something else to do meanwhile.
+      await timeline.pin(id);
       await pause(200);
       expect(votes(), isEmpty);
       final killed = storage.snapshot();
