@@ -229,6 +229,9 @@ final class MatrixAccount implements ChatAccount {
         chosenChats,
         openSearchIndex,
       );
+      if (account._limits case final limits?) {
+        account._files.takes = limits.allows;
+      }
       await account._inTurn(account._resume);
       return account;
     } catch (e) {
@@ -274,7 +277,9 @@ final class MatrixAccount implements ChatAccount {
     if (client.isLogged()) return _started(client);
     // In case it could not be deleted when the user signed out.
     unawaited(search.clear());
-    await _work.clear().onError((_, _) {});
+    await (_limits == null ? _work.clear() : _work.clearForGood()).onError(
+      (_, _) {},
+    );
   }
 
   /// Everything here would go at once if a clock that is wrong counted. So the
@@ -1224,9 +1229,16 @@ final class MatrixAccount implements ChatAccount {
     String chatId,
     Draft? draft, {
     bool isUrgent = false,
-  }) => quietly(
-    () async => _work.saveDraft(_writer, chatId, draft, isUrgent: isUrgent),
-  );
+  }) => quietly(() async {
+    // The field of a chat may close only after the chat was taken out.
+    if (!_mayKeep(chatId) && !(draft?.isEmpty ?? true)) {
+      throw const AccountException(AccountFailure.wrongState);
+    }
+    await _work.saveDraft(_writer, chatId, draft, isUrgent: isUrgent);
+  });
+
+  /// Not on a workplace device where the chat is not chosen.
+  bool _mayKeep(String chatId) => _limits?.allows(chatId) ?? true;
 
   @override
   Stream<String> get draftChanges => _work.shared.changes
@@ -1243,7 +1255,10 @@ final class MatrixAccount implements ChatAccount {
     if (identity == null) {
       throw const AccountException(AccountFailure.wrongState);
     }
-    await _work.moveDrafts(identity.userId, drafts);
+    await _work.moveDrafts(identity.userId, {
+      for (final MapEntry(:key, :value) in drafts.entries)
+        if (_mayKeep(key)) key: value,
+    });
   });
 
   @override
@@ -1251,8 +1266,10 @@ final class MatrixAccount implements ChatAccount {
       quietly(() async => _work.laneNotes(_writer, chatId));
 
   @override
-  Future<void> saveLaneNote(String chatId, LaneNote note) =>
-      quietly(() async => _work.saveLaneNote(_writer, chatId, note));
+  Future<void> saveLaneNote(String chatId, LaneNote note) => quietly(() async {
+    // As with a draft, the chat can be gone by now.
+    if (_mayKeep(chatId)) await _work.saveLaneNote(_writer, chatId, note);
+  });
 
   @override
   Future<void> confirmIdentity(String userId, String identity) =>

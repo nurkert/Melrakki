@@ -42,7 +42,14 @@ Future<void> emptyJournal(Database db) async {
 ///
 /// The mark lies in the head of the file. So the next time makes good what was
 /// interrupted, although nothing is left to delete.
-Future<void> deleteForGood(Database db, Future<void> Function() work) async {
+///
+/// What was deleted before without this can have left copies too. A database
+/// that [isSmall] is written anew each time for that.
+Future<void> deleteForGood(
+  Database db,
+  Future<void> Function() work, {
+  bool isSmall = false,
+}) async {
   Future<Object?> number(String sql) async =>
       (await db.rawQuery(sql)).single.values.single;
   const changes = 'SELECT total_changes()';
@@ -50,7 +57,7 @@ Future<void> deleteForGood(Database db, Future<void> Function() work) async {
   await db.execute('PRAGMA application_id = 1');
   final before = await number(changes);
   await work();
-  if (wasInterrupted || await number(changes) != before) {
+  if (isSmall || wasInterrupted || await number(changes) != before) {
     await db.execute('VACUUM');
   }
   await db.execute('PRAGMA application_id = 0');

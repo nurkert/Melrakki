@@ -20,7 +20,7 @@ Future<void> moveFormerDrafts(
 ) async {
   final names = [
     for (final prefix in const [_text, _use, _behind, _behindUse])
-      ...store.names(prefix),
+      ...store.namesWith(prefix),
   ];
   if (names.isEmpty) return;
   // No name holds a colon before the ID of its chat.

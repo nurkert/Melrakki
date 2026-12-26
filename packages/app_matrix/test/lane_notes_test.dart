@@ -153,8 +153,20 @@ void main() {
       now = now.add(const Duration(days: 8));
       await store.saveLaneNote(anna, chat, note('new'));
       await store.saveLaneNote(anna, other, note('new'));
-      await store.dropOld(now.subtract(const Duration(days: 7)));
+      Future<void> dropOld() =>
+          store.dropOld(now.subtract(const Duration(days: 7)), now: now);
+      await dropOld();
       expect(await store.laneNotes(anna, chat), [note('new')]);
+      // The clock was ahead until now. From here on they grow old.
+      now = now.subtract(const Duration(days: 90));
+      await dropOld();
+      expect(await store.laneNotes(anna, chat), [note('new')]);
+      now = now.add(const Duration(days: 6));
+      await store.saveLaneNote(anna, chat, note('later'));
+      now = now.add(const Duration(days: 2));
+      await dropOld();
+      expect(await store.laneNotes(anna, chat), [note('later')]);
+      await store.saveLaneNote(anna, other, note('new'));
       await store.keepOnly({other});
       for (final table in ['lanes', 'lane_columns']) {
         expect(

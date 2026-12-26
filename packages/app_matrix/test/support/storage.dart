@@ -8,8 +8,10 @@ import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:app_vault/testing.dart';
 import 'package:http/http.dart' as http;
-import 'package:sqflite_common/sqlite_api.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
+
+import 'stepped_database.dart';
 
 /// Loads the encryption library, as the app does before it opens an account. [root] is the folder
 /// of this package.
@@ -21,16 +23,38 @@ Future<void> loadLibrary({String root = '.'}) async {
 
 /// The encrypted files of one account.
 final class Storage {
-  Storage(this.directory, this.key);
+  Storage(this.directory, this.key, {this.isPlain = false});
 
-  static Future<Storage> temporary() async =>
-      Storage(Directory.systemTemp.createTempSync('matrix-'), await testKey());
+  static Future<Storage> temporary({bool isPlain = false}) async => Storage(
+    Directory.systemTemp.createTempSync('matrix-'),
+    await testKey(),
+    isPlain: isPlain,
+  );
 
   final Directory directory;
   final SecureKey key;
 
-  Future<Database> open(String name) =>
-      EncryptedDatabase.open('${directory.path}/$name.db', key);
+  /// Without encryption, but else as the app has them: the bytes of the files
+  /// show what somebody with the key could find in every page and journal.
+  final bool isPlain;
+
+  Future<Database> open(String name) async {
+    final path = '${directory.path}/$name.db';
+    if (!isPlain) return EncryptedDatabase.open(path, key);
+    final db = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        singleInstance: false,
+        onConfigure: (db) async {
+          // kept_disk_test.dart compares these with the ones of the app.
+          await db.rawQuery('PRAGMA journal_mode = WAL');
+          await db.execute('PRAGMA secure_delete = ON');
+          await db.execute('PRAGMA temp_store = MEMORY');
+        },
+      ),
+    );
+    return PlainDatabase(db);
+  }
 
   /// The databases of the account that was opened last, by their names.
   final opened = <String, Database>{};
@@ -115,7 +139,7 @@ final class Storage {
         for (final file in files()) {
           file.copySync('${copy.path}/${file.uri.pathSegments.last}');
         }
-        if (before == state()) return Storage(copy, key);
+        if (before == state()) return Storage(copy, key, isPlain: isPlain);
       } on PathNotFoundException {
         // A journal that is gone again.
       }
