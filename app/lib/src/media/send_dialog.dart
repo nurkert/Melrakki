@@ -14,6 +14,8 @@ import '../../l10n/generated/app_localizations.dart';
 import '../chats/drafts.dart';
 import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
+import '../lanes/lane_texts.dart';
+import '../lanes/lanes_controller.dart';
 import '../shared/chat_texts.dart';
 import 'attachment_texts.dart';
 import 'chosen_files.dart';
@@ -55,7 +57,12 @@ class SendDialog extends ConsumerStatefulWidget {
   final Future<bool> Function() onPaste;
 
   /// Whether everything is stored now, and will go out.
-  final Future<bool> Function(List<NewAttachment> files, String caption) onSend;
+  final Future<bool> Function(
+    List<NewAttachment> files,
+    String caption,
+    Destination to,
+  )
+  onSend;
 
   @override
   ConsumerState<SendDialog> createState() => _SendDialogState();
@@ -80,6 +87,9 @@ class _SendDialogState extends ConsumerState<SendDialog> {
 
   /// What is still larger than the server takes once it is prepared.
   final _tooLarge = <(Key, PictureSize)>{};
+
+  /// Where it goes that is being prepared, or null.
+  Destination? _goesTo;
 
   /// It is being stored, which nothing takes back.
   bool _isStoring = false;
@@ -296,7 +306,11 @@ class _SendDialogState extends ConsumerState<SendDialog> {
     final size = _files.size;
     final ready = <NewAttachment>[];
     var isTooLarge = false;
-    setState(() => _problem = null);
+    final to = ref.read(timelineProvider(widget.chatId).notifier).destination;
+    setState(() {
+      _problem = null;
+      _goesTo = to;
+    });
     try {
       for (final (i, file) in files.indexed) {
         setState(() => _preparing = i + 1);
@@ -314,7 +328,7 @@ class _SendDialogState extends ConsumerState<SendDialog> {
       }
       if (isTooLarge) return;
       setState(() => _isStoring = true);
-      final isStored = await widget.onSend(ready, caption);
+      final isStored = await widget.onSend(ready, caption, to);
       if (_isGone) return;
       if (!isStored) {
         return setState(() => _problem = texts.failureUnexpected);
@@ -333,6 +347,7 @@ class _SendDialogState extends ConsumerState<SendDialog> {
         setState(() {
           _preparing = null;
           _isStoring = false;
+          _goesTo = null;
         });
       }
     }
@@ -470,7 +485,7 @@ class _SendDialogState extends ConsumerState<SendDialog> {
       if (_files.insteadOf == null) _answered(texts),
       Padding(
         padding: _inset + const EdgeInsets.only(bottom: 12),
-        child: _small(texts.sendTo(widget.to)),
+        child: _to(texts),
       ),
       if (_files.hadMore) _warning(texts.attachMost(ChosenFiles.most)),
       if (_files.unreadable > 0)
@@ -479,6 +494,22 @@ class _SendDialogState extends ConsumerState<SendDialog> {
       if (size != null) ...[size, const SizedBox(height: 10)],
     ],
   );
+
+  /// The chat, and the thread where there is one: what waited behind this can
+  /// have changed it.
+  Widget _to(AppLocalizations texts) {
+    final lanes = ref.watch(lanesProvider(widget.chatId));
+    return StreamBuilder(
+      stream: ref.read(draftsProvider).changes,
+      builder: (context, _) => _small(
+        texts.goesTo(context, widget.to, lanes, switch (_files.insteadOf) {
+          null when _goesTo != null => _goesTo!.target.threadId,
+          null => ref.read(draftsProvider).threadOf(widget.chatId),
+          final refused => refused.target.threadId,
+        }),
+      ),
+    );
+  }
 
   /// The message that they answer, as above the field.
   Widget _answered(AppLocalizations texts) {

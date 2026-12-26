@@ -8,6 +8,7 @@ import '../controls/app_pressable.dart';
 import '../controls/app_tooltip.dart';
 import '../icons/app_icon.dart';
 import '../icons/icons.g.dart';
+import '../lanes/app_lane_tabs.dart';
 import '../layers/app_glass.dart';
 import '../layers/app_measured.dart';
 import '../theme/app_theme.dart';
@@ -70,7 +71,7 @@ class AppComposerArea extends StatefulWidget {
   final Widget composer;
 
   /// Directly above the field: where the text goes.
-  final Widget? tabs;
+  final AppLaneTabs? tabs;
 
   /// Takes the place of the keyboard on a phone, and stands above everything
   /// here on a computer.
@@ -433,7 +434,10 @@ class _AppComposerAreaState extends State<AppComposerArea> {
         : _line(context) +
               AppComposerArea.gap +
               (widget.isOpen && bars.length > 1 ? _leastOfList(context) : 0);
-    final height = math.max(widget.maxHeight, leastField + leastBar);
+    final forTabs = tabs == null || tabs.tabs.isEmpty
+        ? 0.0
+        : AppLaneTabs.heightOf(context);
+    final height = math.max(widget.maxHeight, leastField + leastBar + forTabs);
     // Every part keeps its place in the list, or the field would begin anew
     // whenever something else comes.
     const nothing = SizedBox(width: double.infinity);
@@ -474,7 +478,9 @@ class _AppComposerAreaState extends State<AppComposerArea> {
                 ),
                 tabs ?? nothing,
                 ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: height - leastBar),
+                  constraints: BoxConstraints(
+                    maxHeight: height - leastBar - forTabs,
+                  ),
                   child: widget.composer,
                 ),
               ],

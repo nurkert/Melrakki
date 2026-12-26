@@ -262,7 +262,15 @@ final class AppTester {
         debugShowCheckedModeBanner: false,
         builder: (_, _) => Directionality(
           textDirection: TextDirection.rtl,
-          child: AppTheme(child: Overlay.wrap(child: screen)),
+          child: AppTheme(
+            // The window has it in the app.
+            child: Builder(
+              builder: (context) => ColoredBox(
+                color: AppTheme.of(context).colors.window,
+                child: Overlay.wrap(child: screen),
+              ),
+            ),
+          ),
         ),
       ),
     );

@@ -151,6 +151,36 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('a long time leaves room for the name in large text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: AppTheme(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 280,
+                child: AppConversationTile(
+                  avatar: const AppAvatar(id: 'a', name: 'Lena'),
+                  name: 'Lena',
+                  preview: 'See you',
+                  time: '10:12 PM',
+                  onPressed: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.text('Lena')).width, greaterThan(50));
+  });
+
   testWidgets('all icons draw', (tester) async {
     await tester.pumpWidget(
       Directionality(

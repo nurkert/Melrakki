@@ -24,7 +24,7 @@ typedef _Store = ({
   List<List<String>> former,
   List<SchemaStep> steps,
   Future<Object> Function(Database db) open,
-  void Function(Object store, int version) check,
+  Future<void> Function(Object store, int version) check,
 
   /// Tables that a step empties on purpose or gives up for another one, with
   /// the version it makes. What came of them is for [check].
@@ -32,8 +32,12 @@ typedef _Store = ({
 });
 
 /// Whether [store] knows what the database of [version] held.
-void _checkWork(Object store, int version) {
+Future<void> _checkWork(Object store, int version) async {
   store as WorkStore;
+  const lane = LaneId(LaneKind.thread, '!a:example.test root');
+  expect(await store.laneNotes('@anna:example.test', '!a:example.test'), [
+    if (version > 3) const LaneNote(lane, column: 2, finishedAfter: 'last'),
+  ]);
   if (version == 0) {
     expect(store.actions, isEmpty);
     return;
@@ -73,7 +77,7 @@ void _checkWork(Object store, int version) {
   expect(store.endings['!e:example.test']!.reason, 'closed');
 }
 
-void _checkTrust(Object store, int version) {
+Future<void> _checkTrust(Object store, int version) async {
   store as TrustStore;
   final knows = version > 0;
   const bob = '@bob:example.test';
@@ -170,7 +174,7 @@ void main() {
           await storage.inspect(store.name, (db) async {
             await writeFormer(db, store.former, version);
             final before = await _rowsToKeep(db, store, version);
-            store.check(await store.open(db), version);
+            await store.check(await store.open(db), version);
             expect(await versionOf(db), store.steps.length);
             _expectRowsKept(before, await rowsOf(db));
           });
@@ -361,7 +365,7 @@ void main() {
                 } else {
                   expect(await versionOf(db), store.steps.length);
                 }
-                store.check(await store.open(db), version);
+                await store.check(await store.open(db), version);
                 expect(await versionOf(db), store.steps.length);
                 _expectRowsKept(before.kept, await rowsOf(db));
               });

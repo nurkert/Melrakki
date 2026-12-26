@@ -338,6 +338,60 @@ void main() {
       expect(sent(), isEmpty);
     });
 
+    test('a poll stands in a thread and can begin one, its end and its votes '
+        'cannot', () async {
+      const poll = 'org.matrix.msc3381.poll';
+      Map<String, Object?> start(String question, [Object? root]) => event(
+        '$poll.start',
+        {
+          '$poll.start': {
+            'question': {'org.matrix.msc1767.text': question},
+            'answers': [
+              {'id': 'a', 'org.matrix.msc1767.text': 'Yes'},
+              {'id': 'b', 'org.matrix.msc1767.text': 'No'},
+            ],
+          },
+          if (root != null) 'm.relates_to': threadRelation(root, answers: root),
+        },
+        sender: bob,
+      );
+      Map<String, Object?> about(Object? id, String kind) =>
+          event('$poll.$kind', {
+            'm.relates_to': {'rel_type': 'm.reference', 'event_id': id},
+            '$poll.$kind': kind == 'end'
+                ? <String, Object?>{}
+                : {
+                    'answers': ['a'],
+                  },
+          }, sender: bob);
+      final first = start('Which day?');
+      final root = text('root', sender: bob);
+      final inside = start('Which hut?', idOf(root));
+      final vote = about(idOf(first), 'response');
+      final end = about(idOf(first), 'end');
+      final timeline = await chat([first, root, inside, vote, end]);
+      expect(find(timeline, idOf(first)).threadId, isNull);
+      final other = await arrives(timeline, idOf(inside));
+      expect(other.content, isA<PollContent>());
+      expect(other.threadId, idOf(root));
+      for (final wrong in [vote, end, inside]) {
+        await expectLater(
+          timeline.send('x', target: SendTarget(threadId: idOf(wrong))),
+          failsWith(AccountFailure.refused),
+        );
+      }
+      expect(sent(), isEmpty);
+      await timeline.send('in it', target: SendTarget(threadId: idOf(first)));
+      await timeline.shows((s) => s.messages.first.delivery == Delivery.sent);
+      expect(
+        relationIn(sent().single),
+        allOf(
+          containsPair('rel_type', 'm.thread'),
+          containsPair('event_id', idOf(first)),
+        ),
+      );
+    });
+
     test('puts all files of one step into the thread', () async {
       final root = text('root', sender: bob);
       final other = inThread(idOf(root), 'other');

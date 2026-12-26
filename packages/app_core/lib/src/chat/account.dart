@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import '../lanes/lane.dart';
 import '../notices/news.dart';
 import '../search/message_search.dart';
 import 'browser_sign_in.dart';
@@ -290,6 +291,11 @@ abstract interface class ChatAccount {
   /// works only once: later calls change nothing, because what is here is newer
   /// then.
   Future<void> moveDrafts(Map<String, Draft> drafts);
+
+  /// What this device remembers of the lanes of a chat: their columns and which
+  /// the user has finished. Leaving the chat deletes it.
+  Future<List<LaneNote>> laneNotes(String chatId);
+  Future<void> saveLaneNote(String chatId, LaneNote note);
 
   /// Accepts the new [identity] of a person, as named by [RecipientIssue]. The
   /// own one needs a proof, see [ownIdentity].

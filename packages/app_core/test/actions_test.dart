@@ -337,6 +337,6 @@ void main() {
 
   test('what is not built yet is not offered', () {
     expect(AppAction.openPalette.isOffered, isTrue);
-    expect(AppAction.nextLane.isOffered, isFalse);
+    expect(AppAction.highlightLane.isOffered, isFalse);
   });
 }

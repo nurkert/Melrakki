@@ -34,6 +34,9 @@ final class FakeServer extends BaseClient {
   final overrides = <String, Answer>{};
   final _syncs = StreamController<void>.broadcast();
   final _pending = <Map<String, Object?>>[];
+
+  /// The last news, and the position from which they were asked for.
+  (String, Map<String, Object?>)? _told;
   final _members = <Map<String, Object?>>[];
   var isOnline = true;
 
@@ -393,9 +396,14 @@ final class FakeServer extends BaseClient {
     if (request case Abortable(:final abortTrigger?)) {
       unawaited(abortTrigger.then((_) => isAborted = true));
     }
-    if (_pending.isEmpty &&
-        query.containsKey('since') &&
-        query['timeout'] != '0') {
+    final since = query['since'];
+    // Who asks from the same position again has not got the answer, or could
+    // not keep it. A real server says the same once more.
+    if (_told case (final position, final news) when position == since) {
+      _pending.insert(0, news);
+      _told = null;
+    }
+    if (_pending.isEmpty && since != null && query['timeout'] != '0') {
       await _syncs.stream.first.timeout(
         const Duration(seconds: 25),
         onTimeout: () {},
@@ -405,13 +413,15 @@ final class FakeServer extends BaseClient {
       // Nobody reads this one, so a real server would say the same again.
       if (isAborted) return (200, <String, Object?>{});
     }
+    final news = _pending.isEmpty ? null : _pending.removeAt(0);
+    if (since != null) _told = news == null ? null : (since, news);
     return (
       200,
       {
         'next_batch': 'batch${_batch++}',
         'device_one_time_keys_count': {'signed_curve25519': 100},
         'device_unused_fallback_key_types': ['signed_curve25519'],
-        if (_pending.isNotEmpty) ..._pending.removeAt(0),
+        ...?news,
       },
     );
   }

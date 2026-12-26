@@ -254,6 +254,7 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
   static Message _with(
     Message m, {
     String? id,
+    String? threadId,
     MessageContent? content,
     Delivery? delivery,
     MessageEdit? edit,
@@ -270,13 +271,16 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     protection: m.protection,
     delivery: delivery ?? m.delivery,
     replyTo: m.replyTo,
-    threadId: m.threadId,
+    threadId: threadId ?? m.threadId,
     edit: edit ?? m.edit,
     mentionsMe: m.mentionsMe,
     reactions: reactions ?? m.reactions,
     readBy: m.readBy,
     pending: pending ?? m.pending,
   );
+
+  /// [m] as it is once somebody has deleted it.
+  static Message deletedForTest(Message m) => _deleted(m, null);
 
   static Message _deleted(Message m, String? reason) => Message(
     id: m.id,
@@ -483,6 +487,11 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     for (final change in _changes) {
       if (change.messageId == from) change.messageId = to;
     }
+    // Answers that wait below their first message follow it.
+    _messages = [
+      for (final m in _messages)
+        m.threadId == from ? _with(m, threadId: to) : m,
+    ];
   }
 
   void _add(ChangeKind kind, String messageId, [String? text]) {
@@ -547,7 +556,16 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     _requireKnownIdentities();
     require(state.rights.canSend);
     require(target.threadId == null || state.rights.sendsThreads);
-    return target.replyTo == null ? null : _present(target.replyTo!);
+    if (target.replyTo == null) return null;
+    final answered = _present(target.replyTo!);
+    final threadId = target.threadId;
+    if (threadId != null &&
+        answered.threadId != threadId &&
+        answered.id != threadId) {
+      // It would stand in one lane and speak to another.
+      throw const AccountException(AccountFailure.refused);
+    }
+    return answered;
   }
 
   /// [target] as it stands in [calls].

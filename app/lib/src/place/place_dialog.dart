@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
+import '../lanes/lane_texts.dart';
+import '../lanes/lanes_controller.dart';
 import '../shared/failure_text.dart';
 import 'place_texts.dart';
 
@@ -134,6 +136,7 @@ class _PlaceDialogState extends ConsumerState<PlaceDialog> {
   Widget build(BuildContext context) {
     // Keeps the messages open as long as this is.
     ref.listen(timelineProvider(widget.chatId), (_, _) {});
+    final lanes = ref.watch(lanesProvider(widget.chatId));
     final isOpenToAll = ref.watch(
       chatsProvider.select(
         (chats) =>
@@ -163,7 +166,10 @@ class _PlaceDialogState extends ConsumerState<PlaceDialog> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
-            child: Text(texts.sendTo(widget.to), style: quiet),
+            child: Text(
+              texts.goesTo(context, widget.to, lanes, lanes.selected?.threadId),
+              style: quiet,
+            ),
           ),
           if (isOpenToAll) ...[
             AppNotice(
