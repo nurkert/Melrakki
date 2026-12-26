@@ -222,18 +222,7 @@ class _PollDialogState extends ConsumerState<PollDialog> {
         ..._answers,
       ].where((field) => _problemOf(texts, field) != null).firstOrNull;
       wrong?.focus.requestFocus();
-      // The field comes into view by itself, but not what is said below it.
-      _afterwards(() {
-        final place = wrong?.key.currentContext;
-        if (place == null) return;
-        unawaited(
-          Scrollable.ensureVisible(
-            place,
-            alignment: 0.5,
-            duration: AppTheme.of(context).duration(AppDurations.base),
-          ),
-        );
-      });
+      unawaited(_reveal(wrong));
       return;
     }
     setState(() {
@@ -256,6 +245,22 @@ class _PollDialogState extends ConsumerState<PollDialog> {
       _isStoring = false;
       _failure = failure;
     });
+  }
+
+  /// The field comes into view by itself, but not what is said below it. That
+  /// begins with the frame after the one that gives it the keyboard, and would
+  /// take the place of what is asked for before.
+  Future<void> _reveal(_Field? wrong) async {
+    for (var frames = 0; frames < 2; frames++) {
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    final place = wrong?.key.currentContext;
+    if (place == null || !place.mounted) return;
+    await Scrollable.ensureVisible(
+      place,
+      alignment: 0.5,
+      duration: AppTheme.of(place).duration(AppDurations.base),
+    );
   }
 
   void _discard() {

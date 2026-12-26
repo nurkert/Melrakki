@@ -214,6 +214,39 @@ void main() {
       expect(timeline.sentNew, hasLength(1));
     });
 
+    testWidgets(
+      'shows what is wrong, also with large letters',
+      variant: _phone,
+      (tester) async {
+        final app = await open(
+          tester,
+          [message('Hi')],
+          size: const Size(360, 640),
+          textScale: 2,
+        );
+        await app.tap(find.bySemanticsLabel(texts.attachButton));
+        await app.tap(entry(texts.actionNewPoll));
+        Rect placeOf(String text) => tester.getRect(inForm(find.text(text)));
+        final button = placeOf(texts.pollStart);
+        await app.press(texts.pollStart);
+        expect(
+          placeOf(texts.pollNeedsQuestion).bottom,
+          lessThan(button.top - 20),
+        );
+        await tester.enterText(
+          inForm(find.byType(EditableText)).at(0),
+          'Film?',
+        );
+        await tester.enterText(inForm(find.byType(EditableText)).at(1), 'Old');
+        await app.press(texts.pollStart);
+        final discard = placeOf(texts.pollDiscard);
+        expect(
+          placeOf(texts.pollNeedsAnswers).bottom,
+          lessThan(discard.top - 10),
+        );
+      },
+    );
+
     testWidgets('waits with a doubled answer while somebody types', (
       tester,
     ) async {

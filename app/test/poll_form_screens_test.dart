@@ -4,11 +4,14 @@
 // looks of screens_test.dart, which also says how to see the pictures.
 import 'package:app/l10n/generated/app_localizations.dart';
 import 'package:app/src/chats/session_providers.dart';
+import 'package:app/src/home/conversation_view.dart';
 import 'package:app/src/lanes/lanes_controller.dart';
 import 'package:app/src/polls/end_poll_dialog.dart';
 import 'package:app/src/polls/poll_dialog.dart';
 import 'package:app/src/polls/votes_dialog.dart';
+import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/local_store.dart';
+import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
@@ -248,8 +251,59 @@ void main() {
       await app.settle();
       await app.picture('pollform-mirrored', isCut: true);
       expect(tester.takeException(), isNull);
+
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(database!.close);
+    },
+  );
+
+  testWidgets(
+    'stand from right to left in a conversation',
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    (tester) async {
+      final own = message(
+        '',
+        sender: anna,
+        content:
+            samplePoll('ماذا نطبخ؟', [
+              'حساء',
+              'خبز مع الزبدة والجبن',
+              'Pasta',
+            ], most: 2).counted([
+              sampleVote(anna, 'b'),
+              ...someVotes([2, 1]),
+            ]),
+      );
+      final app = await AppTester.create(tester);
+      await app.createVault();
+      app.account = FakeAccount(
+        chats: [chat('a', name: 'Ben', last: own)],
+      )..timelines['a'] = FakeTimeline([own]);
+      await app.start(size: const Size(360, 640));
+      await app.unlock();
+      await app.tap(find.text('Ben'));
+      final content = (app.phase as Unlocked).content;
+      for (final (name, child) in [
+        ('talk', const ConversationView(chatId: 'a')),
+        ('names', VotesDialog(chatId: 'a', messageKey: own.key)),
+        ('end', EndPollDialog(chatId: 'a', messageKey: own.key)),
+        ('change', PollDialog(chatId: 'a', to: 'Ben', changes: own.key)),
+      ]) {
+        await app.showMirrored(
+          UncontrolledProviderScope(
+            container: content,
+            child: ActionScope(
+              registry: ActionRegistry(),
+              keymap: Keymap.defaults,
+              child: child,
+            ),
+          ),
+        );
+        await app.settle();
+        expect(find.textContaining('ماذا نطبخ؟'), findsWidgets, reason: name);
+        await app.picture('pollform-mirrored-$name', isCut: true);
+        expect(tester.takeException(), isNull, reason: name);
+      }
     },
   );
 }
