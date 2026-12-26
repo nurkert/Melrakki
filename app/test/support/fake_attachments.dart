@@ -47,6 +47,24 @@ final class FakeAttachments with FakeCalls implements ChatAttachments {
   @override
   bool isWithStrangers = false;
 
+  /// What the account says about pictures of others here.
+  bool allowsPreviews = true;
+
+  /// Another device has changed that. Everybody who looks is told again.
+  void allow({required bool previews}) {
+    allowsPreviews = previews;
+    for (final place in _server.keys) {
+      final AttachmentStatus(:file, :progress, :problem) = _state(place);
+      _set(
+        place,
+        AttachmentStatus(file: file, progress: progress, problem: problem),
+      );
+    }
+  }
+
+  @override
+  bool get loadsByItself => !isWithStrangers && allowsPreviews;
+
   int? limit;
 
   /// Loading stops here instead of ending: at how much of how much.
@@ -97,10 +115,12 @@ final class FakeAttachments with FakeCalls implements ChatAttachments {
 
   @override
   Future<void> loadUnasked(String messageId, AttachmentPart part) async {
-    final content = _message(messageId)?.content;
-    if (isWithStrangers ||
-        content is! AttachmentContent ||
-        !loadsUnasked(content, part)) {
+    final content = switch (_message(messageId)?.content) {
+      final AttachmentContent content => content,
+      StickerContent(:final picture) => picture,
+      _ => null,
+    };
+    if (!loadsByItself || content == null || !loadsUnasked(content, part)) {
       return;
     }
     await load(messageId, part);

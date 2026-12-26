@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import 'dart:convert';
+import 'dart:convert' hide Codec;
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui';
@@ -279,6 +279,82 @@ void main() {
     });
   });
 
+  group('a received sticker, to send', () {
+    Future<NewSticker> prepared(List<int> file) => preparedSticker(
+      _File(Uint8List.fromList(file), AttachmentKind.picture),
+      name: 'A fox',
+    );
+
+    test('is drawn again, small, and keeps its holes', () async {
+      final fox = img.Image(width: 1000, height: 600, numChannels: 4)
+        ..textData = {'maker': hiddenPlace};
+      img.fillCircle(
+        fox,
+        x: 500,
+        y: 300,
+        radius: 200,
+        color: img.ColorRgba8(250, 0, 0, 255),
+      );
+      final file = img.encodePng(fox);
+      expect(latin1.decode(file), contains(hiddenPlace));
+      final sticker = await prepared(file);
+      final NewSticker(:name, :picture) = sticker;
+      expect(name, 'A fox');
+      expect((picture.width, picture.height), (512, 308));
+      expect(picture.isCleaned, isTrue);
+      expect(
+        (picture.name, picture.preview, picture.blurhash),
+        ('', null, null),
+      );
+      final bytes = await bytesOf(picture);
+      expect(latin1.decode(bytes), saysNothing());
+      final drawn = img.decodePng(bytes)!;
+      expect(drawn.getPixel(2, 2).a, 0);
+      expect(drawn.getPixel(256, 154).r, greaterThan(200));
+    });
+
+    test('that moves keeps its frames, without what is hidden', () async {
+      final film = img.Image(width: 64, height: 64, numChannels: 4)
+        ..frameDuration = 100
+        ..exif = hidden();
+      for (var i = 1; i < 4; i++) {
+        final frame = img.Image(width: 64, height: 64, numChannels: 4)
+          ..frameDuration = 100;
+        img.fill(frame, color: img.ColorRgba8(60 * i, 0, 0, 255));
+        film.addFrame(frame);
+      }
+      final file = img.encodeWebP(film);
+      expect(latin1.decode(file), contains(hiddenPlace));
+      final bytes = await bytesOf((await prepared(file)).picture);
+      expect(latin1.decode(bytes), saysNothing());
+      expect(img.decodeWebP(bytes)!.numFrames, 4);
+    });
+
+    test('is refused where it cannot be cleaned, or is a trap', () async {
+      for (final (file, reason) in [
+        (utf8.encode('<svg/>'), RefusalReason.invalidInput),
+        (base64Decode(hugePicture), RefusalReason.tooLong),
+        // Few bytes, and frames of 16 MB each or more.
+        (emptyFilm(2001, 2000), RefusalReason.tooLong),
+        (emptyFilm(10000, 10000), RefusalReason.tooLong),
+        // More frames than fit into memory together.
+        (emptyFilm(2000, 2000, frames: 6), RefusalReason.notSupported),
+      ]) {
+        await expectLater(prepared(file), failsBecause(reason));
+      }
+      final moving = img.Image(width: 8, height: 8)..frameDuration = 100;
+      moving.addFrame(img.Image(width: 8, height: 8)..frameDuration = 100);
+      await expectLater(
+        prepared(img.encodePng(moving)),
+        failsBecause(RefusalReason.notSupported),
+      );
+      await expectLater(
+        preparedSticker(_File(Uint8List(9), AttachmentKind.file), name: ''),
+        failsBecause(RefusalReason.invalidInput),
+      );
+    });
+  });
+
   test('no colours come from what is no blurhash', () async {
     for (final text in ['', 'x', '~' * 100000, 'LEHV6nWB2yk8pyo0adR*.7kCMdn']) {
       await expectLater(
@@ -339,6 +415,78 @@ void main() {
     );
   });
 
+  test('a film that is left while it opens keeps nobody waiting', () async {
+    final film = _File(emptyFilm(1500, 1500), AttachmentKind.picture);
+    for (var i = 0; i < 20; i++) {
+      final codec = await openPicture(film, longest: 1500);
+      final frame = codec.getNextFrame();
+      codec
+        ..dispose()
+        ..dispose();
+      (await frame.timeout(const Duration(seconds: 10))).image.dispose();
+      expect(isOpeningPicture, isFalse);
+    }
+  });
+
+  test(
+    'one that fails, or many that are left at once, keep nobody waiting',
+    () async {
+      final film = emptyFilm(1000, 1000, frames: 3);
+      final cut = _File(
+        Uint8List.sublistView(film, 0, film.length ~/ 2),
+        AttachmentKind.picture,
+      );
+      final codecs = <Codec>[];
+      for (final file in [
+        for (var i = 0; i < 6; i++) ...[
+          cut,
+          _File(film, AttachmentKind.picture),
+        ],
+      ]) {
+        try {
+          codecs.add(await openPicture(file, longest: 64));
+        } on AccountException {
+          // It could not even be opened.
+        }
+      }
+      final frames = <Future<void>>[
+        for (final codec in codecs)
+          for (var i = 0; i < 3; i++)
+            codec.getNextFrame().then(
+              (f) => f.image.dispose(),
+              onError: (_) {},
+            ),
+      ];
+      for (final codec in codecs) {
+        codec.dispose();
+      }
+      await Future.wait(frames).timeout(const Duration(seconds: 20));
+      expect(isOpeningPicture, isFalse);
+      // Neither is a file that cannot be read any more.
+      final gone = _File(
+        film,
+        AttachmentKind.picture,
+        onRead: () =>
+            throw const AccountException.refused(RefusalReason.notFound),
+      );
+      await expectLater(openPicture(gone, longest: 64), throwsA(anything));
+      expect(isOpeningPicture, isFalse);
+    },
+  );
+
+  test('the frames of a film are as small as they are asked for', () async {
+    final codec = await openPicture(
+      _File(emptyFilm(2000, 1000, frames: 3), AttachmentKind.picture),
+      longest: 256,
+    );
+    for (var i = 0; i < 4; i++) {
+      final frame = await codec.getNextFrame();
+      expect((frame.image.width, frame.image.height), (256, 128));
+      frame.image.dispose();
+    }
+    codec.dispose();
+  });
+
   test('a film is opened, and one picture after the other', () async {
     var reading = 0;
     var most = 0;
@@ -388,8 +536,8 @@ final class _File implements AttachmentFile {
   }
 }
 
-/// A GIF of two frames with one pixel each, on a canvas of any size.
-Uint8List emptyFilm(int width, int height) {
+/// A GIF of frames with one pixel each, on a canvas of any size.
+Uint8List emptyFilm(int width, int height, {int frames = 2}) {
   const frame = [
     ...[0x21, 0xF9, 4, 0, 10, 0, 0, 0],
     ...[0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0],
@@ -400,8 +548,7 @@ Uint8List emptyFilm(int width, int height) {
     ...[width % 256, width ~/ 256, height % 256, height ~/ 256],
     ...[0x80, 0, 0],
     ...[0, 0, 0, 255, 255, 255],
-    ...frame,
-    ...frame,
+    for (var i = 0; i < frames; i++) ...frame,
     0x3B,
   ]);
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:app_core/app_core.dart';
@@ -57,6 +58,36 @@ final class PictureRequest {
   void cancel() => _isCancelled = true;
 }
 
+/// Whose turn it is to move. Each animation holds a frame of up to 16 MB for its
+/// decoder, however small its file is, so a chat full of them would fill the
+/// memory.
+final class MovingPlaces {
+  static const _most = 4;
+  final _taken = <VoidCallback>{};
+  final _waiting = <VoidCallback>{};
+
+  /// Whether somebody may play now, whose [onFree] is called otherwise when it
+  /// is time to ask again. One that [isAsked] for by a press always may.
+  bool take(VoidCallback onFree, {bool isAsked = false}) {
+    if (_taken.contains(onFree)) return true;
+    if (!isAsked && _taken.length >= _most) {
+      _waiting.add(onFree);
+      return false;
+    }
+    _waiting.remove(onFree);
+    return _taken.add(onFree);
+  }
+
+  /// Also for one that no longer waits.
+  void leave(VoidCallback onFree) {
+    _waiting.remove(onFree);
+    if (!_taken.remove(onFree)) return;
+    for (final next in _waiting.take(math.max(0, _most - _taken.length))) {
+      scheduleMicrotask(next);
+    }
+  }
+}
+
 /// Opens the pictures of messages, one after the other, and keeps those that
 /// were seen last as long as there is room. Everything goes with the lock.
 ///
@@ -76,6 +107,8 @@ final class PictureStore {
     int maxPixels,
   })
   openCodec;
+
+  final places = MovingPlaces();
 
   /// The one that was used last at the end.
   final _kept = <PictureName, OpenedPicture>{};
@@ -209,10 +242,11 @@ final class PictureStore {
     }
   }
 
-  /// Every frame of an animation. The caller disposes it.
-  Future<ui.Codec?> frames(AttachmentFile file) async {
+  /// Every frame of an animation, at most [longest] pixels on a side. The caller
+  /// disposes it.
+  Future<ui.Codec?> frames(AttachmentFile file, {required int longest}) async {
     try {
-      return await openCodec(file, longest: 4096);
+      return await openCodec(file, longest: longest);
     } catch (_) {
       return null;
     }

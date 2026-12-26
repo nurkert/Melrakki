@@ -6,6 +6,7 @@ import 'package:matrix/matrix.dart';
 
 import 'kept_clock.dart';
 import 'links.dart' show isUserId;
+import 'media_previews.dart';
 import 'untrusted.dart' show isEventId;
 
 /// What a workplace device may take from the server: the chats that the user
@@ -99,7 +100,7 @@ final class WorkplaceLimits {
     'm.direct',
     EventTypes.PushRules,
     'm.ignored_user_list',
-    'm.media_preview_config',
+    ...previewSettings,
   };
 
   /// The same for what belongs to one chat. Other apps of the user note
@@ -109,6 +110,8 @@ final class WorkplaceLimits {
     'm.tag',
     'm.marked_unread',
     'com.famedly.marked_unread',
+    // What the user has set for one chat counts before the rule for all.
+    ...previewSettings,
   };
 
   /// Those of [accountData] that name chats and people.
@@ -283,7 +286,7 @@ final class WorkplaceLimits {
       data == null ? null : [for (final one in data) ?cutChatData(one)];
 
   /// What may be stored of [data] about a chosen chat, or null if nothing of
-  /// its kind may be. Other apps could add anything to the four as well.
+  /// its kind may be. Other apps could add anything to it as well.
   static BasicEvent? cutChatData(BasicEvent data) {
     if (!chatAccountData.contains(data.type)) return null;
     final Map<Object?, Object?> content = data.content;
@@ -303,6 +306,7 @@ final class WorkplaceLimits {
                 },
           },
         },
+        final type when previewSettings.contains(type) => _previews(content),
         _ => {
           if (content['unread'] case final bool isUnread) 'unread': isUnread,
         },
@@ -333,13 +337,18 @@ final class WorkplaceLimits {
                 if (isUserId(user)) user! as String: <String, Object?>{},
           },
         },
-        _ => {
-          for (final name in const ['media_previews', 'invite_avatars'])
-            if (content[name] case final String value) name: value,
-        },
+        _ => _previews(content),
       },
     );
   }
+
+  /// For the account or for one chat.
+  static Map<String, Object?> _previews(Map<Object?, Object?> content) => {
+    for (final name in const ['media_previews', 'invite_avatars'])
+      // Whatever else it says is not a yes, and stays none.
+      if (content[name] case final value?)
+        name: value is String ? value : 'off',
+  };
 
   static const _ruleKinds = [
     'override',

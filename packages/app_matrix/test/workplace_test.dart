@@ -355,6 +355,13 @@ Map<String, Object?> fullAnswer({String text = 'wanted'}) => {
         'content': {'media_previews': 'off', mark: true},
       },
       {
+        'type': 'io.element.msc4278.media_preview_config',
+        'content': {
+          'media_previews': {mark: true},
+          'invite_avatars': 'on',
+        },
+      },
+      {
         'type': 'org.example.data',
         'content': {'text': mark},
       },
@@ -604,6 +611,12 @@ void main() {
       expect(data['m.direct'], {
         bob: [roomId],
       });
+      expect(data['m.media_preview_config'], {'media_previews': 'off'});
+      // What is no word does not become "nothing was said".
+      expect(data['io.element.msc4278.media_preview_config'], {
+        'media_previews': 'off',
+        'invite_avatars': 'on',
+      });
       final rules = data['m.push_rules']!['global']! as Map;
       List<Object?> ids(String kind) => [
         for (final rule in rules[kind] as List) (rule as Map)['rule_id'],
@@ -635,6 +648,10 @@ void main() {
                         },
                         'm.marked_unread': {'unread': true},
                         'com.famedly.marked_unread': {'unread': mark},
+                        'm.media_preview_config': {'media_previews': 'private'},
+                        'io.element.msc4278.media_preview_config': {
+                          'media_previews': {mark: true},
+                        },
                         'org.example': <String, Object?>{},
                       }.entries)
                         {
@@ -671,6 +688,8 @@ void main() {
           },
           'm.marked_unread': {'unread': true},
           'com.famedly.marked_unread': <String, Object?>{},
+          'm.media_preview_config': {'media_previews': 'private'},
+          'io.element.msc4278.media_preview_config': {'media_previews': 'off'},
         });
       }
     });

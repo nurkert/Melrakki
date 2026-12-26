@@ -30,7 +30,9 @@ import '../media/playing.dart';
 import '../media/recording.dart';
 import '../media/sound_views.dart';
 import '../media/voice_field.dart';
+import '../messages/forward_dialog.dart';
 import '../messages/poll_view.dart';
+import '../messages/sticker_view.dart';
 import '../people/chat_dialog.dart';
 import '../people/matrix_link_dialog.dart';
 import '../place/map_address.dart';
@@ -518,6 +520,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       AppAction.shareAttachment: system.canShare
           ? on(focused, _hasFile, (m) => _handOut(m, WayOut.share))
           : null,
+      AppAction.forward: on(focused, _isSticker, _forward),
       AppAction.searchChat: _openFinder,
       AppAction.nextHit: finder?.hasOlder ?? false ? _finder.older : null,
       AppAction.previousHit: finder?.hasNewer ?? false ? _finder.newer : null,
@@ -962,6 +965,8 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   static bool _hasText(Message message) =>
       _words(message.content)?.isNotEmpty ?? false;
 
+  static bool _isSticker(Message message) => message.content is StickerContent;
+
   static bool _hasFile(Message message) => message.content is AttachmentContent;
 
   /// Of a place these are its numbers, without the words of the sender.
@@ -1067,6 +1072,69 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       },
     ),
   );
+
+  void _forward(Message message) => _open(
+    ForwardDialog(
+      chatId: widget.chatId,
+      messageKey: message.key,
+      onSent: (chat) {
+        if (!mounted) return;
+        if (chat.id == widget.chatId) return onStored();
+        final texts = AppLocalizations.of(context);
+        say(
+          texts.forwardDone(foreignName(texts.chatName(chat))),
+          way: (
+            label: texts.forwardShow,
+            go: () => ref.read(openChatProvider.notifier).open(chat.id),
+          ),
+        );
+      },
+    ),
+  );
+
+  /// Plays a sticker that can move, or stops it.
+  AppContextMenuEntry? _playSticker(Message message) {
+    final motion = stickerMotionProvider((
+      chatId: widget.chatId,
+      messageKey: message.key,
+    ));
+    // Nobody shows it now.
+    if (!_isSticker(message) || !ref.exists(motion)) return null;
+    final now = ref.read(motion);
+    if (!now.isMoving) return null;
+    final plays = now.plays(reduceMotion: AppTheme.of(context).reduceMotion);
+    final texts = AppLocalizations.of(context);
+    return AppContextMenuEntry(
+      plays ? texts.stickerStop : texts.stickerPlay,
+      plays ? AppIcons.pause : AppIcons.play,
+      () {
+        if (ref.exists(motion)) {
+          ref.read(motion.notifier).toggle(isPlaying: plays);
+        }
+      },
+    );
+  }
+
+  /// One that does not come by itself, for whoever has no mouse.
+  AppContextMenuEntry? _loadSticker(Message message) {
+    final provider = attachmentStatusProvider((
+      chatId: widget.chatId,
+      messageKey: message.key,
+      part: AttachmentPart.full,
+    ));
+    if (!_isSticker(message) || !ref.exists(provider)) return null;
+    final now = ref.read(provider);
+    if (now == null || now.file != null || now.progress != null) return null;
+    return AppContextMenuEntry(
+      AppLocalizations.of(context).attachmentLoad,
+      AppIcons.save,
+      () {
+        if (ref.exists(provider)) {
+          unawaited(ref.read(provider.notifier).load());
+        }
+      },
+    );
+  }
 
   @override
   void openAttachment(Message message) {
@@ -1705,6 +1773,10 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             ),
             entry(texts.placeCopy, AppIcons.copy, _copyText),
           ],
+          ?_loadSticker(message),
+          ?_playSticker(message),
+          if (_isSticker(message))
+            entry(texts.forward, AppIcons.forward, _forward),
           if (message.content case final PollContent poll
               when canShowResult(
                 poll,

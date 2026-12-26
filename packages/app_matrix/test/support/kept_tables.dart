@@ -141,7 +141,9 @@ const keptAccountData = {
   'm.direct',
   'm.push_rules',
   'm.ignored_user_list',
+  // One setting, by the name that Element still uses as well.
   'm.media_preview_config',
+  'io.element.msc4278.media_preview_config',
 };
 
 /// The same for one chosen chat.
@@ -150,6 +152,9 @@ const keptChatAccountData = {
   'm.tag',
   'm.marked_unread',
   'com.famedly.marked_unread',
+  // Whether pictures of others appear there by themselves, by both names.
+  'm.media_preview_config',
+  'io.element.msc4278.media_preview_config',
 };
 
 /// A table: why it may be there, when its rows go, and what each column holds.

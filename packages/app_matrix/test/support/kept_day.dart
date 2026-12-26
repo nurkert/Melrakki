@@ -181,6 +181,11 @@ final class KeptDay {
             'filename': of('file'),
             'url': 'mxc://example.test/$plain',
           }, sender: person),
+          event('m.sticker', {
+            'body': of('sticker'),
+            'info': <String, Object?>{},
+            'url': 'mxc://example.test/${of('drawn')}',
+          }, sender: person),
           if (session != null)
             session.message(of('sealed'), sender: person)
           else
