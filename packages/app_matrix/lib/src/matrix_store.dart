@@ -245,6 +245,19 @@ final class MatrixStore extends MatrixSdkDatabase {
         unawaited(_forgetFilesOfEdits(room, id).onError((_, _) {}));
       }
     }
+    if (event is MatrixEvent && type == EventUpdateType.timeline) {
+      final edited = relatedTo(event, RelationshipTypes.edit);
+      final room = client.getRoomById(roomId);
+      if (isEventId(edited) && isEventId(event.eventId) && room != null) {
+        unawaited(
+          _forgetFormerPictures(
+            room,
+            edited!,
+            event.senderId,
+          ).onError((_, _) {}),
+        );
+      }
+    }
     // An own message can come back before the answer to it does, or without one.
     // Its files go with it at once, or a second try would not find them.
     if (event is MatrixEvent &&
@@ -279,10 +292,33 @@ final class MatrixStore extends MatrixSdkDatabase {
 
   /// The picture of a preview belongs to the edit that brought it.
   Future<void> _forgetFilesOfEdits(Room room, String messageId) async {
-    if (!await _files.store.hasLinkPictures(room.id)) return;
+    if (!await _files.hasLinkPictures(room.id)) return;
     for (final edit
         in (await editsOf(room, {messageId}))[messageId] ?? <Event>[]) {
       await _files.forget(room.id, edit.eventId);
+    }
+  }
+
+  /// Only the newest words of a message show a preview, so the pictures of the
+  /// others go. If one of them counts again, its picture is loaded again.
+  Future<void> _forgetFormerPictures(
+    Room room,
+    String messageId,
+    String sender,
+  ) async {
+    if (!await _files.hasLinkPictures(room.id)) return;
+    // Nobody else can change it.
+    if ((await getEventById(messageId, room))?.senderId != sender) return;
+    final edits = [
+      for (final edit
+          in (await editsOf(room, {messageId}))[messageId] ?? <Event>[])
+        if (edit.senderId == sender && isEventId(edit.eventId)) edit,
+    ]..sort((a, b) => a.originServerTs.compareTo(b.originServerTs));
+    for (final id in [
+      messageId,
+      for (final edit in edits.take(edits.length - 1)) edit.eventId,
+    ]) {
+      await _files.forget(room.id, id, part: AttachmentPart.linkPicture);
     }
   }
 

@@ -1117,7 +1117,8 @@ final class MessageIndex {
     final event = messageEvent(id);
     final shown = message(id)?.content;
     if (event == null ||
-        shown is! TextContent || shown.preview?.source != entry.event.eventId) {
+        shown is! TextContent ||
+        shown.preview?.source != entry.event.eventId) {
       return null;
     }
     final content = isEdit ? _newContent(entry.event)! : entry.event.content;

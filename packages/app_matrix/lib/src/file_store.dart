@@ -300,13 +300,23 @@ final class FileStore {
     limit: 1,
   )).isNotEmpty;
 
-  Future<void> removeMessage(String chatId, String messageId) async {
-    _cancel((key) => key.chatId == chatId && key.messageId == messageId);
-    await _remove('account_id = ? AND chat_id = ? AND message_id = ?', [
-      accountId,
-      chatId,
-      messageId,
-    ]);
+  /// Without a [part] all of them.
+  Future<void> removeMessage(
+    String chatId,
+    String messageId, {
+    AttachmentPart? part,
+  }) async {
+    _cancel(
+      (key) =>
+          key.chatId == chatId &&
+          key.messageId == messageId &&
+          (part == null || key.part == part),
+    );
+    await _remove(
+      'account_id = ? AND chat_id = ? AND message_id = ?'
+      '${part == null ? '' : ' AND part = ?'}',
+      [accountId, chatId, messageId, ?part?.name],
+    );
   }
 
   Future<void> removeChat(String chatId) async {

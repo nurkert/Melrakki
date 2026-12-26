@@ -1561,11 +1561,14 @@ class _ConversationViewState extends ConsumerState<ConversationView>
               ),
           ],
           if (_words(message.content) case final text?)
-            for (final link in linksIn(text).take(3))
+            // All of them: a keyboard has no other way to them.
+            for (final address in {
+              for (final link in linksIn(text)) link.address,
+            })
               AppContextMenuEntry(
-                _linkLabel(texts, link.address),
+                _linkLabel(texts, address),
                 AppIcons.link,
-                () => openLink(link.address),
+                () => openLink(address),
               ),
           if (view.canEdit(message))
             entry(texts.menuEditMessage, AppIcons.edit, edit),
