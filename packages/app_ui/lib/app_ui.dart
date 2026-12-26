@@ -64,6 +64,7 @@ export 'src/reactions/app_message_menu.dart';
 export 'src/reactions/app_reactions.dart';
 export 'src/theme/app_theme.dart';
 export 'src/timeline/app_bubble.dart';
+export 'src/timeline/app_link_card.dart';
 export 'src/timeline/app_place_card.dart';
 export 'src/timeline/app_poll.dart';
 export 'src/timeline/app_sticker.dart';

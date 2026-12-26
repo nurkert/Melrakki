@@ -8,6 +8,7 @@ import 'package:matrix/matrix.dart';
 import 'attachment_event.dart';
 import 'file_store.dart';
 import 'file_transfers.dart';
+import 'link_preview_event.dart';
 import 'matrix_client.dart';
 import 'media_previews.dart';
 import 'media_types.dart';
@@ -112,15 +113,17 @@ final class TimelineAttachments implements ChatAttachments {
     part: part,
   );
 
-  AttachmentContent? _content(String messageId) =>
-      switch (_index.message(messageId)?.content) {
-        final AttachmentContent content => content,
-        StickerContent(:final picture) => picture,
-        _ => null,
-      };
+  AttachmentContent? _content(String messageId, AttachmentPart part) =>
+      part == AttachmentPart.linkPicture
+      ? _index.previewFrom(messageId)?.preview.picture
+      : switch (_index.message(messageId)?.content) {
+          final AttachmentContent content => content,
+          StickerContent(:final picture) => picture,
+          _ => null,
+        };
 
   Future<AttachmentFile?> _find(String messageId, AttachmentPart part) async {
-    final content = _content(messageId);
+    final content = _content(messageId, part);
     if (content == null) return null;
     final file = await _files.store.find(_key(messageId, part));
     return file == null ? null : _open(file, content, part);
@@ -187,7 +190,7 @@ final class TimelineAttachments implements ChatAttachments {
   @override
   Future<void> loadUnasked(String messageId, AttachmentPart part) =>
       quietly(() async {
-        final content = _content(messageId);
+        final content = _content(messageId, part);
         if (!loadsByItself || content == null || !loadsUnasked(content, part)) {
           return;
         }
@@ -204,19 +207,27 @@ final class TimelineAttachments implements ChatAttachments {
     required bool isAsked,
   }) async {
     if (_isClosed) throw const AccountException(AccountFailure.wrongState);
-    final content = _content(messageId);
-    final event = _index.messageEvent(messageId);
-    if (content == null || event == null) return null;
+    final content = _content(messageId, part);
+    if (content == null) return null;
     if (await _find(messageId, part) case final file?) return file;
     final file = await _files.load(
       _key(messageId, part),
-      // Of the message itself, whatever an edit says.
-      remotePart(event.content, part),
+      _remote(messageId, part),
       isAsked: isAsked,
       // One that nobody asked for can have to wait for others first.
       isAllowed: () => loadsByItself,
     );
     return file == null ? null : _open(file, content, part);
+  }
+
+  RemotePart? _remote(String messageId, AttachmentPart part) {
+    if (part == AttachmentPart.linkPicture) {
+      final picture = _index.previewFrom(messageId)?.picture;
+      return picture == null ? null : linkPictureOf(picture);
+    }
+    // Of the message itself, whatever an edit says.
+    final event = _index.messageEvent(messageId);
+    return event == null ? null : remotePart(event.content, part);
   }
 
   @override

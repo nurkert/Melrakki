@@ -637,7 +637,10 @@ void main() {
     await app.tap(row('out'));
     // It has a draft, so the question says what is lost.
     await app.press('Remove anyway');
-    await app.waitForValue(() => isChosen('out') ? null : true);
+    // Its name went as well. The row comes back once the server has told it.
+    await app.waitForValue(
+      () => row('out').evaluate().isEmpty || isChosen('out') ? null : true,
+    );
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await app.waitFor(find.byType(KeptChatsDialog), isGone: true);
     await ben.sendTo(chats['out']!, '$marker out too late');

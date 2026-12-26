@@ -31,19 +31,24 @@ List<FoundLink> linksIn(String text) => [
 
 /// Without the punctuation of the sentence around it.
 String _trimmed(String address) {
+  // Counted once: somebody can send ten thousand brackets.
+  final counts = {
+    for (final bracket in const ['(', ')', '[', ']'])
+      bracket: bracket.allMatches(address).length,
+  };
   var end = address.length;
   while (end > 0) {
     final last = address[end - 1];
-    final closes = switch (last) {
+    final opens = switch (last) {
       ')' => '(',
       ']' => '[',
       _ => null,
     };
-    final isAround = closes == null
+    final isAround = opens == null
         ? '.,;:!?\'*»”’…'.contains(last)
-        : closes.allMatches(address.substring(0, end)).length <
-              last.allMatches(address.substring(0, end)).length;
+        : counts[opens]! < counts[last]!;
     if (!isAround) break;
+    if (opens != null) counts[last] = counts[last]! - 1;
     end--;
   }
   return address.substring(0, end);

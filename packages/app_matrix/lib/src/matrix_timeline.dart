@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart';
 
 import 'action_queue.dart';
 import 'attachment_event.dart';
+import 'link_preview_event.dart';
 import 'matrix_client.dart';
 import 'message_index.dart';
 import 'new_content.dart';
@@ -652,15 +653,25 @@ final class MatrixTimeline implements ChatTimeline {
     if (!state.canEdit(message) || !isFile && text.trim().isEmpty) {
       throw _refused;
     }
+    final preview = switch (message.content) {
+      TextContent(:final preview?) => _index.previewFrom(preview.source),
+      _ => null,
+    };
     // Without the relations and mentions of the message.
     final edited = isFile
         ? withCaption({
-            for (final MapEntry(:key, :value) in event.content.entries)
+            for (final MapEntry(:key, :value) in withoutPreviews(
+              event.content,
+            ).entries)
               if ((!key.startsWith('m.') || key == 'm.voice') &&
                   (key != waitingFiles || !event.status.isSynced))
                 key: value,
           }, text)
-        : {'msgtype': event.messageType, 'body': text};
+        : {
+            'msgtype': event.messageType,
+            'body': text,
+            ...keptPreview(preview, text),
+          };
     final unsent = _index.unsentRelations(messageId, onlyEdits: true);
     if (event.status.isError) {
       final below = _index.unsentInThread(messageId);
@@ -678,7 +689,8 @@ final class MatrixTimeline implements ChatTimeline {
     }
     final isSame = switch (message.content) {
       AttachmentContent(:final caption) => caption == text,
-      final content => content == TextContent(text),
+      final TextContent content => content.text == text,
+      _ => false,
     };
     if (unsent.isEmpty && isSame) return;
     // The new one first: nothing is lost if the program ends in between.

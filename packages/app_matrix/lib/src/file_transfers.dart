@@ -542,6 +542,8 @@ final class FileTransfers {
     final type = switch (key.part) {
       AttachmentPart.full => info,
       AttachmentPart.preview => info?['thumbnail_info'] as Map?,
+      // Not sent yet.
+      AttachmentPart.linkPicture => null,
     }?['mimetype'];
     final request =
         _UploadRequest(
@@ -596,15 +598,28 @@ final class FileTransfers {
     }
   }
 
-  /// Ends everything about a message that was deleted or taken back.
-  Future<void> forget(String chatId, String messageId) async {
-    for (final part in AttachmentPart.values) {
+  /// Whether there is one of any message, or one on its way.
+  Future<bool> hasLinkPictures(String chatId) async =>
+      _running.keys.any(
+        (key) => key.chatId == chatId && key.part == AttachmentPart.linkPicture,
+      ) ||
+      await store.hasLinkPictures(chatId);
+
+  /// Ends everything about a message that was deleted or taken back, or only
+  /// about one [part] of it.
+  Future<void> forget(
+    String chatId,
+    String messageId, {
+    AttachmentPart? part,
+  }) async {
+    final parts = part == null ? AttachmentPart.values : [part];
+    for (final part in parts) {
       final key = (chatId: chatId, messageId: messageId, part: part);
       _running[key]?.cancel();
       _problems.remove(key);
     }
-    await store.removeMessage(chatId, messageId);
-    for (final part in AttachmentPart.values) {
+    await store.removeMessage(chatId, messageId, part: part);
+    for (final part in parts) {
       _changed((chatId: chatId, messageId: messageId, part: part));
     }
   }
