@@ -33,48 +33,52 @@ void main() {
     final name = await register('alice');
     final line = _SlowLine();
     for (final storage in storages) {
-      final account = await storage.openAccount(
-        httpClient: accounts.isEmpty ? null : line,
-      );
+      final account = await storage.openAccount(httpClient: line);
       accounts.add(account);
       await account.signInAs(name);
       await account.reaches(AccountState.online);
       if (accounts.length == 1) await account.createIdentity();
     }
-    final [alice, tablet] = accounts;
-    await tablet.ownIdentity.shows((s) => s.hasOtherDevices);
+    final [first, second] = accounts;
+    await second.ownIdentity.shows((s) => s.hasOtherDevices);
     final ends = <String>[];
-    for (var i = 0; i < 10; i++) {
-      final asked = alice.ownIdentity.requests.first;
-      final started = await tablet.ownIdentity.compareDevice();
-      final request = await asked;
-      // The other side begins by itself after three seconds. What we have begun
-      // gets there shortly before, or at the same time.
-      line.pause = Duration(milliseconds: 2400 + 120 * i);
-      await request.accept();
-      for (final side in [started, request]) {
-        await until<ComparisonState>(
-          side.states,
-          () => side.state,
-          (s) =>
-              s == ComparisonState.comparing || s == ComparisonState.cancelled,
+    // Who asks gets there with the start shortly before the other side begins
+    // by itself, or after it. Whose start counts then depends on the IDs of the
+    // devices, so both of them ask.
+    for (final pause in [2500, 2800, 3100, 3400]) {
+      for (final (asks, answers) in [(first, second), (second, first)]) {
+        final asked = answers.ownIdentity.requests.first;
+        final started = await asks.ownIdentity.compareDevice(
+          answers.sdkClient!.deviceID,
         );
+        final request = await asked;
+        line.pause = Duration(milliseconds: pause);
+        await request.accept();
+        for (final side in [started, request]) {
+          await until<ComparisonState>(
+            side.states,
+            () => side.state,
+            (s) =>
+                s == ComparisonState.comparing ||
+                s == ComparisonState.cancelled,
+          );
+        }
+        ends.add('${started.state.name} ${request.state.name}');
+        expect(started.pictures, request.pictures, reason: '$pause ms');
+        line.pause = Duration.zero;
+        await started.cancel();
+        await until<ComparisonState>(
+          request.states,
+          () => request.state,
+          (s) => s == ComparisonState.cancelled,
+        ).onError<StateError>((_, _) => ComparisonState.cancelled);
       }
-      ends.add('${started.state.name} ${request.state.name}');
-      expect(started.pictures, request.pictures);
-      line.pause = Duration.zero;
-      await started.cancel();
-      await until<ComparisonState>(
-        request.states,
-        () => request.state,
-        (s) => s == ComparisonState.cancelled,
-      ).onError<StateError>((_, _) => ComparisonState.cancelled);
     }
     expect(ends, everyElement('comparing comparing'));
   });
 }
 
-/// Everything that one side sends to devices takes its time.
+/// Everything that is sent to devices takes its time.
 final class _SlowLine extends BaseClient {
   final _inner = Client();
   var pause = Duration.zero;
