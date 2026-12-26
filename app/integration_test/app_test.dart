@@ -320,7 +320,9 @@ void main() {
           .first,
     );
     await app.waitFor(find.byType(AppVoiceRecorder), isGone: true);
-    expect(voices, findsNWidgets(2));
+    // The recording lies in the vault, the messages come from the account, which
+    // can take longer after the lock.
+    await app.waitForValue(() => voices.evaluate().length == 2 ? true : null);
 
     // An invitation. Where the window is narrow, the list is a step back.
     final anna = (app.phase as Unlocked).content
