@@ -161,9 +161,12 @@ final class EncryptedSearchIndex implements SearchIndex {
             final position = _positionAt(document.time);
             final row = old[(place: place, item: document.item)];
             if (row != null) {
-              // Its time can change a little when the server has accepted it.
-              final isNear = (row.id - position).abs() < _perSecond;
-              if (isNear && row.words == texts[i].words && row.scope == scope) {
+              // The time of an own message changes when the server has accepted
+              // it. Then it moves, however little that is: it would stand on
+              // the wrong side of one that has its time from the server.
+              if (row.words == texts[i].words &&
+                  row.scope == scope &&
+                  await _isInPlace(t, row.id, position)) {
                 continue;
               }
               delete(row.id);
@@ -255,6 +258,21 @@ final class EncryptedSearchIndex implements SearchIndex {
     return milliseconds <= 0 ? 0 : milliseconds * _perSecond ~/ 1000;
   }
 
+  /// As far before its time a message is put next to others of that moment.
+  static const _near = 32;
+
+  /// Whether [id] is where a message belongs whose time gives [position]: there,
+  /// or before it because all between them is taken.
+  static Future<bool> _isInPlace(Transaction t, int id, int position) async {
+    if (id >= position) return id == position;
+    final from = max(id, position - _near);
+    final rows = await t.rawQuery(
+      'SELECT count(*) AS n FROM items WHERE id > ? AND id <= ?',
+      [from, position],
+    );
+    return rows.single['n'] == position - from;
+  }
+
   /// A place that nobody has for each of [wanted], as near before it as
   /// possible. Those of [deleted] are still in the table, but free.
   static Future<List<int>> _freePositions(
@@ -262,7 +280,7 @@ final class EncryptedSearchIndex implements SearchIndex {
     List<int> wanted,
     Set<int> deleted,
   ) async {
-    const near = 32;
+    const near = _near;
     final taken = <int>{};
     Future<void> look(Iterable<int> ends) async {
       final all = ends.toList();
