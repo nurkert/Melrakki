@@ -7,6 +7,8 @@ import 'package:matrix/matrix.dart' show PollEventContent;
 const pollTypes = {'m.poll.start', PollEventContent.startType};
 const pollEndTypes = {'m.poll.end', PollEventContent.endType};
 
+const voteTypes = {'m.poll.response', PollEventContent.responseType};
+
 const _hiddenKind = {'m.undisclosed', 'org.matrix.msc3381.poll.undisclosed'};
 const _visibleKind = {'m.disclosed', 'org.matrix.msc3381.poll.disclosed'};
 
@@ -40,13 +42,29 @@ PollContent? pollIn(Map<String, Object?> content) {
     question: question,
     options: [...options.values],
     maxChoices: most is num && most.isFinite && most >= 1
-        ? most.clamp(1, options.length).floor()
+        ? most.clamp(1, PollContent.mostOptions).floor()
         : 1,
     // An unknown kind counts as hidden.
     results: _visibleKind.contains(kind) && !_hiddenKind.contains(kind)
         ? PollResults.visible
         : PollResults.hidden,
   );
+}
+
+/// The answers that the [content] of a vote names, in its order. Empty if it
+/// takes the vote before back. What is no ID becomes one that no poll has, so
+/// that it spoils the vote as in other apps.
+List<String> voteIn(Map<String, Object?> content) {
+  final old = content[PollEventContent.responseType];
+  final chosen = old is Map<String, Object?>
+      ? old['answers']
+      : content['m.selections'];
+  if (chosen is! List) return const [''];
+  // No poll allows more, and what is too much is cut.
+  return [
+    for (final id in chosen.take(PollContent.mostOptions))
+      id is String && id.length <= _longestId ? id : '',
+  ];
 }
 
 /// Plain text as polls carry it (MSC1767), on one line.
