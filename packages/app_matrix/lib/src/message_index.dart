@@ -948,7 +948,7 @@ final class MessageIndex {
               event,
               isAnswer: isAnswer,
               edited: newest == null ? null : content,
-              source: (newest?.event ?? event).eventId,
+              source: newest?.event ?? event,
             )) {
               final PollContent poll when wasChangedLate => poll.withVotes(
                 null,
@@ -1043,12 +1043,12 @@ final class MessageIndex {
   }
 
   /// Of an attachment only the caption can be [edited]. A preview of a link is
-  /// looked for only with the [source] of these words.
+  /// looked for only with the [source] of these words, the message or an edit.
   MessageContent _contentOf(
     Event event, {
     required bool isAnswer,
     Map<String, Object?>? edited,
-    String? source,
+    Event? source,
   }) {
     final eventType = event.type;
     var content = event.content;
@@ -1088,20 +1088,23 @@ final class MessageIndex {
     return TextContent(text, preview: found?.preview);
   }
 
-  /// None on a workplace device.
+  /// None on a workplace device. If the message or the edit was encrypted, so
+  /// has to be the picture.
   FoundPreview? _previewIn(
     Event event,
     Map<String, Object?> content,
     String text,
-    String source,
+    Event source,
   ) => _client.limits != null
       ? null
       : linkPreviewIn(
           content,
           text,
-          source: source,
+          source: source.eventId,
           isChatEncrypted:
-              event.originalSource != null || _client.isEncrypted(_room),
+              event.originalSource != null ||
+              source.originalSource != null ||
+              _client.isEncrypted(_room),
         );
 
   /// The preview that is shown now and came with [source], looked at again:
@@ -1110,12 +1113,15 @@ final class MessageIndex {
     final entry = _entries[_now(source)];
     if (entry == null) return null;
     final isEdit = entry.kind == _Kind.edit;
-    final shown = message(isEdit ? entry.target! : source)?.content;
-    if (shown is! TextContent || shown.preview?.source != entry.event.eventId) {
+    final id = isEdit ? entry.target! : source;
+    final event = messageEvent(id);
+    final shown = message(id)?.content;
+    if (event == null ||
+        shown is! TextContent || shown.preview?.source != entry.event.eventId) {
       return null;
     }
     final content = isEdit ? _newContent(entry.event)! : entry.event.content;
-    return _previewIn(entry.event, content, shown.text, source);
+    return _previewIn(event, content, shown.text, entry.event);
   }
 
   RedactedContent _redacted(Object? because) {

@@ -25,9 +25,10 @@ final _site = RegExp(
 /// Words that are nothing but the address of a site. Below the true one they
 /// could be taken for it.
 final _addressLike = RegExp(
-  r'^[^\p{L}\p{N}]*(?:[a-z][a-z0-9+.-]*:/*)?\S*[^\s.\u3002\uFF0E\uFF61]'
-  r'[.\u3002\uFF0E\uFF61][\p{L}\p{M}][\p{L}\p{M}\p{N}-]+[.\u3002\uFF0E\uFF61]?'
-  r'(?:[:/?#\\]\S*)?[^\p{L}\p{N}]*$',
+  // Some signs look like a full stop, and a few count as one in an address.
+  r'^[^\p{L}\p{N}]*\S*[^\s.\u2024\u3002\uFE52\uFF0E\uFF61]'
+  r'[.\u2024\u3002\uFE52\uFF0E\uFF61][\p{L}\p{M}][\p{L}\p{M}\p{N}-]+'
+  r'[.\u2024\u3002\uFE52\uFF0E\uFF61]?(?:[:/?#\\]\S*)?[^\p{L}\p{N}]*$',
   caseSensitive: false,
   unicode: true,
 );
@@ -67,7 +68,7 @@ FoundPreview? linkPreviewIn(
   for (final (:start, :end, :address) in linksIn(text)) {
     if (end - start > _maxAddress || !_canBeShown(address)) continue;
     final written = text.substring(start, end);
-    for (final (matched, entry) in entries) {
+    for (final (matched, entry) in [...entries]) {
       if (matched != written && _same(matched) != _same('$address')) continue;
       final found = _read(
         entry,
@@ -77,6 +78,8 @@ FoundPreview? linkPreviewIn(
         isChatEncrypted: isChatEncrypted,
       );
       if (found != null) return found;
+      // Nor for the same link again: a message can repeat one many times.
+      entries.removeWhere((other) => identical(other.$2, entry));
     }
   }
   return null;
@@ -176,10 +179,12 @@ RemotePart? linkPictureOf(Map<String, Object?> picture) =>
     remotePart(picture, AttachmentPart.preview) ??
     remotePart(picture, AttachmentPart.full);
 
-/// Bridges allow numbers as texts.
-num? _number(Object? value) => switch (value) {
-  final num number => number,
-  final String text when text.length <= 12 => num.tryParse(text),
+/// Bridges allow numbers as texts. Only whole ones: an edit sends them again,
+/// and no server takes another one.
+int? _number(Object? value) => switch (value) {
+  final int number when number >= 0 && number <= 1 << 50 => number,
+  final double number when number >= 0 && number <= 1 << 50 => number.round(),
+  final String text when text.length <= 12 => _number(num.tryParse(text)),
   _ => null,
 };
 
@@ -209,11 +214,17 @@ List<Map<String, Object?>> _entriesFor(
   ];
 }
 
-/// A part of an event without any preview, also of an edit somewhere in it.
-Map<String, Object?> withoutPreviews(Map<String, Object?> part) => {
+/// A part of an event without any preview, also of an edit somewhere in it. No
+/// honest one lies deeper than [levels], and endless ones must not end this app.
+Map<String, Object?> withoutPreviews(
+  Map<String, Object?> part, {
+  int levels = 10,
+}) => {
   for (final MapEntry(:key, :value) in part.entries)
     if (!previewNames.contains(key))
-      key: value is Map<String, Object?> ? withoutPreviews(value) : value,
+      key: value is Map<String, Object?> && levels > 0
+          ? withoutPreviews(value, levels: levels - 1)
+          : value,
 };
 
 /// What an edited message says about its links: the preview it had, if [text]

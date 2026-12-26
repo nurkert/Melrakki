@@ -103,7 +103,21 @@ class _LinkPictureState extends ConsumerState<_LinkPicture> {
       _list = list?..addListener(_look);
     }
     _picture ??= _store.find(_name);
-    // Where it is can be told only once it has its place.
+    // A larger window can show more without any scrolling.
+    MediaQuery.sizeOf(context);
+    _lookSoon();
+  }
+
+  /// Something above can have come or gone.
+  @override
+  void didUpdateWidget(_LinkPicture old) {
+    super.didUpdateWidget(old);
+    _lookSoon();
+  }
+
+  /// Where it is can be told only once it has its place.
+  void _lookSoon() {
+    if (_picture != null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _look());
   }
 
