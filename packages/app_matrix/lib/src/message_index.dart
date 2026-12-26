@@ -575,12 +575,13 @@ final class MessageIndex {
     };
   }
 
-  /// Whether no vote can be missing: everything is here that came after the
-  /// poll [id], or the server has named all.
+  /// Whether no vote is known to be missing: everything is here that came after
+  /// the poll [id], or the server has named all. While a sync is read there can
+  /// be a gap that nobody knows of yet; a vote can come before a change at any
+  /// moment anyway.
   bool _knowsVotes(String id) =>
-      !_client.isReadingSync &&
-      ((_entries[_now(id)]?.isInRow ?? false) ||
-          votesOf(id) == PollVotesState.complete);
+      (_entries[_now(id)]?.isInRow ?? false) ||
+      votesOf(id) == PollVotesState.complete;
 
   /// Votes may have been left out since they were asked for.
   void doubtVotes() {
