@@ -1118,10 +1118,6 @@ final class MessageIndex {
     return _previewIn(entry.event, content, shown.text, source);
   }
 
-  /// The edits of [messageId] that are here, whether they count or not.
-  Iterable<String> editsOf(String messageId) =>
-      _edits[_now(messageId)] ?? const {};
-
   RedactedContent _redacted(Object? because) {
     if (because is! Map) return const RedactedContent();
     final by = because['sender'];

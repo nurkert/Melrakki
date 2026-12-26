@@ -724,9 +724,7 @@ final class MatrixTimeline implements ChatTimeline {
     );
     // The message is not shown any more. If the server refuses to delete it,
     // the files can be loaded again.
-    for (final id in [event.eventId, ..._index.editsOf(event.eventId)]) {
-      await _client.files.forget(_room.id, id);
-    }
+    await _client.files.forget(_room.id, event.eventId);
   });
 
   /// One that was chosen before the app was closed can be far up now.

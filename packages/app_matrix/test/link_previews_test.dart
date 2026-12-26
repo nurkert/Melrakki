@@ -12,6 +12,7 @@ import 'package:app_matrix/src/matrix_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart' show RoomId, encryptFile;
 
+import 'support/fake_device.dart';
 import 'support/fake_server.dart';
 import 'support/storage.dart';
 
@@ -289,6 +290,25 @@ void main() {
       expect(await load(timeline, id), isNull);
       expect(asked(), isEmpty);
     });
+
+    test(
+      'nor with an encrypted message in a chat without encryption',
+      () async {
+        final timeline = await known([]);
+        final session = FakeDevice(bob, 'PHONE').shareSession(server);
+        const plain = {'og:image': 'mxc://example.test/plain'};
+        final message = session.hide('m.room.message', {
+          'msgtype': 'm.text',
+          'body': _link,
+          _older: [_entry('A garden', more: plain)],
+        }, sender: bob);
+        server.pushRoom(timeline: [message]);
+        final id = message['event_id']! as String;
+        expect((await shown(timeline, id, 'A garden'))!.picture, isNull);
+        expect(await load(timeline, id), isNull);
+        expect(asked(), isEmpty);
+      },
+    );
 
     test('comes small and still from the own server otherwise', () async {
       server.overrides['/media/thumbnail/'] = (_) => (200, _picture);
@@ -629,6 +649,34 @@ void main() {
     expect(dump, contains(_link));
     expect(dump, isNot(contains('Hollyhocks')));
     expect(dump, isNot(contains('linkpreviews')));
+  });
+
+  test('a workplace device shows none that it should not have', () async {
+    const profile = WorkplaceProfile(KeptDays.seven);
+    final message = _message(_link, null);
+    final id = message['event_id']! as String;
+    await chat([message], profile: profile);
+    await account!.close();
+    await storage.inspect('matrix', (db) async {
+      final row = (await db.query(
+        'box_events',
+        where: 'k = ?',
+        whereArgs: ['$roomId|$id'],
+      )).single;
+      final event = jsonDecode(row['v']! as String) as Map<String, Object?>;
+      (event['content']! as Map<String, Object?>)[_older] = [
+        _entry('Hollyhocks'),
+      ];
+      await db.update(
+        'box_events',
+        {'v': jsonEncode(event)},
+        where: 'k = ?',
+        whereArgs: ['$roomId|$id'],
+      );
+    });
+    account = await storage.openAccount(httpClient: server, profile: profile);
+    final timeline = await account!.openTimeline(roomId);
+    expect(find(timeline, id).content, const TextContent(_link));
   });
 }
 

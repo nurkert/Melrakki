@@ -3,7 +3,6 @@
 // Previews of links in the conversation, and the two switches.
 import 'dart:io';
 
-import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/home/link_dialog.dart';
 import 'package:app/src/media/moving_picture.dart';
 import 'package:app/src/messages/link_previews.dart';
@@ -108,9 +107,12 @@ void main() {
       LinkPreviews now() =>
           (app.phase as Unlocked).content.read(linkPreviewsProvider);
       expect((now().inEncrypted, now().inOthers), (true, false));
-      (app.phase as Unlocked).content
-        ..read(localStoreProvider).belongTo('@next:example.org')
-        ..invalidate(linkPreviewsProvider);
+      // Another account signs in, and nobody opens the vault in between.
+      app.account
+        ..state = AccountState.signedOut
+        ..userId = '@next:example.org'
+        ..state = AccountState.online;
+      await app.settle();
       expect((now().inEncrypted, now().inOthers), (false, true));
       await tester.pump(const Duration(seconds: 1));
     });

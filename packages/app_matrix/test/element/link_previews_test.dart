@@ -36,23 +36,21 @@ void main() {
     await element.reload();
     final bytes = base64Decode(pictureWithPlace);
     final client = alice.sdkClient!;
+    final carol = await RawUser.signUp('carol');
 
     for (final isEncrypted in [false, true]) {
       final where = isEncrypted ? 'locked' : 'open';
-      final id = await client.createRoom(
-        name: where,
-        invite: [UserId('@$dan:localhost')],
-        preset: CreateRoomPreset.privateChat,
-        initialState: [
-          if (isEncrypted)
-            StateEvent(
-              type: EventTypes.Encryption,
-              stateKey: '',
-              content: {'algorithm': 'm.megolm.v1.aes-sha2'},
-            ),
-        ],
-      );
-      await inside(client, id);
+      // This app makes only encrypted chats, so the other one is Carol's.
+      final RoomId id;
+      if (isEncrypted) {
+        id = RoomId(await alice.createChat(['@$dan:localhost']));
+      } else {
+        final open = await carol.createRoom(
+          name: where,
+          invite: [alice.identity!.userId, '@$dan:localhost'],
+        );
+        await enter(client, id = RoomId(open));
+      }
       final room = client.getRoomById(id)!;
       final timeline = await alice.openTimeline('$id');
       await element.openChat('$id');
