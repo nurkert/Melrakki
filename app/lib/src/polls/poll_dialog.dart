@@ -442,7 +442,10 @@ class _PollDialogState extends ConsumerState<PollDialog> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-            child: Text(texts.pollNamesNote, style: quiet),
+            child: Text(
+              isNew ? texts.pollNamesNote : texts.pollChangeNote,
+              style: quiet,
+            ),
           ),
           if (_failure case final failure?) ...[
             const SizedBox(height: 14),

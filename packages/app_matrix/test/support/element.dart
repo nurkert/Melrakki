@@ -122,6 +122,24 @@ final class ElementWeb {
   Future<void> vote(String question, String choice) =>
       _do('vote', {'question': question, 'choice': choice});
 
+  /// Returns the ID of the poll, once the server has it.
+  Future<String> startPoll(
+    String question,
+    List<String> options, {
+    bool isHidden = false,
+  }) async =>
+      (await _do('startPoll', {
+            'question': question,
+            'options': options,
+            'isHidden': isHidden,
+          }))!
+          as String;
+
+  Future<void> endPoll(String id) => _do('endPoll', {'id': id});
+
+  Future<void> changePoll(String id, String question) =>
+      _do('changePoll', {'id': id, 'question': question});
+
   /// The unread messages of each chat outside of threads, by its name.
   Future<Map<String, int>> unread() async =>
       ((await _do('unread'))! as Map<String, Object?>).cast();

@@ -1124,5 +1124,6 @@
   "pollNoRight": "Du darfst hier nicht abstimmen.",
   "pollChoicesFull": "Mehr als {count} Antworten gehen nicht. Nimm zuerst eine zurück.",
   "changeFailedVote": "Deine Stimme wurde nicht gesendet",
-  "pollSpokenOwnWaits": "deine Stimme, noch nicht gesendet"
+  "pollSpokenOwnWaits": "deine Stimme, noch nicht gesendet",
+  "pollChangeNote": "Manche Apps zeigen noch eine Weile die Fassung von vorher."
 }

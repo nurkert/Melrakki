@@ -2163,5 +2163,6 @@
     }
   },
   "changeFailedVote": "Your vote was not sent",
-  "pollSpokenOwnWaits": "your vote, not sent yet"
+  "pollSpokenOwnWaits": "your vote, not sent yet",
+  "pollChangeNote": "Some apps go on showing the words from before for a while."
 }
