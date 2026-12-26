@@ -529,6 +529,8 @@ final class FileTransfers {
     final type = switch (key.part) {
       AttachmentPart.full => info,
       AttachmentPart.preview => info?['thumbnail_info'] as Map?,
+      // Not sent yet.
+      AttachmentPart.linkPicture => null,
     }?['mimetype'];
     final request =
         _UploadRequest(

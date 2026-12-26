@@ -7,6 +7,7 @@ import 'package:matrix/encryption.dart';
 import 'package:matrix/matrix.dart';
 
 import 'delayed_events.dart' show WaitingMessage;
+import 'link_preview_event.dart';
 import 'matrix_client.dart';
 
 /// The SDK's encryption, which does not believe every kind of event.
@@ -36,6 +37,7 @@ final class CarefulEncryption extends Encryption {
     if (room != null && room.encrypted) {
       _client.requireSendable(room);
       payload = await _client.files.complete(room, payload, isEncrypted: true);
+      if (type == EventTypes.Message) payload = withPreviewChoice(payload);
     }
     return super.encryptGroupMessagePayload(roomId, payload, type: type);
   }

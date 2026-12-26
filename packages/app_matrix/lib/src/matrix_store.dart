@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:app_core/app_core.dart';
@@ -10,6 +11,7 @@ import 'package:meta/meta.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
 import 'file_transfers.dart';
+import 'link_preview_event.dart';
 import 'message_index.dart';
 import 'search_notes.dart';
 import 'thread_notes.dart';
@@ -203,6 +205,14 @@ final class MatrixStore extends MatrixSdkDatabase {
           event.originServerTs.isAfter(now)) {
         await _trust.noteArrival(roomId, event.eventId, now);
       }
+      if (event is MatrixEvent && event.type == EventTypes.Message) {
+        // Never shown here, so not kept either.
+        event.content = withoutPreviews(event.content);
+        event.unsigned = switch (event.unsigned) {
+          final unsigned? => withoutPreviews(unsigned),
+          _ => null,
+        };
+      }
     }
     // An invitation only claims it: whoever sends one could make a chat of
     // others unusable here.
@@ -237,6 +247,10 @@ final class MatrixStore extends MatrixSdkDatabase {
     await super.storeEventUpdate(roomId, event, type, client);
     for (final id in [?deleted, if (isDeleted) event.eventId]) {
       await _files.forget(roomId, id);
+      // Once this has been written.
+      if (client.getRoomById(roomId) case final room?) {
+        unawaited(_forgetFilesOfEdits(room, id).onError((_, _) {}));
+      }
     }
     // An own message can come back before the answer to it does, or without one.
     // Its files go with it at once, or a second try would not find them.
@@ -258,6 +272,14 @@ final class MatrixStore extends MatrixSdkDatabase {
         EventUpdateType.history,
         client,
       );
+    }
+  }
+
+  /// The picture of a preview belongs to the edit that brought it.
+  Future<void> _forgetFilesOfEdits(Room room, String messageId) async {
+    if (!await _files.store.hasLinkPictures(room.id)) return;
+    for (final edit in (await editsOf(room, {messageId}))[messageId] ?? []) {
+      await _files.forget(room.id, edit.eventId);
     }
   }
 

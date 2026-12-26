@@ -22,6 +22,7 @@ import 'delayed_events.dart' show delayIdIn;
 import 'file_transfers.dart';
 import 'fresh_tokens.dart';
 import 'identity_guard.dart';
+import 'link_preview_event.dart';
 import 'links.dart';
 import 'matrix_store.dart';
 import 'message_index.dart' show newsTypes;
@@ -1513,7 +1514,10 @@ final class MatrixClient extends Client with IdentityGuard {
         : body;
     // It could have been encrypted meanwhile.
     if (!identical(whole, body) && isEncrypted(room)) throw _refused;
-    final related = await _withSentIds(room, whole);
+    final related = await _withSentIds(
+      room,
+      eventType == EventTypes.Message ? withPreviewChoice(whole) : whole,
+    );
     if (related['m.relates_to'] case {
       'rel_type': RelationshipTypes.reaction,
       'event_id': final String message,
@@ -1586,7 +1590,9 @@ final class MatrixClient extends Client with IdentityGuard {
       type: isEncrypted ? EventTypes.Encrypted : EventTypes.Message,
       content: isEncrypted
           ? await encryption!.encryptGroupMessagePayload(room.id, whole)
-          : await files.complete(room, whole, isEncrypted: false),
+          : withPreviewChoice(
+              await files.complete(room, whole, isEncrypted: false),
+            ),
     );
     requireSealed(room, message);
     return message;

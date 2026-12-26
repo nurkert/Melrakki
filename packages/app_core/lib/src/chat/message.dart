@@ -4,6 +4,7 @@ import 'names.dart';
 import 'values.dart';
 
 part 'attachment_content.dart';
+part 'link_preview.dart';
 part 'place.dart';
 part 'poll.dart';
 part 'sticker.dart';
@@ -33,15 +34,20 @@ sealed class NewContent {
 }
 
 final class TextContent extends MessageContent {
-  const TextContent(this.text);
+  const TextContent(this.text, {this.preview});
 
   final String text;
 
-  @override
-  bool operator ==(Object other) => other is TextContent && other.text == text;
+  /// Null if there is none that could be shown. Not part of the text: search,
+  /// quotes and copies do not have it.
+  final LinkPreview? preview;
 
   @override
-  int get hashCode => text.hashCode;
+  bool operator ==(Object other) =>
+      other is TextContent && other.text == text && other.preview == preview;
+
+  @override
+  int get hashCode => Object.hash(text, preview);
 }
 
 final class RedactedContent extends MessageContent {

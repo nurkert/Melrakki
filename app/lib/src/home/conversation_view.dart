@@ -35,7 +35,6 @@ import '../search/find_bar.dart';
 import '../shared/action_button.dart';
 import '../shared/chat_texts.dart';
 import '../shared/failure_text.dart';
-import '../shared/links.dart';
 import '../shared/people_texts.dart';
 import '../workplace/kept_chats.dart';
 import 'chat_toast.dart';

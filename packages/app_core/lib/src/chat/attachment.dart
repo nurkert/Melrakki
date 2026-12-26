@@ -8,6 +8,10 @@ enum AttachmentPart {
   /// The small picture that belongs to a picture or a video.
   preview,
   full,
+
+  /// The picture of a [LinkPreview]. Its message is then called by
+  /// [LinkPreview.source].
+  linkPicture,
 }
 
 /// A file that is stored on this device. It holds no bytes itself. Once the
@@ -182,6 +186,7 @@ abstract interface class ChatAttachments {
 /// and voice messages that say they are small.
 bool loadsUnasked(AttachmentContent content, AttachmentPart part) {
   if (part == AttachmentPart.preview) return content.hasPreview;
+  if (part == AttachmentPart.linkPicture && content.hasPreview) return true;
   final size = content.size;
   return size != null &&
       size <= largestUnasked &&

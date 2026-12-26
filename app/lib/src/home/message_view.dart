@@ -14,7 +14,6 @@ import '../media/message_media.dart';
 import '../media/sound_views.dart';
 import '../messages/place_view.dart';
 import '../shared/chat_texts.dart';
-import '../shared/links.dart';
 
 /// What can be done with the messages of a conversation.
 abstract interface class MessageActions {

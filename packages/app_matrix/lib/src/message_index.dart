@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart';
 import 'action_queue.dart';
 import 'attachment_event.dart';
 import 'delayed_events.dart' show delayIdOf;
+import 'link_preview_event.dart';
 import 'matrix_client.dart';
 import 'place_event.dart';
 import 'poll_event.dart';
@@ -683,6 +684,7 @@ final class MessageIndex {
               event,
               isAnswer: isAnswer,
               edited: newest == null ? null : content,
+              source: (newest?.event ?? event).eventId,
             ),
       protection: protection,
       edit: last == null
@@ -770,11 +772,13 @@ final class MessageIndex {
     };
   }
 
-  /// Of an attachment only the caption can be [edited].
+  /// Of an attachment only the caption can be [edited]. A preview of a link is
+  /// looked for only with the [source] of these words.
   MessageContent _contentOf(
     Event event, {
     required bool isAnswer,
     Map<String, Object?>? edited,
+    String? source,
   }) {
     final eventType = event.type;
     var content = event.content;
@@ -806,9 +810,47 @@ final class MessageIndex {
         type is String && !_textTypes.contains(type)) {
       return const UnsupportedContent();
     }
-    final text = cleanText(content['body']);
-    return TextContent(isAnswer ? withoutQuote(text) : text);
+    final all = cleanText(content['body']);
+    final text = isAnswer ? withoutQuote(all) : all;
+    final found = source == null
+        ? null
+        : _previewIn(event, content, text, source);
+    return TextContent(text, preview: found?.preview);
   }
+
+  /// None on a workplace device.
+  FoundPreview? _previewIn(
+    Event event,
+    Map<String, Object?> content,
+    String text,
+    String source,
+  ) => _client.limits != null
+      ? null
+      : linkPreviewIn(
+          content,
+          text,
+          source: source,
+          isChatEncrypted:
+              event.originalSource != null || _client.isEncrypted(_room),
+        );
+
+  /// The preview that is shown now and came with [source], looked at again:
+  /// the chat can be encrypted by now.
+  FoundPreview? previewFrom(String source) {
+    final entry = _entries[_now(source)];
+    if (entry == null) return null;
+    final isEdit = entry.kind == _Kind.edit;
+    final shown = message(isEdit ? entry.target! : source)?.content;
+    if (shown is! TextContent || shown.preview?.source != entry.event.eventId) {
+      return null;
+    }
+    final content = isEdit ? _newContent(entry.event)! : entry.event.content;
+    return _previewIn(entry.event, content, shown.text, source);
+  }
+
+  /// The edits of [messageId] that are here, whether they count or not.
+  Iterable<String> editsOf(String messageId) =>
+      _edits[_now(messageId)] ?? const {};
 
   RedactedContent _redacted(Object? because) {
     if (because is! Map) return const RedactedContent();

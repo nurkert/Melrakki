@@ -102,7 +102,7 @@ AttachmentContent? attachmentIn(
     blurhash: blurhash is String && isBlurhash(blurhash) ? blurhash : null,
     cameUnencrypted:
         isChatEncrypted &&
-        AttachmentPart.values.any(
+        const [AttachmentPart.preview, AttachmentPart.full].any(
           (part) => switch (remotePart(content, part)) {
             null => false,
             final remote => remote.secret == null,
