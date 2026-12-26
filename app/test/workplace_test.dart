@@ -408,10 +408,13 @@ void main() {
       final app = await _open(tester, chosen: {_ben, _hut}, fill: fill);
       app.account.state = AccountState.ended;
       await app.settle();
-      // What only ends with the lock, such as a recording.
-      (app.controller!.state as Unlocked).content.read(
+      final store = (app.controller!.state as Unlocked).content.read(
         localStoreProvider,
-      )['voice:$_ben'] = 'said at last';
+      );
+      // At once, because the app may stay open for long.
+      expect(store.namesWith(''), isEmpty);
+      // What only ends with the lock, such as a recording.
+      store['voice:$_ben'] = 'said at last';
       await app.lock();
       final left = await _written(app);
       for (final one in [_ben, _hut, anna, 'about ben', 'said at last']) {

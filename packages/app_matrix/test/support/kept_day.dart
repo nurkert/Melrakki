@@ -624,6 +624,13 @@ final class KeptDay {
     server.overrides['/rooms/${Uri.encodeComponent(chat)}/send/'] = (_) =>
         (502, <String, Object?>{});
     await timeline.send(of('unsent'));
+    await timeline.attachments.send([
+      NewAttachment(
+        kind: AttachmentKind.file,
+        name: '${of('waiting')}.txt',
+        bytes: Stream.value(utf8.encode('${of('withheld')} ' * 30000)),
+      ),
+    ]);
     await account.saveDraft(chat, Draft(of('draft')));
     await timeline.setTyping(true);
     await account.markRead(chat, tellOthers: true);

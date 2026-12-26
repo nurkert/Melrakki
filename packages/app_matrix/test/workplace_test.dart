@@ -156,6 +156,11 @@ Map<String, Object?> fullAnswer({String text = 'wanted'}) => {
                 'tags': {'u.wanted': <String, Object?>{}},
               },
             },
+            // What another app has noted about it.
+            {
+              'type': 'org.example.note',
+              'content': {'text': mark},
+            },
           ],
         },
       },
@@ -1430,6 +1435,13 @@ void main() {
         () => store.storeRoomAccountData(
           chat,
           BasicEvent(type: 'm.tag', content: {'text': mark}),
+        ),
+      ),
+      (
+        'a note of another app about a chosen chat',
+        () => store.storeRoomAccountData(
+          const RoomId(roomId),
+          BasicEvent(type: 'org.example.note', content: {'text': mark}),
         ),
       ),
       (
