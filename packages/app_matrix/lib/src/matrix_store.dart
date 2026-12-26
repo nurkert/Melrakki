@@ -205,14 +205,7 @@ final class MatrixStore extends MatrixSdkDatabase {
           event.originServerTs.isAfter(now)) {
         await _trust.noteArrival(roomId, event.eventId, now);
       }
-      if (event is MatrixEvent && event.type == EventTypes.Message) {
-        // Never shown here, so not kept either.
-        event.content = withoutPreviews(event.content);
-        event.unsigned = switch (event.unsigned) {
-          final unsigned? => withoutPreviews(unsigned),
-          _ => null,
-        };
-      }
+      if (event is MatrixEvent) _cutPreviews(event);
     }
     // An invitation only claims it: whoever sends one could make a chat of
     // others unusable here.
@@ -272,6 +265,15 @@ final class MatrixStore extends MatrixSdkDatabase {
         EventUpdateType.history,
         client,
       );
+    }
+  }
+
+  /// A workplace device never shows the preview of a link, so it keeps none.
+  static void _cutPreviews(MatrixEvent event) {
+    if (event.type != EventTypes.Message) return;
+    event.content = withoutPreviews(event.content);
+    if (event.unsigned case final unsigned?) {
+      event.unsigned = withoutPreviews(unsigned);
     }
   }
 
@@ -383,6 +385,7 @@ final class MatrixStore extends MatrixSdkDatabase {
             _limits != null && roomUpdate is! JoinedRoomUpdate)) {
       return;
     }
+    if (_limits != null && lastEvent != null) _cutPreviews(lastEvent);
     await super.storeRoomUpdate(roomId, roomUpdate, lastEvent, client);
   }
 
