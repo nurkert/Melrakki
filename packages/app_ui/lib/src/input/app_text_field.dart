@@ -26,6 +26,7 @@ class AppTextField extends StatefulWidget {
     this.enabled = true,
     this.autofocus = false,
     this.maxLines = 1,
+    this.isProse = false,
     this.capitalization = TextCapitalization.none,
     this.keyboardType,
     this.action = TextInputAction.next,
@@ -52,6 +53,9 @@ class AppTextField extends StatefulWidget {
   final bool enabled;
   final bool autofocus;
   final int maxLines;
+
+  /// Ordinary writing, see [AppTextInput.isProse].
+  final bool isProse;
   final TextCapitalization capitalization;
   final TextInputType? keyboardType;
   final TextInputAction action;
@@ -127,6 +131,7 @@ class _AppTextFieldState extends State<AppTextField> {
                         obscure: reveal != null && !_isRevealed,
                         maxLines: widget.maxLines,
                         minLines: widget.maxLines == 1 ? null : 2,
+                        isProse: widget.isProse,
                         capitalization: widget.capitalization,
                         keyboardType: widget.keyboardType,
                         action: widget.action,

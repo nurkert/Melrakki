@@ -47,8 +47,10 @@ const List<Kept> keptOnWorkplaceDevice = [
     offered: 'yes',
     stored:
         'local, in the main database: open chat, recordings, notices, '
-        'heard voice messages, the thread of an empty field',
-    goes: 'with the chat; heard ones and the thread after the days as well',
+        'heard voice messages, the thread of an empty field, an unfinished poll',
+    goes:
+        'with the chat; heard ones, the thread and the poll after the days as '
+        'well',
   ),
   (
     feature: 'Threads, lanes',
@@ -65,7 +67,7 @@ const List<Kept> keptOnWorkplaceDevice = [
   (
     feature: 'Polls',
     offered: 'yes',
-    stored: 'as messages',
+    stored: 'as messages; one that is not finished in local, see above',
     goes: 'with the message',
   ),
   (

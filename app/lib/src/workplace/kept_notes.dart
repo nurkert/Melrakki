@@ -4,6 +4,7 @@ import 'dart:convert';
 import '../chats/drafts.dart';
 import '../media/heard_voices.dart';
 import '../notices/notice_center.dart';
+import '../polls/poll_drafts.dart';
 import '../start/local_store.dart';
 
 /// Takes out of [store] what is about chats that are not [chosen], and what is
@@ -33,5 +34,6 @@ Future<void> forgetOthers(
   }
   HeardVoices.forgetBefore(store, oldest);
   Drafts.forgetBefore(store, oldest);
+  PollDrafts.forgetBefore(store, oldest);
   return store.settleForGood();
 }

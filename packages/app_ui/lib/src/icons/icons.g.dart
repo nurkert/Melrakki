@@ -1145,6 +1145,18 @@ abstract final class AppIcons {
       fill: false,
     ),
   ]);
+  static final poll = AppIconData('poll', [
+    IconLayer(
+      Path()
+        ..moveTo(4.5, 6.5)
+        ..lineTo(13.5, 6.5)
+        ..moveTo(4.5, 12)
+        ..lineTo(19.5, 12)
+        ..moveTo(4.5, 17.5)
+        ..lineTo(10, 17.5),
+      fill: false,
+    ),
+  ]);
   static final group = AppIconData('group', [
     IconLayer(
       Path()..addOval(Rect.fromCircle(center: const Offset(9, 9), radius: 3.2)),

@@ -56,6 +56,7 @@ const _conversation = [
     AppAction.attachFiles,
     AppAction.recordVoiceMessage,
     AppAction.shareLocation,
+    AppAction.newPoll,
     AppAction.showBars,
     AppAction.scrollUp,
     AppAction.scrollDown,

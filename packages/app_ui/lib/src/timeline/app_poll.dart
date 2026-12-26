@@ -7,6 +7,7 @@ import '../icons/icons.g.dart';
 import '../theme/app_theme.dart';
 import '../tokens.g.dart';
 import 'app_bubble.dart';
+import 'app_timeline_view.dart';
 
 /// How many chose an answer, in numbers and as a part of all.
 typedef AppPollShare = ({String text, double part, bool isWinner});
@@ -288,9 +289,8 @@ class _Option extends StatelessWidget {
             excludeSemantics: true,
             child: _look(context, isHovered: false),
           )
-        : AppFocusRing(
-            isVisible: option.isAt,
-            radius: AppRadii.m,
+        : _KeyboardAt(
+            isAt: option.isAt,
             child: AppPressable(
               label: option.label,
               selected: option.isOwn,
@@ -392,6 +392,45 @@ class _Option extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shows that the keyboard is at an answer, and brings that into view.
+class _KeyboardAt extends StatefulWidget {
+  const _KeyboardAt({required this.isAt, required this.child});
+
+  final bool isAt;
+  final Widget child;
+
+  @override
+  State<_KeyboardAt> createState() => _KeyboardAtState();
+}
+
+class _KeyboardAtState extends State<_KeyboardAt> {
+  @override
+  void initState() {
+    super.initState();
+    _reveal(false);
+  }
+
+  @override
+  void didUpdateWidget(_KeyboardAt old) {
+    super.didUpdateWidget(old);
+    _reveal(old.isAt);
+  }
+
+  void _reveal(bool wasAt) {
+    if (!widget.isAt || wasAt) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AppTimelineView.reveal(context);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AppFocusRing(
+    isVisible: widget.isAt,
+    radius: AppRadii.m,
+    child: widget.child,
+  );
 }
 
 /// A circle or a square, with a filled one in it if it [isOn], so that it is not

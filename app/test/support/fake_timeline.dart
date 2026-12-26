@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:app_core/app_core.dart';
 
 import 'fake_attachments.dart';
+import 'fake_polls.dart';
 
 const anna = '@anna:example.org';
 const ben = '@ben:example.org';
@@ -93,19 +94,9 @@ enum FakeAnswer {
   refuses,
 }
 
-/// Only notes what is asked for.
-final class FakePolls implements ChatPolls {
-  FakePolls(this._timeline);
-
-  final FakeTimeline _timeline;
-
-  @override
-  void loadVotes(String pollId) => _timeline.calls.add('votes $pollId');
-}
-
 /// Something done with a message that the server has not accepted.
 final class _Change {
-  _Change(this.kind, this.messageId, this.text);
+  _Change(this.kind, this.messageId, this.text, this.content);
 
   final String id = newId('c');
   final time = DateTime.now();
@@ -114,7 +105,13 @@ final class _Change {
   /// Follows the message when that gets its final ID.
   String messageId;
   final String? text;
+
+  /// Of a poll, which is more than a text.
+  final MessageContent? content;
   bool hasFailed = false;
+
+  /// The answers of a vote.
+  Set<String>? votes;
 
   bool get isPin => kind == ChangeKind.pin || kind == ChangeKind.unpin;
 
@@ -148,6 +145,9 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     canDeleteOwn: true,
     canDeleteOthers: true,
     canPin: true,
+    canStartPoll: true,
+    canVote: true,
+    canEndPoll: true,
   );
 
   /// As the server has them, and own ones that it does not have yet.
@@ -325,8 +325,15 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
   static Message _after(Message m, _Change change) => switch (change.kind) {
     ChangeKind.edit => _with(
       m,
-      content: _reworded(m, change.text!),
+      content: change.content ?? _reworded(m, change.text!),
       edit: MessageEdit(change.time),
+    ),
+    ChangeKind.vote => _with(
+      m,
+      content: (m.content as PollContent).withOwn(
+        change.votes!,
+        isSending: true,
+      ),
     ),
     ChangeKind.reaction => _with(
       m,
@@ -341,6 +348,29 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
   };
 
   Message _shown(Message stored) {
+    final changed = _changed(stored);
+    final content = changed.content;
+    if (content is! PollContent) return changed;
+    // Its end is a message of its own.
+    final end = _messages
+        .where(
+          (m) =>
+              m.isMine &&
+              switch (m.content) {
+                PollEndedContent(:final pollId) => pollId == stored.id,
+                _ => false,
+              },
+        )
+        .firstOrNull;
+    return end == null || end.delivery == Delivery.failed
+        ? changed
+        : _with(
+            changed,
+            content: content.withEnd(isSent: end.delivery == Delivery.sent),
+          );
+  }
+
+  Message _changed(Message stored) {
     final changes = _changes.where((c) => c.messageId == stored.id).toList();
     if (changes.isEmpty) return stored;
     var result = stored;
@@ -471,8 +501,13 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
             ..add(change.messageId);
         case ChangeKind.unpin:
           _pins.remove(change.messageId);
+        case ChangeKind.edit when change.content != null:
+          _replace(old!, _after(old, change));
         case ChangeKind.edit:
           changeText(change.messageId, change.text!, time: change.time);
+        case ChangeKind.vote:
+          final poll = old!.content as PollContent;
+          _replace(old, _with(old, content: poll.withOwn(change.votes!)));
         case ChangeKind.delete:
           _versions.remove(old!.key);
           _replace(old, _after(old, change));
@@ -494,8 +529,14 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     ];
   }
 
-  void _add(ChangeKind kind, String messageId, [String? text]) {
-    _changes.add(_Change(kind, messageId, text));
+  void _add(
+    ChangeKind kind,
+    String messageId, [
+    String? text,
+    MessageContent? content,
+    Set<String>? votes,
+  ]) {
+    _changes.add(_Change(kind, messageId, text, content)..votes = votes);
     _settle();
     _show();
   }
@@ -591,6 +632,7 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
         '',
         content: switch (content) {
           NewPlace(:final point) => PlaceContent(point: point),
+          final NewPoll poll => pollOf(poll),
         },
         sender: anna,
         delivery: Delivery.sending,
@@ -716,6 +758,44 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
     _removeReactions(messageId, symbol);
     if (!_hasReaction(messageId, symbol)) return _show();
     _add(ChangeKind.takeBackReaction, messageId, symbol);
+  }
+
+  Future<void> vote(String id, Set<String> chosen) async {
+    _requireOpen();
+    _requireKnownIdentities();
+    _present(id, state.canVote);
+    await call('vote $id ${([...chosen]..sort()).join()}');
+    _changes.removeWhere((c) => c.messageId == id && c.kind == ChangeKind.vote);
+    _add(ChangeKind.vote, id, null, null, chosen);
+  }
+
+  Future<void> endPoll(String id) async {
+    _requireOpen();
+    _requireKnownIdentities();
+    final poll = _present(id, state.canEndPoll).content as PollContent;
+    await call('end $id');
+    receive(
+      message(
+        '',
+        sender: anna,
+        delivery: Delivery.sending,
+        content: PollEndedContent(
+          pollId: id,
+          question: poll.question,
+          isConfirmed: true,
+        ),
+      ),
+    );
+    _settle();
+    _show();
+  }
+
+  Future<void> changePoll(String id, NewPoll poll) async {
+    _requireOpen();
+    _requireKnownIdentities();
+    _present(id, state.canChangePoll);
+    await call('change $id');
+    _add(ChangeKind.edit, id, poll.question, pollOf(poll));
   }
 
   bool _hasReaction(String id, String symbol) =>

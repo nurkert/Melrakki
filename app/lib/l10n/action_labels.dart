@@ -54,6 +54,7 @@ extension ActionLabels on AppLocalizations {
     AppAction.zoomToFit => actionZoomToFit,
     AppAction.recordVoiceMessage => actionRecordVoiceMessage,
     AppAction.shareLocation => actionShareLocation,
+    AppAction.newPoll => actionNewPoll,
     AppAction.playVoiceMessage => actionPlayVoiceMessage,
     AppAction.playbackSpeed => actionPlaybackSpeed,
     AppAction.showPlaying => actionShowPlaying,

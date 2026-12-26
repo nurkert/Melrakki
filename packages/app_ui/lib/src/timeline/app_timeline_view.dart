@@ -36,6 +36,7 @@ class AppTimelineView extends StatefulWidget {
     this.onActivate,
     this.onLeave,
     this.onSideways,
+    this.onUpDown,
     this.topPadding = 0,
     this.bottomPadding = 0,
   });
@@ -78,6 +79,10 @@ class AppTimelineView extends StatefulWidget {
   /// other, such as an album. False if it has none.
   final bool Function(String id, int by)? onSideways;
 
+  /// The same for the arrows up (-1) and down (1) on an item with parts below
+  /// each other, such as a poll. Alt with an arrow is left alone.
+  final bool Function(String id, int by)? onUpDown;
+
   /// What floating controls cover at the edges.
   final double topPadding;
   final double bottomPadding;
@@ -86,6 +91,11 @@ class AppTimelineView extends StatefulWidget {
   static bool isFocused(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_ItemFocus>()?.hasFocus ??
       false;
+
+  /// Moves only as far as [part] of an item needs to be seen, clear of what
+  /// floats at the edges.
+  static void reveal(BuildContext part) =>
+      part.findAncestorStateOfType<_AppTimelineViewState>()?._reveal(part);
 
   @override
   State<AppTimelineView> createState() => _AppTimelineViewState();
@@ -610,6 +620,20 @@ class _AppTimelineViewState extends State<AppTimelineView> {
     }
   }
 
+  void _reveal(BuildContext part) {
+    final box = part.findRenderObject();
+    final view = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || view is! RenderBox) return;
+    final place = box.localToGlobal(Offset.zero, ancestor: view) & box.size;
+    final top = widget.topPadding + 12;
+    final bottom = view.size.height - widget.bottomPadding - 12;
+    if (place.top < top) {
+      _scrollBy(top - place.top);
+    } else if (place.bottom > bottom) {
+      _scrollBy(-math.min(place.bottom - bottom, place.top - top));
+    }
+  }
+
   void _onItemFocus(String id, bool hasFocus) {
     if (hasFocus ? _focused == id : _focused != id) return;
     _focused = hasFocus ? id : null;
@@ -953,8 +977,19 @@ class _ItemState extends State<_Item> {
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.space ||
         event.logicalKey == LogicalKeyboardKey.contextMenu) {
       view.widget.onActivate?.call(widget.id, context);
+      return KeyEventResult.handled;
+    }
+    final down = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowUp => -1,
+      LogicalKeyboardKey.arrowDown => 1,
+      _ => 0,
+    };
+    if (down != 0 &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        (view.widget.onUpDown?.call(widget.id, down) ?? false)) {
       return KeyEventResult.handled;
     }
     final by = switch (event.logicalKey) {

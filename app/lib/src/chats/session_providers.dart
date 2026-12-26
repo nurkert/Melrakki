@@ -10,6 +10,7 @@ import '../commands/recent_commands.dart';
 import '../media/chosen_files.dart';
 import '../media/file_drops.dart';
 import '../media/system_files.dart';
+import '../polls/poll_drafts.dart';
 import '../shared/chat_names.dart';
 import '../shared/failure_text.dart';
 import '../start/local_store.dart';
@@ -204,11 +205,19 @@ final draftsProvider = Provider((ref) {
       // One that is open can be missing for a moment.
       final open = ref.read(openChatProvider);
       for (final Chat(:id) in last ?? const <Chat>[]) {
-        if (id != open && !now.contains(id)) drafts.leaveChat(id);
+        if (id != open && !now.contains(id)) {
+          drafts.leaveChat(id);
+          ref.read(pollDraftsProvider).leaveChat(id);
+        }
       }
     });
   return drafts;
 });
+
+/// The forms of polls that are not finished.
+final pollDraftsProvider = Provider(
+  (ref) => PollDrafts(ref.watch(localStoreProvider)),
+);
 
 /// The unsent text of a chat for the list, on one line. Follows what changes
 /// while the chat is not open.
