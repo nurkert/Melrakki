@@ -60,16 +60,14 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               onPressed: _setup.begin,
             ),
           ),
-          if (_setup.offersWorkplace) ...[
-            const SizedBox(height: 12),
-            Center(
-              child: AppButton(
-                label: texts.workplaceBegin,
-                kind: AppButtonKind.quiet,
-                onPressed: _setup.beginWorkplace,
-              ),
+          const SizedBox(height: 12),
+          Center(
+            child: AppButton(
+              label: texts.workplaceBegin,
+              kind: AppButtonKind.quiet,
+              onPressed: _setup.beginWorkplace,
             ),
-          ],
+          ),
         ],
       ),
       SetupStep.workplace => _workplace(texts, state),
@@ -123,13 +121,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
       title: texts.workplaceTitle,
       text: texts.workplaceText(Brand.shortName),
       children: [
-        AppNotice(
-          icon: AppIcon(AppIcons.warning),
-          tone: AppNoticeTone.warning,
-          title: texts.workplaceUnfinishedTitle,
-          text: texts.workplaceUnfinishedText(Brand.shortName),
-        ),
-        const SizedBox(height: 24),
         // Read aloud as the name of the choices.
         ExcludeSemantics(
           child: Text(
@@ -138,7 +129,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
           ),
         ),
         const SizedBox(height: 4),
-        note(texts.workplaceFixed(texts.lockUseKey, texts.lockErase)),
+        note(texts.workplaceFixed),
         const SizedBox(height: 8),
         AppChoices<KeptDays>(
           label: texts.workplaceDays,
@@ -150,7 +141,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
           ],
         ),
         const SizedBox(height: 14),
+        note(texts.workplaceSweep(Brand.shortName)),
+        const SizedBox(height: 10),
         note(texts.workplaceLimit(Brand.shortName)),
+        const SizedBox(height: 10),
+        note(texts.workplaceElsewhere),
         const SizedBox(height: 26),
         Center(
           child: AppButton(

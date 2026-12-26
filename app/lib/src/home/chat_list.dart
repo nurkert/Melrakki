@@ -19,6 +19,7 @@ import '../search/search_results.dart';
 import '../shared/action_button.dart';
 import '../sign_in/browser_sign_in_controller.dart';
 import '../sign_in/browser_steps.dart';
+import '../workplace/kept_chats.dart';
 import 'account_dialog.dart';
 import 'chat_tile.dart';
 import 'chat_toast.dart';
@@ -323,10 +324,47 @@ class _Chats extends ConsumerWidget {
               now: now,
             );
           }
+          // Where it is wide, the page beside it has the button.
+          if (isNarrow && ref.watch(keptChatsProvider) != null) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+              child: Column(
+                children: [
+                  Text(
+                    texts.keptNoneTitle,
+                    textAlign: TextAlign.center,
+                    style: theme.text(
+                      AppTextSizes.title,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    texts.keptNoneText,
+                    textAlign: TextAlign.center,
+                    style: theme.text(
+                      AppTextSizes.body,
+                      color: theme.colors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  AppButton(
+                    label: texts.actionOpenWorkplaceChats,
+                    kind: AppButtonKind.primary,
+                    onPressed: () =>
+                        ActionScope.registryOf(context)
+                            .run(AppAction.openWorkplaceChats),
+                  ),
+                ],
+              ),
+            );
+          }
           return Padding(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
             child: Text(
-              texts.listEmpty,
+              ref.watch(keptChatsProvider) == null
+                  ? texts.listEmpty
+                  : texts.keptNoneTitle,
               textAlign: TextAlign.center,
               style: theme.text(
                 AppTextSizes.small,

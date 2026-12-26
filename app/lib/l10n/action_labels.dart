@@ -63,6 +63,8 @@ extension ActionLabels on AppLocalizations {
     AppAction.openIgnored => actionOpenIgnored,
     AppAction.toggleBrightness => actionToggleBrightness,
     AppAction.lock => actionLock,
+    AppAction.openWorkplaceChats => actionOpenWorkplaceChats,
+    AppAction.eraseDevice => actionEraseDevice,
     AppAction.openShortcuts => actionOpenShortcuts,
     AppAction.closeWindow => actionCloseWindow,
     AppAction.minimizeWindow => actionMinimizeWindow,

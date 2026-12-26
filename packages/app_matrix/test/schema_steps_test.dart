@@ -87,6 +87,15 @@ void _checkTrust(Object store, int version) {
   expect(store.isConfirmedSender('!a:example.test', 'session', bob), knows);
   expect(store.ended?.identity.userId, knows ? '@anna:example.test' : null);
   expect(store.own(OwnNote.proven), version > 1 ? 'own key' : null);
+  // Nothing was chosen before that was possible.
+  final wasChosen = version > 4;
+  expect(store.keptChats, {
+    if (wasChosen) ...{'!a:example.test', '!b:example.test'},
+  });
+  expect(store.isFetched('!a:example.test'), wasChosen);
+  expect(store.isFetched('!b:example.test'), isFalse);
+  expect(store.lastTime?.time.millisecondsSinceEpoch, wasChosen ? 1002 : null);
+  expect(store.lastTime?.uptime.inMilliseconds, wasChosen ? 1003 : null);
 }
 
 final _stores = <_Store>[

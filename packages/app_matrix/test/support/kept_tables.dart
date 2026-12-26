@@ -4,8 +4,9 @@
 /// kind of account data or a request adds a row here.
 ///
 /// The barriers in `lib/src/workplace.dart` keep other chats, invitations and
-/// secrets out. Still missing are the choice of chats and the days, and then a
-/// test that compares every table and column of a vault with this list.
+/// secrets out, `lib/src/kept_days.dart` takes out what is too old. Still
+/// missing is a test that compares every table and column of a vault with this
+/// list.
 library;
 
 typedef Kept = ({String feature, String offered, String stored, String goes});
@@ -16,6 +17,38 @@ const List<Kept> keptOnWorkplaceDevice = [
     offered: 'yes',
     stored: 'profile, in the main database',
     goes: 'with everything',
+  ),
+  (
+    feature: 'Chosen chats',
+    offered: 'only there',
+    stored: 'kept_chats: IDs; the names to choose from are never stored',
+    goes: 'when taken out, or at sign-out',
+  ),
+  (
+    feature: 'Messages and their keys',
+    offered: 'of chosen chats',
+    stored: 'the tables of the SDK, the search, files',
+    goes: 'after the days, or with the chat; keys are shortened',
+  ),
+  (
+    feature: 'Which keys were there',
+    offered: 'not shown',
+    stored: 'kept_keys: ID, arrival and first index, also of deleted ones',
+    goes: 'with the chat',
+  ),
+  (
+    feature: 'Latest known time',
+    offered: 'not shown',
+    stored: 'one time and how long the computer ran then, for the days',
+    goes: 'at sign-out',
+  ),
+  (
+    feature: 'What the app remembers',
+    offered: 'yes',
+    stored:
+        'local, in the main database: open chat, recordings, notices, '
+        'heard voice messages',
+    goes: 'with the chat; heard ones after the days as well',
   ),
   (
     feature: 'Threads, lanes',

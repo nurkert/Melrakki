@@ -65,6 +65,14 @@ abstract interface class SearchIndex {
   /// Removes a few of [place]. True if there are more.
   Future<bool> removeSome(String place);
 
+  /// Deletes [removed], and the names of chats and people that [knows] refuses
+  /// if nothing of them is left. Takes both out of the journal of the database
+  /// too.
+  Future<void> tidy(
+    List<SearchItem> removed,
+    bool Function(String place) knows,
+  );
+
   /// The newest first, at most [limit], and only those before the position
   /// [before]. Nothing of [withoutSenders].
   Future<List<SearchMatch>> find(

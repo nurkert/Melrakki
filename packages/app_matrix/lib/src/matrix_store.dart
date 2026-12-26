@@ -76,17 +76,7 @@ final class MatrixStore extends MatrixSdkDatabase {
     final limits = _limits;
     if (limits == null || limits.chosen.isEmpty) return;
     for (final row in await _access.query('box_room_members')) {
-      final key = row['k']! as String;
-      // The IDs of people can have the sign that divides the two.
-      final chat = limits.chosen
-          .where((chat) => key.startsWith('$chat|'))
-          .firstOrNull;
-      if (chat == null) continue;
-      final user = key.substring(chat.length + 1);
-      final event = jsonDecode(row['v']! as String) as Map<String, Object?>;
-      if (event['content'] case final Map<String, Object?> content) {
-        limits.noteMember(chat, user, content);
-      }
+      limits.recall(row['k']! as String, row['v']! as String);
     }
   }
 
@@ -206,6 +196,12 @@ final class MatrixStore extends MatrixSdkDatabase {
           event.type == EventTypes.RoomMember &&
           type != EventUpdateType.history) {
         limits.noteMember(roomId, user, event.content);
+      }
+      final now = limits.now();
+      if (event is MatrixEvent &&
+          isEventId(event.eventId) &&
+          event.originServerTs.isAfter(now)) {
+        await _trust.noteArrival(roomId, event.eventId, now);
       }
     }
     // An invitation only claims it: whoever sends one could make a chat of
@@ -406,9 +402,35 @@ final class MatrixStore extends MatrixSdkDatabase {
       senderClaimedKey,
     );
     // It never gets into a backup from here, so nothing waits for that.
-    if (_limits != null) {
+    if (_limits case final limits?) {
       await super.markInboundGroupSessionAsUploaded(roomId, sessionId);
+      await _trust.noteKey(roomId, sessionId, limits.now());
     }
+  }
+
+  /// The SDK writes the whole key again with this, from its memory.
+  @override
+  Future<void> updateInboundGroupSessionIndexes(
+    String indexes,
+    RoomId roomId,
+    String sessionId,
+  ) async {
+    if (_refusesChat(roomId)) return;
+    await super.updateInboundGroupSessionIndexes(indexes, roomId, sessionId);
+  }
+
+  @override
+  Future<void> updateInboundGroupSessionAllowedAtIndex(
+    String allowedAtIndex,
+    RoomId roomId,
+    String sessionId,
+  ) async {
+    if (_refusesChat(roomId)) return;
+    await super.updateInboundGroupSessionAllowedAtIndex(
+      allowedAtIndex,
+      roomId,
+      sessionId,
+    );
   }
 
   @override
@@ -628,6 +650,17 @@ final class MatrixStore extends MatrixSdkDatabase {
   /// The SDK calls this when [clear] fails, and would delete the file.
   @override
   Future<void> delete() => wipe(_db);
+
+  /// The server of the session in [db], before a client opens it. Null if there
+  /// is none.
+  static Future<Uri?> serverIn(Database db) async {
+    if (!(await _tables(db)).contains('box_client')) return null;
+    final rows = await db.query('box_client', where: "k = 'homeserver_url'");
+    return switch (rows.firstOrNull?['v']) {
+      final String address => Uri.tryParse(address),
+      _ => null,
+    };
+  }
 
   static Future<void> wipe(Database db, {bool keepMessages = false}) async {
     final tables = await _tables(db);

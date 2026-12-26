@@ -95,6 +95,45 @@ final class MatrixSearch implements MessageSearch {
     await (_index ??= await open(_name)).clear();
   });
 
+  /// Takes out what is not stored any more, and the names of places that
+  /// [knows] refuses. For a workplace device, where that must not wait until
+  /// the index gets to it: fails if something could stay.
+  Future<void> dropGone(bool Function(String place) knows) {
+    final done = _turn.then((_) => _dropGone(knows));
+    _turn = done.onError((_, _) {});
+    return done;
+  }
+
+  Future<void> _dropGone(bool Function(String place) knows) async {
+    final open = _open;
+    if (open == null) return;
+    final session = _session;
+    // What it is doing now can still be about what is gone.
+    await session?.feed.stop();
+    final index = _index ??= await open(_name);
+    try {
+      if (await _notes.isFor(index.id)) {
+        await index.tidy([
+          for (final key in await _notes.gone())
+            if (partsOfKey(key) case final parts?)
+              (place: parts.chatId, item: parts.eventId),
+        ], knows);
+        await _notes.forgetGone();
+      } else {
+        await index.clear();
+      }
+    } on Object {
+      // Everything goes instead, and is filled in again.
+      await index.clear();
+    }
+    if (session == null || _session != session) return;
+    final (:client, :queue, index: _, feed: _) = session;
+    final feed = SearchFeed(client, index, _notes, _setStatus);
+    client.store.onWritten = feed.wake;
+    _session = (client: client, queue: queue, index: index, feed: feed);
+    feed.start();
+  }
+
   Future<void> close() async {
     await detach();
     await _inTurn(() async => _index?.close());
