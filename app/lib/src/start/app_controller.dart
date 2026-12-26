@@ -388,6 +388,7 @@ final class AppController extends Notifier<AppPhase> {
       closesWhenLeft: _closesWhenLeft,
       eraseDevice: _eraseDevice,
       shortenDays: _shortenDays,
+      forgetCopies: _forgetCopies,
     );
     state = Unlocked(content.container);
   }
@@ -499,6 +500,7 @@ final class _Content {
     required bool closesWhenLeft,
     required Future<void> Function() eraseDevice,
     required Future<void> Function(KeptDays days) shortenDays,
+    required this._forgetCopies,
   }) : container = ProviderContainer(
          overrides: [
            accountProvider.overrideWithValue(_account),
@@ -520,6 +522,10 @@ final class _Content {
            shortenDaysProvider.overrideWithValue(shortenDays),
          ],
        ) {
+    if (_account.keptChats case final kept?) {
+      _store.limit = (name, value) =>
+          _isLeft ? null : keptPart(name, value, kept.chosen);
+    }
     _belong();
     // Before anything in the container hears of it.
     _states = _account.states.listen((_) => _belong());
@@ -533,7 +539,11 @@ final class _Content {
   final LocalStore _store;
   final DeviceProfile _profile;
   final AppPlayer _player;
+
+  /// Deletes what other programs were given to open.
+  final Future<void> Function() _forgetCopies;
   late final StreamSubscription<void> _states;
+  bool _wasLeft = false;
   bool _isOver = false;
   Future<void> _finishing = Future.value();
   Future<void> _cleaning = Future.value();
@@ -553,6 +563,8 @@ final class _Content {
   void _belong() {
     final wasEmpty = _store.namesWith('').isEmpty;
     _store.belongTo(_isLeft ? null : _account.identity?.userId);
+    if (_isLeft && !_wasLeft) unawaited(_forgetCopies());
+    _wasLeft = _isLeft;
     if (!_isLeft || wasEmpty) return;
     // One after the other. If it fails, the lock or the next start does it.
     _cleaning = _cleaning
@@ -578,13 +590,14 @@ final class _Content {
     await _finishing
         .then((_) {}, onError: (_) {})
         .timeout(const Duration(seconds: 1), onTimeout: () {});
-    // What ends with the container can have written something once more.
-    if (_isLeft) _store.belongTo(null);
     await _cleaning;
     // What is typed is safe before anything can take long.
     await (_isLeft
         ? _store.settleForGood().onError((_, _) {})
         : _store.flush());
+    // The account forgets the choice when it closes. What is written now may
+    // stay until the next opening looks at it.
+    if (!_isLeft) _store.limit = null;
     // A message that is being stored ends here, and then its draft can go.
     await _account.close();
     await _states.cancel();

@@ -404,6 +404,52 @@ void main() {
       expect(left, contains('about the hut'));
     });
 
+    testWidgets('takes its notice back from the system', (tester) async {
+      final app = await _open(tester, chosen: {_ben, _hut});
+      (app.phase as Unlocked).content
+          .read(noticeLevelProvider.notifier)
+          .set(NoticeLevel.full);
+      app.account.tell(_ben, [message('invented words')]);
+      await tester.pump(NoticeKeeper.pause);
+      await app.settle();
+      expect(app.notices.lines, [contains('invented words')]);
+      await _choose(app);
+      await app.tap(_row('Ben Brandt'));
+      await app.press('Remove');
+      expect(app.notices.shown, isEmpty);
+    });
+
+    testWidgets('is not written again by what ends too late', (tester) async {
+      final app = await _open(tester, chosen: {_ben, _hut});
+      final store = (app.phase as Unlocked).content.read(localStoreProvider);
+      await _choose(app);
+      await app.tap(_row('Ben Brandt'));
+      await app.press('Remove');
+      // Such as a recording whose sending has failed with the chat.
+      store
+        ..['voice:$_ben'] = 'said too late'
+        ..['open_chat'] = _ben
+        ..['recent_chats'] = '$_ben\n$_hut'
+        ..['notices_before:$_hut'] = 'all';
+      expect(store.namesWith('voice:'), isEmpty);
+      expect(store['open_chat'], isNull);
+      expect(store['recent_chats'], _hut);
+      expect(store['notices_before:$_hut'], 'all');
+    });
+
+    testWidgets('has no copies left that other programs got', (tester) async {
+      final app = await _open(tester, chosen: {_ben, _hut});
+      app.files.calls.clear();
+      await _choose(app);
+      await app.tap(_row('Ben Brandt'));
+      await app.press('Remove');
+      expect(app.files.calls, ['forget'], reason: 'a chat is taken out');
+      app.files.calls.clear();
+      app.account.state = AccountState.ended;
+      await app.settle();
+      expect(app.files.calls, ['forget'], reason: 'ended elsewhere');
+    });
+
     testWidgets('goes with a session that was ended elsewhere', (tester) async {
       final app = await _open(tester, chosen: {_ben, _hut}, fill: fill);
       app.account.state = AccountState.ended;

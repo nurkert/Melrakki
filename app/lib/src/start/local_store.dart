@@ -64,9 +64,17 @@ final class LocalStore {
       names.contains(name.substring(0, name.indexOf(':') + 1)) ||
       names.contains(name);
 
+  /// What may be kept of a value, on a workplace device. Something can still be
+  /// written about a chat after it is gone: then it is left as it is.
+  String? Function(String name, String value)? limit;
+
   /// Null or an empty text removes the value.
   void operator []=(String name, String? value) {
     assert(_isListed(name), 'LocalStore.names does not have "$name"');
+    if (value != null && value.isNotEmpty) {
+      value = limit == null ? value : limit!(name, value);
+      if (value == null) return;
+    }
     final next = value == null || value.isEmpty ? null : value;
     if (_isClosed || _values[name] == next) return;
     next == null ? _values.remove(name) : _values[name] = next;
