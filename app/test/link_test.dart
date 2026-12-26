@@ -310,6 +310,40 @@ void main() {
       expect(loads().length, lessThan(40));
     });
 
+    testWidgets('comes when the card is scrolled into sight', (tester) async {
+      final sampled = (await tester.runAsync(
+        () => sample(Scene.lake, 300, 300),
+      ))!;
+      final last = linked(
+        '',
+        '$_link/last',
+        picture: linkPicture(),
+        time: _time,
+      );
+      final app = await open(tester, [
+        for (var i = 0; i < 12; i++)
+          linked('', '$_link/$i', picture: linkPicture(), time: _time),
+        last,
+      ]);
+      timeline.attachments.addLinkPicture(
+        previewOf(last),
+        pictureFile(sampled.full),
+      );
+      await tester.drag(find.byType(AppTimelineView), const Offset(0, 2000));
+      await app.settle();
+      final card = find.ancestor(
+        of: find.text('$_link/last', findRichText: true),
+        matching: find.byType(AppBubbleLook),
+      );
+      await app.until(
+        () => tester
+            .widgetList<AppPicture>(
+              find.descendant(of: card, matching: find.byType(AppPicture)),
+            )
+            .any((picture) => picture.image != null),
+      );
+    });
+
     testWidgets('has no room where nothing comes by itself', (tester) async {
       final talk = [linked('', _link, picture: linkPicture(), time: _time)];
       final app = await open(tester, talk);

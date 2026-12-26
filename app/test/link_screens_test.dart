@@ -191,4 +191,44 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'stand from right to left with the site in order',
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    (tester) async {
+      final app = await AppTester.create(tester);
+      await app.start(size: const Size(360, 640), textScale: 1.3);
+      var presses = 0;
+      await app.showMirrored(
+        Builder(
+          builder: (context) => ColoredBox(
+            color: AppTheme.of(context).colors.window,
+            child: Center(
+              child: SizedBox(
+                width: 300,
+                child: AppLinkCard(
+                  site: 'example.org:8443',
+                  title: '\u062D\u062F\u064A\u0642\u0629',
+                  description:
+                      '\u0637\u0648\u0627\u0644 '
+                      '\u0627\u0644\u0639\u0627\u0645',
+                  picture: const AppPicture(key: ValueKey('picture')),
+                  onPressed: () => presses++,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await app.picture('links-6-mirrored');
+      final card = tester.getRect(find.byType(AppLinkCard));
+      final title = tester.getRect(find.text('\u062D\u062F\u064A\u0642\u0629'));
+      final picture = tester.getRect(find.byKey(const ValueKey('picture')));
+      expect(card.right - title.right, lessThan(12));
+      expect(picture.left - card.left, lessThan(12));
+      await app.tap(find.byType(AppLinkCard));
+      expect(presses, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
