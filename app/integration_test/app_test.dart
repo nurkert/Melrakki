@@ -214,8 +214,8 @@ void main() {
     await app.closed();
     _expectNothingReadable([...names, ...keys, passphrase]);
     await app.unlock();
-    await app.waitFor(find.byType(AppComposer));
-    await tester.pump(const Duration(milliseconds: 400));
+    // The field is there before the conversation is, and a poll needs both.
+    await app.waitFor(find.text('$marker two'));
     await app.shortcut(LogicalKeyboardKey.keyY, shift: true);
     await app.waitFor(find.byType(PollDialog));
     expect(
