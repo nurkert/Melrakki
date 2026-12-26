@@ -49,7 +49,8 @@ class PollDialog extends ConsumerStatefulWidget {
 final class _Field {
   _Field([String text = '']) : text = TextEditingController(text: text);
 
-  final key = UniqueKey();
+  /// Of the field with what is said below it.
+  final key = GlobalKey();
   final TextEditingController text;
   final focus = FocusNode();
 
@@ -216,11 +217,23 @@ class _PollDialogState extends ConsumerState<PollDialog> {
     if (poll.problem != null) {
       setState(() => _wasTried = true);
       final texts = AppLocalizations.of(context);
-      [_question, ..._answers]
-          .where((f) => _problemOf(texts, f) != null)
-          .firstOrNull
-          ?.focus
-          .requestFocus();
+      final wrong = [
+        _question,
+        ..._answers,
+      ].where((field) => _problemOf(texts, field) != null).firstOrNull;
+      wrong?.focus.requestFocus();
+      // The field comes into view by itself, but not what is said below it.
+      _afterwards(() {
+        final place = wrong?.key.currentContext;
+        if (place == null) return;
+        unawaited(
+          Scrollable.ensureVisible(
+            place,
+            alignment: 0.5,
+            duration: AppTheme.of(context).duration(AppDurations.base),
+          ),
+        );
+      });
       return;
     }
     setState(() {
@@ -342,6 +355,7 @@ class _PollDialogState extends ConsumerState<PollDialog> {
             const SizedBox(height: 16),
           ],
           AppTextField(
+            key: _question.key,
             label: texts.pollQuestion,
             controller: _question.text,
             focusNode: _question.focus,

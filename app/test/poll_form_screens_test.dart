@@ -90,6 +90,37 @@ void main() {
         await app.unlock();
         await app.tap(find.text('Ben Brandt'));
         await app.settle();
+        // Clear of what floats at the edges, however large the letters are.
+        Future<void> toMiddle(String text) async {
+          for (var i = 0; i < 20 && find.text(text).evaluate().isEmpty; i++) {
+            await tester.drag(
+              find.byType(AppTimelineView),
+              const Offset(0, -100),
+            );
+            await app.settle();
+          }
+          await Scrollable.ensureVisible(
+            tester.element(find.text(text)),
+            alignment: 0.5,
+          );
+          await app.settle();
+        }
+
+        Future<void> tapInTalk(String text) async {
+          await toMiddle(text);
+          await tester.tap(find.text(text));
+          await app.settle();
+        }
+
+        Future<void> openMenu() async {
+          final question = say('Was bringst du mit?', 'What do you bring?');
+          await toMiddle(question);
+          await (look.size == desktop
+              ? tester.tap(find.text(question), buttons: kSecondaryButton)
+              : tester.longPress(find.text(question)));
+          await app.settle();
+        }
+
         var number = 0;
         Future<void> picture(String name) => app.picture(
           'pollform-${'${++number}'.padLeft(2, '0')}-$name-${look.name}',
@@ -98,9 +129,7 @@ void main() {
         await picture('open');
         final first = find.byType(AppPoll).last;
         timeline.answer = FakeAnswer.waits;
-        await app.tap(
-          find.text(say('Brot und Aufstrich', 'Bread and spreads')),
-        );
+        await tapInTalk(say('Brot und Aufstrich', 'Bread and spreads'));
         await picture('waits');
         timeline.answer = FakeAnswer.refuses;
         await app.settle();
@@ -108,17 +137,13 @@ void main() {
         await app.settle();
         await picture('failed');
         timeline.answer = FakeAnswer.accepts;
-        await app.tap(find.text(texts.retry));
-        await app.tap(find.text(say('Nachtisch', 'Dessert')));
+        await tapInTalk(texts.retry);
+        await tapInTalk(say('Nachtisch', 'Dessert'));
         await tester.drag(find.byType(AppTimelineView), const Offset(0, -900));
         await app.settle();
         await picture('voted');
 
-        final own = find.byType(AppPoll).hitTestable();
-        await (look.size == desktop
-            ? tester.tap(own.first, buttons: kSecondaryButton)
-            : tester.longPress(own.first));
-        await app.settle();
+        await openMenu();
         await picture('menu');
         await app.tap(
           find.descendant(
@@ -130,10 +155,7 @@ void main() {
         await picture('names');
         Navigator.pop(tester.element(find.byType(VotesDialog)));
         await app.settle();
-        await (look.size == desktop
-            ? tester.tap(own.first, buttons: kSecondaryButton)
-            : tester.longPress(own.first));
-        await app.settle();
+        await openMenu();
         await app.tap(
           find.descendant(
             of: find.byType(AppMenuEntries),
