@@ -1190,6 +1190,13 @@ void main() {
           ('a place in them', () => client.getEventContext(id, event)),
           ('one message', () => client.getOneRoomEvent(id, event)),
           ('answers', () => client.getRelatingEvents(id, event)),
+          (
+            'votes',
+            () => client.ask(
+              'v1/rooms/${Uri.encodeComponent(chat)}/relations/'
+              '${Uri.encodeComponent('$event')}/m.reference',
+            ),
+          ),
           ('members', () => client.getMembersByRoom(id)),
           ('the state', () => client.getRoomState(id)),
           (

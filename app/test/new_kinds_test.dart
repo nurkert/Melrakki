@@ -205,7 +205,10 @@ void main() {
         ('not confirmed', true),
         ('Live location', true),
       ]) {
-        final found = bubbles.where((b) => b.text.contains(words));
+        // A poll stands above the text of its bubble.
+        final found = bubbles.where(
+          (b) => (words == 'Poll: ' ? b.semanticLabel : b.text).contains(words),
+        );
         expect(found, isNotEmpty, reason: words);
         expect(found.map((b) => b.isQuiet), everyElement(isQuiet));
       }
@@ -310,7 +313,7 @@ void main() {
           await app.tap(find.text('Ben Brandt'));
           final bubbles = tester
               .widgetList<AppBubble>(find.byType(AppBubble))
-              .where((b) => b.text.contains('Lunch?'));
+              .where((b) => b.semanticLabel.contains('Lunch?'));
           expect(bubbles, hasLength(1));
           double top(Finder finder) => tester.getTopLeft(finder).dy;
           final line = top(find.byType(AppNewLabel));

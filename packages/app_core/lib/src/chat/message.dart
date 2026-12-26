@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'dart:math' as math;
+
 import 'attachment.dart';
 import 'geo_point.dart';
 import 'names.dart';
@@ -7,6 +9,7 @@ import 'values.dart';
 part 'attachment_content.dart';
 part 'place.dart';
 part 'poll.dart';
+part 'poll_tally.dart';
 part 'sticker.dart';
 
 enum Delivery {
