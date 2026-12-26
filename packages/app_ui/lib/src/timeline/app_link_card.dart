@@ -70,26 +70,6 @@ class AppLinkCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: AppIcon(
-                AppIcons.link,
-                size: AppTextSizes.small,
-                color: muted,
-              ),
-            ),
-            const SizedBox(width: 5),
-            Expanded(
-              child: _Site(
-                site,
-                style: theme.text(AppTextSizes.small, color: color),
-              ),
-            ),
-          ],
-        ),
         if (title.isNotEmpty)
           _Words(
             title,
@@ -130,22 +110,40 @@ class AppLinkCard extends StatelessWidget {
                     AspectRatio(aspectRatio: wideForm(size!), child: picture),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
-                    child: picture == null || isWide
-                        ? words
-                        : Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _Site(
+                          site,
+                          style: theme.text(AppTextSizes.small, color: color),
+                          muted: muted,
+                        ),
+                        if (picture == null || isWide)
+                          words
+                        else
+                          Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(child: words),
                               const SizedBox(width: 10),
-                              ClipRRect(
-                                borderRadius: theme.radius(AppRadii.s),
-                                child: SizedBox.square(
-                                  dimension: smallPicture,
-                                  child: picture,
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  top: 4,
+                                  bottom: 1,
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: theme.radius(AppRadii.s),
+                                  child: SizedBox.square(
+                                    dimension: smallPicture,
+                                    child: picture,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -181,10 +179,14 @@ class _Words extends StatelessWidget {
 /// The name of a site. Its end says whose it is, so it loses parts at its
 /// beginning, never within one, and what is left always shows completely.
 class _Site extends StatelessWidget {
-  const _Site(this.site, {required this.style});
+  const _Site(this.site, {required this.style, required this.muted});
 
   final String site;
   final TextStyle style;
+  final Color muted;
+
+  static const _icon = AppTextSizes.small;
+  static const _gap = 5.0;
 
   /// So many parts stay: `example.co.uk` has three.
   static const _least = 3;
@@ -193,9 +195,12 @@ class _Site extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final parts = site.split('.');
+      // The icon grows with the text around it.
+      final scaler = MediaQuery.textScalerOf(context);
+      final room = box.maxWidth - scaler.scale(_icon + _gap) - 1;
       final painter = TextPainter(
         textDirection: TextDirection.ltr,
-        textScaler: MediaQuery.textScalerOf(context),
+        textScaler: scaler,
         maxLines: 1,
       );
       final whole = DefaultTextStyle.of(context).style.merge(style);
@@ -203,7 +208,7 @@ class _Site extends StatelessWidget {
         painter
           ..text = TextSpan(text: text, style: whole)
           ..layout();
-        return painter.width <= box.maxWidth;
+        return painter.width <= room;
       }
 
       var text = site;
@@ -211,7 +216,25 @@ class _Site extends StatelessWidget {
         text = '…${parts.skip(gone).join('.')}';
       }
       painter.dispose();
-      return Text(text, textDirection: TextDirection.ltr, style: style);
+      return Text.rich(
+        TextSpan(
+          children: [
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Padding(
+                padding: const EdgeInsets.only(right: _gap),
+                child: AppIcon(AppIcons.link, size: _icon, color: muted),
+              ),
+            ),
+            TextSpan(text: text),
+          ],
+        ),
+        textDirection: TextDirection.ltr,
+        textAlign: Directionality.of(context) == TextDirection.rtl
+            ? TextAlign.right
+            : TextAlign.left,
+        style: style,
+      );
     },
   );
 }
@@ -231,4 +254,12 @@ class _RenderWidth extends RenderProxyBox {
 
   @override
   double computeMaxIntrinsicWidth(double height) => AppLinkCard.width;
+
+  // A column asks for it on the way to its width, and uses it for nothing: a
+  // card fills no room.
+  @override
+  double computeMinIntrinsicHeight(double width) => 0;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => 0;
 }
