@@ -25,6 +25,7 @@ import 'support/sample_pictures.dart';
 const _link = 'https://example.org/garden';
 final _time = DateTime(2026, 5, 1, 12);
 final _onMac = TargetPlatformVariant.only(TargetPlatform.macOS);
+final _onLinux = TargetPlatformVariant.only(TargetPlatform.linux);
 final _onPhone = TargetPlatformVariant.only(TargetPlatform.iOS);
 
 void main() {
@@ -225,7 +226,7 @@ void main() {
       expect(copied, ['Look: $_link']);
     });
 
-    testWidgets('of a late link opens by keyboard', variant: _onMac, (
+    testWidgets('of a late link opens by keyboard', variant: _onLinux, (
       tester,
     ) async {
       final others = [for (var i = 0; i < 6; i++) 'https://site$i.example/']
@@ -238,7 +239,9 @@ void main() {
         await app.settle();
       }
 
-      await key(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await key(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
       await key(LogicalKeyboardKey.enter);
       Finder entry(String site) => find.descendant(
         of: find.byType(AppMenuEntries),
