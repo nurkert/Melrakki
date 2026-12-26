@@ -321,7 +321,13 @@ async function closeSettings() {
 const steps = {
   /** Returns whether Element first wants to have this device confirmed. */
   async signIn({user, password}) {
-    await evaluate(() => void (location.hash = '#/login'));
+    // Element goes to its first page when it has started, whatever was asked before.
+    await until('the sign-in', async () => {
+      if ((await look('textbox', 'Username')).length) return true;
+      await evaluate(() => void (location.hash = '#/login'));
+      await sleep(500);
+      return false;
+    });
     await fill('Username', user);
     await fill('Password', password);
     await click('button', 'Sign in');
