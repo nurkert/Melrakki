@@ -773,9 +773,9 @@ const Map<String, Map<String, String>> keptKinds = {
 /// vault and next to it. A database may have `-wal` and `-shm` while it is
 /// open. A star stands for any name.
 const keptFiles = {
-  'vault/*.db': 'the databases above, encrypted',
-  'vault/*.db-wal': 'their journals, encrypted; gone after the lock',
-  'vault/*.db-shm': 'numbers for the journals; gone after the lock',
+  'vault/<database>': 'the databases above, encrypted',
+  'vault/<database>-wal': 'their journals, encrypted; gone after the lock',
+  'vault/<database>-shm': 'numbers for the journals; gone after the lock',
   'vault/*.slot': 'the locked keys, one file for each way in',
   'vault/attempts.json': 'how often a passphrase was wrong',
   'vault.lock': 'empty: whether the app is running',
@@ -785,9 +785,17 @@ const keptFiles = {
 };
 
 /// Whether [file] is one that [name] in [keptFiles] stands for.
-bool fitsKept(String name, String file) =>
-    RegExp('^${RegExp.escape(name).replaceAll(r'\*', '[^/]+')}\$')
-        .hasMatch(file);
+bool fitsKept(String name, String file) {
+  // The vault names its own database, the account names the others.
+  final databases = [
+    for (final database in keptTables.keys)
+      database == 'app' ? r'app\.db' : database,
+  ];
+  final pattern = RegExp.escape(name)
+      .replaceAll(r'\*', '[^/]+')
+      .replaceAll('<database>', '(${databases.join('|')})');
+  return RegExp('^$pattern\$').hasMatch(file);
+}
 
 /// What to do when a test finds something that is not listed.
 const howToList =

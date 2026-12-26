@@ -229,7 +229,7 @@ void main() {
     await app.waitFor(shown);
     await app.tap(shown);
     await app.waitFor(find.byType(AppViewer));
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await app.waitFor(find.byType(AppViewer), isGone: true);
 
@@ -537,7 +537,12 @@ void main() {
     await tester.enterText(find.byType(EditableText).first, names.first);
     await tester.enterText(find.byType(EditableText).last, password);
     await app.press('Sign in');
-    await app.press('Later');
+    // Nobody writes to a device that is not confirmed. Anna's other one agrees.
+    await app.press('Compare with another device');
+    await app.press('They are the same');
+    await app.waitFor(find.textContaining('nobody is between them'));
+    await app.tap(find.widgetWithText(AppButton, 'Done').last);
+    await app.press('Done');
 
     final marks = [
       Mark('marker', marker),
@@ -554,13 +559,16 @@ void main() {
           if (entry is File && !entry.path.contains('/other-'))
             entry.path.substring(folder.path.length + 1),
       ];
-      expect(left, isNotEmpty);
+      expect(left, contains('vault/${VaultSession.mainDatabase}'));
       for (final file in left) {
         expect(
           keptFiles.keys.any((name) => fitsKept(name, file)),
           isTrue,
           reason: '$howToList $file',
         );
+        if (app.phase is Locked) {
+          expect(file, isNot(matches(RegExp(r'-(wal|shm)$'))), reason: when);
+        }
       }
     }
 
@@ -625,7 +633,8 @@ void main() {
     await _runAction(app, AppAction.openWorkplaceChats);
     await app.waitFor(row('out'));
     await app.tap(row('out'));
-    await app.press('Remove');
+    // It has a draft, so the question says what is lost.
+    await app.press('Remove anyway');
     await app.waitForValue(() => isChosen('out') ? null : true);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await app.waitFor(find.byType(KeptChatsDialog), isGone: true);
@@ -722,15 +731,19 @@ Future<String> _register(String prefix) async {
   return name;
 }
 
+var _sideDoors = 0;
+
 /// The same app without a screen, for somebody else or on another device.
 Future<TestPerson> _sideDoor(String name) async {
   final key = await testKey();
+  // Without the name, which one run searches for in the names of files too.
+  final number = _sideDoors++;
   return TestPerson.signIn(
     server: Uri.parse(homeserver),
     user: name,
     password: password,
     openDatabase: (file) =>
-        EncryptedDatabase.open('${folder.path}/other-$name-$file.db', key),
+        EncryptedDatabase.open('${folder.path}/other-$number-$file.db', key),
     loadLibrary: loadEncryptionLibrary,
   );
 }
@@ -763,17 +776,19 @@ Future<String> _tokenOf(String name) async =>
 Future<String> _rowsOf(_App app) async {
   final session = await app.vault.unlockWithPassphrase(passphrase);
   final text = StringBuffer();
-  for (final file in vaultFolder.listSync()) {
-    final name = file.uri.pathSegments.last;
-    if (!name.endsWith('.db')) continue;
+  for (final key in keptTables.keys) {
+    final name = key == 'app' ? VaultSession.mainDatabase : key;
+    // Opening it would create one that is not there.
+    expect(File('${vaultFolder.path}/$name').existsSync(), isTrue);
     final database = await session.openDatabase(name);
     for (final table in await database.query(
       'sqlite_master',
-      where: "type = 'table'",
+      where: "type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%'",
     )) {
       for (final row in await database.query('${table['name']}')) {
         text.writeln(
-          row.values.map((v) => v is Uint8List ? latin1.decode(v) : v),
+          '$name.${table['name']} '
+          '${row.values.map((v) => v is Uint8List ? latin1.decode(v) : v)}',
         );
       }
     }
@@ -785,7 +800,7 @@ Future<String> _rowsOf(_App app) async {
 Future<void> _runAction(_App app, AppAction action) async {
   final context = app.tester.element(find.byType(AppSplit).first);
   ActionScope.registryOf(context).run(action);
-  await app.tester.pump(const Duration(milliseconds: 400));
+  await app.tester.pump(const Duration(milliseconds: 600));
 }
 
 /// Searches every file of the vault, in both encodings a database can use.
@@ -901,10 +916,10 @@ final class _App {
   Future<void> tap(Finder finder) async {
     await waitFor(finder);
     // Until moving things have come to rest.
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.ensureVisible(finder.first);
     await tester.tap(finder.first);
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 600));
   }
 
   Future<void> shortcut(LogicalKeyboardKey key, {bool shift = false}) async {
@@ -936,7 +951,7 @@ final class _App {
     for (final k in held.reversed) {
       await tester.sendKeyUpEvent(k);
     }
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 600));
   }
 
   Future<void> press(String label) =>
@@ -949,9 +964,9 @@ final class _App {
       matching: find.byType(EditableText),
     );
     await waitFor(field);
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.enterText(field, text);
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 600));
   }
 
   Future<void> send(String text) async {

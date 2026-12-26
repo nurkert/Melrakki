@@ -351,7 +351,7 @@ void main() {
           reason: '$howToList $file',
         );
       }
-      expect(locked.where((name) => name.contains('.db-')), isEmpty);
+      expect(locked.where(RegExp(r'-(wal|shm)$').hasMatch), isEmpty);
     });
   });
 
@@ -402,6 +402,21 @@ void main() {
       expect(left, isNot(contains(_ben)));
       expect(left, isNot(contains('about ben')));
       expect(left, contains('about the hut'));
+    });
+
+    testWidgets('goes with a session that was ended elsewhere', (tester) async {
+      final app = await _open(tester, chosen: {_ben, _hut}, fill: fill);
+      app.account.state = AccountState.ended;
+      await app.settle();
+      // What only ends with the lock, such as a recording.
+      (app.controller!.state as Unlocked).content.read(
+        localStoreProvider,
+      )['voice:$_ben'] = 'said at last';
+      await app.lock();
+      final left = await _written(app);
+      for (final one in [_ben, _hut, anna, 'about ben', 'said at last']) {
+        expect(left, isNot(contains(one)));
+      }
     });
 
     test('goes with its chat, under whatever name', () async {

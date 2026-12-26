@@ -485,7 +485,7 @@ final class _Content {
     this._account,
     this._store, {
     required this._player,
-    required DeviceProfile profile,
+    required this._profile,
     required AppShortcuts shortcuts,
     required Future<bool> Function(Uri) openLink,
     required Future<Uint8List?> Function() pickPicture,
@@ -503,7 +503,7 @@ final class _Content {
          overrides: [
            accountProvider.overrideWithValue(_account),
            localStoreProvider.overrideWithValue(_store),
-           deviceProfileProvider.overrideWithValue(profile),
+           deviceProfileProvider.overrideWithValue(_profile),
            shortcutsProvider.overrideWithValue(shortcuts),
            openLinkProvider.overrideWithValue(openLink),
            pickPictureProvider.overrideWithValue(pickPicture),
@@ -520,11 +520,9 @@ final class _Content {
            shortenDaysProvider.overrideWithValue(shortenDays),
          ],
        ) {
-    _store.belongTo(_account.identity?.userId);
+    _belong();
     // Before anything in the container hears of it.
-    _states = _account.states.listen(
-      (_) => _store.belongTo(_account.identity?.userId),
-    );
+    _states = _account.states.listen((_) => _belong());
     // An answer from the browser counts whatever is on the screen.
     container.listen(browserSignInProvider, (_, _) {});
     // So does a chat that goes, on a workplace device.
@@ -533,6 +531,7 @@ final class _Content {
 
   final ChatAccount _account;
   final LocalStore _store;
+  final DeviceProfile _profile;
   final AppPlayer _player;
   late final StreamSubscription<void> _states;
   bool _isOver = false;
@@ -540,6 +539,21 @@ final class _Content {
 
   /// Without a parent: nothing in it can be kept by the rest of the app.
   final ProviderContainer container;
+
+  /// Whether a workplace device has nobody to remember anything for. There the
+  /// session does not wait for a new sign-in after it was ended elsewhere.
+  bool get _isLeft =>
+      _profile is WorkplaceProfile &&
+      const {
+        AccountState.ended,
+        AccountState.signedOut,
+      }.contains(_account.state);
+
+  void _belong() {
+    _store.belongTo(_isLeft ? null : _account.identity?.userId);
+    // If it fails, the lock or the next start does it.
+    if (_isLeft) unawaited(_store.settleForGood().onError((_, _) {}));
+  }
 
   /// At once: nothing is shown or heard any more.
   void end() {
@@ -559,8 +573,12 @@ final class _Content {
     await _finishing
         .then((_) {}, onError: (_) {})
         .timeout(const Duration(seconds: 1), onTimeout: () {});
+    // What ends with the container can have written something once more.
+    if (_isLeft) _store.belongTo(null);
     // What is typed is safe before anything can take long.
-    await _store.flush();
+    await (_isLeft
+        ? _store.settleForGood().onError((_, _) {})
+        : _store.flush());
     // A message that is being stored ends here, and then its draft can go.
     await _account.close();
     await _states.cancel();
