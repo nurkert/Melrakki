@@ -156,6 +156,11 @@ Map<String, Object?> fullAnswer({String text = 'wanted'}) => {
                 'tags': {'u.wanted': <String, Object?>{}},
               },
             },
+            // What another app has noted about it.
+            {
+              'type': 'org.example.note',
+              'content': {'text': mark},
+            },
           ],
         },
       },
@@ -621,6 +626,72 @@ void main() {
       expect(ids('sender'), [bob]);
       // The one that came is as it was.
       expect(jsonEncode(whole.toJson()), contains(otherRoom));
+    });
+
+    test('has nothing that other apps have added to what is known', () {
+      Map<String, Object?> cutTo(String part) {
+        final cut = limits().cut(
+          SyncUpdate.fromJson({
+            'next_batch': 'next',
+            'rooms': {
+              part: {
+                roomId: {
+                  'account_data': {
+                    'events': [
+                      for (final MapEntry(:key, :value) in const {
+                        'm.fully_read': {'event_id': r'$one'},
+                        'm.tag': {
+                          'tags': {
+                            'm.favourite': {'order': 0.5, 'by': mark},
+                            'u.own': mark,
+                          },
+                        },
+                        'm.marked_unread': {'unread': true},
+                        'com.famedly.marked_unread': {'unread': mark},
+                        'm.media_preview_config': {'media_previews': 'private'},
+                        'io.element.msc4278.media_preview_config': {
+                          'media_previews': {mark: true},
+                        },
+                        'org.example': <String, Object?>{},
+                      }.entries)
+                        {
+                          'type': key,
+                          'content': {...value, 'note': mark},
+                        },
+                    ],
+                  },
+                },
+              },
+            },
+          }),
+        );
+        final SyncRoomUpdate room =
+            cut.rooms!.join![roomId] ?? cut.rooms!.leave![roomId]!;
+        return {
+          for (final data in switch (room) {
+            JoinedRoomUpdate(:final accountData) ||
+            LeftRoomUpdate(:final accountData) => accountData!,
+            _ => const <BasicEvent>[],
+          })
+            data.type: data.content,
+        };
+      }
+
+      for (final part in ['join', 'leave']) {
+        expect(cutTo(part), {
+          'm.fully_read': {'event_id': r'$one'},
+          'm.tag': {
+            'tags': {
+              'm.favourite': {'order': 0.5},
+              'u.own': <String, Object?>{},
+            },
+          },
+          'm.marked_unread': {'unread': true},
+          'com.famedly.marked_unread': <String, Object?>{},
+          'm.media_preview_config': {'media_previews': 'private'},
+          'io.element.msc4278.media_preview_config': {'media_previews': 'off'},
+        });
+      }
     });
 
     test('is empty while nothing is chosen', () {
@@ -1446,6 +1517,13 @@ void main() {
         ),
       ),
       (
+        'a note of another app about a chosen chat',
+        () => store.storeRoomAccountData(
+          const RoomId(roomId),
+          BasicEvent(type: 'org.example.note', content: {'text': mark}),
+        ),
+      ),
+      (
         'receipts',
         () => store.storeLatestReceiptState(
           chat,
@@ -1518,11 +1596,18 @@ void main() {
       await store.transaction(write);
       expect(await storage.dumpOpen(), before, reason: name);
     }
-    await store.transaction(
-      () => store.storeAccountData('m.direct', {
+    await store.transaction(() async {
+      await store.storeAccountData('m.direct', {
         stranger: [otherRoom],
-      }),
-    );
+      });
+      await store.storeRoomAccountData(
+        const RoomId(roomId),
+        BasicEvent(
+          type: 'm.tag',
+          content: {'tags': <String, Object?>{}, 'note': mark},
+        ),
+      );
+    });
     expect(await marked(storage), isEmpty);
   });
 

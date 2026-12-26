@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Runs the real app on this computer against a real Matrix server, twice, and
-# checks that its output contains no message:
+# Runs the real app on this computer against a real Matrix server, twice as a
+# device of the user and once as a workplace device, and checks that its output
+# contains no message:
 #   sh tool/with_homeserver.sh sh tool/test_real_app.sh
 # Needs a screen. On Linux without one, put xvfb-run before it.
 set -eu
@@ -12,7 +13,7 @@ names="$(mktemp -d)"
 trap 'rm -rf "$log" "$names"' EXIT
 run="$(date +%s)"
 if [ "$device" = macos ]; then swiftc -o "$names/check" ../tool/check_accessibility.swift; fi
-for part in first second; do
+for part in first second workplace; do
   # In a small window the second run never shows the list.
   if [ "$part" = first ]; then list=Search; else list=; fi
   status=0

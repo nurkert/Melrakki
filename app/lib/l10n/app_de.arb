@@ -186,7 +186,7 @@
   "accountServer": "Server",
   "accountState": "Zustand",
   "signOut": "Abmelden",
-  "signOutText": "Das beendet die Sitzung und löscht ihre Nachrichten und Schlüssel auf diesem Gerät.",
+  "signOutText": "Das beendet die Sitzung und löscht ihre Nachrichten und Schlüssel auf diesem Gerät, auch alles, was du noch nicht gesendet hast.",
   "signOutKeysText": "Einige Nachrichten sind nur auf diesem Gerät lesbar, weil ihre Schlüssel nirgends sonst liegen. Wenn du dich jetzt abmeldest, sind sie verloren.",
   "signOutAnyway": "Abmelden und verlieren",
   "actionScrollUp": "Eine Seite nach oben",

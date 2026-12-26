@@ -388,6 +388,7 @@ final class AppController extends Notifier<AppPhase> {
       closesWhenLeft: _closesWhenLeft,
       eraseDevice: _eraseDevice,
       shortenDays: _shortenDays,
+      forgetCopies: _forgetCopies,
     );
     state = Unlocked(content.container);
   }
@@ -485,7 +486,7 @@ final class _Content {
     this._account,
     this._store, {
     required this._player,
-    required DeviceProfile profile,
+    required this._profile,
     required AppShortcuts shortcuts,
     required Future<bool> Function(Uri) openLink,
     required Future<Uint8List?> Function() pickPicture,
@@ -499,11 +500,12 @@ final class _Content {
     required bool closesWhenLeft,
     required Future<void> Function() eraseDevice,
     required Future<void> Function(KeptDays days) shortenDays,
+    required this._forgetCopies,
   }) : container = ProviderContainer(
          overrides: [
            accountProvider.overrideWithValue(_account),
            localStoreProvider.overrideWithValue(_store),
-           deviceProfileProvider.overrideWithValue(profile),
+           deviceProfileProvider.overrideWithValue(_profile),
            shortcutsProvider.overrideWithValue(shortcuts),
            openLinkProvider.overrideWithValue(openLink),
            pickPictureProvider.overrideWithValue(pickPicture),
@@ -520,11 +522,13 @@ final class _Content {
            shortenDaysProvider.overrideWithValue(shortenDays),
          ],
        ) {
-    _store.belongTo(_account.identity?.userId);
+    if (_account.keptChats case final kept?) {
+      _store.limit = (name, value) =>
+          _isLeft ? null : keptPart(name, value, kept.chosen);
+    }
+    _belong();
     // Before anything in the container hears of it.
-    _states = _account.states.listen(
-      (_) => _store.belongTo(_account.identity?.userId),
-    );
+    _states = _account.states.listen((_) => _belong());
     // An answer from the browser counts whatever is on the screen.
     container.listen(browserSignInProvider, (_, _) {});
     // So does a chat that goes, on a workplace device.
@@ -533,13 +537,40 @@ final class _Content {
 
   final ChatAccount _account;
   final LocalStore _store;
+  final DeviceProfile _profile;
   final AppPlayer _player;
+
+  /// Deletes what other programs were given to open.
+  final Future<void> Function() _forgetCopies;
   late final StreamSubscription<void> _states;
+  bool _wasLeft = false;
   bool _isOver = false;
   Future<void> _finishing = Future.value();
+  Future<void> _cleaning = Future.value();
 
   /// Without a parent: nothing in it can be kept by the rest of the app.
   final ProviderContainer container;
+
+  /// Whether a workplace device has nobody to remember anything for. There the
+  /// session does not wait for a new sign-in after it was ended elsewhere.
+  bool get _isLeft =>
+      _profile is WorkplaceProfile &&
+      const {
+        AccountState.ended,
+        AccountState.signedOut,
+      }.contains(_account.state);
+
+  void _belong() {
+    final wasEmpty = _store.namesWith('').isEmpty;
+    _store.belongTo(_isLeft ? null : _account.identity?.userId);
+    if (_isLeft && !_wasLeft) unawaited(_forgetCopies());
+    _wasLeft = _isLeft;
+    if (!_isLeft || wasEmpty) return;
+    // One after the other. If it fails, the lock or the next start does it.
+    _cleaning = _cleaning
+        .then((_) => _store.settleForGood())
+        .onError((_, _) {});
+  }
 
   /// At once: nothing is shown or heard any more.
   void end() {
@@ -559,8 +590,14 @@ final class _Content {
     await _finishing
         .then((_) {}, onError: (_) {})
         .timeout(const Duration(seconds: 1), onTimeout: () {});
+    await _cleaning;
     // What is typed is safe before anything can take long.
-    await _store.flush();
+    await (_isLeft
+        ? _store.settleForGood().onError((_, _) {})
+        : _store.flush());
+    // The account forgets the choice when it closes. What is written now may
+    // stay until the next opening looks at it.
+    if (!_isLeft) _store.limit = null;
     // A message that is being stored ends here, and then its draft can go.
     await _account.close();
     await _states.cancel();

@@ -24,8 +24,8 @@ final class _Writing {
   /// It was deleted meanwhile: nothing more is written, and it is not stored.
   var isCancelled = false;
 
-  void check() {
-    if (isCancelled) {
+  void check({required bool isTaken}) {
+    if (isCancelled || !isTaken) {
       throw const AccountException.refused(RefusalReason.notFound);
     }
   }
@@ -58,6 +58,10 @@ final class FileStore {
   String Function() accountOf = () => '';
 
   String get accountId => accountOf();
+
+  /// Whether files of a chat may be stored. On a workplace device something can
+  /// still be on its way when its chat goes.
+  bool Function(String chatId) takes = (_) => true;
 
   final _writing = <_Writing>{};
   Future<void> _cleaning = Future.value();
@@ -141,8 +145,10 @@ final class FileStore {
   }) async {
     // Before anything is waited for, so that no deletion misses it.
     final writing = _Writing(key);
+    void check() => writing.check(isTaken: takes(key.chatId));
     _writing.add(writing);
     try {
+      check();
       final id = writing.id = await _db.rawInsert(
         'INSERT INTO unfinished DEFAULT VALUES',
       );
@@ -152,7 +158,7 @@ final class FileStore {
       // A copy: the whole file would go to the isolate of the database with a
       // view of it.
       Future<void> write(Uint8List data) {
-        writing.check();
+        check();
         return _db.insert('pieces', {
           'file_id': id,
           'position': position++,
@@ -176,7 +182,7 @@ final class FileStore {
       }
       if (waiting.isNotEmpty) await write(waiting.takeBytes());
       await _db.transaction((t) async {
-        writing.check();
+        check();
         await _forget(t, _where, _args(key));
         await t.insert('files', {
           'id': id,
@@ -372,10 +378,13 @@ final class FileStore {
   });
 
   /// Notes that the user has written in a chat.
-  Future<void> addWrittenChat(String chatId) => _db.insert('written_chats', {
-    'account_id': accountId,
-    'chat_id': chatId,
-  }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  Future<void> addWrittenChat(String chatId) async {
+    if (!takes(chatId)) return;
+    await _db.insert('written_chats', {
+      'account_id': accountId,
+      'chat_id': chatId,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
 
   Future<bool> isWrittenChat(String chatId) async => (await _db.query(
     'written_chats',

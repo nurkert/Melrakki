@@ -21,7 +21,7 @@ final class Drafts {
   Drafts(this._account, [this._store]) {
     _others = _account.draftChanges.listen(_tell);
     final chats = {for (final chat in _account.chats) chat.id};
-    for (final name in _store?.names(_thread) ?? const <String>[]) {
+    for (final name in _store?.namesWith(_thread) ?? const <String>[]) {
       final chatId = name.substring(_thread.length);
       final [threadId, ...] = _store![name]!.split(' ');
       chats.contains(chatId)
@@ -55,7 +55,7 @@ final class Drafts {
   /// For a workplace device: takes the threads out of [store] that were chosen
   /// before [oldest]. Their messages go as well.
   static void forgetBefore(LocalStore store, DateTime oldest) {
-    for (final name in store.names(_thread)) {
+    for (final name in store.namesWith(_thread)) {
       final time = int.tryParse(store[name]!.split(' ').last) ?? 0;
       if (time < oldest.millisecondsSinceEpoch) store[name] = null;
     }

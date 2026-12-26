@@ -283,11 +283,11 @@ void main() {
     test('tries again after a failure', () async {
       final store = await LocalStore.open(database);
       await database.execute('ALTER TABLE local RENAME TO away');
-      store['a'] = '1';
+      store['voice_speed'] = '1';
       await store.flush();
       await database.execute('ALTER TABLE away RENAME TO local');
       await store.flush();
-      expect((await LocalStore.open(database))['a'], '1');
+      expect((await LocalStore.open(database))['voice_speed'], '1');
     });
   });
 

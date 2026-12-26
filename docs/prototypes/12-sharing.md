@@ -219,11 +219,11 @@ The test takes every key left after the sweep, in both forms in which it is stor
 
 | Where | What |
 |---|---|
-| Every pull request | `sharing_sdk_test.dart`; against Synapse `integration/sharing_test.dart` with 40 rounds for both forms and both days of the leanest one below 5 MB, `integration/chosen_chats_test.dart` and `integration/kept_days_test.dart` |
+| Every pull request | `sharing_sdk_test.dart`; against Synapse `integration/sharing_test.dart` with 40 rounds for both forms and both days of the leanest one below 5 MB, `integration/chosen_chats_test.dart`; the sweep is built, and its tests with it (`kept_*_test.dart`) |
 | Merge to main, and by hand | `element/sharing_test.dart` |
 | By hand | `SHARING_ROUNDS=1000` for the numbers of S3 and S5; `SHARING_PAUSE=real`; `prototypes/sharing` for the times, alone. W2: its scripts are not in the repository; the account is that of [prototype 4](04-sync-speed.md) with every fifth direct chat unnamed |
 
-All tests lie in `packages/app_matrix/test`, their helpers in `support/sharing.dart`, `support/chosen_chats.dart` and `support/kept_days.dart`. The helpers are sketches: without storage, retries or answers to 429.
+All tests lie in `packages/app_matrix/test`, their helpers in `support/sharing.dart` and `support/chosen_chats.dart`. The helpers are sketches: without storage, retries or answers to 429.
 
 ## Decisions for the maintainer
 
@@ -243,7 +243,7 @@ All tests lie in `packages/app_matrix/test`, their helpers in `support/sharing.d
 
 **20, chats and days**
 - The order for an added chat as above, guarded like `reloadNewest`.
-- The sweep as in `kept_days.dart`, plus a cut by age in `getRoomEvents` and in the timelines of a sync. Take over the test that tries every key that is left.
+- The sweep as in `lib/src/kept_days.dart`, plus a cut by age in `getRoomEvents` and in the timelines of a sync. Take over the test that tries every key that is left.
 - `kept_keys` needs the time a key arrived. Without a message that stays, it goes after the days kept or the rotation time of the chat, whichever is longer. `confirmed_senders` of a shortened key stays, or its messages lose their mark.
 - A key that comes a second time from its beginning replaces the shortened one (read in `setInboundGroupSession`). Shorten it again before it is stored.
 - The index has to be swept before the first screen, not by its own catching up.

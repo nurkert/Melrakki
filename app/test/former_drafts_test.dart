@@ -284,7 +284,7 @@ void main() {
     expect(find.text('half a thought'), findsOneWidget);
     final content = (app.phase as Unlocked).content;
     expect(content.read(draftsProvider).targetOf('a')?.messageId, answered.id);
-    expect(content.read(localStoreProvider).names('draft'), isEmpty);
+    expect(content.read(localStoreProvider).namesWith('draft'), isEmpty);
     // The next start has nothing to do.
     await app.lock();
     await app.unlock();
@@ -307,7 +307,7 @@ void main() {
     expect(app.account.calls, isNot(contains('moveDrafts')));
     expect(app.account.drafts, isEmpty);
     final store = (app.phase as Unlocked).content.read(localStoreProvider);
-    expect(store.names('draft'), isEmpty);
+    expect(store.namesWith('draft'), isEmpty);
   });
 
   testWidgets('the app does not open without them', (tester) async {

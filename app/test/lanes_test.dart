@@ -925,7 +925,7 @@ void main() {
       await choose(app, 'Who drives?', 'Reply in thread');
       LocalStore store() =>
           (app.phase as Unlocked).content.read(localStoreProvider);
-      expect(store().names('thread:'), ['thread:a']);
+      expect(store().namesWith('thread:'), ['thread:a']);
       // One that is open can be missing for a moment.
       final chats = app.account.chats;
       app.account.chats = [
@@ -933,7 +933,7 @@ void main() {
           if (chat.id != 'a') chat,
       ];
       await app.settle();
-      expect(store().names('thread:'), ['thread:a']);
+      expect(store().namesWith('thread:'), ['thread:a']);
       app.account.chats = chats;
       await app.settle();
       await app.tap(find.text('Somewhere else'));
@@ -942,13 +942,13 @@ void main() {
           if (chat.id != 'a') chat,
       ];
       await app.settle();
-      expect(store().names('thread:'), isEmpty);
+      expect(store().namesWith('thread:'), isEmpty);
 
       store()['thread:gone'] = 'root 1';
       await app.settle();
       await app.lock();
       await app.unlock();
-      expect(store().names('thread:'), isEmpty);
+      expect(store().namesWith('thread:'), isEmpty);
     }, variant: _mac);
 
     testWidgets('after another chat with its text, and without one only while '

@@ -121,6 +121,9 @@ final class MatrixDirectory implements ChatDirectory {
       if (user != null) room.setState(user);
     }
     final said = members.where((e) => e.stateKey == sender).lastOrNull;
+    final sent = last.originServerTs;
+    // On a workplace device this goes after the days, whatever a server says.
+    final now = client.limits?.now() ?? sent;
     return ChatEnding(
       chatId: id,
       kind: isBan
@@ -138,7 +141,7 @@ final class MatrixDirectory implements ChatDirectory {
             : nameFrom(null, sender),
       ),
       reason: cleanLines(last.content['reason'], maxReason),
-      time: last.originServerTs,
+      time: sent.isAfter(now) ? now : sent,
     );
   }
 
@@ -154,8 +157,10 @@ final class MatrixDirectory implements ChatDirectory {
 
   @override
   Future<void> dismissEnding(String chatId) => quietly(() async {
-    _signedIn();
-    await _work.removeEnding(chatId);
+    final isWorkplace = _signedIn().limits != null;
+    await (isWorkplace
+        ? _work.dismissForGood(chatId)
+        : _work.removeEnding(chatId));
     _publish();
   });
 

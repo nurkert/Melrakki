@@ -9,6 +9,7 @@ import 'dart:math';
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/src/schema_steps.dart';
 import 'package:app_matrix/src/trust_store.dart';
+import 'package:app_matrix/src/work_store.dart';
 import 'package:app_vault/testing.dart' show EncryptedSearchIndex;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -131,6 +132,44 @@ void main() {
     expect(has(_gone), isFalse);
     expect(has(_left), isTrue);
   });
+
+  for (final way in ['the next unlock', 'dismissing another one']) {
+    test('what was told of ended chats is gone after $way', () async {
+      final store = await WorkStore.open(db);
+      final now = DateTime(2030);
+      final random = Random(4);
+      final all = [
+        for (final (i, word, size) in words().take(600))
+          ChatEnding(
+            chatId: '!${random.nextInt(1 << 32)}$i:example.test',
+            kind: EndingKind.removed,
+            name: '$word choir',
+            by: const Person('@bob:example.test', 'Bob'),
+            reason: 'x' * size,
+            time: now,
+          ),
+      ];
+      for (final ending in all) {
+        await store.addEnding(ending);
+      }
+      final last = all.lastWhere((ending) => ending.name!.contains(_gone));
+      for (final ending in all) {
+        // As on a device of the user.
+        if (ending.name!.contains(_gone) && ending != last) {
+          await store.removeEnding(ending.chatId);
+        }
+      }
+      if (way == 'the next unlock') await store.removeEnding(last.chatId);
+      await emptyJournal(db);
+      expect(has(_gone), isTrue, reason: 'only deleted, copies stay');
+      way == 'the next unlock'
+          ? await store.dropOld(DateTime(2029), now: now)
+          : await store.dismissForGood(last.chatId);
+      expect(has(_gone), isFalse);
+      expect(has(_left), isTrue);
+      await store.close();
+    });
+  }
 
   test('words of the search leave no copies', () async {
     final index = await EncryptedSearchIndex.open(
