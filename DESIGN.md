@@ -36,7 +36,7 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - **Pictures and files:** `Picture` with `PictureRoom`, `PictureTag`, `PictureButton` and `PictureProblem`, `Album`, `FileRow`, `Viewer` (one picture or film in large), `PlayerBar` (the controls of a film), `PlayingBar` (what plays elsewhere), `DropTarget`
 - **Reactions:** `Reactions`, `MessageMenu` with the row of symbols, `EmojiPicker`
 - **Connecting:** later `ScanCode`, `PairingCode`, `StepList`, `ServicePage`, `ChoiceRow`
-- **Input:** `TextField`, `SearchField`, `Composer`, `VoiceButton` and `VoiceRecorder` in it, `UnsentVoice` and `ReplyBar` above it, `ComposerArea` (the field with everything around it), `DateTimeField` (a moment ahead), `TextMenu`; later `ChannelButton` and `LaneTabs`
+- **Input:** `TextField`, `SearchField`, `Composer`, `VoiceButton` and `VoiceRecorder` in it, `UnsentVoice` and `ReplyBar` above it, `ComposerArea` (the field with everything around it), `DateTimeField` (a moment ahead), `TextMenu`, `LaneTabs` (where the text goes); later `ChannelButton`
 - **Layers:** `Page` (one question on an empty screen, with a place for a picture), `Dialog`, `ContextMenu` (beside a row or the pointer), `Notice` and its short form `NoticeLine`, `Toast` with one action such as undo, `KeySheet`, `Fact`, `PageStack` (screens lying on one another, with every way back), `Palette`, `FindBar`, `Stage` (one part of the app at a time, such as set-up or lock); later `Panel`, `Assistant`
 - **Touch:** `SwipeRecognizer`, `SwipeToReply`, `SwipeActions`, `KeyboardSpace` with `KeyboardHandle`, `Haptics`
 - **Window:** `WindowFrame`, `WindowColumn`, `WindowRow`, `WindowSpace`
@@ -51,6 +51,9 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - A line stands above the first new message, and the chat opens there if the new ones do not fit on the screen. It goes when somebody writes.
 - An answer shows its message small above its own text. A press goes there and loads older messages if it has to; the message glows for a moment. What is missing, deleted or unreadable is said in words.
 - What a text answers or changes stands in a pill above the field. Arrow up in an empty field takes the last own message, Esc lets go, and the text from before comes back. The draft remembers all of it. If an answer takes the place of a changed text, "Undo" brings the change back until somebody types on. The list shows an unsent text as "Draft". If the message cannot be loaded, the pill says so and offers to try again or to go on without it; the text is never held back without a word.
+- A message of a thread says so above its block, "Thread: Deposit", in the colour of its lane, and every message says it to a screen reader. A press goes to the first message.
+- "Reply in thread" is in the menu of every message of the main lane and leads to the thread if there is one. "Reply" stays in the lane of the message that is answered.
+- A thread is called after the beginning of its first message, or the oldest one that is here, and always with the word "Thread" outside of its tab: the words are somebody else's. Those of an ignored person name nothing. Where two begin with the same words, who began it and when is said as well, by the tooltip, in lists and to a screen reader. People read "thread" everywhere; "lane" is a word of this document and the code.
 - An edited message says so after its text. A press shows every version. If a newer one is hidden, that is a warning.
 - An own message is deleted at once and can be brought back for five seconds. Leaving the chat ends that time. The words say "will be deleted", because the server has not answered yet, and a refusal is said wherever the user is. For a message of somebody else a dialog asks first and says that the reason is not encrypted.
 - What waits is said about what waits: a message, a reaction, an edit or a deletion each in its own words. A change that waits is dimmed or has a clock. One that failed stands below the message with "Send again" and "Leave it".
@@ -84,6 +87,11 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 The draft shows call buttons in the header. Version 1.0 leaves them out; they return with calls.
 
 ## Around the field
+
+- **The field says where a text goes, at every moment:** by the filled tab, by its own words ("Message in the conversation", "Reply in the thread: Deposit") and by the name and colour of the arrow. The recorder, the preview of files and the dialog for a place name the lane as well. A chat without lanes shows none of it.
+- **Only the user changes where the text goes.** No message, notice, jump or failure does. If the first message of a thread is taken back before anybody got it, there is no such thread. A field that holds something stays there and sends nothing until somebody chooses "Write to the conversation"; only an empty one goes back by itself, and says so. What is prepared for a moment, such as a recording or a picture, goes to the lane that was chosen when Send was pressed.
+- There is one text for each chat, and it moves along when another tab is chosen. What it answers goes only if it stands in that lane too. An edit ends, and "Undo" brings it back.
+- If nothing can be sent into threads any more, the text stays where it is and nothing is sent until somebody chooses "Answer in the conversation".
 
 - From the bottom up: the field, the tabs of the lanes if there are any, and **at most one bar**. A panel, such as the one for stickers, takes the place of the keyboard on a phone and stands above everything here on a desktop.
 - What is more urgent or more fleeting comes first. Within one rank the older bar stays, so that nothing pushes away what somebody reads.
@@ -280,6 +288,12 @@ Rules and data model: `docs/PLAN.md`, 5b.
 
 Lanes end like a metro map. The first column sits exactly above the first tab's symbol and runs straight down. Every other lane bends with two round corners and arrives centred on its symbol; the outermost lane bends first, so nothing crosses. Tabs keep the order of the columns. No slanted lines anywhere. When tabs run out of room, the unselected ones show only their symbol.
 
+- **Tabs** are at least 44 high and wide to the finger, 34 to the eye (40 on a phone), and grow with the text. The selected one is filled with the colour of its lane, the others have a trace of it. Colour never stands alone: there is the first letter or the symbol, the name, and the count of unread messages.
+- Four of them fit into 360 px, also with 130 % text. Where even the symbols do not fit, the row scrolls and the selected one is in view.
+- The row comes up from the field in `base` when the first lane opens. A new tab opens beside the others, one that ends closes. Every movement can be turned round on its way.
+- The lanes that share a place stand behind "+3", with the sum of what is unread in them. It opens a list, in which those with something unread come first, then the latest. The one that is chosen there gets a tab.
+- For the keyboard the row is one stop: arrows, Home and End go through it, Enter chooses, the menu key opens the menu. That menu leads to the first message and finishes the thread, on this device only.
+
 Chat bubbles carry a trace of the lane color (8 % light, 10 % dark). Mail cards stay neutral.
 
 | Event | Motion | Reduced motion |
@@ -289,7 +303,7 @@ Chat bubbles carry a trace of the lane color (8 % light, 10 % dark). Mail cards 
 | Thread finished | Lane curves back into the main lane, its tab disappears | Final state |
 | Looking at a lane (pointer rests, tab held) | Other lanes fade to 20 %, nothing moves | Same |
 | Showing only one lane, hiding a lane | Its messages fade, then the rows close up around the message in the middle; back the same way | Cross-fade |
-| Switching the reply tab | Line widths swap | Final state |
+| Switching the reply tab | The fill moves to the other tab, which gets its name back; line widths swap | Final state |
 
 ## Window frame
 
@@ -320,6 +334,7 @@ The palette, the shortcut editor, tooltips, `KeyCap` and the menu bar of the Mac
 - On a phone the editor appears in the account dialog once a real keyboard was used. "Commands" stands there always, because a palette without keys needs a way in.
 
 - On a Mac, Option writes characters. A key with a letter needs Command and Option there, elsewhere Alt alone. Moving with the arrows keeps Alt on both, except between lanes.
+- `Alt+Enter` finishes the thread that the field writes to. It never sends, also where there is nothing to finish.
 - "Undo" means what the visible toast offers, and nothing once it is gone. Taking back a message that was not sent has its own key and needs that message in focus.
 - While a dialog or a menu is open, keys do nothing on the screen behind it.
 

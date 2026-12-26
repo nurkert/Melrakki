@@ -11,7 +11,7 @@ void main() {
   late double maxHeight;
   late AppearanceSettings settings;
   String? reveal;
-  Widget? tabs;
+  AppLaneTabs? tabs;
   Widget? panel;
   final toggles = <bool>[];
   final text = TextEditingController();
@@ -47,6 +47,22 @@ void main() {
                 child: Text('$id ${isTight ? 'tight' : 'full'}'),
               ),
       );
+
+  AppLaneTabs lanes() => AppLaneTabs(
+    label: 'Where to',
+    tabs: [
+      for (final (i, name) in ['Chat', 'Hut'].indexed)
+        AppLaneTab(
+          id: i,
+          name: name,
+          label: name,
+          color: AppColors.light.lane1,
+          icon: AppIcons.thread,
+        ),
+    ],
+    selected: 1,
+    onSelected: (_) {},
+  );
 
   Future<void> pump(
     WidgetTester tester, {
@@ -507,10 +523,10 @@ void main() {
     }),
     (tester) async {
       bars = [bar('a')];
-      tabs = const SizedBox(key: ValueKey('tabs'), height: 40);
+      tabs = lanes();
       panel = const SizedBox(key: ValueKey('panel'), height: 90);
       await pump(tester);
-      final row = tester.getRect(find.byKey(const ValueKey('tabs')));
+      final row = tester.getRect(find.byType(AppLaneTabs));
       final sheet = tester.getRect(find.byKey(const ValueKey('panel')));
       expect(row.bottom, field(tester).top);
       expect(topOf(tester, 'a'), lessThan(row.top));
@@ -519,4 +535,31 @@ void main() {
           : expect(sheet.bottom, lessThanOrEqualTo(topOf(tester, 'a')));
     },
   );
+
+  testWidgets('with tabs, the bars and a long text keep to the same height', (
+    tester,
+  ) async {
+    bars = [bar('a', height: 200)];
+    text.text = 'line\n' * 12;
+    for (final (room, large) in [(400.0, 1.0), (240.0, 1.0), (300.0, 1.3)]) {
+      maxHeight = room;
+      settings = AppearanceSettings(textScale: large);
+      for (final now in [null, lanes()]) {
+        tabs = now;
+        await pump(tester);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(find.byType(AppComposerArea)).height,
+          lessThanOrEqualTo(room),
+          reason: '$room $large ${now != null}',
+        );
+      }
+      // The tabs are whole, whatever else gives way.
+      expect(
+        tester.getSize(find.byType(AppLaneTabs)).height,
+        greaterThanOrEqualTo(AppControlSizes.touch),
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
 }

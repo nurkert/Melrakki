@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../chats/session_providers.dart';
 import '../home/composer_bars.dart';
+import '../lanes/lane_texts.dart';
+import '../lanes/lanes_controller.dart';
 import '../shared/action_button.dart';
 import 'attachment_texts.dart';
 import 'playing.dart';
@@ -277,7 +279,11 @@ class _VoiceFieldState extends ConsumerState<VoiceField> {
     final isOnWay = view.onWay.contains(_chatId);
     final isListOpen = ref.watch(openBarsProvider) == _chatId;
     final canPlay = ref.watch(playerProvider).isAvailable;
+    final lanes = ref.watch(lanesProvider(_chatId));
     Widget panel({bool isTight = false}) => _Panel(
+      lane: lanes.selected == null
+          ? null
+          : texts.laneTitle(context, lanes, lanes.selected!.threadId),
       isTight: isTight,
       onEscape: isListOpen
           ? () => ref.read(openBarsProvider.notifier).close(_chatId)
@@ -402,6 +408,7 @@ class _Panel extends StatelessWidget {
     required this.onPlay,
     this.onEscape,
     this.isTight = false,
+    this.lane,
   });
 
   final LiveRecording? live;
@@ -417,6 +424,9 @@ class _Panel extends StatelessWidget {
   final VoidCallback onPlay;
   final VoidCallback? onEscape;
   final bool isTight;
+
+  /// Where it goes, in a chat with more than one lane.
+  final String? lane;
 
   @override
   Widget build(BuildContext context) {
@@ -463,7 +473,8 @@ class _Panel extends StatelessWidget {
                 : texts.playPause,
             goOn: texts.voiceGoOn,
             play: texts.playPlay,
-            send: texts.voiceSend,
+            // The tabs stay beside it and can still change that.
+            send: lane == null ? texts.voiceSend : '${texts.voiceSend}. $lane',
           ),
           unsent: live == null && isTight ? texts.barNotSent : null,
           time: left != null

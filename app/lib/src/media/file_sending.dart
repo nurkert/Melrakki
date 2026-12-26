@@ -10,6 +10,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../chats/drafts.dart';
 import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
+import '../lanes/lanes_controller.dart';
 import 'chosen_files.dart';
 import 'file_drops.dart';
 import 'send_dialog.dart';
@@ -47,9 +48,12 @@ mixin FileSending<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   bool isPreviewing = false;
   bool _isChoosing = false;
 
-  /// Not while a sent message is changed: only its words can be.
+  /// Not while a sent message is changed: only its words can be. Nor where the
+  /// field writes to a thread that takes nothing.
   bool canAttach(TimelineView view) =>
-      view.canSend && drafts.targetOf(chatId)?.use != DraftUse.edit;
+      view.canSend &&
+      drafts.targetOf(chatId)?.use != DraftUse.edit &&
+      ref.read(lanesProvider(chatId)).block == null;
 
   /// For the command, which has no button: the start of the field.
   Rect fieldPlace() {
@@ -187,7 +191,7 @@ mixin FileSending<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         },
         onMore: attach,
         onPaste: pasteFiles,
-        onSend: (files, draft) => _sendFiles(files, draft, again),
+        onSend: (files, draft, to) => _sendFiles(files, draft, to, again),
       ),
     );
     // Not when the app was covered or locked: then this never goes on.
@@ -209,11 +213,12 @@ mixin FileSending<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   Future<bool> _sendFiles(
     List<NewAttachment> files,
     String draft,
+    Destination to,
     RefusedFiles? insteadOf,
   ) async {
     final isStored = await ref
         .read(timelineProvider(chatId).notifier)
-        .sendFiles(files, draft, insteadOf: insteadOf);
+        .sendFiles(files, draft, to: to, insteadOf: insteadOf);
     if (!mounted || !isStored) return isStored;
     onStored();
     return true;

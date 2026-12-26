@@ -152,6 +152,8 @@ void main() {
     () async {
       await chat();
       await close();
+      // After a day nothing is sent any more by itself.
+      final start = DateTime.now().millisecondsSinceEpoch - 60000;
       const ids = ['account-1-1000', 'account-2-1001', 'account-3-1002'];
       final contents = [_answer(ids[0]), _first(ids[1]), _second(ids[2])];
       await storage.inspect('matrix', (db) async {
@@ -169,8 +171,7 @@ void main() {
               'event_id': id,
               'room_id': roomId,
               'sender': userId,
-              'origin_server_ts':
-                  DateTime.now().millisecondsSinceEpoch - 60000 + i,
+              'origin_server_ts': start + i,
               'unsigned': {
                 'com.famedly.famedlysdk.message_sending_status': -1,
                 'transaction_id': id,

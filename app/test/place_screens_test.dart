@@ -6,6 +6,7 @@
 import 'package:app/l10n/generated/app_localizations.dart';
 import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/home/link_dialog.dart';
+import 'package:app/src/lanes/lanes_controller.dart';
 import 'package:app/src/place/place_dialog.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
@@ -186,6 +187,8 @@ void main() {
       final opened = ProviderContainer(
         overrides: [
           accountProvider.overrideWithValue(_account(isGerman: false)),
+          // They need the rest of the vault.
+          lanesProvider.overrideWithBuild((_, _) => LanesView.none),
         ],
       );
       addTearDown(opened.dispose);

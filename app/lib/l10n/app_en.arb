@@ -5,10 +5,10 @@
   "actionSearchList": "Search the list",
   "actionFocusComposer": "Go to the message field",
   "actionNewConversation": "New chat",
-  "actionNextLane": "Next lane",
-  "actionPreviousLane": "Previous lane",
-  "actionHighlightLane": "Highlight this lane only",
-  "actionFinishLane": "Finish lane",
+  "actionNextLane": "Next thread",
+  "actionPreviousLane": "Previous thread",
+  "actionHighlightLane": "Highlight this thread only",
+  "actionFinishLane": "Finish thread",
   "actionPreviousMessage": "Previous message",
   "actionNextMessage": "Next message",
   "actionReact": "React",
@@ -2032,5 +2032,76 @@
   "pollOwnChangeLate": "Your change came too late. Your vote before it counts.",
   "pollOwnInvalid": "Your vote is not valid and does not count",
   "pollOwnUnencrypted": "Your vote was not encrypted and does not count",
-  "pollOwnUnreadable": "Your newest vote cannot be read here"
+  "pollOwnUnreadable": "Your newest vote cannot be read here",
+  "actionReplyInThread": "Reply in thread",
+  "actionLaneMenu": "Thread menu",
+  "lanesLabel": "Where the text goes",
+  "laneMain": "Conversation",
+  "laneThread": "Thread",
+  "laneNamed": "Thread: {name}",
+  "@laneNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "laneMore": "{count, plural, =1{1 more thread} other{{count} more threads}}",
+  "@laneMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "laneMainField": "Message in the conversation",
+  "threadField": "Reply in the thread",
+  "threadFieldNamed": "Reply in the thread: {name}",
+  "@threadFieldNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "laneMainSend": "Send to the conversation",
+  "threadSend": "Send to the thread",
+  "sendToThread": "To {name} · {lane}",
+  "@sendToThread": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "lane": {
+        "type": "String"
+      }
+    }
+  },
+  "threadCaption": "In a thread",
+  "laneToFirst": "Go to the first message",
+  "laneWrite": "Write here",
+  "laneFinished": "Thread finished on this device. A new message opens it again.",
+  "laneFinishLater": "The thread closes once everything in it is read and sent.",
+  "laneInUse": "There is still something in the field for this thread. Send it or delete it first.",
+  "threadLost": "The first message of the thread was taken back. The field writes to the conversation now.",
+  "threadPlainReply": "Nothing can be sent into threads here. The answer goes to the conversation.",
+  "threadBlocked": "Nothing can be sent to the thread",
+  "threadBlockedText": "This conversation does not allow it any more. Nothing goes elsewhere by itself.",
+  "threadAsReply": "Answer in the conversation",
+  "threadGoneText": "Its first message was taken back. Nothing goes elsewhere by itself.",
+  "threadLeave": "Write to the conversation",
+  "laneTwin": "{thread}, {name}, {time}",
+  "@laneTwin": {
+    "placeholders": {
+      "thread": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  }
 }

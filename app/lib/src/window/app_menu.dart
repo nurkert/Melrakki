@@ -62,6 +62,12 @@ const _conversation = [
     AppAction.scrollToTop,
     AppAction.toNewest,
   ],
+  [
+    AppAction.nextLane,
+    AppAction.previousLane,
+    AppAction.laneMenu,
+    AppAction.finishLane,
+  ],
   [AppAction.searchChat, AppAction.nextHit, AppAction.previousHit],
   [
     AppAction.chatDetails,
@@ -74,6 +80,7 @@ const _message = [
   [AppAction.previousMessage, AppAction.nextMessage, AppAction.showAnswered],
   [
     AppAction.reply,
+    AppAction.replyInThread,
     AppAction.react,
     AppAction.editLastMessage,
     AppAction.copyMessage,

@@ -718,7 +718,7 @@ void main() {
       final timeline = FakeTimeline([message('hello')])..endless = page;
       final app = await open(tester, standard()..timelines['b'] = timeline);
       (app.phase as Unlocked).content.read(draftsProvider)
-        ..reply('b', r'$gone')
+        ..reply('b', r'$gone', threadId: null)
         ..keep('b', 'half a thought');
       await app.tap(tile('Ben'));
       Future<int> loads() async {
@@ -764,7 +764,7 @@ void main() {
       final drafts = content(app).read(draftsProvider)..keep('b', 'before');
       isEdit
           ? drafts.edit('b', away.id, 'half a thought')
-          : drafts.reply('b', away.id);
+          : drafts.reply('b', away.id, threadId: null);
       if (!isEdit) drafts.keep('b', 'half a thought');
       await app.tap(tile('Ben'));
       return app;

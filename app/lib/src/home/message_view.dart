@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../chats/emoji.dart';
 import '../chats/timeline_rows.dart';
+import '../lanes/lane_tabs.dart' show MessageLane;
 import '../media/attachment_status.dart';
 import '../media/attachment_texts.dart';
 import '../media/heard_voices.dart';
@@ -46,6 +47,9 @@ abstract interface class MessageActions {
   /// To the poll that a message ends.
   void showPoll(String pollId);
   void reply(Message message);
+
+  /// Writes to the thread that begins with this message.
+  void replyInThread(Message message);
   void showAnswered(Message message);
 
   /// Adds the symbol, or takes the own one back.
@@ -80,6 +84,8 @@ class MessageView extends ConsumerWidget {
     required this.sharedNames,
     required this.isMember,
     required this.canReply,
+    this.canStartThread = false,
+    this.lane,
     required this.canReact,
     required this.arriving,
     this.found,
@@ -109,6 +115,12 @@ class MessageView extends ConsumerWidget {
   /// Who is out of the chat can only read.
   final bool isMember;
   final bool canReply;
+
+  /// Whether a thread can branch off here, or goes on from here.
+  final bool canStartThread;
+
+  /// The thread it stands in. Null in the main lane.
+  final MessageLane? lane;
   final bool canReact;
 
   /// The reaction that is flying here.
@@ -431,6 +443,12 @@ class MessageView extends ConsumerWidget {
                   label: texts.actionReply,
                   onPressed: () => actions.reply(message),
                 ),
+              if (canStartThread)
+                AppIconButton(
+                  icon: AppIcon(AppIcons.thread),
+                  label: texts.actionReplyInThread,
+                  onPressed: () => actions.replyInThread(message),
+                ),
             ],
             onMenu: isGone ? null : (place) => actions.openMenu(message, place),
             menuHint: texts.messageMenu,
@@ -440,6 +458,9 @@ class MessageView extends ConsumerWidget {
                 : null,
             spokenActions: {
               if (canReply) texts.actionReply: () => actions.reply(message),
+              if (canStartThread)
+                texts.actionReplyInThread: () => actions.replyInThread(message),
+              if (lane case final lane?) texts.laneToFirst: lane.onPressed,
               if (file != null && !isAlbum)
                 (file.kind == AttachmentKind.video
                     ? texts.playPlay
@@ -462,7 +483,18 @@ class MessageView extends ConsumerWidget {
                     isFirst
                 ? texts.sender(message)
                 : null,
+            lane: switch (lane) {
+              final lane? when isFirst => AppBubbleLane(
+                text: lane.text,
+                color: lane.color,
+                onPressed: lane.onPressed,
+              ),
+              _ => null,
+            },
             semanticLabel: [
+              // With every message, not only above the first: a screen reader
+              // can begin at any of them.
+              ?lane?.text,
               texts.messageSpoken(texts.author(message), time, spoken),
               if (quoted != null)
                 quotedMessage == null

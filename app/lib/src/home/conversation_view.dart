@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/pictures.dart' show PictureSize;
 import 'package:app_ui/app_ui.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,9 @@ import '../chats/drafts.dart';
 import '../chats/emoji.dart';
 import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
+import '../lanes/lane_tabs.dart';
+import '../lanes/lane_texts.dart';
+import '../lanes/lanes_controller.dart';
 import '../media/attachment_dialog.dart';
 import '../media/attachment_status.dart';
 import '../media/chosen_files.dart';
@@ -87,6 +91,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   late final ChatFinder _finder = ref.read(chatFinderProvider.notifier);
   late final StreamSubscription<FinderGoal> _goals;
   final _scroll = AppTimelineController();
+  final _tabs = GlobalKey<AppLaneTabsState>();
   late final WatchedChat _watched = ref.read(watchedChatProvider.notifier);
   late final StreamSubscription<String> _draftChanges;
   late final AppLifecycleListener _lifecycle;
@@ -162,6 +167,15 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       });
     }
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Counts only until the lanes of this opening are there.
+    _lanes.maxColumns = AppSplit.isNarrow(context) ? 3 : 4;
+  }
+
+  LanesController get _lanes => ref.read(lanesProvider(widget.chatId).notifier);
 
   void _keepDraft() {
     drafts.keep(widget.chatId, _text.text);
@@ -265,6 +279,8 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     final view = ref.read(timelineProvider(widget.chatId));
     if (_isSending || !view.canSend) return;
     final isEdit = drafts.targetOf(widget.chatId)?.use == DraftUse.edit;
+    // Every way here, not only the button.
+    if (!isEdit && ref.read(lanesProvider(widget.chatId)).block != null) return;
     _isSending = true;
     final isStored = await _timeline.send(_text.text);
     _isSending = false;
@@ -370,6 +386,12 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         say(texts.failure(next.failure!));
       }
     });
+    final lanes = ref.watch(lanesProvider(widget.chatId));
+    ref.listen(lanesProvider(widget.chatId), (last, next) {
+      if (next.lost > (last?.lost ?? 0)) say(texts.threadLost);
+      // At the opening nothing has changed yet.
+      if (last?.isReady ?? false) _sayLane(last!, next);
+    });
     final watched = ref.watch(chatFinderProvider);
     final finder = watched?.chatId == widget.chatId ? watched : null;
     ref
@@ -424,6 +446,8 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       bool Function(Message) isPossible,
       void Function(Message) action,
     ) => message == null || !isPossible(message) ? null : () => action(message);
+    // Without the field there are no tabs either.
+    final canSend = view.state.isMember && view.state.rights.canSend;
     final handlers = <AppAction, VoidCallback?>{
       AppAction.focusComposer: composerFocus.requestFocus,
       AppAction.retryFailed: hasFailed
@@ -447,6 +471,18 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         (m) => unawaited(_timeline.cancelFailed(m)),
       ),
       AppAction.reply: on(about, view.canReply, reply),
+      AppAction.replyInThread: on(about, view.canReplyInThread, replyInThread),
+      AppAction.nextLane: _laneBeside(1),
+      AppAction.previousLane: _laneBeside(-1),
+      AppAction.laneMenu: lanes.selected == null || !canSend
+          ? null
+          : () => openLaneMenu(
+              lanes.selected!,
+              _tabs.currentState?.placeOf(lanes.selected!.key) ?? fieldPlace(),
+            ),
+      AppAction.finishLane: lanes.selected?.threadId == null || !canSend
+          ? null
+          : () => _finishLane(lanes.selected!),
       AppAction.react: on(about, view.canReact, _reactByKey),
       AppAction.editLastMessage: ownLast == null
           ? null
@@ -518,6 +554,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
                 ending,
                 finder,
                 bottom: bottom + 24 + safe.bottom,
+                lanes: lanes,
                 toast: toast,
                 built: built,
               ),
@@ -628,6 +665,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
                 voice: _voice,
                 canAttach: canAttach(view),
                 isTargetLost: _hasBegun && !_isFinding,
+                tabsKey: _tabs,
                 actions: this,
               ),
             ),
@@ -682,6 +720,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     ChatEnding? ending,
     FinderView? finder, {
     required double bottom,
+    required LanesView lanes,
     required Widget? toast,
     required Map<int, Widget> built,
   }) {
@@ -830,6 +869,14 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             sharedNames: _sharedNames,
             isMember: view.state.isMember,
             canReply: view.canReply(message),
+            canStartThread:
+                message.threadId == null && view.canReplyInThread(message),
+            lane: laneOf(
+              context,
+              lanes,
+              message,
+              onPressed: (threadId) => unawaited(_show(threadId)),
+            ),
             canReact: view.canReact(message),
             found: found,
             isCurrentHit:
@@ -1210,6 +1257,8 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   @override
   void onStored() {
     ref.read(heldUnreadProvider.notifier).release(widget.chatId);
+    // Going back would bring the text back that was just sent.
+    onTyped();
     setState(() => _firstNew = null);
     _scroll.toNewest();
   }
@@ -1224,8 +1273,135 @@ class _ConversationViewState extends ConsumerState<ConversationView>
 
   @override
   void reply(Message message) {
-    _keepChange(() => drafts.reply(widget.chatId, message.id));
+    var isInLane = true;
+    _keepChange(() => isInLane = _lanes.reply(message));
+    if (!isInLane) say(AppLocalizations.of(context).threadPlainReply);
     composerFocus.requestFocus();
+  }
+
+  // Lanes.
+
+  @override
+  void replyInThread(Message message) {
+    _choose(message.threadId ?? message.id);
+    composerFocus.requestFocus();
+  }
+
+  @override
+  void chooseLane(LaneTab tab) {
+    _choose(tab.threadId);
+    // On a phone the keyboard stays as it is.
+    if (!isTouchPlatform) composerFocus.requestFocus();
+  }
+
+  /// An edit belongs to its message, so it ends. What was changed can be brought
+  /// back for a moment, and what waited behind it comes along.
+  void _choose(String? threadId) {
+    var isInLane = true;
+    void choose() => isInLane = _lanes.choose(threadId);
+    drafts.targetOf(widget.chatId)?.use == DraftUse.edit
+        ? _keepChange(() {
+            drafts.clearTarget(widget.chatId);
+            choose();
+          })
+        : choose();
+    if (!isInLane) say(AppLocalizations.of(context).threadPlainReply);
+  }
+
+  VoidCallback? _laneBeside(int by) {
+    final tab = _lanes.besides(by);
+    return tab == null ? null : () => chooseLane(tab);
+  }
+
+  @override
+  void openLaneMenu(LaneTab tab, Rect place) {
+    final texts = AppLocalizations.of(context);
+    final lanes = ref.read(lanesProvider(widget.chatId));
+    unawaited(
+      showAppContextMenu(
+        context,
+        place: place,
+        label: tab.threadId == null
+            ? texts.laneMain
+            : '${texts.actionLaneMenu}: '
+                  '${texts.laneTitle(context, lanes, tab.threadId)}',
+        closeLabel: texts.close,
+        entries: [
+          if (tab.lane != lanes.selected?.lane)
+            AppContextMenuEntry(
+              texts.laneWrite,
+              AppIcons.edit,
+              () => chooseLane(tab),
+            ),
+          if (tab.threadId case final threadId?) ...[
+            AppContextMenuEntry(
+              texts.laneToFirst,
+              AppIcons.above,
+              () => unawaited(_show(threadId)),
+            ),
+            AppContextMenuEntry(
+              texts.actionFinishLane,
+              AppIcons.check,
+              () => _finishLane(tab),
+            ),
+          ] else
+            AppContextMenuEntry(
+              texts.toNewest,
+              AppIcons.below,
+              _scroll.toNewest,
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void openOtherLanes(List<LaneTab> tabs, Rect place) {
+    final texts = AppLocalizations.of(context);
+    final lanes = ref.read(lanesProvider(widget.chatId));
+    unawaited(
+      showAppContextMenu(
+        context,
+        place: place,
+        label: texts.laneMore(tabs.length),
+        closeLabel: texts.close,
+        entries: [
+          // What is new comes first, then what began last.
+          for (final tab in [
+            ...tabs.reversed.where((tab) => tab.unread > 0),
+            ...tabs.reversed.where((tab) => tab.unread == 0),
+          ])
+            AppContextMenuEntry(
+              texts.laneSpoken(context, lanes, tab),
+              AppIcons.thread,
+              () => chooseLane(tab),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _finishLane(LaneTab tab) {
+    final texts = AppLocalizations.of(context);
+    say(switch (_lanes.finish(tab)) {
+      LaneEnd.done => texts.laneFinished,
+      LaneEnd.later => texts.laneFinishLater,
+      LaneEnd.isInUse => texts.laneInUse,
+    });
+  }
+
+  /// Whoever does not see the tabs hears where the field writes to now.
+  void _sayLane(LanesView last, LanesView next) {
+    // Tabs that come or go do not change it.
+    if (last.choice == next.choice) return;
+    final texts = AppLocalizations.of(context);
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        next.selected == null ? texts.laneMainField : texts.fieldLabel(next),
+        Directionality.of(context),
+      ),
+    );
   }
 
   /// [action] takes the text of an edit out of the field. If something was
@@ -1585,6 +1761,8 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           ],
           if (view.canReply(message))
             entry(texts.actionReply, AppIcons.reply, reply),
+          if (message.threadId == null && view.canReplyInThread(message))
+            entry(texts.actionReplyInThread, AppIcons.thread, replyInThread),
           if (_hasText(message))
             entry(texts.copyText, AppIcons.copy, _copyText),
           if (message.content case final PlaceContent place) ...[
