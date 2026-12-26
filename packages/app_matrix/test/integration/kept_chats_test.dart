@@ -329,11 +329,12 @@ void main() {
       await timeline.send('badger sent');
       final sent = await timeline.message('badger sent', Delivery.sent);
       await timeline.close();
-      final arrived = await eventually('the message there', () async {
-        final event = await room.getEventById(EventId(sent.id));
-        return event?.type == EventTypes.Message ? event : null;
-      });
-      expect(arrived.body, 'badger sent');
+      // It is there, and with a key that this device did not have before. Who
+      // gets that key is another matter: devices without a sign get none.
+      final arrived = (await room.getEventById(EventId(sent.id)))!;
+      final session = (arrived.originalSource ?? arrived).content['session_id'];
+      expect(session, isA<String>());
+      expect(keys.keys, isNot(contains(session)));
     }
     // What waited went out, and older pages end where the days do.
     expect(

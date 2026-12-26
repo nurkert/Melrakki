@@ -486,6 +486,8 @@ void main() {
     final names = [
       for (final n in ['anna', 'ben']) await _register(n),
     ];
+    // The app does this when it starts, and the others are here before it.
+    await loadEncryptionLibrary();
     final [anna, ben] = [for (final name in names) await _sideDoor(name)];
     // Anna is in three chats, of which one is never chosen here.
     final token = await _tokenOf(names.first);
