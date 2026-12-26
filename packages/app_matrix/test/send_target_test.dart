@@ -169,7 +169,8 @@ void main() {
               'event_id': id,
               'room_id': roomId,
               'sender': userId,
-              'origin_server_ts': 1798168995879 + i,
+              'origin_server_ts':
+                  DateTime.now().millisecondsSinceEpoch - 60000 + i,
               'unsigned': {
                 'com.famedly.famedlysdk.message_sending_status': -1,
                 'transaction_id': id,
