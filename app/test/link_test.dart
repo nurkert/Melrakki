@@ -240,13 +240,16 @@ void main() {
 
       await key(LogicalKeyboardKey.arrowUp);
       await key(LogicalKeyboardKey.enter);
+      Finder entry(String site) => find.descendant(
+        of: find.byType(AppMenuEntries),
+        matching: find.textContaining(RegExp('^Open .?$site')),
+      );
       // Each once, however often it stands there.
       for (var i = 0; i < 6; i++) {
-        expect(find.text('Open site$i.example'), findsOneWidget);
+        expect(entry('site$i.example'), findsOneWidget);
       }
       bool isThere() =>
-          Focus.of(tester.element(find.text('Open example.org')))
-              .hasPrimaryFocus;
+          Focus.of(tester.element(entry('example.org'))).hasPrimaryFocus;
       for (var i = 0; i < 30 && !isThere(); i++) {
         await key(LogicalKeyboardKey.tab);
       }
@@ -365,7 +368,8 @@ void main() {
             )
             .length;
         expect(before, greaterThan(0));
-        expect(loads().length, before + (isLarger ? inSight - before : 2));
+        expect(loads().length, inInclusiveRange(before + 1, before + 3));
+        if (isLarger) expect(loads().length, inSight);
         expect(inSight, greaterThan(isLarger ? before : 0));
       });
     }

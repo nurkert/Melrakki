@@ -386,17 +386,20 @@ void main() {
       final id = message['event_id']! as String;
       final timeline = await known([message]);
       final session = FakeDevice(bob, 'PHONE').shareSession(server);
-      const relation = {'rel_type': 'm.replace'};
-      final edit = session.hide('m.room.message', {
-        'msgtype': 'm.text',
-        'body': '* $_link',
-        'm.new_content': {
+      final edit = session.hide(
+        'm.room.message',
+        {
           'msgtype': 'm.text',
-          'body': _link,
-          _older: [_entry('A garden', more: plain)],
+          'body': '* $_link',
+          'm.new_content': {
+            'msgtype': 'm.text',
+            'body': _link,
+            _older: [_entry('A garden', more: plain)],
+          },
         },
-        'm.relates_to': {...relation, 'event_id': id},
-      }, sender: bob);
+        sender: bob,
+        relation: {'rel_type': 'm.replace', 'event_id': id},
+      );
       server.pushRoom(timeline: [edit]);
       expect((await shown(timeline, id, 'A garden'))!.picture, isNull);
       expect(await load(timeline, edit['event_id']! as String), isNull);
