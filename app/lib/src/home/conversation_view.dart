@@ -30,6 +30,7 @@ import '../media/playing.dart';
 import '../media/recording.dart';
 import '../media/sound_views.dart';
 import '../media/voice_field.dart';
+import '../messages/poll_view.dart';
 import '../people/chat_dialog.dart';
 import '../people/matrix_link_dialog.dart';
 import '../place/map_address.dart';
@@ -375,6 +376,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
     );
     ref.listen(timelineProvider(widget.chatId), (last, next) {
       _onTimeline(next);
+      if (last != null) _holdForPolls(last, next);
       if (last?.messages != next.messages || last?.gone != next.gone) {
         _finder.refresh();
       }
@@ -394,6 +396,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       ..listen(accountStateProvider, (_, _) => _checkRead())
       ..listen(heldUnreadProvider, (_, _) => _checkRead())
       ..listen(jumpProvider, (_, _) => _jump())
+      ..listen(shownResultsProvider, (_, _) {
+        if (!_isAtNewest) setState(_holdPlace);
+      })
       ..listen(chatFinderProvider, (last, next) => _onFinder(last, next));
     if (view.isOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _jump());
@@ -995,6 +1000,28 @@ class _ConversationViewState extends ConsumerState<ConversationView>
       ),
     );
   }
+
+  /// What somebody reads stays where it is, from its upper edge on. At the
+  /// newest message the view follows by itself.
+  void _holdPlace() =>
+      _scroll.hold(part: (row) => row.findRenderObject() as RenderBox?);
+
+  /// The result of a poll comes at any time, and with it a line more.
+  void _holdForPolls(TimelineView last, TimelineView next) {
+    if (_isAtNewest || identical(last.messages, next.messages)) return;
+    for (final message in next.messages) {
+      if (message.content case final PollContent now
+          when _scroll.contextOf(_rowOf(message.key)) != null) {
+        final before = last.find(message.key)?.content;
+        if (before is PollContent && changesHeight(before, now)) {
+          return _holdPlace();
+        }
+      }
+    }
+  }
+
+  @override
+  void showPoll(String pollId) => unawaited(_show(pollId));
 
   String _linkLabel(AppLocalizations texts, Uri address) {
     final link = ref.read(accountProvider).directory.readLink('$address');
@@ -1678,6 +1705,25 @@ class _ConversationViewState extends ConsumerState<ConversationView>
             ),
             entry(texts.placeCopy, AppIcons.copy, _copyText),
           ],
+          if (message.content case final PollContent poll
+              when canShowResult(
+                poll,
+                isShown: ref.read(shownResultsProvider).contains(message.key),
+              ))
+            entry(
+              texts.pollShowResult,
+              AppIcons.eye,
+              (m) => ref.read(shownResultsProvider.notifier).show(m.key),
+            ),
+          if (message.content case PollEndedContent(
+            :final pollId,
+            isConfirmed: true,
+          ))
+            AppContextMenuEntry(
+              texts.pollShow,
+              AppIcons.rules,
+              () => showPoll(pollId),
+            ),
           if (_hasFile(message)) ...[
             entry(texts.attachmentOpen, AppIcons.enlarge, openAttachment),
             if (system.canSave && here.length < 2)

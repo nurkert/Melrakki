@@ -400,7 +400,12 @@ final class LanesController extends Notifier<LanesView> {
   static Set<String> _twinsIn(Map<String, Message> names) {
     final alike = <Object, List<String>>{};
     for (final MapEntry(:key, value: Message(:content)) in names.entries) {
-      final words = content is TextContent ? content.text.trim() : content;
+      final words = switch (content) {
+        TextContent(:final text) => text.trim(),
+        // Its votes change all the time.
+        PollContent(:final question) => question,
+        _ => content,
+      };
       (alike[words] ??= []).add(key);
     }
     return {

@@ -24,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/app_tester.dart';
 import 'support/fake_account.dart';
 import 'support/fake_sound.dart';
+import 'support/sample_polls.dart';
 
 final _mac = TargetPlatformVariant.only(TargetPlatform.macOS);
 final _phone = TargetPlatformVariant.only(TargetPlatform.android);
@@ -384,6 +385,44 @@ void main() {
       await send(app, 'x');
       expect(timeline.calls.last, 'send x in ${roots[hidden.first].id}');
     }, variant: _phone);
+  });
+
+  group('a poll', () {
+    testWidgets('begins a thread that is called after its question', (
+      tester,
+    ) async {
+      final root = message(
+        '',
+        content: samplePoll('Which hut?', ['Red', 'Blue']),
+      );
+      history.add(root);
+      final app = await open(tester);
+      await choose(app, 'Which hut?', 'Reply in thread');
+      expect(label(tester), _in('Poll: Which hut?'));
+      await send(app, 'the red one');
+      expect(timeline.calls.last, 'send the red one in ${root.id}');
+    }, variant: _mac);
+
+    testWidgets('in a thread says so, and its answer stays there', (
+      tester,
+    ) async {
+      final root = thread('Who drives?', 2);
+      final poll = message(
+        '',
+        content: samplePoll('Which hut?', ['Red', 'Blue']),
+        threadId: root.id,
+      );
+      history.add(poll);
+      final app = await open(tester);
+      expect(tester.takeException(), isNull);
+      await choose(app, 'Which hut?', 'Reply');
+      expect(selected(tester), _tab('Who drives?'));
+      await send(app, 'the red one');
+      expect(
+        timeline.calls.last,
+        allOf(contains('> ${poll.id}'), contains('in ${root.id}')),
+      );
+    }, variant: _mac);
   });
 
   group('names', () {

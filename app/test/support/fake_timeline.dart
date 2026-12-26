@@ -93,6 +93,16 @@ enum FakeAnswer {
   refuses,
 }
 
+/// Only notes what is asked for.
+final class FakePolls implements ChatPolls {
+  FakePolls(this._timeline);
+
+  final FakeTimeline _timeline;
+
+  @override
+  void loadVotes(String pollId) => _timeline.calls.add('votes $pollId');
+}
+
 /// Something done with a message that the server has not accepted.
 final class _Change {
   _Change(this.kind, this.messageId, this.text);
@@ -128,6 +138,9 @@ final class FakeTimeline with FakeCalls implements ChatTimeline {
 
   @override
   late final FakeAttachments attachments = FakeAttachments(this);
+
+  @override
+  late final FakePolls polls = FakePolls(this);
 
   static const everything = ChatRights(
     canSend: true,

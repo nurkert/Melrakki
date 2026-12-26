@@ -14,6 +14,7 @@ import '../media/heard_voices.dart';
 import '../media/message_media.dart';
 import '../media/sound_views.dart';
 import '../messages/place_view.dart';
+import '../messages/poll_view.dart';
 import '../shared/chat_texts.dart';
 import '../shared/links.dart';
 
@@ -41,6 +42,9 @@ abstract interface class MessageActions {
 
   /// The way to a map, which first says where it leads.
   void openPlace(PlaceContent place);
+
+  /// To the poll that a message ends.
+  void showPoll(String pollId);
   void reply(Message message);
 
   /// Writes to the thread that begins with this message.
@@ -151,6 +155,18 @@ class MessageView extends ConsumerWidget {
       final PlaceContent content when !isGone => content,
       _ => null,
     };
+    final poll = switch (message.content) {
+      final PollContent content when !isGone => content,
+      _ => null,
+    };
+    // Only what is known to be this poll leads there.
+    final endedPoll = switch (message.content) {
+      PollEndedContent(:final pollId, isConfirmed: true) when !isGone => pollId,
+      _ => null,
+    };
+    final isResultShown = ref.watch(
+      shownResultsProvider.select((shown) => shown.contains(message.key)),
+    );
     final isText = file != null || message.content is TextContent && !isGone;
     final isSaid = !isGone && saysSomething(message.content);
     final isPlain = isText || isSaid && message.content.isNews;
@@ -308,8 +324,8 @@ class MessageView extends ConsumerWidget {
           if (row.startsDay) AppDayLabel(texts.day(message.time, now)),
           if (startsNew) AppNewLabel(texts.newMessages),
           AppBubble(
-            // A place stands above it, in a card.
-            text: place == null ? text : '',
+            // A place or a poll stands above it.
+            text: place == null && poll == null ? text : '',
             isMine: isMine,
             isQuiet: !isPlain,
             isLast: isLast,
@@ -343,6 +359,15 @@ class MessageView extends ConsumerWidget {
                     found: marksFrom(0),
                     onOpen: () => actions.openPlace(place),
                   )
+                : poll != null
+                ? pollMedia(
+                    message,
+                    poll,
+                    chatId: chatId,
+                    canSend: canReply,
+                    onDetails: () => actions.openDetails(message),
+                    found: found,
+                  )
                 : mediaOf(
                     row,
                     chatId: chatId,
@@ -366,7 +391,7 @@ class MessageView extends ConsumerWidget {
             mark: mark,
             onMark: edit == null ? null : () => actions.openDetails(message),
             found: [
-              if (place == null)
+              if (place == null && poll == null)
                 if (ChatTexts.wordsIn(message.content) case final words?
                     when text.contains(words))
                   ...marksFrom(text.lastIndexOf(words)),
@@ -379,6 +404,12 @@ class MessageView extends ConsumerWidget {
                     link.end,
                     () => actions.openLink(link.address),
                   ),
+              if (endedPoll != null)
+                AppBubbleLink(
+                  0,
+                  text.length,
+                  () => actions.showPoll(endedPoll),
+                ),
             ],
             tools: [
               if (canReact)
@@ -424,6 +455,11 @@ class MessageView extends ConsumerWidget {
                     ? texts.playPlay
                     : texts.attachmentOpen): () =>
                     actions.openAttachment(message),
+              if (poll != null && canShowResult(poll, isShown: isResultShown))
+                texts.pollShowResult: () =>
+                    ref.read(shownResultsProvider.notifier).show(message.key),
+              if (endedPoll != null)
+                texts.pollShow: () => actions.showPoll(endedPoll),
               if (quoted != null)
                 texts.actionShowAnswered: () => actions.showAnswered(message),
               if (edit != null)

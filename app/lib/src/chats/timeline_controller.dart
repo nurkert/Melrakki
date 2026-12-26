@@ -219,6 +219,9 @@ final class TimelineController extends Notifier<TimelineView> {
   /// The files of the chat. Null until it is open.
   ChatAttachments? get attachments => _timeline?.attachments;
 
+  /// The polls of the chat. Null until it is open.
+  ChatPolls? get polls => _timeline?.polls;
+
   /// Whether all [files] are stored as messages. Only then the draft goes,
   /// whose text is the caption of the first one, see [Drafts.onSent].
   ///

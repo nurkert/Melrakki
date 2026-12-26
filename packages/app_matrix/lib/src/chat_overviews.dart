@@ -161,7 +161,7 @@ final class ChatOverviews {
         ...events,
         for (final id in older.take(_maxEvents))
           ?await store.getEventById(EventId(id), room),
-      ]);
+      ], inRow: events.length);
     }
     if (isCut) return false;
     final mainEnd = reading.ended[null];

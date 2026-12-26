@@ -267,12 +267,15 @@ em{font-size:var(--t-caption);line-height:20px;min-width:20px;border-radius:var(
 .place small{color:var(--mut)}
 .place p{grid-column:1/-1;margin:0;padding:0 4px}
 .place button{grid-column:1/-1;display:flex;gap:8px;align-items:center;justify-content:center;min-height:44px;border-radius:var(--r-m);background:var(--tint);font-weight:600}
-.poll{width:min(100%,400px);max-width:none;display:grid;gap:8px;padding:20px 22px 22px}
-.poll strong{margin-bottom:4px}
-.poll button{position:relative;display:flex;justify-content:space-between;align-items:center;padding:0 18px;background:var(--tint);overflow:hidden}
-.poll u{position:absolute;inset:0 auto 0 0}
-.poll span,.poll b{position:relative;z-index:1}
-.poll [aria-pressed=true] span{font-weight:650}
+.poll{width:320px;max-width:100%;padding:12px 14px}
+.poll small{display:block;color:var(--mut)}
+.poll button{width:100%;min-height:44px;margin:4px 0;display:grid;grid-template-columns:18px 1fr auto;gap:5px 10px;align-items:center;align-content:center;text-align:start}
+.poll i{display:grid;place-items:center;width:18px;height:18px;border-radius:var(--r-full);border:1.5px solid var(--mut)}
+.poll [aria-pressed=true] i{border-color:currentColor}
+.poll [aria-pressed=true] i::after{content:'';width:9px;height:9px;border-radius:inherit;background:currentColor}
+.poll b{font-weight:400;font-variant-numeric:tabular-nums}
+.poll button>u{grid-column:1/-1;height:5px;border-radius:var(--r-full);background:var(--tint);overflow:hidden}
+.poll u u{display:block;height:100%;border-radius:inherit;background:var(--ink)}
 #foot{background:none}
 #cw{gap:3px}
 #cw input{padding:0 10px}
@@ -394,7 +397,7 @@ em{background:var(--ma);color:var(--on)}
 .me .b{background:var(--n);color:var(--on)}
 .la:not(.me) .b{border-bottom-left-radius:var(--r-xs)!important}
 .la.me .b{border-bottom-right-radius:var(--r-xs)!important}
-.mail,.order,.tip,.poll,.vo{background:var(--card)!important}
+.mail,.order,.tip,.vo{background:var(--card)!important}
 .mail,.order,.tip{border-radius:var(--r-xl)}
 .mail strong{font-size:var(--t-title);font-weight:650;letter-spacing:-.015em}
 .att{background:var(--sel);border-radius:var(--r-m)}
@@ -407,12 +410,7 @@ em{background:var(--ma);color:var(--on)}
 .tip{padding:12px;grid-template-columns:190px minmax(0,1fr)}
 .tip h3{font-size:var(--t-title);font-weight:650;letter-spacing:-.015em}
 .ts{height:140px;min-height:0}
-.poll{border-radius:var(--r-xl)!important}
-.poll strong{font-size:var(--t-title);font-weight:650;letter-spacing:-.01em}
-.poll button{height:44px;border-radius:var(--r-m)}
-.poll u{background:color-mix(in srgb,var(--n) 22%,transparent)}
-.poll [aria-pressed=true] u{background:color-mix(in srgb,var(--n) 40%,transparent)}
-.poll [aria-pressed=true] span{color:inherit}
+.poll strong{font-size:var(--t-title);font-weight:600}
 .vo{border-radius:var(--r-xl)!important}
 .alb{border-radius:var(--r-xl);width:min(100%,460px)}
 .pri{background:var(--ink)}
@@ -531,7 +529,6 @@ button:active{scale:.965;transition-duration:var(--press)}
 .thumb{position:absolute;z-index:0;pointer-events:none}
 #seg button,.grp button,.row,#pins button{position:relative;z-index:1}
 .gl{background:none!important;box-shadow:none!important}
-.poll u{transition:background-color var(--base-t)}
 .wv u{transition:background-color var(--fast),opacity var(--fast)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:var(--base-t)}
 @media(prefers-reduced-motion:reduce){

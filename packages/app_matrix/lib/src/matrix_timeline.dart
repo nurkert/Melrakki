@@ -14,12 +14,13 @@ import 'place_event.dart';
 import 'quiet.dart';
 import 'room_threads.dart';
 import 'timeline_attachments.dart';
+import 'timeline_polls.dart';
 import 'untrusted.dart';
 import 'work_store.dart';
 
 final class MatrixTimeline implements ChatTimeline {
   MatrixTimeline._(this._client, this._room, this._queue, this._onClosed)
-    : _index = MessageIndex(_client, _room, _queue);
+    : _index = MessageIndex.counting(_client, _room, _queue);
 
   /// The server is told again this often while somebody goes on writing.
   static const _typingRepeat = Duration(seconds: 20);
@@ -38,6 +39,13 @@ final class MatrixTimeline implements ChatTimeline {
     _room,
     _index,
     _prepareSending,
+  );
+  @override
+  late final TimelinePolls polls = TimelinePolls(
+    _client,
+    _room,
+    _index,
+    _publish,
   );
   Timer? _update;
   Future<void>? _loading;
@@ -110,7 +118,10 @@ final class MatrixTimeline implements ChatTimeline {
       ..add(
         client.onSync.stream
             .where((s) => s.rooms?.join?[room.id]?.timeline?.limited ?? false)
-            .listen((_) => result._restoreUnsent()),
+            .listen((_) {
+              result.polls.onGap();
+              unawaited(result._restoreUnsent());
+            }),
       )
       ..add(
         client.onSync.stream
@@ -119,7 +130,8 @@ final class MatrixTimeline implements ChatTimeline {
             .listen((update) => result._onUpdate(update!)),
       )
       ..add(
-        room.onSessionKeyReceived.stream.listen((_) {
+        room.onSessionKeyReceived.stream.listen((sessionId) {
+          unawaited(result.polls.onKey(sessionId));
           result._index.forgetUnreadable();
           result._publish();
         }),
@@ -195,6 +207,7 @@ final class MatrixTimeline implements ChatTimeline {
       _fetchFailures = 0;
       // Unless the server has asked for it.
       if (!_isLimited) _endFetchPause();
+      polls.onOnline();
     }
     _publish();
   }
@@ -271,6 +284,7 @@ final class MatrixTimeline implements ChatTimeline {
       isMember: _isMember,
     );
     unawaited(_fetchWanted());
+    polls.loadDoubted();
     unawaited(_loadPeople());
     if (!hasNewMessages &&
         next.hasOlder == before.hasOlder &&
@@ -880,6 +894,8 @@ final class MatrixTimeline implements ChatTimeline {
     _timeline.cancelSubscriptions();
     _update?.cancel();
     _fetchPause?.cancel();
+    // At once, so that no further page is asked for.
+    polls.close();
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }
