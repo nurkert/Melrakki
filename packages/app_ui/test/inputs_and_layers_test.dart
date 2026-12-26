@@ -64,6 +64,88 @@ void main() {
     expect(moved(), 0);
   });
 
+  testWidgets('Tab goes through all of a dialog before its actions', (
+    tester,
+  ) async {
+    Widget button(String label) => AppButton(label: label, onPressed: () {});
+    String? at() {
+      final context = FocusManager.instance.primaryFocus?.context;
+      final around = context?.findAncestorWidgetOfExactType<AppPressable>();
+      return around?.label ??
+          context?.findAncestorWidgetOfExactType<AppButton>()?.label;
+    }
+
+    Future<List<String?>> way({bool back = false, required int steps}) async {
+      final result = <String?>[];
+      for (var i = 0; i < steps; i++) {
+        if (back) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        if (back) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+        result.add(at());
+      }
+      return result;
+    }
+
+    // One that fits, one that is much higher than the window, and a list.
+    for (final (gap, isList) in [
+      (10.0, false),
+      (400.0, false),
+      (150.0, true),
+    ]) {
+      final inside = [
+        for (var i = 1; i <= 5; i++) ...[
+          button('Part $i'),
+          SizedBox(height: gap),
+        ],
+      ];
+      await tester.pumpWidget(
+        app(
+          key: UniqueKey(),
+          Builder(
+            builder: (context) => AppButton(
+              label: 'Open',
+              onPressed: () => showAppDialog<void>(
+                context,
+                closeLabel: 'Close',
+                builder: (_) => AppDialog(
+                  title: 'Long',
+                  closeLabel: 'Close',
+                  isList: isList,
+                  foot: button('Foot'),
+                  actions: [button('Cancel'), button('Do it')],
+                  child: isList
+                      ? ListView(shrinkWrap: true, children: inside)
+                      : Column(children: inside),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      const parts = ['Part 1', 'Part 2', 'Part 3', 'Part 4', 'Part 5'];
+      const all = ['Close', ...parts, 'Foot', 'Cancel', 'Do it'];
+      final first = await way(steps: 1);
+      final rest = await way(steps: all.length);
+      // It goes round, wherever it begins.
+      final from = all.indexOf(first.single!);
+      expect(
+        [first.single, ...rest],
+        [for (var i = 0; i <= all.length; i++) all[(from + i) % all.length]],
+        reason: 'gap $gap, list $isList',
+      );
+      expect(await way(back: true, steps: all.length), [
+        for (var i = 1; i <= all.length; i++) all[(from - i) % all.length],
+      ], reason: 'back, gap $gap, list $isList');
+      // What has the keyboard is to be seen.
+      expect(tester.takeException(), isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('a dialog that is held stays, and its foot does not scroll', (
     tester,
   ) async {
