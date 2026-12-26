@@ -617,33 +617,37 @@ class _AppDialogState extends State<AppDialog>
           ),
         ?page.head,
         Flexible(
-          child: NotificationListener<ScrollMetricsNotification>(
-            onNotification: (n) => _onScroll(page.key, n.metrics, n.depth),
-            child: NotificationListener<ScrollUpdateNotification>(
+          // Tab goes through all of the content before it reaches the actions,
+          // also through what is scrolled below them.
+          child: FocusTraversalGroup(
+            child: NotificationListener<ScrollMetricsNotification>(
               onNotification: (n) => _onScroll(page.key, n.metrics, n.depth),
-              child: Stack(
-                // Narrow content must not make the scrolled area narrow.
-                fit: StackFit.passthrough,
-                children: [
-                  if (page.isList)
-                    page.child
-                  else
-                    SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(22, 14, 22, _edge),
-                      child: page.child,
+              child: NotificationListener<ScrollUpdateNotification>(
+                onNotification: (n) => _onScroll(page.key, n.metrics, n.depth),
+                child: Stack(
+                  // Narrow content must not make the scrolled area narrow.
+                  fit: StackFit.passthrough,
+                  children: [
+                    if (page.isList)
+                      page.child
+                    else
+                      SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(22, 14, 22, _edge),
+                        child: page.child,
+                      ),
+                    // Shows that it goes on. At the end it lies on empty room.
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: AppScrollEdge(
+                        atTop: false,
+                        fade: _edge,
+                        ground: theme.colors.dialog,
+                      ),
                     ),
-                  // Shows that it goes on. At the end it lies on empty room.
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: AppScrollEdge(
-                      atTop: false,
-                      fade: _edge,
-                      ground: theme.colors.dialog,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

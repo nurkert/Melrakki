@@ -189,6 +189,73 @@ void main() {
     expect(guest.canPin(other), isFalse);
   });
 
+  test('what can be done with a poll', () {
+    const every = ChatRights(
+      canDeleteOthers: true,
+      canStartPoll: true,
+      canVote: true,
+      canEndPoll: true,
+    );
+    const member = ChatRights(
+      canStartPoll: true,
+      canVote: true,
+      canEndPoll: true,
+    );
+    Message poll({
+      Delivery? delivery,
+      PollTally? tally,
+      PendingChange? change,
+    }) => Message(
+      id: 'p',
+      senderId: '@ada:example.test',
+      senderName: 'Ada',
+      time: DateTime(2026),
+      content: PollContent(
+        question: 'q',
+        options: const [PollOption('a', 'A')],
+        tally: tally ?? PollTally(),
+      ),
+      protection: Protection.confirmed,
+      delivery: delivery,
+      pending: [?change],
+    );
+    (bool, bool, bool) ways(ChatRights rights, Message message) {
+      final state = TimelineState(
+        messages: const [],
+        hasOlder: false,
+        issues: const [],
+        rights: rights,
+      );
+      return (
+        state.canVote(message),
+        state.canEndPoll(message),
+        state.canChangePoll(message),
+      );
+    }
+
+    const none = (false, false, false);
+    final own = poll(delivery: Delivery.sent);
+    expect(ways(every, poll()), (true, true, false));
+    expect(ways(member, poll()), (true, false, false));
+    expect(ways(member, own), (true, true, true));
+    expect(ways(const ChatRights(canSend: true), own), none);
+    expect(ways(member, poll(delivery: Delivery.sending)), (true, true, true));
+    // Nobody has it, so only its words can change.
+    expect(ways(member, poll(delivery: Delivery.failed)), (false, false, true));
+    for (final over in [
+      PollTally(endedAt: DateTime(2026)),
+      PollTally(isEnding: true),
+    ]) {
+      expect(ways(every, poll(delivery: Delivery.sent, tally: over)), none);
+    }
+    PendingChange delete(Delivery delivery) =>
+        PendingChange(id: 'd', kind: ChangeKind.delete, delivery: delivery);
+    expect(ways(every, poll(change: delete(Delivery.sending))), none);
+    expect(ways(every, poll(change: delete(Delivery.failed))).$1, isTrue);
+    expect(ways(every, message('no poll')), none);
+    expect(every, isNot(member));
+  });
+
   test('a draft is the same after it was written and read', () {
     Draft again(Draft draft) => Draft.fromJson(
       jsonDecode(jsonEncode(draft.toJson())) as Map<String, Object?>,

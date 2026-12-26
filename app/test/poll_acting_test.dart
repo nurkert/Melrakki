@@ -3,11 +3,9 @@
 // Starting, voting, changing and ending in the conversation, with the mouse, a
 // finger, the keyboard and a screen reader.
 import 'package:app/l10n/generated/app_localizations.dart';
-import 'package:app/src/chats/drafts.dart';
 import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/polls/end_poll_dialog.dart';
 import 'package:app/src/polls/poll_dialog.dart';
-import 'package:app/src/polls/poll_drafts.dart';
 import 'package:app/src/polls/votes_dialog.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app_core/app_core.dart';
@@ -16,12 +14,10 @@ import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/app_tester.dart';
 import 'support/fake_account.dart';
-import 'support/fake_polls.dart';
 import 'support/sample_polls.dart';
 
 final _mac = TargetPlatformVariant.only(TargetPlatform.macOS);
@@ -808,10 +804,10 @@ void main() {
           texts.pollVotesTitle,
           'Lunch?',
           'Soup · 2 · 67%',
+          texts.you,
           'Ben',
           // Somebody else is called the same.
           ben,
-          texts.you,
           'Bread · 1 · 33%',
           'ben',
           '@ben:elsewhere.example',
