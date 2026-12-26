@@ -118,7 +118,7 @@ final class PollDrafts {
   /// [oldest].
   static void forgetBefore(LocalStore store, DateTime oldest) {
     for (final prefix in const [_new, _changed]) {
-      for (final name in store.names(prefix)) {
+      for (final name in store.namesWith(prefix)) {
         final time = switch (_read(store, name)?['time']) {
           final int time => time,
           _ => 0,

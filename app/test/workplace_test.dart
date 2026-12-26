@@ -28,6 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../../packages/app_matrix/test/support/kept_tables.dart';
 import 'support/app_tester.dart';
 import 'support/fake_account.dart';
 
@@ -86,25 +87,33 @@ Future<void> _choose(AppTester app) async {
   await app.settle();
 }
 
-/// The bytes of the main database without encryption, after the lock.
-Future<String> _written(
+/// What [read] finds in the main database after the lock.
+Future<T> _inMain<T>(
   AppTester app,
+  Future<T> Function(Database main) read,
 ) async => (await app.tester.runAsync(() async {
   final vault = await testVault(app.vaultFolder);
   final session = await vault.unlockWithPassphrase(testPassphrase);
-  final Database main = await session.openDatabase(VaultSession.mainDatabase);
+  final result = await read(
+    await session.openDatabase(VaultSession.mainDatabase),
+  );
+  await session.lock();
+  await vault.release();
+  return result;
+})) as T;
+
+/// The bytes of the main database without encryption, after the lock.
+Future<String> _written(AppTester app) => _inMain(app, (main) async {
   // Deleted rows are overwritten, so a copy of the rows says it all.
   expect((await main.rawQuery('PRAGMA secure_delete')).single.values.single, 1);
   final copy = File('${app.root.path}/plain');
   await main.execute("ATTACH DATABASE '${copy.path}' AS plain KEY ''");
   await main.rawQuery("SELECT sqlcipher_export('plain')");
   await main.execute('DETACH DATABASE plain');
-  await session.lock();
-  await vault.release();
   final bytes = String.fromCharCodes(copy.readAsBytesSync());
   copy.deleteSync();
   return bytes;
-}))!;
+});
 
 void main() {
   setUpAll(loadPictureFont);
@@ -297,6 +306,56 @@ void main() {
     expect(content.read(chosenChatsProvider), {_hut});
   });
 
+  group('the list of what a workplace device may keep', () {
+    testWidgets('has every table and column of the app', (tester) async {
+      final app = await _open(tester, chosen: {_ben});
+      await app.lock();
+      final found = await _inMain(
+        app,
+        (main) async => {
+          for (final table in await main.query(
+            'sqlite_master',
+            columns: ['name'],
+            where: "type IN ('table', 'view')",
+          ))
+            '${table['name']}': [
+              for (final column in await main.rawQuery(
+                'PRAGMA table_info("${table['name']}")',
+              ))
+                '${column['name']}',
+            ],
+        },
+      );
+      expect(unlistedIn('app', found), isNull);
+      final profile = await _inMain(app, ProfileStore.read);
+      expect(profile, isA<WorkplaceProfile>());
+    });
+
+    test('has every name that the app remembers something under', () {
+      expect(unlistedKinds('app.local', LocalStore.names), isNull);
+    });
+
+    testWidgets('has every file beside the databases', (tester) async {
+      final app = await _open(tester, chosen: {_ben});
+      Set<String> files() => {
+        for (final entry in app.root.listSync(recursive: true))
+          if (entry is File) entry.path.substring(app.root.path.length + 1),
+      };
+      final open = files();
+      await app.lock();
+      final locked = files();
+      expect(open, contains('vault/${VaultSession.mainDatabase}'));
+      for (final file in {...open, ...locked}) {
+        expect(
+          keptFiles.keys.any((name) => fitsKept(name, file)),
+          isTrue,
+          reason: '$howToList $file',
+        );
+      }
+      expect(locked.where(RegExp(r'-(wal|shm)$').hasMatch), isEmpty);
+    });
+  });
+
   group('what the app remembers', () {
     final old = DateTime.now().subtract(const Duration(days: 9));
     final fresh = DateTime.now().subtract(const Duration(days: 2));
@@ -320,9 +379,9 @@ void main() {
       }
       store
         ..['open_chat'] = _ben
-        ..['invented:$_ben'] = 'about ben'
-        ..['invented:$_hut'] = 'about the hut'
-        ..['invented_list'] = '$_ben\n$_hut'
+        ..['notices_before:$_ben'] = 'about ben'
+        ..['notices_before:$_hut'] = 'about the hut'
+        ..['recent_chats'] = '$_ben\n$_hut'
         ..[noticeIdsName] = '{"7":"$_ben","8":"$_hut"}'
         ..['voices_heard'] =
             '${old.millisecondsSinceEpoch} \$old\n'
@@ -368,19 +427,129 @@ void main() {
       expect(left, contains('about the hut'));
     });
 
+    testWidgets('takes its notice back from the system', (tester) async {
+      final app = await _open(tester, chosen: {_ben, _hut});
+      (app.phase as Unlocked).content
+          .read(noticeLevelProvider.notifier)
+          .set(NoticeLevel.full);
+      app.account.tell(_ben, [message('invented words')]);
+      await tester.pump(NoticeKeeper.pause);
+      await app.settle();
+      expect(app.notices.lines, [contains('invented words')]);
+      await _choose(app);
+      await app.tap(_row('Ben Brandt'));
+      await app.press('Remove');
+      expect(app.notices.shown, isEmpty);
+    });
+
+    testWidgets('is not written again by what ends too late', (tester) async {
+      final app = await _open(tester, chosen: {_ben, _hut});
+      final store = (app.phase as Unlocked).content.read(localStoreProvider);
+      await _choose(app);
+      await app.tap(_row('Ben Brandt'));
+      await app.press('Remove');
+      // Such as a recording whose sending has failed with the chat.
+      store
+        ..['voice:$_ben'] = 'said too late'
+        ..['open_chat'] = _ben
+        ..['recent_chats'] = '$_ben\n$_hut'
+        ..['notices_before:$_hut'] = 'all';
+      expect(store.namesWith('voice:'), isEmpty);
+      expect(store['open_chat'], isNull);
+      expect(store['recent_chats'], _hut);
+      expect(store['notices_before:$_hut'], 'all');
+    });
+
+    testWidgets('has a recording that is late at the lock', (tester) async {
+      final app = await _open(tester, chosen: {_ben});
+      final store = (app.phase as Unlocked).content.read(localStoreProvider);
+      final closing = Completer<void>();
+      app.account.closing = closing.future;
+      unawaited(app.controller!.lock());
+      await app.until(() => store.limit == null);
+      // The account forgets the choice when it closes, which is no reason to
+      // lose what somebody has said.
+      app.account.keptChats!.chosen = const {};
+      store['voice:$_ben'] = 'said at last';
+      closing.complete();
+      await app.lock();
+      expect(await _written(app), contains('said at last'));
+    });
+
+    testWidgets('has no copies left that other programs got', (tester) async {
+      final app = await _open(tester, chosen: {_ben, _hut});
+      app.files.calls.clear();
+      await _choose(app);
+      await app.tap(_row('Ben Brandt'));
+      await app.press('Remove');
+      expect(app.files.calls, ['forget'], reason: 'a chat is taken out');
+      app.files.calls.clear();
+      app.account.state = AccountState.ended;
+      await app.settle();
+      expect(app.files.calls, ['forget'], reason: 'ended elsewhere');
+    });
+
+    testWidgets('goes with a session that was ended elsewhere', (tester) async {
+      final app = await _open(tester, chosen: {_ben, _hut}, fill: fill);
+      app.account.state = AccountState.ended;
+      await app.settle();
+      final store = (app.controller!.state as Unlocked).content.read(
+        localStoreProvider,
+      );
+      // At once, because the app may stay open for long.
+      expect(store.namesWith(''), isEmpty);
+      // What only ends with the lock, such as a recording.
+      store['voice:$_ben'] = 'said at last';
+      await app.lock();
+      final left = await _written(app);
+      for (final one in [_ben, _hut, anna, 'about ben', 'said at last']) {
+        expect(left, isNot(contains(one)));
+      }
+    });
+
+    test('goes with its chat, under whatever name', () async {
+      final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      final store = await LocalStore.open(db);
+      for (final name in LocalStore.names) {
+        switch (name) {
+          case 'account' || 'voices_heard' || 'voices_since':
+            break;
+          case noticeIdsName:
+            store[name] = '{"7":"$_ben","8":"$_hut"}';
+          case _ when name.endsWith(':'):
+            store['$name$_ben'] = 'about ben';
+            store['$name$_hut'] = 'about the hut';
+          case _:
+            store[name] = '$_ben\n$_hut';
+        }
+      }
+      String all() =>
+          [for (final name in store.namesWith('')) '$name ${store[name]}']
+              .join('\n');
+      expect(all(), contains(_ben));
+      final before = all().split('\n').length;
+      await forgetOthers(store, {_hut}, old);
+      expect(all(), isNot(contains(_ben)));
+      expect(all(), isNot(contains('about ben')));
+      expect(all().split('\n').where((l) => l.contains(_hut)), isNotEmpty);
+      expect(all().split('\n').length, lessThan(before));
+      await store.close();
+      await db.close();
+    });
+
     test('a chosen thread and an unfinished poll go with the days', () async {
       final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
       final store = await LocalStore.open(db);
       await fill(store);
       await forgetOthers(store, {_ben, _hut, '!old:x'}, old);
-      expect(store.names('thread:'), hasLength(3));
+      expect(store.namesWith('thread:'), hasLength(3));
       await forgetOthers(store, {
         _ben,
         _hut,
         '!old:x',
       }, old.add(const Duration(days: 2)));
-      expect(store.names('thread:'), {'thread:$_ben', 'thread:$_hut'});
-      expect(store.names('poll'), {
+      expect(store.namesWith('thread:'), {'thread:$_ben', 'thread:$_hut'});
+      expect(store.namesWith('poll'), {
         for (final chat in [_ben, _hut]) ...{'poll:$chat', 'pollChange:$chat'},
       });
       final drafts = PollDrafts(store);
@@ -388,7 +557,7 @@ void main() {
       expect(drafts.of(_ben, changes: 'key')!.answers, ['one', '']);
       expect(drafts.of(_ben, changes: 'another'), isNull);
       drafts.leaveChat(_ben);
-      expect(store.names('poll'), {'poll:$_hut', 'pollChange:$_hut'});
+      expect(store.namesWith('poll'), {'poll:$_hut', 'pollChange:$_hut'});
       // Whatever cannot be read is none.
       for (final odd in ['', '{', '[]', '{"question":1}', 'null']) {
         store['poll:$_hut'] = odd;
@@ -410,7 +579,7 @@ void main() {
         final chat =
             '!${random.nextInt(1 << 32)}${isLeft ? 'badger' : 'marmot'}:x';
         if (isLeft) chosen.add(chat);
-        store['invented:$chat'] = 'x' * (1 + random.nextInt(400));
+        store['voice:$chat'] = 'x' * (1 + random.nextInt(400));
       }
       await store.settle();
       bool has(String word) =>
@@ -694,6 +863,8 @@ void main() {
         ]),
       );
       expect(opened.length, greaterThan(8), reason: '$opened');
+      // Waits until the last cleaning is done.
+      await app.lock();
     });
 
     testWidgets('one above the other, and one that is held', (tester) async {

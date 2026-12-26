@@ -75,6 +75,18 @@ final class TestPerson {
 
   Future<void> send(String text) => _timeline!.send(text);
 
+  /// Into another chat than the one of [join].
+  Future<void> sendTo(String chatId, String text) async {
+    final timeline = await _account.openTimeline(chatId);
+    await timeline.send(text);
+    while (timeline.state.messages.any(
+      (message) => message.delivery == Delivery.sending,
+    )) {
+      await timeline.states.first.timeout(const Duration(seconds: 30));
+    }
+    await timeline.close();
+  }
+
   Future<void> sendFile(String name, Uint8List bytes) =>
       _timeline!.attachments.send([
         NewAttachment(

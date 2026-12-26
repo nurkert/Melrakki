@@ -615,6 +615,24 @@ void main() {
     expect(await storage.traces(keys.unused), {'kept_keys': 1});
   });
 
+  test('a key that came while the clock was ahead goes as well', () async {
+    final keys = await fill();
+    await close();
+    await storage.inspect(
+      'matrix_trust',
+      (db) => db.update('kept_keys', {
+        'since': now.add(const Duration(days: 90)).millisecondsSinceEpoch,
+      }),
+    );
+    await open();
+    await close();
+    now = now.add(const Duration(days: 8));
+    await open();
+    await close();
+    expect(await storage.rows('box_inbound_group_session'), isEmpty);
+    expect(await storage.traces(keys.unused), {'kept_keys': 1});
+  });
+
   test('older pages of the server end where the days do', () async {
     await open(chosen: {roomId});
     await account!.signInTo(server);

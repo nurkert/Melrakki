@@ -183,9 +183,12 @@ final class NoticeCenter {
     return key;
   }
 
-  /// These chats are not on this device any more. Their notices went with
-  /// them.
-  void forget(Set<String> chats) => _ids.forget(chats);
+  /// These chats are not on this device any more. The system may still show
+  /// their names and what was written.
+  void forget(Set<String> chats) {
+    chats.forEach(_withdraw);
+    _ids.forget(chats);
+  }
 
   void _close() {
     unawaited(_news.cancel());

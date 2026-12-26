@@ -56,6 +56,8 @@ final class ChosenChats extends Notifier<Set<String>> {
     final files = ref.read(waitingFilesProvider);
     if (gone.contains(files.value?.chatId)) files.clear();
     ref.read(noticeCenterProvider)?.forget(gone);
+    // They do not say which chat they are from.
+    unawaited(ref.read(systemFilesProvider).forgetCopies().onError((_, _) {}));
     ref.read(heardVoicesProvider.notifier).forgetAll();
     final store = ref.read(localStoreProvider);
     await ref.read(recordingProvider.notifier).forget(gone);

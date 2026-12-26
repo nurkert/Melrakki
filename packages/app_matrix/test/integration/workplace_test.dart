@@ -2,13 +2,17 @@
 @Timeout(Duration(minutes: 5))
 library;
 
+import 'dart:convert';
+
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
 import 'package:app_matrix/src/matrix_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matrix/matrix.dart';
 
+import '../support/disk_search.dart';
 import '../support/homeserver.dart';
+import '../support/kept_vault.dart';
 import '../support/matchers.dart';
 import '../support/storage.dart';
 import '../support/world.dart';
@@ -29,7 +33,8 @@ void main() {
     DeviceProfile profile = _workplace,
     Set<String> chosen = const {},
   }) async {
-    final storage = await Storage.temporary();
+    // Without encryption, so that the bytes of the files can be looked at.
+    final storage = await Storage.temporary(isPlain: true);
     addTearDown(storage.delete);
     final account = await storage.openAccount(
       profile: profile,
@@ -61,6 +66,15 @@ void main() {
       copy.delete();
     }
   }
+
+  /// Where the bytes of the files have one of [marks].
+  Map<String, Set<String>> inBytes(
+    Storage storage,
+    Map<String, String> marks,
+  ) => findOnDisk(storage.directory, [
+    for (final MapEntry(key: name, value: mark) in marks.entries)
+      Mark(name, mark),
+  ]);
 
   test('it keeps the chosen chats and nothing else', () async {
     final world = await World.create();
@@ -138,6 +152,14 @@ void main() {
       'box_non_preload_room_states': {'room space'},
     };
     expect(await left(onWork, marks), space);
+    // Nor anywhere in the pages and journals, in whatever spelling. The control
+    // is the same search for all that its tables have.
+    final others = {...marks}..remove('room space');
+    expect(inBytes(onWork, others), isEmpty);
+    expect(
+      inBytes(onOwn, marks).keys,
+      containsAll({for (final names in all.values) ...names}),
+    );
     expect(
       await onWork.inspect(
         'matrix',
@@ -159,11 +181,33 @@ void main() {
     expect(limits.knows(world.people['friend']!.id), isTrue);
     expect(limits.knows(world.people['group']!.id), isFalse);
     expect(await left(onWork, marks), space);
+    expect(inBytes(onWork, others), isEmpty);
+
+    final chosen = {
+      'chat': world.chosen,
+      'pair': pair,
+      'text': 'wanted',
+      'friend': world.people['friend']!.id,
+      'pair person': world.people['pair']!.id,
+    };
+    expect(inBytes(onWork, chosen).keys, containsAll(chosen.keys));
+    // One goes, then the user ends all sessions from another device.
+    await again.keptChats!.remove(pair);
+    final gone = {'pair': pair, 'pair person': world.people['pair']!.id};
+    expect(inBytes(onWork, {...others, ...gone}), isEmpty);
+    final token = again.sdkClient!.accessToken!;
+    expect(inBytes(onWork, {'token': token}), isNotEmpty);
+    await world.me.call('POST', '/logout/all', {});
+    await again.reaches(AccountState.ended);
+    expect(
+      inBytes(onWork, {...marks, ...chosen, 'me': world.me.id, 'token': token}),
+      isEmpty,
+    );
   });
 
   test('a comparison confirms it and brings no secret', () async {
     final name = await register('alice');
-    final (alice, _) = await signIn(name, profile: const PersonalProfile());
+    final (alice, own) = await signIn(name, profile: const PersonalProfile());
     await alice.createIdentity();
     final asked = <String>[];
     alice.sdkClient!.onToDeviceEvent.stream.listen((e) => asked.add(e.type));
@@ -216,6 +260,19 @@ void main() {
       await storage.inspect('matrix', (db) => db.query('box_ssss_cache')),
       isEmpty,
     );
+    // The real ones, in whatever spelling. The device where they are has them.
+    final secrets = [
+      for (final MapEntry(:key, :value) in (await own.rows(
+        'box_ssss_cache',
+      )).entries)
+        Mark.bytes(
+          key,
+          base64Decode(base64.normalize(value['content']! as String)),
+        ),
+    ];
+    expect(secrets.length, greaterThan(2));
+    expect(missedOnDisk(own.directory, secrets), isEmpty);
+    expect(findOnDisk(storage.directory, secrets), isEmpty);
     final data = await storage.inspect(
       'matrix',
       (db) => db.query('box_account_data', columns: ['k']),
