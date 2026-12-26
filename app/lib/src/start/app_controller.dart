@@ -536,6 +536,7 @@ final class _Content {
   late final StreamSubscription<void> _states;
   bool _isOver = false;
   Future<void> _finishing = Future.value();
+  Future<void> _cleaning = Future.value();
 
   /// Without a parent: nothing in it can be kept by the rest of the app.
   final ProviderContainer container;
@@ -550,9 +551,13 @@ final class _Content {
       }.contains(_account.state);
 
   void _belong() {
+    final wasEmpty = _store.namesWith('').isEmpty;
     _store.belongTo(_isLeft ? null : _account.identity?.userId);
-    // If it fails, the lock or the next start does it.
-    if (_isLeft) unawaited(_store.settleForGood().onError((_, _) {}));
+    if (!_isLeft || wasEmpty) return;
+    // One after the other. If it fails, the lock or the next start does it.
+    _cleaning = _cleaning
+        .then((_) => _store.settleForGood())
+        .onError((_, _) {});
   }
 
   /// At once: nothing is shown or heard any more.
@@ -575,6 +580,7 @@ final class _Content {
         .timeout(const Duration(seconds: 1), onTimeout: () {});
     // What ends with the container can have written something once more.
     if (_isLeft) _store.belongTo(null);
+    await _cleaning;
     // What is typed is safe before anything can take long.
     await (_isLeft
         ? _store.settleForGood().onError((_, _) {})

@@ -749,6 +749,8 @@ void main() {
         ]),
       );
       expect(opened.length, greaterThan(8), reason: '$opened');
+      // Waits until the last cleaning is done.
+      await app.lock();
     });
 
     testWidgets('one above the other, and one that is held', (tester) async {
