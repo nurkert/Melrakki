@@ -44,6 +44,9 @@ Map<Spelling, List<List<int>>> _written(String text) => {
       utf8.encode(text).map((b) => '%${_hex(b).toUpperCase()}').join(),
     ),
     ascii.encode(text.codeUnits.map((u) => '\\u${_hex(u, 4)}').join()),
+    // Within JSON or an address once more.
+    ascii.encode(text.codeUnits.map((u) => '\\\\u${_hex(u, 4)}').join()),
+    ascii.encode(utf8.encode(text).map((b) => '%25${_hex(b)}').join()),
   ],
   Spelling.hex: [
     ascii.encode(utf8.encode(text).map(_hex).join()),
@@ -65,12 +68,6 @@ void main() {
           expect(written.keys, Spelling.values);
           for (final MapEntry(key: spelling, value: ways) in written.entries) {
             for (final way in ways) {
-              // Capital letters outside of ASCII are never written.
-              if (spelling == Spelling.utf8 &&
-                  way != ways.first &&
-                  stem == word.other) {
-                continue;
-              }
               final hay = Haystack([0, 0xFF, ...way, 7]);
               for (final mark in [
                 Mark('stem', stem),

@@ -124,6 +124,19 @@ void main() {
     await store.close();
     await storage.isIndexed(account!);
     await close();
+    // A third one that others have ended.
+    await storage.inspect(
+      'matrix_work',
+      (db) => db.insert('ended_chats', {
+        'chat_id': '!ended:example.test',
+        'kind': 'removed',
+        'name': '$_gone choir',
+        'by_id': '@eve:example.test',
+        'by_name': '$_gone eve',
+        'reason': '$_gone reason',
+        'time': now.millisecondsSinceEpoch,
+      }),
+    );
   }
 
   tearDown(() async {

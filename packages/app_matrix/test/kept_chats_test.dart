@@ -1040,6 +1040,8 @@ void main() {
       expect(account!.draftOf(added)?.text, 'a $mark draft');
       await account!.directory.dismissEnding(added);
       expect(account!.draftOf(added), isNull);
+      // Waits for its turn, and so until the rest of the chat is deleted.
+      await kept().remove(added);
       expect(await storage.traces(mark), isEmpty);
     },
   );

@@ -9,7 +9,9 @@ import 'dart:typed_data';
 /// written as base64; chats and people stand in addresses with signs of percent
 /// and in JSON with `\u`; and a blob is written as hex in SQL and in logs.
 ///
-/// Not found is what is compressed, encrypted or cut into parts. Our databases
+/// Not found is what is compressed, encrypted, cut into parts, or written in one
+/// of these ways within another, except for signs in JSON or an address that
+/// stand in JSON or an address again. Our databases
 /// do none of it but the last: the index of the search leaves out what a word
 /// has in common with the one before. So a mark begins with letters that no
 /// other word begins with, and its first letter is left out here.
@@ -33,7 +35,10 @@ final class Mark {
 
   late final Map<Spelling, Set<String>> _needles = {
     // Whatever is folded for the search has small letters.
-    Spelling.utf8: {_small(bytes)},
+    Spelling.utf8: {
+      _small(bytes),
+      if (text case final text?) _small(utf8.encode(text.toUpperCase())),
+    },
     if (text case final text?)
       Spelling.utf16: {
         _small([
@@ -50,9 +55,11 @@ final class Mark {
       ],
     },
     Spelling.escaped: {
-      _each((byte) => '%${_two(byte)}'),
+      for (final sign in const ['%', '%25'])
+        _each((byte) => '$sign${_two(byte)}'),
       if (text case final text?) ...{
-        [for (final unit in text.codeUnits) r'\u' + _four(unit)].join(),
+        for (final sign in const [r'\u', r'\\u'])
+          [for (final unit in text.codeUnits) sign + _four(unit)].join(),
         // As it is usually done: letters that need no sign stay.
         if (Uri.encodeComponent(text) case final needed when needed != text)
           needed.toLowerCase(),
