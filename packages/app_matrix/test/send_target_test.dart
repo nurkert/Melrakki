@@ -153,6 +153,10 @@ void main() {
       await chat();
       await close();
       const ids = ['account-1-1000', 'account-2-1001', 'account-3-1002'];
+      // What is older than a day is not sent by itself any more.
+      final written = DateTime.now()
+          .subtract(const Duration(hours: 1))
+          .millisecondsSinceEpoch;
       final contents = [_answer(ids[0]), _first(ids[1]), _second(ids[2])];
       await storage.inspect('matrix', (db) async {
         expect(await waiting(db), isEmpty);
@@ -169,7 +173,7 @@ void main() {
               'event_id': id,
               'room_id': roomId,
               'sender': userId,
-              'origin_server_ts': 1798168995879 + i,
+              'origin_server_ts': written + i,
               'unsigned': {
                 'com.famedly.famedlysdk.message_sending_status': -1,
                 'transaction_id': id,
