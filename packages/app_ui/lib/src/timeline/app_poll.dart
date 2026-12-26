@@ -526,7 +526,8 @@ class _LeadingLine extends StatelessWidget {
               children: [
                 if (text != null) TextSpan(text: '$text · '),
                 TextSpan(
-                  text: label,
+                  // In one piece on the next line rather than on two.
+                  text: label.replaceAll(' ', '\u00A0'),
                   style: TextStyle(
                     color: labelColor,
                     fontWeight: FontWeight.w600,

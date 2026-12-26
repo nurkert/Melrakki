@@ -127,7 +127,8 @@ void main() {
           '4 · 57%',
           '3 · 43%',
           '0 · 0%',
-          'Poll ended · 7 votes · ${texts.pollShowVotes}',
+          'Poll ended · 7 votes · '
+              '${texts.pollShowVotes.replaceAll(' ', '\u00A0')}',
         ]),
       );
       expect(bars(tester), [4 / 7, 3 / 7, 0]);
