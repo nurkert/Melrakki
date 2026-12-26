@@ -9,9 +9,11 @@ import 'attachment_event.dart';
 import 'file_store.dart';
 import 'file_transfers.dart';
 import 'matrix_client.dart';
+import 'media_previews.dart';
 import 'media_types.dart';
 import 'message_index.dart';
 import 'quiet.dart';
+import 'sticker_event.dart';
 
 final class _OpenedFile implements AttachmentFile {
   _OpenedFile(this._store, this._file, this.kind, this.type);
@@ -38,6 +40,11 @@ final class _OpenedFile implements AttachmentFile {
   Future<Uint8List> readAll() => read(0, size);
 }
 
+/// Whether the server takes one, if the user may write in [room]. In an
+/// encrypted chat it does not see what is sent.
+bool canSendStickers(Room room) =>
+    room.encrypted || room.canSendEvent(EventTypes.Sticker);
+
 final class TimelineAttachments implements ChatAttachments {
   TimelineAttachments(this._client, this._room, this._index, this._prepare);
 
@@ -48,13 +55,20 @@ final class TimelineAttachments implements ChatAttachments {
   /// What a new message says besides its content. Fails if none can be sent.
   final Future<Map<String, Object?>> Function(SendTarget target) _prepare;
 
-  final _watchers = <MultiStreamController<AttachmentStatus>>{};
+  final _watchers =
+      <MultiStreamController<AttachmentStatus>, void Function()>{};
   var _isClosed = false;
 
   FileTransfers get _files => _client.files;
 
   @override
   bool isWithStrangers = true;
+
+  @override
+  bool get loadsByItself => !isWithStrangers && allowsPreviews(_room);
+
+  /// As it was told last.
+  bool? _loadedByItself;
 
   /// Looks once into everything that is stored, and notes the answer: the
   /// message can be out of sight the next time.
@@ -73,11 +87,20 @@ final class TimelineAttachments implements ChatAttachments {
     return _files.store.addWrittenChat(_room.id).onError((_, _) {});
   }
 
-  /// The messages have changed.
+  /// The messages have changed, or what the account allows.
   void refresh() {
     if (isWithStrangers &&
         _index.messages.any((m) => m.delivery == Delivery.sent)) {
       unawaited(_setKnown());
+    }
+    final now = loadsByItself;
+    if (now == _loadedByItself) return;
+    final isFirst = _loadedByItself == null;
+    _loadedByItself = now;
+    if (!isFirst) {
+      for (final look in [..._watchers.values]) {
+        look();
+      }
     }
   }
 
@@ -92,6 +115,7 @@ final class TimelineAttachments implements ChatAttachments {
   AttachmentContent? _content(String messageId) =>
       switch (_index.message(messageId)?.content) {
         final AttachmentContent content => content,
+        StickerContent(:final picture) => picture,
         _ => null,
       };
 
@@ -152,7 +176,7 @@ final class TimelineAttachments implements ChatAttachments {
         final changes = _files.changes
             .where((key) => key == _key(messageId, part))
             .listen((_) => look());
-        _watchers.add(controller);
+        _watchers[controller] = () => unawaited(look());
         controller.onCancel = () {
           _watchers.remove(controller);
           return changes.cancel();
@@ -161,15 +185,14 @@ final class TimelineAttachments implements ChatAttachments {
       });
 
   @override
-  Future<void> loadUnasked(String messageId, AttachmentPart part) => quietly(
-    () async {
-      final content = _content(messageId);
-      if (isWithStrangers || content == null || !loadsUnasked(content, part)) {
-        return;
-      }
-      await _load(messageId, part, isAsked: false);
-    },
-  );
+  Future<void> loadUnasked(String messageId, AttachmentPart part) =>
+      quietly(() async {
+        final content = _content(messageId);
+        if (!loadsByItself || content == null || !loadsUnasked(content, part)) {
+          return;
+        }
+        await _load(messageId, part, isAsked: false);
+      });
 
   @override
   Future<AttachmentFile?> load(String messageId, AttachmentPart part) =>
@@ -190,6 +213,8 @@ final class TimelineAttachments implements ChatAttachments {
       // Of the message itself, whatever an edit says.
       remotePart(event.content, part),
       isAsked: isAsked,
+      // One that nobody asked for can have to wait for others first.
+      isAllowed: () => loadsByItself,
     );
     return file == null ? null : _open(file, content, part);
   }
@@ -236,6 +261,53 @@ final class TimelineAttachments implements ChatAttachments {
     }
   });
 
+  /// It goes out as the files of [send] do.
+  Future<void> sendSticker(NewSticker sticker, SendTarget target) =>
+      quietly(() async {
+        // Of a received one, everything but the picture would go with it.
+        if (!sticker.picture.isCleaned) throw _refused;
+        final said = await _prepare(target);
+        if (!canSendStickers(_room)) {
+          throw const AccountException.refused(RefusalReason.notAllowed);
+        }
+        final id = _client.generateUniqueTransactionId();
+        var isPosted = false;
+        try {
+          final stored = await _files.store.add(
+            (chatId: _room.id, messageId: id, part: AttachmentPart.full),
+            sticker.picture.bytes,
+            isUnsent: true,
+          );
+          final start = await _files.store.read(stored, 0, headerSize);
+          final (:kind, :type) = typeOf(
+            start ?? Uint8List(0),
+            AttachmentKind.picture,
+          );
+          if (kind != AttachmentKind.picture) throw _refused;
+          await _client.post(
+            _room,
+            {
+              ...stickerContentFor(
+                sticker,
+                id: id,
+                size: stored.size,
+                type: type!,
+              ),
+              ...said,
+            },
+            type: EventTypes.Sticker,
+            id: id,
+          );
+          isPosted = true;
+        } finally {
+          if (!isPosted) {
+            await _files.forget(_room.id, id).onError((_, _) {});
+          }
+        }
+      });
+
+  static const _refused = AccountException.refused(RefusalReason.invalidInput);
+
   /// Returns the content of the message.
   Future<Map<String, Object?>> _store(NewAttachment file, String id) async {
     FileKey key(AttachmentPart part) =>
@@ -266,7 +338,7 @@ final class TimelineAttachments implements ChatAttachments {
 
   void close() {
     _isClosed = true;
-    for (final watcher in _watchers.toList()) {
+    for (final watcher in _watchers.keys.toList()) {
       unawaited(watcher.close());
     }
     _watchers.clear();

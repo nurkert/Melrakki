@@ -284,6 +284,11 @@ final class TimelineController extends Notifier<TimelineView> {
   Future<AccountFailure?> changePoll(String pollId, NewPoll poll) =>
       _ask((t) => t.polls.edit(pollId, poll));
 
+  /// The same for what has nothing to do with the draft of this chat: it answers
+  /// nothing, and the draft stays as it is.
+  Future<AccountFailure?> sendApart(NewContent content) =>
+      _ask((t) => t.sendNew(content));
+
   void _show(TimelineState next) =>
       state = state.copyWith(state: next, rows: state.rows.next(next));
 

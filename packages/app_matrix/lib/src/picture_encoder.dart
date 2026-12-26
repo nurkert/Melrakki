@@ -50,12 +50,17 @@ EncodedPicture encodeStill(
 }
 
 /// Every frame, how long it stands and how often all are repeated, but nothing
-/// else. Null if one cannot be read.
-EncodedPicture? encodeAnimation(TransferableTypedData bytes, String type) {
+/// else. Null if one cannot be read, or if all together have more than
+/// [mostPixels].
+EncodedPicture? encodeAnimation(
+  TransferableTypedData bytes,
+  String type, {
+  int mostPixels = maxAnimationPixels,
+}) {
   final data = bytes.materialize().asUint8List();
   final Decoder decoder = switch (type) {
-    'image/gif' => GifDecoder()..maxPixels = maxAnimationPixels,
-    'image/webp' => WebPDecoder()..maxPixels = maxAnimationPixels,
+    'image/gif' => GifDecoder()..maxPixels = mostPixels,
+    'image/webp' => WebPDecoder()..maxPixels = mostPixels,
     _ => throw ArgumentError(),
   };
   final int frames;

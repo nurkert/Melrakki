@@ -8,8 +8,8 @@ import 'poll_event.dart';
 /// The event that carries [content], without what every message says. Each kind
 /// adds one branch here, which calls the file of its own.
 ///
-/// Nothing here stores a file. A kind that has one must be stored under the ID
-/// of its message first and sent with that ID, as in `TimelineAttachments`.
+/// Not for a kind with a file. That is stored under the ID of its message first
+/// and sent with that ID, as in `TimelineAttachments`.
 ({String type, Map<String, Object?> content}) eventFor(NewContent content) =>
     switch (content) {
       NewPlace(:final point) => (
@@ -20,4 +20,5 @@ import 'poll_event.dart';
         type: PollEventContent.startType,
         content: pollContentFor(poll),
       ),
+      NewSticker() => throw ArgumentError('It has a file'),
     };

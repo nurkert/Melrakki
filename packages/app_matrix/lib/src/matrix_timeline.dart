@@ -320,6 +320,7 @@ final class MatrixTimeline implements ChatTimeline {
         !_room.isExtinct && (isEncrypted ? canSend : _room.canSendEvent(type));
     return ChatRights(
       canSend: canSend,
+      canSendStickers: canSend && canSendStickers(_room),
       canStartThread: hasThreads,
       sendsThreads: hasThreads,
       canStartPoll: canSend && canPoll(PollEventContent.startType),
@@ -588,6 +589,7 @@ final class MatrixTimeline implements ChatTimeline {
         throw const AccountException.refused(RefusalReason.notAllowed);
       }
     }
+    if (content is NewSticker) return attachments.sendSticker(content, target);
     final event = eventFor(content);
     await _client.post(_room, {
       ...event.content,

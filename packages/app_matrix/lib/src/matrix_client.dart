@@ -779,6 +779,12 @@ final class MatrixClient extends Client with IdentityGuard {
           _clean(room.state, ownId);
           _clean(room.timeline?.events, ownId);
         }
+        for (final room
+            in update.rooms?.invite?.values ?? <InvitedRoomUpdate>[]) {
+          // Not a state, whatever the server of the inviter says. A debug build
+          // of the SDK stops there and would never get past this answer.
+          room.inviteState?.removeWhere((event) => event.stateKey == null);
+        }
         return update;
       });
 
@@ -1521,7 +1527,8 @@ final class MatrixClient extends Client with IdentityGuard {
       throw _refused;
     }
     // An encrypted one has its files by now.
-    final whole = eventType == EventTypes.Message
+    final whole =
+        eventType == EventTypes.Message || eventType == EventTypes.Sticker
         ? await files.complete(room, body, isEncrypted: false)
         : body;
     // It could have been encrypted meanwhile.

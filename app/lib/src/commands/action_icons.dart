@@ -35,6 +35,7 @@ AppIconData iconOf(AppAction action) => switch (action) {
   AppAction.openAttachment => AppIcons.open,
   AppAction.saveAttachment => AppIcons.save,
   AppAction.shareAttachment => AppIcons.share,
+  AppAction.forward => AppIcons.forward,
   AppAction.zoomIn => AppIcons.plus,
   AppAction.zoomOut => AppIcons.minus,
   AppAction.zoomToFit => AppIcons.picture,
