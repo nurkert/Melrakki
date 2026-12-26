@@ -3,6 +3,7 @@
 // Deletes on a workplace device and kills itself at a given point before one of
 // the calls to its databases. Started by kept_killed_test.dart as:
 // killed_sweep <package> <folder> <key> <task> <time> <point> <plain or encrypted>
+// If it has no such point, it does everything and says how many there were.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -52,6 +53,13 @@ Future<void> main(List<String> arguments) async {
   } else if (task == 'end') {
     // The token of the last session is none for this server.
     await account.reaches(AccountState.ended);
+  }
+  if (task != 'end') {
+    // The search index begins anew beside the deletion. It is done with that
+    // sometimes before and sometimes after it, so nothing ends before both.
+    while (account.search.status.readiness != SearchReadiness.ready) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
   }
   isCounting = false;
   stdout.writeln(passed);
