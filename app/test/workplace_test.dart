@@ -442,6 +442,22 @@ void main() {
       expect(store['notices_before:$_hut'], 'all');
     });
 
+    testWidgets('has a recording that is late at the lock', (tester) async {
+      final app = await _open(tester, chosen: {_ben});
+      final store = (app.phase as Unlocked).content.read(localStoreProvider);
+      final closing = Completer<void>();
+      app.account.closing = closing.future;
+      unawaited(app.controller!.lock());
+      await app.until(() => store.limit == null);
+      // The account forgets the choice when it closes, which is no reason to
+      // lose what somebody has said.
+      app.account.keptChats!.chosen = const {};
+      store['voice:$_ben'] = 'said at last';
+      closing.complete();
+      await app.lock();
+      expect(await _written(app), contains('said at last'));
+    });
+
     testWidgets('has no copies left that other programs got', (tester) async {
       final app = await _open(tester, chosen: {_ben, _hut});
       app.files.calls.clear();
