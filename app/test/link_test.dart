@@ -225,6 +225,37 @@ void main() {
       expect(copied, ['Look: $_link']);
     });
 
+    testWidgets('of a late link opens by keyboard', variant: _onMac, (
+      tester,
+    ) async {
+      final others = [for (var i = 0; i < 6; i++) 'https://site$i.example/']
+          .join(' ');
+      final app = await open(tester, [
+        linked('$others $others ', _link, time: _time),
+      ]);
+      Future<void> key(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await app.settle();
+      }
+
+      await key(LogicalKeyboardKey.arrowUp);
+      await key(LogicalKeyboardKey.enter);
+      // Each once, however often it stands there.
+      for (var i = 0; i < 6; i++) {
+        expect(find.text('Open site$i.example'), findsOneWidget);
+      }
+      bool isThere() =>
+          Focus.of(tester.element(find.text('Open example.org')))
+              .hasPrimaryFocus;
+      for (var i = 0; i < 30 && !isThere(); i++) {
+        await key(LogicalKeyboardKey.tab);
+      }
+      expect(isThere(), isTrue);
+      await key(LogicalKeyboardKey.enter);
+      final dialog = tester.widget<LinkDialog>(find.byType(LinkDialog));
+      expect(dialog.address, Uri.parse(_link));
+    });
+
     testWidgets('goes with a deleted message', (tester) async {
       await open(tester, [
         message('', sender: ben, time: _time, content: const RedactedContent()),
