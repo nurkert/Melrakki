@@ -31,7 +31,11 @@ class VotesDialog extends ConsumerStatefulWidget {
 }
 
 class _VotesDialogState extends ConsumerState<VotesDialog> {
-  var _people = const <String, Person>{};
+  final _people = <String, Person>{};
+
+  /// Their names as they are compared, by the ID. Kept, because there can be
+  /// thousands, and every new vote builds this again.
+  final _names = <String, String>{};
 
   /// Whose names were asked for last.
   var _asked = const <String>{};
@@ -51,7 +55,18 @@ class _VotesDialogState extends ConsumerState<VotesDialog> {
     if (polls == null) return;
     try {
       final people = await polls.votersOf(pollId);
-      if (mounted) setState(() => _people = {..._people, ...people});
+      final names = <String, String>{};
+      final pauses = WorkPauses();
+      for (final MapEntry(key: id, value: person) in people.entries) {
+        if (_people[id]?.name == person.name) continue;
+        names[id] = comparableName(person.shownName);
+        await pauses.pause();
+      }
+      if (!mounted) return;
+      setState(() {
+        _people.addAll(people);
+        _names.addAll(names);
+      });
     } on AccountException {
       // Then their IDs stand there.
       _asked = const {};
@@ -80,8 +95,7 @@ class _VotesDialogState extends ConsumerState<VotesDialog> {
     });
     final names = <String, int>{};
     for (final id in voters) {
-      final name = comparableName(_people[id]?.shownName ?? '');
-      names.update(name, (n) => n + 1, ifAbsent: () => 1);
+      names.update(_names[id] ?? '', (n) => n + 1, ifAbsent: () => 1);
     }
     final percent = NumberFormat.percentPattern(texts.localeName);
     final number = NumberFormat.decimalPattern(texts.localeName);
@@ -142,8 +156,7 @@ class _VotesDialogState extends ConsumerState<VotesDialog> {
     final person = _people[id] ?? Person(id, '');
     final name = person.shownName;
     final isShared =
-        (names[comparableName(name)] ?? 0) > 1 ||
-        view.sharedNames.contains(comparableName(name));
+        (names[_names[id]] ?? 0) > 1 || view.sharedNames.contains(_names[id]);
     return AppPersonRow(
       avatar: AppAvatar(id: id, name: name, size: 32),
       title: id == ownId
