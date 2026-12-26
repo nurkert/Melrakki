@@ -18,7 +18,9 @@ StickerContent? stickerIn(
       if (key != 'filename') key: value,
     'msgtype': MessageTypes.Image,
   };
-  if (name.isEmpty && remotePart(asPicture, AttachmentPart.full) == null) {
+  if (name.isEmpty &&
+      content[waitingFiles] is! String &&
+      remotePart(asPicture, AttachmentPart.full) == null) {
     return null;
   }
   return StickerContent(
@@ -26,3 +28,21 @@ StickerContent? stickerIn(
     picture: attachmentIn(asPicture, isChatEncrypted: isChatEncrypted)!,
   );
 }
+
+/// The content of the event that is to carry [sticker], stored as [id]. Nothing
+/// else about it leaves this device.
+Map<String, Object?> stickerContentFor(
+  NewSticker sticker, {
+  required String id,
+  required int size,
+  required String type,
+}) => {
+  'body': cleanName(sticker.name),
+  'info': {
+    'mimetype': type,
+    'size': size,
+    'w': ?sticker.picture.width,
+    'h': ?sticker.picture.height,
+  },
+  waitingFiles: id,
+};

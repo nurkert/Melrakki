@@ -35,6 +35,11 @@ const _maxReceived = 25 * 1000 * 1000;
 /// Flutter keeps a whole frame of an animation, and never makes it smaller.
 const _maxReceivedFrame = 4 * 1000 * 1000;
 
+/// All frames together of an animation that others sent and the user forwards:
+/// 76 of 512 by 512. No other picture opens meanwhile, and nobody knows how
+/// long a stranger's file takes.
+const _maxReceivedAnimation = 20 * 1000 * 1000;
+
 /// Four bytes for each are in memory while one is prepared.
 const _maxDrawnPixels = 50 * 1000 * 1000;
 
@@ -92,7 +97,14 @@ Future<NewAttachment> preparedPicture(
 }) async {
   final (:kind, :type) = typeOf(file, AttachmentKind.picture);
   if (kind != AttachmentKind.picture) throw _refused;
-  final result = await _encode(file, type!, size);
+  final result = await _encode(
+    file,
+    type!,
+    longest: size._longest,
+    quality: size._quality,
+    // Drawings and pictures of a screen, which JPEG blurs.
+    isDrawn: type == 'image/png' && size != PictureSize.small,
+  );
   return NewAttachment(
     kind: AttachmentKind.picture,
     name: _withExtension(cleanFileName(name), result.type),
@@ -105,6 +117,52 @@ Future<NewAttachment> preparedPicture(
     isCleaned: true,
     size: result.bytes.length,
   );
+}
+
+/// The longest side of a sticker that is sent.
+const _stickerSide = 512;
+
+/// A received sticker, ready to be sent by the user: drawn again as in
+/// [preparedPicture], with the limits for what others sent. A still one gets at
+/// most 512 pixels wide and high. So neither a mark that its first sender hid in
+/// the file goes on, nor the maker that some apps note there.
+///
+/// Fails as [preparedPicture] does, also for a PNG that moves.
+Future<NewSticker> preparedSticker(
+  AttachmentFile file, {
+  required String name,
+}) async {
+  if (file.kind != AttachmentKind.picture) throw _refused;
+  if (file.size > _maxBytes) {
+    throw const AccountException.refused(RefusalReason.tooLong);
+  }
+  return _inTurn(() async {
+    final bytes = await file.readAll();
+    final (:kind, :type) = typeOf(bytes, AttachmentKind.picture);
+    if (kind != AttachmentKind.picture) throw _refused;
+    final result = await _encode(
+      bytes,
+      type!,
+      longest: _stickerSide,
+      quality: PictureSize.normal._quality,
+      isDrawn: true,
+      maxPixels: _maxReceived,
+      maxFrame: _maxReceivedFrame,
+      maxAnimation: _maxReceivedAnimation,
+    );
+    return NewSticker(
+      name: name,
+      picture: NewAttachment(
+        kind: AttachmentKind.picture,
+        name: '',
+        bytes: Stream.value(result.bytes),
+        width: result.width,
+        height: result.height,
+        isCleaned: true,
+        size: result.bytes.length,
+      ),
+    );
+  });
 }
 
 /// The small picture of a video for the chat, from one that whoever plays it
@@ -137,16 +195,33 @@ Future<({AttachmentPreview preview, String blurhash})> previewOf(
 
 Future<EncodedPicture> _encode(
   Uint8List file,
-  String type,
-  PictureSize size,
-) async {
+  String type, {
+  required int longest,
+  required int quality,
+  required bool isDrawn,
+  int maxPixels = _maxPixels,
+  int maxFrame = _maxPixels,
+  int maxAnimation = maxAnimationPixels,
+}) async {
   Codec? codec;
   Image? image;
+  var claimed = 0;
   try {
-    codec = await _open(file, size._longest, maxDrawn: _maxDrawnPixels);
+    codec = await _open(
+      file,
+      longest,
+      maxPixels: maxPixels,
+      maxDrawn: _maxDrawnPixels,
+      onSize: (width, height) => claimed = width * height,
+    );
     if (codec.frameCount > 1) {
+      if (claimed > maxFrame) {
+        throw const AccountException.refused(RefusalReason.tooLong);
+      }
       final sent = TransferableTypedData.fromList([file]);
-      final encoded = await Isolate.run(() => encodeAnimation(sent, type));
+      final encoded = await Isolate.run(
+        () => encodeAnimation(sent, type, mostPixels: maxAnimation),
+      );
       return encoded ?? (throw const FormatException());
     }
     image = (await codec.getNextFrame()).image;
@@ -158,9 +233,6 @@ Future<EncodedPicture> _encode(
       width: image.width,
       height: image.height,
     );
-    final quality = size._quality;
-    // Drawings and pictures of a screen, which JPEG blurs.
-    final isDrawn = type == 'image/png' && size != PictureSize.small;
     return await Isolate.run(
       () => encodeStill(pixels, quality: quality, isDrawn: isDrawn),
     );
@@ -187,8 +259,8 @@ String _withExtension(String name, String type) {
   return '${start.isEmpty ? 'picture' : start}${extensions.first}';
 }
 
-/// Opens a picture that was received, at most [longest] pixels on a side. The
-/// frames of an animation keep their size. The caller has to dispose the result.
+/// Opens a picture that was received, at most [longest] pixels on a side, as is
+/// every frame of an animation. The caller has to dispose the result.
 /// Fails if [file] is not a picture, or one that is too large to be drawn.
 ///
 /// Whatever is on the screen, only one picture is opened or decoded at a time.
@@ -218,7 +290,7 @@ Future<Codec> openPicture(
         codec.dispose();
         throw _refused;
       }
-      return _CodecInTurn(codec);
+      return _CodecInTurn(codec, longest);
     } catch (_) {
       throw _refused;
     }
@@ -301,12 +373,24 @@ Future<T> _inTurn<T>(Future<T> Function() work) async {
   }
 }
 
-/// Flutter decodes a picture only when its frame is asked for.
+final class _SmallFrame implements FrameInfo {
+  _SmallFrame(this.image, this.duration);
+
+  @override
+  final Image image;
+  @override
+  final Duration duration;
+}
+
+/// Flutter decodes a picture only when its frame is asked for, and those of an
+/// animation always in their full size.
 final class _CodecInTurn implements Codec {
-  _CodecInTurn(this._codec);
+  _CodecInTurn(this._codec, this._longest);
 
   final Codec _codec;
+  final int _longest;
   var _isDisposed = false;
+  var _isReading = false;
 
   @override
   int get frameCount => _codec.frameCount;
@@ -317,13 +401,30 @@ final class _CodecInTurn implements Codec {
   @override
   Future<FrameInfo> getNextFrame() => _inTurn(() async {
     if (_isDisposed) throw StateError('Disposed');
-    return _codec.getNextFrame();
+    _isReading = true;
+    try {
+      final frame = await _codec.getNextFrame();
+      final FrameInfo(:image, :duration) = frame;
+      final largest = max(image.width, image.height);
+      if (largest <= _longest) return frame;
+      try {
+        return _SmallFrame(await _smaller(image, _longest / largest), duration);
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      _isReading = false;
+      if (_isDisposed) _codec.dispose();
+    }
   });
 
+  /// A frame that is being decoded would never come after this, and nobody else
+  /// would get their turn. So it is awaited.
   @override
   void dispose() {
+    if (_isDisposed) return;
     _isDisposed = true;
-    _codec.dispose();
+    if (!_isReading) _codec.dispose();
   }
 }
 

@@ -6,6 +6,7 @@ import 'package:matrix/matrix.dart';
 
 import 'kept_clock.dart';
 import 'links.dart' show isUserId;
+import 'media_previews.dart';
 import 'untrusted.dart' show isEventId;
 
 /// What a workplace device may take from the server: the chats that the user
@@ -99,7 +100,7 @@ final class WorkplaceLimits {
     'm.direct',
     EventTypes.PushRules,
     'm.ignored_user_list',
-    'm.media_preview_config',
+    ...previewSettings,
   };
 
   /// Those of them that name chats and people.
@@ -295,7 +296,9 @@ final class WorkplaceLimits {
         },
         _ => {
           for (final name in const ['media_previews', 'invite_avatars'])
-            if (content[name] case final String value) name: value,
+            // Whatever else it says is not a yes, and stays none.
+            if (content[name] case final value?)
+              name: value is String ? value : 'off',
         },
       },
     );

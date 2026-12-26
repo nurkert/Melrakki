@@ -313,6 +313,7 @@ final class MatrixTimeline implements ChatTimeline {
     final hasThreads = canSend && takesThreads(_room);
     return ChatRights(
       canSend: canSend,
+      canSendStickers: canSend && canSendStickers(_room),
       canStartThread: hasThreads,
       sendsThreads: hasThreads,
       canReact: _room.canSendEvent(EventTypes.Reaction),
@@ -572,6 +573,7 @@ final class MatrixTimeline implements ChatTimeline {
     NewContent content, {
     SendTarget target = SendTarget.main,
   }) => quietly(() async {
+    if (content is NewSticker) return attachments.sendSticker(content, target);
     final event = eventFor(content);
     await _client.post(_room, {
       ...event.content,
