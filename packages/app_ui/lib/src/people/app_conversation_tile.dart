@@ -106,36 +106,46 @@ class AppConversationTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.text(
-                            AppTextSizes.body,
-                            weight: FontWeight.w600,
+                  LayoutBuilder(
+                    builder: (context, box) => Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.text(
+                              AppTextSizes.body,
+                              weight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      if (muted) ...[
-                        AppIcon(
-                          AppIcons.bellOff,
-                          size: AppTextSizes.body,
-                          color: colors.textMuted,
+                        const SizedBox(width: 8),
+                        if (muted) ...[
+                          AppIcon(
+                            AppIcons.bellOff,
+                            size: AppTextSizes.body,
+                            color: colors.textMuted,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        // In large text it leaves some room for the name.
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: box.maxWidth * 0.6,
+                          ),
+                          child: Text(
+                            time,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.text(
+                              AppTextSizes.caption,
+                              color: colors.textMuted,
+                            ),
+                          ),
                         ),
-                        const SizedBox(width: 4),
                       ],
-                      Text(
-                        time,
-                        style: theme.text(
-                          AppTextSizes.caption,
-                          color: colors.textMuted,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                   if (address != null)
                     Text(
