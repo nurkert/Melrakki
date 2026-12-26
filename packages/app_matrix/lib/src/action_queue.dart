@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
 import 'package:meta/meta.dart';
 
 import 'matrix_client.dart';
+import 'poll_event.dart';
 import 'quiet.dart';
 import 'untrusted.dart';
 import 'work_store.dart';
@@ -161,8 +163,9 @@ final class ActionQueue {
     ActionKind.pin || ActionKind.unpin =>
       old.target == next.target &&
           (old.kind == ActionKind.pin || old.kind == ActionKind.unpin),
-    ActionKind.delete || ActionKind.takeBackReaction =>
-      old.target == next.target && old.kind == next.kind,
+    ActionKind.delete ||
+    ActionKind.takeBackReaction ||
+    ActionKind.vote => old.target == next.target && old.kind == next.kind,
   };
 
   static bool _readsMore(
@@ -186,7 +189,9 @@ final class ActionQueue {
   static Object _lineOf(StoredAction action) => (
     action.chatId,
     switch (action.kind) {
-      ActionKind.delete || ActionKind.takeBackReaction => action.target,
+      ActionKind.delete ||
+      ActionKind.takeBackReaction ||
+      ActionKind.vote => action.target,
       ActionKind.pin || ActionKind.unpin => ActionKind.pin,
       ActionKind.read || ActionKind.markUnread => ActionKind.read,
     },
@@ -197,13 +202,77 @@ final class ActionQueue {
     if (now.isBefore(_quietUntil)) return null;
     final lines = <Object>{};
     for (final action in _actions) {
-      if (action.hasFailed || !lines.add(_lineOf(action))) continue;
+      if (!_isWork(action) || !lines.add(_lineOf(action))) continue;
       final pause = _pauses[action.id];
       if (pause == null || _syncs > pause.syncs && !now.isBefore(pause.until)) {
         return action;
       }
     }
     return null;
+  }
+
+  /// Whether there is something to do for it now.
+  static bool _isWork(StoredAction action) =>
+      !action.hasFailed && action.kind != ActionKind.vote;
+
+  /// Remembers that somebody has chosen [optionIds] in [poll], in place of what
+  /// they chose there before. The conversation sends it as [id] once they had
+  /// time to choose otherwise, and says [dropVote]. If the program ends before,
+  /// [sendHeldVotes] does it at the next start.
+  Future<void> holdVote(
+    String chatId,
+    String id,
+    String poll,
+    List<String> optionIds,
+  ) async {
+    if (_isStopped) return;
+    final action = StoredAction(
+      id: id,
+      chatId: chatId,
+      kind: ActionKind.vote,
+      target: poll,
+      value: jsonEncode(optionIds),
+    );
+    final old = [
+      for (final other in of(chatId))
+        if (_replaces(action, other, null)) other,
+    ];
+    await _store.replace(old.map((a) => a.id), action);
+    _actions
+      ..removeWhere(old.contains)
+      ..add(action);
+  }
+
+  /// The vote [id] is an event now, or was not to be one.
+  Future<void> dropVote(String id) async {
+    if (_find(id) == null) return;
+    await _store.replace([id]);
+    _actions.removeWhere((a) => a.id == id);
+  }
+
+  /// Sends the votes that somebody had chosen right before the program ended.
+  Future<void> sendHeldVotes() async {
+    final held = _actions.where((a) => a.kind == ActionKind.vote).toList();
+    for (final StoredAction(:id, :chatId, :target, :value) in held) {
+      final room = _client.getRoomById(RoomId(chatId));
+      if (room != null &&
+          // It had become an event, and only the note was left.
+          await _client.sentIdOf(room, id) == null &&
+          await _client.store.getEventById(EventId(id), room) == null &&
+          // Another choice has taken its place meanwhile.
+          _find(id) != null &&
+          !_isStopped) {
+        await _client.post(
+          room,
+          voteContentFor(target, [
+            ...(jsonDecode(value!) as List).cast<String>(),
+          ]),
+          type: PollEventContent.responseType,
+          id: id,
+        );
+      }
+      await dropVote(id);
+    }
   }
 
   /// Keeps one of the own [reactions] that are to be taken back. False if all
@@ -309,7 +378,7 @@ final class ActionQueue {
       (_) {
         _running = null;
         // Added after the last look.
-        if (_actions.any((a) => !a.hasFailed)) _run();
+        if (_actions.any(_isWork)) _run();
       },
       // The database failed. The next action or start tries again.
       onError: (_) => _running = null,
@@ -318,7 +387,7 @@ final class ActionQueue {
 
   Future<void> _work() async {
     while (!_isStopped) {
-      if (_actions.every((a) => a.hasFailed)) return;
+      if (!_actions.any(_isWork)) return;
       final next = _next;
       if (next == null) {
         await _wait();
@@ -402,6 +471,7 @@ final class ActionQueue {
         await _read(room, action);
       case ActionKind.markUnread:
         await _markUnread(room, true);
+      case ActionKind.vote: // see [_isWork]
     }
   }
 

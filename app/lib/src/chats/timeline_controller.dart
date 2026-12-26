@@ -81,6 +81,14 @@ final class TimelineView {
       !gone.contains(m.id) && canSend && state.canEdit(m);
   bool canReact(Message m) =>
       !gone.contains(m.id) && changedIdentities.isEmpty && state.canReact(m);
+  bool canVote(Message m) =>
+      !gone.contains(m.id) && changedIdentities.isEmpty && state.canVote(m);
+  bool canEndPoll(Message m) =>
+      !gone.contains(m.id) && changedIdentities.isEmpty && state.canEndPoll(m);
+  bool canChangePoll(Message m) =>
+      !gone.contains(m.id) &&
+      changedIdentities.isEmpty &&
+      state.canChangePoll(m);
   bool canPin(Message m) => !gone.contains(m.id) && state.canPin(m);
   bool canDelete(Message m) => !gone.contains(m.id) && state.canDelete(m);
   bool isPinned(Message m) => state.pins.any(
@@ -266,6 +274,15 @@ final class TimelineController extends Notifier<TimelineView> {
     if (failure == null) drafts.onSent(chatId, '', to.answer);
     return failure;
   }
+
+  Future<bool> vote(String pollId, Set<String> optionIds) =>
+      _change((t) => t.polls.vote(pollId, optionIds));
+
+  /// The failure is for the dialog that asks.
+  Future<AccountFailure?> endPoll(String pollId) =>
+      _ask((t) => t.polls.end(pollId));
+  Future<AccountFailure?> changePoll(String pollId, NewPoll poll) =>
+      _ask((t) => t.polls.edit(pollId, poll));
 
   /// The same for what has nothing to do with the draft of this chat: it answers
   /// nothing, and the draft stays as it is.

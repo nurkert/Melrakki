@@ -372,6 +372,7 @@ final class MatrixAccount implements ChatAccount {
     search.attach(client, queue);
     unawaited(client.store.threads.noteAllOlder());
     await client.resumeSending();
+    await queue.sendHeldVotes();
     queue.start();
   }
 

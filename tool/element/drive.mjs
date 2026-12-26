@@ -257,6 +257,21 @@ const pointInThread = (id, button) =>
     return (await look('button', button, await thread())).length;
   });
 
+/** The same for a message of the chat. */
+const point = (id, button) =>
+  until('the message', async () => {
+    const spot = await evaluate((id) => {
+      const tile = document.querySelector(`[data-event-id="${id}"]`);
+      tile.scrollIntoView({block: 'center', behavior: 'instant'});
+      const {left, top, height} = tile.getBoundingClientRect();
+      return {x: left + 100, y: top + height / 2};
+    }, id);
+    // It can have come below a mouse that rests, and then hears of none.
+    await call('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 1, y: 1});
+    await call('Input.dispatchMouseEvent', {type: 'mouseMoved', ...spot});
+    return (await look('button', button)).length;
+  });
+
 /** What is made of every value in the answers of the server, before Element sees them. */
 const changes = [];
 
@@ -306,7 +321,13 @@ async function closeSettings() {
 const steps = {
   /** Returns whether Element first wants to have this device confirmed. */
   async signIn({user, password}) {
-    await evaluate(() => void (location.hash = '#/login'));
+    // Element goes to its first page when it has started, whatever was asked before.
+    await until('the sign-in', async () => {
+      if ((await look('textbox', 'Username')).length) return true;
+      await evaluate(() => void (location.hash = '#/login'));
+      await sleep(500);
+      return false;
+    });
     await fill('Username', user);
     await fill('Password', password);
     await click('button', 'Sign in');
@@ -418,6 +439,52 @@ const steps = {
     const poll = () => look('group', `Poll ${question}`).then((found) => found[0]);
     const escaped = choice.replace(/[^\p{L}\p{N} ]/gu, '\\$&');
     await click('radio', new RegExp(`^Option \\d+, ${escaped}(,|$)`), poll);
+  },
+
+  /** Starts a poll, and returns its ID once the server has it. */
+  async startPoll({question, options, isHidden}) {
+    const before = new Set((await read(false)).map((tile) => tile.id));
+    await click('button', 'More options');
+    await click('menuitem', 'Poll');
+    const form = () => look('dialog', /Create poll/i).then((found) => found[0]);
+    if (isHidden) {
+      const node = await until('the kind of poll', async () => (await look('combobox', /^/, await form()))[0]);
+      await on(node, function () {
+        this.value = [...this.options].find((option) => /Closed/.test(option.text)).value;
+        this.dispatchEvent(new Event('change', {bubbles: true}));
+      });
+      await until('the hint', () => evaluate(() => /only revealed when you end/.test(document.body.innerText)));
+    }
+    await fill(/Question or topic/, question, form);
+    for (const [i, option] of options.entries()) {
+      if (i > 1) await click('button', 'Add option', form);
+      await fill(`Option ${i + 1}`, option, form);
+    }
+    await click('button', 'Create Poll', form);
+    const isNew = ({id, choices}) => choices.length === options.length && id.startsWith('$') && !before.has(id);
+    return (await until('the sent poll', async () => (await read(false)).find(isNew))).id;
+  },
+
+  /** Ends the own poll [id]. */
+  async endPoll({id}) {
+    await point(id, 'Options');
+    await click('button', 'Options');
+    await click('menuitem', 'End Poll');
+    const question = () => look('dialog', 'End Poll').then((found) => found[0]);
+    await click('button', 'End Poll', question);
+    await until('the end of the question', async () => !(await question()));
+  },
+
+  /** Gives the own poll [id] another question. */
+  async changePoll({id, question}) {
+    await point(id, 'Edit');
+    await click('button', 'Edit');
+    const form = () => look('dialog', /Edit poll/i).then((found) => found[0]);
+    await click('textbox', /Question or topic/, form);
+    await evaluate(() => document.activeElement.select());
+    await call('Input.insertText', {text: question});
+    await click('button', 'Done', form);
+    await until('the end of the form', async () => !(await form()));
   },
 
   /** The number beside each chat in the list, by its name. */

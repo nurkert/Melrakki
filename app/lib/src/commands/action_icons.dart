@@ -48,6 +48,7 @@ AppIconData iconOf(AppAction action) => switch (action) {
   AppAction.takeBackFailed || AppAction.closeWindow => AppIcons.close,
   AppAction.recordVoiceMessage => AppIcons.mic,
   AppAction.shareLocation => AppIcons.place,
+  AppAction.newPoll => AppIcons.poll,
   AppAction.playVoiceMessage => AppIcons.play,
   AppAction.playbackSpeed => AppIcons.clock,
   AppAction.showPlaying => AppIcons.sound,

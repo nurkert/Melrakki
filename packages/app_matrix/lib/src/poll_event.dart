@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'package:app_core/app_core.dart';
-import 'package:matrix/matrix.dart' show PollEventContent;
+import 'package:matrix/matrix.dart' show PollEventContent, RelationshipTypes;
+
+import 'link_preview_event.dart';
 
 /// Everybody sends the second name of each pair (MSC3381). The first one waits
 /// for a version of rooms that does not exist yet.
@@ -11,6 +13,9 @@ const voteTypes = {'m.poll.response', PollEventContent.responseType};
 
 const _hiddenKind = {'m.undisclosed', 'org.matrix.msc3381.poll.undisclosed'};
 const _visibleKind = {'m.disclosed', 'org.matrix.msc3381.poll.disclosed'};
+
+/// Plain text in a map of its own (MSC1767).
+const _textType = 'org.matrix.msc1767.text';
 
 /// Longer than any honest ID of an answer.
 const _longestId = 255;
@@ -67,10 +72,66 @@ List<String> voteIn(Map<String, Object?> content) {
   ];
 }
 
+/// What a [poll] says as an event, in the form that Element uses.
+///
+/// As a change of the poll [before] an answer keeps its ID as long as the
+/// question and its words are the same. Every other one gets a new ID: a vote
+/// that was on its way for the former words must not count for the new ones.
+Map<String, Object?> pollContentFor(NewPoll poll, {PollContent? before}) {
+  // Votes name the IDs, and nobody else sees them. They only have to be
+  // different from each other and from those of all former versions.
+  final stamp = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+  final known = {
+    if (before != null && before.question == poll.question)
+      for (final option in before.options.reversed) option.text: option.id,
+  };
+  final words = [
+    poll.question,
+    for (final (i, option) in poll.options.indexed) '${i + 1}. $option',
+  ].join('\n');
+  return {
+    // For apps that know no polls.
+    _textType: words,
+    ...noPreviewsFor(words),
+    PollEventContent.startType: {
+      'question': {_textType: poll.question},
+      'kind': switch (poll.results) {
+        PollResults.visible => _visibleKind.last,
+        PollResults.hidden => _hiddenKind.last,
+      },
+      'max_selections': poll.maxChoices,
+      'answers': [
+        for (final (i, option) in poll.options.indexed)
+          {'id': known[option] ?? '$stamp-${i + 1}', _textType: option},
+      ],
+    },
+  };
+}
+
+Map<String, Object?> _aboutPoll(String pollId) => {
+  'm.mentions': <String, Object?>{},
+  'm.relates_to': {'rel_type': RelationshipTypes.reference, 'event_id': pollId},
+};
+
+/// A vote for exactly the answers [optionIds]. Without any it takes back the
+/// one before.
+Map<String, Object?> voteContentFor(String pollId, List<String> optionIds) => {
+  ..._aboutPoll(pollId),
+  PollEventContent.responseType: {'answers': optionIds},
+};
+
+Map<String, Object?> pollEndContentFor(String pollId) => {
+  ..._aboutPoll(pollId),
+  PollEventContent.endType: <String, Object?>{},
+  // Required, and what apps show that know no polls. It names no winner: votes
+  // can be missing here.
+  _textType: 'The poll has ended.',
+};
+
 /// Plain text as polls carry it (MSC1767), on one line.
 String _text(Object? value) {
   if (value is! Map<String, Object?>) return '';
-  final text = switch (value['org.matrix.msc1767.text'] ?? value['m.text']) {
+  final text = switch (value[_textType] ?? value['m.text']) {
     final String text => text,
     // One wording for each media type, the best one first.
     final List<Object?> forms =>

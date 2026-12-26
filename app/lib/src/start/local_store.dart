@@ -56,6 +56,8 @@ final class LocalStore {
     'link_previews',
     'link_previews_encrypted',
     'thread:',
+    'poll:',
+    'pollChange:',
     // Of earlier versions, see `former_drafts.dart`.
     'draft:',
     'draftFor:',

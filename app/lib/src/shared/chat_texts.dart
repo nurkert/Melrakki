@@ -243,6 +243,7 @@ extension ChatTexts on AppLocalizations {
     ChangeKind.delete => changeFailedDelete,
     ChangeKind.pin => changeFailedPin,
     ChangeKind.unpin => changeFailedUnpin,
+    ChangeKind.vote => changeFailedVote,
   };
 
   /// Who is writing, or null.

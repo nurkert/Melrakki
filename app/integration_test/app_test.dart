@@ -13,6 +13,7 @@ import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/home/chat_list.dart';
 import 'package:app/src/home/conversation_view.dart';
 import 'package:app/src/media/send_dialog.dart';
+import 'package:app/src/polls/poll_dialog.dart';
 import 'package:app/src/shared/action_button.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/environment.dart';
@@ -194,6 +195,58 @@ void main() {
     );
     await app.waitFor(find.text('Waiting to be sent'), isGone: true);
     expect(find.text('Not sent'), findsNothing);
+
+    // A poll. What was begun outlasts the lock, and nobody can read it.
+    Finder field(int i) => find
+        .descendant(
+          of: find.byType(PollDialog),
+          matching: find.byType(EditableText),
+        )
+        .at(i);
+    await app.shortcut(LogicalKeyboardKey.keyY, shift: true);
+    await app.waitFor(find.byType(PollDialog));
+    for (final (i, words) in ['question', 'yes'].indexed) {
+      await tester.enterText(field(i), '$marker $words');
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await app.shortcut(LogicalKeyboardKey.keyL, shift: true);
+    expect(app.phase, isA<Locked>());
+    await app.closed();
+    _expectNothingReadable([...names, ...keys, passphrase]);
+    await app.unlock();
+    // The field is there before the conversation is, and a poll needs both.
+    await app.waitFor(find.text('$marker two'));
+    await app.shortcut(LogicalKeyboardKey.keyY, shift: true);
+    await app.waitFor(find.byType(PollDialog));
+    expect(
+      tester.widget<EditableText>(field(0)).controller.text,
+      '$marker question',
+    );
+    await tester.enterText(field(2), '$marker no');
+    await app.press('Start poll');
+    await app.waitFor(find.byType(PollDialog), isGone: true);
+    AppPoll? card() =>
+        tester.widgetList<AppPoll>(find.byType(AppPoll)).firstOrNull;
+    await app.waitForValue(card);
+    card()!.options.first.onPressed!();
+    await app.waitForValue(
+      () => (card()?.options.first.isOwn ?? false) && !card()!.isWaiting
+          ? true
+          : null,
+    );
+    final answered = await app.openChat();
+    PollTally? tally() => answered.state.messages
+        .map((m) => m.content)
+        .whereType<PollContent>()
+        .firstOrNull
+        ?.tally;
+    await app.waitForValue(
+      () => (tally()?.voterCount ?? 0) == 1 && !tally()!.isOwnSending
+          ? true
+          : null,
+    );
+    await answered.close();
+    _expectNothingReadable([...names, ...keys, passphrase]);
 
     // A picture, dropped into the window as a file of this computer. It is
     // drawn again before it goes out.

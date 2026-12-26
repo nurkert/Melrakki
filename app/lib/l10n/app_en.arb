@@ -1951,7 +1951,6 @@
   "pollWhenEnded": "The result appears when the poll ends",
   "pollShowResult": "Show result",
   "pollShow": "Go to the poll",
-  "pollNotHere": "Voting is not possible here yet",
   "pollSpokenOption": "{option}, answer {number} of {count}",
   "@pollSpokenOption": {
     "placeholders": {
@@ -2119,5 +2118,101 @@
         "type": "String"
       }
     }
-  }
+  },
+  "actionNewPoll": "New poll",
+  "pollContinue": "Continue poll",
+  "pollChange": "Change poll",
+  "pollQuestion": "Question",
+  "pollAnswer": "Answer {number}",
+  "@pollAnswer": {
+    "placeholders": {
+      "number": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "pollAddAnswer": "Add an answer",
+  "pollRemoveAnswer": "Remove answer {number}",
+  "@pollRemoveAnswer": {
+    "placeholders": {
+      "number": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "pollFull": "A poll takes at most {count} answers.",
+  "@pollFull": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "pollHowMany": "How many answers can people choose?",
+  "pollChooseOne": "One",
+  "pollChooseSeveral": "Several",
+  "pollChooseUpTo": "Up to {count}",
+  "@pollChooseUpTo": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "pollChooseSeveralHint": "Some apps let people choose only one.",
+  "pollWhenShown": "When can people see the result?",
+  "pollShownNow": "As soon as they have voted",
+  "pollShownNowHint": "Or before, if they ask for it.",
+  "pollShownAtEnd": "When the poll ends",
+  "pollShownAtEndHint": "Votes still reach every device at once. Another app could show them earlier.",
+  "pollNamesNote": "Everyone here can see who voted for what.",
+  "pollStart": "Start poll",
+  "pollNeedsQuestion": "The question is missing.",
+  "pollNeedsAnswers": "A poll needs at least two answers.",
+  "pollTwice": "This answer is there already.",
+  "pollTooLong": "{count, plural, one{{count} character too many} other{{count} characters too many}}",
+  "@pollTooLong": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "pollDiscard": "Discard",
+  "pollDiscarded": "Poll discarded",
+  "pollKept": "The unfinished poll is kept",
+  "pollKeptGo": "Continue",
+  "pollBarrierVoted": "This poll can no longer be changed, because somebody has voted.",
+  "pollBarrierEnded": "This poll has ended and can no longer be changed.",
+  "pollBarrierUnknown": "It is not known yet whether somebody has voted. Try again in a moment.",
+  "pollEnd": "End poll",
+  "pollEndText": "Nobody can vote after that. This cannot be undone.",
+  "pollEndHiddenText": "Everyone then sees the result.",
+  "pollEnding": "Waiting to end the poll",
+  "pollOwnSending": "Sending your vote",
+  "pollTakeBack": "Take back vote",
+  "pollByKeys": "Vote with the arrow keys",
+  "pollShowVotes": "Show votes",
+  "pollVotesTitle": "Votes",
+  "pollNobody": "Nobody",
+  "pollNoRight": "You are not allowed to vote here.",
+  "pollChoicesFull": "No more than {count} answers. Take one back first.",
+  "@pollChoicesFull": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "changeFailedVote": "Your vote was not sent",
+  "pollSpokenOwnWaits": "your vote, not sent yet",
+  "pollChangeNote": "Some apps go on showing the words from before. A vote for words that are gone does not count.",
+  "pollNoStart": "You are not allowed to start polls here.",
+  "pollEndNotNow": "This poll cannot be ended any more."
 }

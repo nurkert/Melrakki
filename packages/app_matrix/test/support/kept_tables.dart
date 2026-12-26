@@ -52,8 +52,10 @@ const List<Kept> keptOnWorkplaceDevice = [
     offered: 'yes',
     stored:
         'local, in the main database: open chat, recordings, notices, '
-        'heard voice messages, the thread of an empty field',
-    goes: 'with the chat; heard ones and the thread after the days as well',
+        'heard voice messages, the thread of an empty field, an unfinished poll',
+    goes:
+        'with the chat; heard ones, the thread and the poll after the days as '
+        'well',
   ),
   (
     feature: 'Threads, lanes',
@@ -70,7 +72,7 @@ const List<Kept> keptOnWorkplaceDevice = [
   (
     feature: 'Polls',
     offered: 'yes',
-    stored: 'as messages',
+    stored: 'as messages; one that is not finished in local, see above',
     goes: 'with the message',
   ),
   (
@@ -522,7 +524,7 @@ const Map<String, Map<String, KeptTable>> keptTables = {
         'chat_id': 'the chat',
         'kind': 'what to do, see keptKinds',
         'target': 'ID of the message',
-        'value': 'what for, such as the reaction',
+        'value': 'what for, such as the reason, or the chosen answers',
         'has_failed': 'whether it is tried again',
         'lane': 'the thread, for reading',
       },
@@ -765,6 +767,7 @@ const Map<String, Map<String, String>> keptKinds = {
     'unpin': 'a message',
     'read': 'how far',
     'markUnread': 'the chat',
+    'vote': 'a choice in a poll, for the second in which it can change',
   },
   'matrix_work.ended_chats': {
     'removed': 'by somebody',
@@ -810,6 +813,10 @@ const Map<String, Map<String, String>> keptKinds = {
     'thread:':
         'ID of the thread that an empty field writes to, and when it was '
         'chosen, by its chat; goes after the days as well',
+    'poll:':
+        'a new poll that is not finished, and when it was written, by its chat; '
+        'goes after the days as well',
+    'pollChange:': 'the same for an own poll that is being changed',
     'draft:': 'of an earlier version, never here',
     'draftFor:': 'the same',
     'draftBehind:': 'the same',

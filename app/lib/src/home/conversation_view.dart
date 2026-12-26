@@ -37,6 +37,7 @@ import '../people/chat_dialog.dart';
 import '../people/matrix_link_dialog.dart';
 import '../place/map_address.dart';
 import '../place/place_dialog.dart';
+import '../polls/poll_handling.dart';
 import '../search/chat_finder.dart';
 import '../search/find_bar.dart';
 import '../shared/action_button.dart';
@@ -74,7 +75,7 @@ typedef _Said = ({
 });
 
 class _ConversationViewState extends ConsumerState<ConversationView>
-    with FileSending
+    with FileSending, PollHandling
     implements MessageActions, ComposerActions {
   static const _headerHeight = 74.0;
 
@@ -483,7 +484,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           ? null
           : () => _finishLane(lanes.selected!),
       AppAction.react: on(about, view.canReact, _reactByKey),
-      AppAction.editLastMessage: ownLast == null
+      AppAction.editLastMessage: focused != null && view.canChangePoll(focused)
+          ? () => changePoll(focused)
+          : ownLast == null
           ? null
           : () => edit(
               focused != null && view.canEdit(focused) ? focused : ownLast,
@@ -511,6 +514,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           : null,
       AppAction.recordVoiceMessage: canAttach(view) ? _voice.start : null,
       AppAction.shareLocation: canAttach(view) ? _sharePlace : null,
+      AppAction.newPoll: canStartPoll(view) ? startPoll : null,
       AppAction.playVoiceMessage: _playByKey(view, focused),
       AppAction.openAttachment: on(focused, _hasFile, openAttachment),
       AppAction.saveAttachment: system.canSave
@@ -787,6 +791,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
         onFocus: (id) => setState(() {
           _focused = id;
           _tile = null;
+          leaveAnswers(id);
         }),
         onSideways: (key, by) {
           final playing = ref.read(playingProvider);
@@ -809,7 +814,9 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           );
           return true;
         },
+        onUpDown: stepAnswer,
         onActivate: (key, item) {
+          if (chooseHere(key)) return;
           final row = view.rows.rows
               .where((r) => r.message.key == key)
               .firstOrNull;
@@ -877,6 +884,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
               onPressed: (threadId) => unawaited(_show(threadId)),
             ),
             canReact: view.canReact(message),
+            poll: pollWays(view, message),
             found: found,
             isCurrentHit:
                 found != null &&
@@ -1054,6 +1062,7 @@ class _ConversationViewState extends ConsumerState<ConversationView>
   void openAttachMenu(Rect place) => openSources(
     place,
     others: [
+      ?pollSource(AppLocalizations.of(context)),
       AppContextMenuEntry(
         AppLocalizations.of(context).placeOther,
         AppIcons.place,
@@ -1776,25 +1785,12 @@ class _ConversationViewState extends ConsumerState<ConversationView>
           ?_playSticker(message),
           if (_isSticker(message))
             entry(texts.forward, AppIcons.forward, _forward),
-          if (message.content case final PollContent poll
-              when canShowResult(
-                poll,
-                isShown: ref.read(shownResultsProvider).contains(message.key),
-              ))
-            entry(
-              texts.pollShowResult,
-              AppIcons.eye,
-              (m) => ref.read(shownResultsProvider.notifier).show(m.key),
-            ),
-          if (message.content case PollEndedContent(
-            :final pollId,
-            isConfirmed: true,
-          ))
-            AppContextMenuEntry(
-              texts.pollShow,
-              AppIcons.rules,
-              () => showPoll(pollId),
-            ),
+          ...pollEntries(
+            texts,
+            message,
+            focus: () => _scroll.show(_rowOf(message.key), takesFocus: true),
+            show: showPoll,
+          ),
           if (_hasFile(message)) ...[
             entry(texts.attachmentOpen, AppIcons.enlarge, openAttachment),
             if (system.canSave && here.length < 2)

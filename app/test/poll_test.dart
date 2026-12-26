@@ -118,12 +118,18 @@ void main() {
           'Soup, answer 1 of 3, 4 of 7 votes, 57%, most votes',
           'Bread, answer 2 of 3, your vote, 3 of 7 votes, 43%',
           'Nothing, answer 3 of 3, 0 of 7 votes, 0%',
-          'Poll ended · 7 votes',
+          'Poll ended · 7 votes, ${texts.pollShowVotes}',
         ]),
       );
       expect(
         seen(tester),
-        containsAll(['4 · 57%', '3 · 43%', '0 · 0%', 'Poll ended · 7 votes']),
+        containsAll([
+          '4 · 57%',
+          '3 · 43%',
+          '0 · 0%',
+          'Poll ended · 7 votes · '
+              '${texts.pollShowVotes.replaceAll(' ', '\u00A0')}',
+        ]),
       );
       expect(bars(tester), [4 / 7, 3 / 7, 0]);
       // The winner is bold and has a sign, whatever the colour is.
@@ -322,13 +328,16 @@ void main() {
     final votes = someVotes([3, 2]);
     await show(_lunch.counted(votes, isEnded: true));
     expect(check, findsOneWidget);
-    expect(find.text('Poll ended · 5 votes'), findsOneWidget);
+    expect(find.textContaining('Poll ended · 5 votes'), findsOneWidget);
 
     await show(
       _lunch.counted(votes, isEnded: true, state: PollVotesState.waiting),
     );
     expect(check, findsNothing);
-    expect(find.text('Poll ended · At least 5 votes'), findsOneWidget);
+    expect(
+      find.textContaining('Poll ended · At least 5 votes'),
+      findsOneWidget,
+    );
     expect(find.textContaining(texts.pollMayMiss), findsNothing);
 
     await show(
@@ -400,14 +409,17 @@ void main() {
       expect(
         heard(tester),
         containsAllInOrder([
-          'Poll ended · At least 6 votes',
+          'Poll ended · At least 6 votes, ${texts.pollShowVotes}',
           texts.pollOwnLate,
           '${texts.pollMayMiss}, ${texts.menuDetails}',
         ]),
       );
       final more = find.descendant(
         of: find.byType(AppPoll),
-        matching: find.byType(AppPressable),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is AppPressable && (w.label ?? '').contains(texts.menuDetails),
+        ),
       );
       expect(tester.getSize(more).height, greaterThanOrEqualTo(44));
       await app.tap(more);
@@ -583,19 +595,27 @@ void main() {
   );
 
   testWidgets(
-    'only the own choice has a sign, as nothing can be pressed',
+    'every answer has a ring from the start, unless nobody can choose',
     variant: _onMac,
     (tester) async {
       final app = await open(tester, [message('Hi')]);
-      for (final (chosen, most) in [('b', 1), ('ab', 2)]) {
+      for (final (chosen, most, canVote) in [
+        ('', 1, true),
+        ('b', 1, true),
+        ('ab', 2, true),
+        ('', 1, false),
+        ('b', 1, false),
+        ('ab', 2, false),
+      ]) {
+        timeline.rights = ChatRights(canSend: true, canVote: canVote);
         timeline.messages = [
           message(
             '',
-            content: samplePoll('Lunch?', [
-              'Soup',
-              'Bread',
-              'Nothing',
-            ], most: most).counted([sampleVote(anna, chosen)]),
+            content: samplePoll(
+              'Lunch?',
+              ['Soup', 'Bread', 'Nothing'],
+              most: most,
+            ).counted([if (chosen.isNotEmpty) sampleVote(anna, chosen)]),
           ),
         ];
         await app.settle();
@@ -610,7 +630,11 @@ void main() {
                 },
           ),
         );
-        expect(rings, findsNWidgets(chosen.length));
+        expect(rings, findsNWidgets(canVote ? 3 : chosen.length));
+        expect(
+          find.textContaining(texts.pollNoRight),
+          canVote ? findsNothing : findsOneWidget,
+        );
         final left = {
           for (final text in ['Soup', 'Bread', 'Nothing'])
             tester.getTopLeft(find.text(text)).dx,

@@ -690,6 +690,7 @@ void main() {
       PollTally(endedAt: _at(1)),
       PollTally(isWithheld: true),
       PollTally(isOwnSending: true),
+      PollTally(isEnding: true),
       for (final problem in OwnVoteProblem.values)
         PollTally(ownProblem: problem),
       PollTally(unreadable: 1),
@@ -710,6 +711,72 @@ void main() {
     expect(poll.withVotes(all[1]), poll.withVotes(all[1]));
     expect(poll.withVotes(null, wasChangedLate: true), isNot(poll));
     expect(poll.withVotes(all[1]).withVotes(null), poll);
+  });
+
+  test('a new poll is read as it will be seen', () {
+    final poll = NewPoll(
+      question: '  Lunch\n\ttoday? ',
+      options: ['Soup', '', ' \u200B ', 'Bread\u202E'],
+    );
+    expect(poll.question, 'Lunch today?');
+    expect(poll.options, ['Soup', 'Bread']);
+    expect((poll.maxChoices, poll.results), (1, PollResults.visible));
+    expect(poll.problem, isNull);
+    for (final (most, expected) in [
+      (null, 3),
+      (0, 1),
+      (1, 1),
+      (2, 2),
+      (3, 3),
+      (9, 3),
+    ]) {
+      final several = NewPoll(
+        question: 'q',
+        options: 'abc'.split(''),
+        most: most,
+      );
+      expect(several.maxChoices, expected, reason: '$most');
+    }
+  });
+
+  test('what is wrong with a new poll is known before it is sent', () {
+    PollProblem? of(String question, List<String> options) =>
+        NewPoll(question: question, options: options).problem;
+    const two = ['a', 'b'];
+    final many = [for (var i = 0; i < 20; i++) '$i'];
+    expect(of('', two), PollProblem.noQuestion);
+    expect(of(' \u200B', two), PollProblem.noQuestion);
+    expect(of('q' * 340, two), isNull);
+    expect(of('q' * 341, two), PollProblem.questionTooLong);
+    // One sign that people see, two for a computer.
+    expect(of('\u{1F355}' * 340, two), isNull);
+    expect(of('q', ['a', ' ']), PollProblem.tooFew);
+    expect(of('q', many), isNull);
+    expect(of('q', [...many, 'x']), PollProblem.tooMany);
+    expect(of('q', ['a' * 240, 'b']), isNull);
+    expect(of('q', ['a' * 241, 'b']), PollProblem.optionTooLong);
+    expect(of('q', ['a  b', ' a b']), PollProblem.twice);
+    // In German these are two words.
+    expect(of('q', ['Weg', 'weg']), isNull);
+  });
+
+  test('an end that waits stops the voting, but is no end', () {
+    PollTally count({bool isEnded = false, PollResults? results}) => countPoll(
+      _poll(results: results ?? PollResults.visible),
+      ownId: _me,
+      ofPoll: Protection.confirmed,
+      votes: [
+        _vote(_ada, 1, ['a']),
+      ],
+      ends: [if (isEnded) _end(5)],
+      isEnding: true,
+    );
+    expect((count().isEnding, count().isEnded), (true, false));
+    expect(count(results: PollResults.hidden).isEnding, isTrue);
+    expect(
+      (count(isEnded: true).isEnding, count(isEnded: true).isEnded),
+      (false, true),
+    );
   });
 
   test('five thousand votes take less than a frame', () {

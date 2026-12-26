@@ -4,6 +4,7 @@ import 'dart:convert';
 import '../chats/drafts.dart';
 import '../media/heard_voices.dart';
 import '../notices/notice_center.dart';
+import '../polls/poll_drafts.dart';
 import '../start/local_store.dart';
 
 /// What may stay of the [value] called [name] where only the chats [chosen] may
@@ -37,5 +38,6 @@ Future<void> forgetOthers(
   }
   HeardVoices.forgetBefore(store, oldest);
   Drafts.forgetBefore(store, oldest);
+  PollDrafts.forgetBefore(store, oldest);
   return store.settleForGood();
 }

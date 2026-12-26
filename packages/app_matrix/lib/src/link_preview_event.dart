@@ -252,6 +252,13 @@ final _linkLike = RegExp(
   caseSensitive: false,
 );
 
+/// What a message says besides [words] that hold a link: that there is no
+/// preview. Nothing without a link.
+Map<String, Object?> noPreviewsFor(String words) => {
+  if (words.contains(_linkLike))
+    for (final name in previewNames) name: const <Object?>[],
+};
+
 /// The [content] of a new message as it leaves this device. One with a link
 /// and without a preview says that there is none. Otherwise the servers and
 /// bridges of others would fetch the page: they would tell it that somebody

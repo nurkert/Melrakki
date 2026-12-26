@@ -10,7 +10,17 @@ import 'schema_steps.dart';
 import 'shared_store.dart';
 
 /// What the queue of [StoredAction]s does. The names are in the database.
-enum ActionKind { delete, takeBackReaction, pin, unpin, read, markUnread }
+enum ActionKind {
+  delete,
+  takeBackReaction,
+  pin,
+  unpin,
+  read,
+  markUnread,
+
+  /// A choice in a poll that can still change, see `ActionQueue.holdVote`.
+  vote,
+}
 
 /// Something to tell the server that the SDK would forget while offline.
 final class StoredAction {
@@ -33,7 +43,8 @@ final class StoredAction {
   /// unread chat is to go.
   final String target;
 
-  /// The reason with [ActionKind.delete], [public] with [ActionKind.read].
+  /// The reason with [ActionKind.delete], [public] with [ActionKind.read], the
+  /// chosen answers as JSON with [ActionKind.vote].
   final String? value;
 
   /// What was read with [ActionKind.read]: [mainLane], the first message of a

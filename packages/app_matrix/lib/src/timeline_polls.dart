@@ -4,16 +4,37 @@ import 'dart:async';
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
 
+import 'action_queue.dart';
 import 'links.dart';
 import 'matrix_client.dart';
 import 'message_index.dart';
+import 'poll_actions.dart';
 import 'quiet.dart';
 import 'untrusted.dart';
 
-/// Asks the server for the votes of the polls that somebody looks at. They are
-/// kept in memory only, as long as the conversation is open.
+/// The polls of an open conversation. What the user does with them is in
+/// [PollActions].
+///
+/// The rest asks the server for the votes of the polls that somebody looks at.
+/// They are kept in memory only, as long as the conversation is open.
 final class TimelinePolls implements ChatPolls {
-  TimelinePolls(this._client, this._room, this._index, this._publish);
+  TimelinePolls(
+    this._client,
+    this._room,
+    this._index,
+    this._publish, {
+    required ActionQueue queue,
+    required TimelineState Function() state,
+    required void Function() requireSendable,
+  }) : _actions = PollActions(
+         _client,
+         _room,
+         _index,
+         queue,
+         state: state,
+         requireSendable: requireSendable,
+         publish: _publish,
+       );
 
   /// More events of one poll are not read, and its result says so.
   static const mostVotes = 5000;
@@ -35,6 +56,7 @@ final class TimelinePolls implements ChatPolls {
   final Room _room;
   final MessageIndex _index;
   final void Function() _publish;
+  final PollActions _actions;
 
   /// In the order they are asked for. One that failed stays until it is there.
   final _wanted = <String>{};
@@ -46,6 +68,30 @@ final class TimelinePolls implements ChatPolls {
 
   /// How often events may have been left out of the sync.
   var _gaps = 0;
+
+  @override
+  Future<void> vote(String pollId, Set<String> optionIds) =>
+      quietly(() async => _actions.vote(pollId, optionIds));
+
+  @override
+  Future<void> end(String pollId) => quietly(() => _actions.end(pollId));
+
+  @override
+  PollBarrier? changeBarrier(String pollId) => _index.changeBarrier(pollId);
+
+  @override
+  Future<void> edit(String pollId, NewPoll poll) =>
+      quietly(() => _actions.edit(pollId, poll));
+
+  @override
+  Future<Map<String, Person>> votersOf(String pollId) => quietly(() async {
+    final ids = {
+      if (_index.message(pollId)?.content case PollContent(:final tally?))
+        for (final voters in tally.voters.values) ...voters,
+    };
+    await _client.loadMembers(_room, ids);
+    return {for (final id in ids) id: Person(id, nameOf(_room, id))};
+  });
 
   @override
   void loadVotes(String pollId) {
@@ -101,10 +147,15 @@ final class TimelinePolls implements ChatPolls {
     }
   }
 
-  void close() {
+  /// No further page is asked for. Completes when what the user chose last is
+  /// stored.
+  Future<void> close() {
     _isClosed = true;
     _endPause();
+    return _closing ??= _actions.close();
   }
+
+  Future<void>? _closing;
 
   void _endPause() {
     _pause?.cancel();

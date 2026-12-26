@@ -11,6 +11,7 @@ import 'package:app/src/chats/session_providers.dart';
 import 'package:app/src/home/account_dialog.dart';
 import 'package:app/src/media/chosen_files.dart';
 import 'package:app/src/notices/notice_center.dart';
+import 'package:app/src/polls/poll_drafts.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app/src/start/local_store.dart';
 import 'package:app/src/start/profile_store.dart';
@@ -359,6 +360,25 @@ void main() {
     final old = DateTime.now().subtract(const Duration(days: 9));
     final fresh = DateTime.now().subtract(const Duration(days: 2));
     Future<void> fill(LocalStore store) async {
+      // Unfinished polls, a new one and one that is changed.
+      for (final (chat, words, time) in [
+        (_ben, 'about ben', fresh),
+        (_hut, 'about the hut', fresh),
+        ('!old:x', 'about the past', old),
+      ]) {
+        for (final (name, changes) in [('poll', null), ('pollChange', 'key')]) {
+          final json = {
+            'question': words,
+            'answers': ['one', ''],
+            'most': 1,
+            'hidden': false,
+            'time': time.millisecondsSinceEpoch,
+          };
+          store['$name:$chat'] = jsonEncode(
+            changes == null ? json : {changes: json},
+          );
+        }
+      }
       store
         ..['open_chat'] = _ben
         ..['notices_before:$_ben'] = 'about ben'
@@ -519,7 +539,7 @@ void main() {
       await db.close();
     });
 
-    test('a chosen thread goes with the days', () async {
+    test('a chosen thread and an unfinished poll go with the days', () async {
       final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
       final store = await LocalStore.open(db);
       await fill(store);
@@ -531,6 +551,36 @@ void main() {
         '!old:x',
       }, old.add(const Duration(days: 2)));
       expect(store.namesWith('thread:'), {'thread:$_ben', 'thread:$_hut'});
+      expect(store.namesWith('poll'), {
+        for (final chat in [_ben, _hut]) ...{'poll:$chat', 'pollChange:$chat'},
+      });
+      final drafts = PollDrafts(store);
+      expect(drafts.of(_ben)!.question, 'about ben');
+      expect(drafts.of(_ben, changes: 'key')!.answers, ['one', '']);
+      expect(drafts.of(_ben, changes: 'another'), isNull);
+      // Each poll that is changed has its own, and its own time.
+      const other = PollDraft(question: 'and this one');
+      drafts.keep(_ben, other, changes: 'another');
+      expect(drafts.of(_ben, changes: 'key')!.question, 'about ben');
+      PollDrafts.forgetBefore(
+        store,
+        DateTime.now().subtract(const Duration(days: 1)),
+      );
+      expect(drafts.of(_ben), isNull);
+      expect(drafts.of(_ben, changes: 'key'), isNull);
+      expect(drafts.of(_ben, changes: 'another'), other);
+      expect(store.namesWith('poll'), {'pollChange:$_ben'});
+      drafts.keep(_ben, null, changes: 'another');
+      expect(store.namesWith('poll'), isEmpty);
+      await fill(store);
+      PollDrafts.forgetBefore(store, old.add(const Duration(days: 1)));
+      drafts.leaveChat(_ben);
+      expect(store.namesWith('poll'), {'poll:$_hut', 'pollChange:$_hut'});
+      // Whatever cannot be read is none.
+      for (final odd in ['', '{', '[]', '{"question":1}', 'null']) {
+        store['poll:$_hut'] = odd;
+        expect(drafts.of(_hut), isNull, reason: odd);
+      }
       await db.close();
     });
 

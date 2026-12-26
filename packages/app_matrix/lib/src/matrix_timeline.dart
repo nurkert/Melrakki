@@ -47,6 +47,9 @@ final class MatrixTimeline implements ChatTimeline {
     _room,
     _index,
     _publish,
+    queue: _queue,
+    state: () => state,
+    requireSendable: _requireKnownIdentities,
   );
   Timer? _update;
   Future<void>? _loading;
@@ -312,11 +315,19 @@ final class MatrixTimeline implements ChatTimeline {
     final canDelete = _room.canSendEvent(EventTypes.Redaction);
     final canSend = _room.canSendDefaultMessages;
     final hasThreads = canSend && takesThreads(_room);
+    // Of an encrypted event the server does not see what it is. In the others
+    // people can be allowed to vote who may not write.
+    final isEncrypted = _client.isEncrypted(_room);
+    bool canPoll(String type) =>
+        !_room.isExtinct && (isEncrypted ? canSend : _room.canSendEvent(type));
     return ChatRights(
       canSend: canSend,
       canSendStickers: canSend && canSendStickers(_room),
       canStartThread: hasThreads,
       sendsThreads: hasThreads,
+      canStartPoll: canSend && canPoll(PollEventContent.startType),
+      canVote: canPoll(PollEventContent.responseType),
+      canEndPoll: canPoll(PollEventContent.endType),
       canReact: _room.canSendEvent(EventTypes.Reaction),
       canDeleteOwn: canDelete,
       canDeleteOthers: canDelete && _room.canRedact,
@@ -574,6 +585,12 @@ final class MatrixTimeline implements ChatTimeline {
     NewContent content, {
     SendTarget target = SendTarget.main,
   }) => quietly(() async {
+    if (content is NewPoll) {
+      if (content.problem != null) throw _refused;
+      if (!_rights.canStartPoll) {
+        throw const AccountException.refused(RefusalReason.notAllowed);
+      }
+    }
     if (content is NewSticker) return attachments.sendSticker(content, target);
     final event = eventFor(content);
     await _client.post(_room, {
@@ -909,11 +926,12 @@ final class MatrixTimeline implements ChatTimeline {
     _update?.cancel();
     _fetchPause?.cancel();
     // At once, so that no further page is asked for.
-    polls.close();
+    final pollsClosed = polls.close();
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }
     attachments.close();
+    await pollsClosed;
     unawaited(_states.close());
     _onClosed(this);
   }

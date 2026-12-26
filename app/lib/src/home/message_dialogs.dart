@@ -173,7 +173,14 @@ class MessageDetailsDialog extends ConsumerWidget {
               : i == 0
               ? texts.versionFirst
               : texts.versionNumber(i + 1),
-          text: texts.contentInFull(version.content),
+          text: switch (version.content) {
+            // Mostly an answer was corrected and not the question.
+            PollContent(:final options) => [
+              texts.contentInFull(version.content),
+              for (final option in options) texts.said(option.text),
+            ].join('\n'),
+            final content => texts.contentInFull(content),
+          },
           note: texts.moment(context, version.time, now),
         ),
     ];

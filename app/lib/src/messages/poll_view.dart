@@ -37,6 +37,21 @@ bool canShowResult(PollContent poll, {required bool isShown}) =>
             tally.ownOptionIds.isEmpty,
     };
 
+/// Whether somebody may look now at who voted for what.
+bool hasVotesToShow(PollContent poll, {required bool isShown}) =>
+    (poll.tally?.voterCount ?? 0) > 0 && !canShowResult(poll, isShown: isShown);
+
+/// How the card of a poll reacts.
+typedef PollWays = ({
+  bool canVote,
+
+  /// Whether the user may not vote in this chat at all.
+  bool lacksRight,
+
+  /// The answer that the keyboard is at.
+  int? answer,
+});
+
 /// What there is to know about the result of a [PollContent].
 typedef PollRemarks = ({
   /// Why the own vote does not count.
@@ -101,12 +116,17 @@ PollRemarks remarksOn(
 
 /// Whether the card of a poll can have another height than [before].
 bool changesHeight(PollContent before, PollContent now) {
-  ({bool? isEnded, bool? hasOwn, int notes}) of(PollContent poll) {
+  ({bool? isEnded, bool? hasOwn, bool? hasVotes, int notes}) of(
+    PollContent poll,
+  ) {
     final tally = poll.tally;
     return (
       isEnded: tally?.isEnded,
       hasOwn: tally?.ownOptionIds.isNotEmpty,
+      hasVotes: (tally?.voterCount ?? 0) > 0,
       notes: Object.hash(
+        tally?.isOwnSending,
+        tally?.isEnding,
         tally?.ownProblem,
         tally?.votes,
         tally?.hasFalseEnd,
@@ -130,7 +150,9 @@ AppBubbleMedia pollMedia(
   Message message,
   PollContent poll, {
   required String chatId,
-  required bool canSend,
+  required PollWays ways,
+  required ValueChanged<String> onChoose,
+  required VoidCallback onVotes,
   required VoidCallback onDetails,
   required SearchQuery? found,
 }) => AppBubbleMedia(
@@ -141,7 +163,9 @@ AppBubbleMedia pollMedia(
     chatId: chatId,
     message: message,
     poll: poll,
-    canSend: canSend,
+    ways: ways,
+    onChoose: onChoose,
+    onVotes: onVotes,
     onDetails: onDetails,
     found: found,
   ),
@@ -154,7 +178,9 @@ class PollView extends ConsumerStatefulWidget {
     required this.chatId,
     required this.message,
     required this.poll,
-    required this.canSend,
+    required this.ways,
+    required this.onChoose,
+    required this.onVotes,
     required this.onDetails,
     this.found,
   });
@@ -162,7 +188,13 @@ class PollView extends ConsumerStatefulWidget {
   final String chatId;
   final Message message;
   final PollContent poll;
-  final bool canSend;
+  final PollWays ways;
+
+  /// With the ID of the answer that was pressed.
+  final ValueChanged<String> onChoose;
+
+  /// Opens who voted for what.
+  final VoidCallback onVotes;
 
   /// Opens the details of the message, with all [remarksOn] the result.
   final VoidCallback onDetails;
@@ -247,7 +279,9 @@ class _PollViewState extends ConsumerState<PollView> {
                 poll.options.length,
               ),
               if (poll.tally?.ownOptionIds.contains(option.id) ?? false)
-                texts.pollSpokenOwn,
+                poll.tally!.isOwnSending
+                    ? texts.pollSpokenOwnWaits
+                    : texts.pollSpokenOwn,
               if (hasResult)
                 texts.pollSpokenShare(
                   tally.countOf(option.id),
@@ -256,9 +290,16 @@ class _PollViewState extends ConsumerState<PollView> {
                 ),
               if (hasResult && tally.isWinner(option.id)) texts.pollSpokenMost,
             ].join(', '),
+            isAt: widget.ways.answer == i,
+            onPressed: widget.ways.canVote
+                ? () => widget.onChoose(option.id)
+                : null,
           ),
       ],
       status: _status(texts),
+      isWaiting: poll.tally?.isOwnSending ?? false,
+      votesLabel: texts.pollShowVotes,
+      onVotes: hasVotesToShow(poll, isShown: isShown) ? widget.onVotes : null,
       ownNote: remarks.own,
       doubt: remarks.doubts.firstOrNull?.inShort,
       moreLabel: texts.menuDetails,
@@ -272,21 +313,28 @@ class _PollViewState extends ConsumerState<PollView> {
     );
   }
 
+  /// What waits stands in place of the number, so that the card keeps its
+  /// height while a vote is on its way.
   String _status(AppLocalizations texts) {
     final tally = widget.poll.tally;
-    final result = [
-      if (tally?.isEnded ?? false) texts.contentPollEnded,
-      if (tally != null)
-        tally.isWithheld
-            ? texts.pollWhenEnded
-            : tally.votes == PollVotesState.complete
-            ? texts.pollVotes(tally.voterCount)
-            // Until all are here it must not look like the whole number.
-            : texts.pollVotesAtLeast(tally.voterCount),
-    ].join(' · ');
+    if (tally == null) return '';
+    final isOpen = !tally.isEnded;
     return [
-      if (result.isNotEmpty) result,
-      if (widget.canSend && !(tally?.isEnded ?? false)) texts.pollNotHere,
+      if (isOpen && tally.isEnding)
+        texts.pollEnding
+      else if (isOpen && tally.isOwnSending)
+        texts.pollOwnSending
+      else
+        [
+          if (tally.isEnded) texts.contentPollEnded,
+          tally.isWithheld
+              ? texts.pollWhenEnded
+              : tally.votes == PollVotesState.complete
+              ? texts.pollVotes(tally.voterCount)
+              // Until all are here it must not look like the whole number.
+              : texts.pollVotesAtLeast(tally.voterCount),
+        ].join(' · '),
+      if (isOpen && widget.ways.lacksRight) texts.pollNoRight,
     ].join('\n');
   }
 }

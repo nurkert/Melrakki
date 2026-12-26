@@ -165,52 +165,56 @@ void main() {
 
   /// Kills [task] at many points, and at some moments that are no point, and
   /// has [check] look at what is left each time.
+  ///
+  /// How many points there are differs from run to run: the search index works
+  /// in a loop of its own, and does a step or not before the deletion stops it.
+  /// So the first run does not say where the others end; each says it itself.
   Future<void> kill(
     String task,
     Future<void> Function(Storage left, String when) check,
   ) async {
-    final whole = storage.snapshot();
-    final process = await start(whole, task, 1 << 30);
-    final errors = process.stderr.transform(utf8.decoder).join();
-    final watch = Stopwatch()..start();
-    final said = await process.stdout.transform(utf8.decoder).join();
-    expect(await process.exitCode, 0, reason: await errors);
-    final time = watch.elapsedMilliseconds;
-    final points = int.parse(said);
-    await check(whole, 'not killed');
-    whole.delete();
-    expect(points, greaterThan(15));
-
-    final random = Random(1);
-    final (at, between) = storage.isPlain ? (12, 5) : (40, 15);
-    final step = max(1, points ~/ at);
-    for (final (point, moment) in [
-      for (var i = 0; i < points; i += step) (i, null),
-      for (var i = 0; i < between; i++)
-        (1 << 30, time ~/ 4 + random.nextInt(time * 3 ~/ 4)),
-    ]) {
-      // The number of points differs by a few from run to run, so one of the
-      // last can be missed. Then again: every point has to kill once.
-      for (var left = 5, code = 0; moment == null && code != -9 || left == 5;) {
-        final copy = storage.snapshot();
-        final process = await start(copy, task, point);
-        process.stderr.drain<void>().ignore();
-        process.stdout.drain<void>().ignore();
-        if (moment != null) {
-          await Future<void>.delayed(Duration(milliseconds: moment));
-          process.kill(ProcessSignal.sigkill);
-        }
-        code = await process.exitCode;
-        final isLast = --left == 0 || point < points - 6;
-        expect(
-          code,
-          moment == null && isLast ? -9 : anyOf(0, -9),
-          reason: '$point of $points',
-        );
-        await check(copy, moment == null ? 'point $point' : '$moment ms');
-        await close();
-        copy.delete();
+    /// Null if it was killed, otherwise how many points it had.
+    Future<int?> run(int point, String when, {int? moment}) async {
+      final copy = storage.snapshot();
+      final process = await start(copy, task, point);
+      final said = process.stdout.transform(utf8.decoder).join();
+      final errors = process.stderr.transform(utf8.decoder).join();
+      if (moment != null) {
+        await Future<void>.delayed(Duration(milliseconds: moment));
+        process.kill(ProcessSignal.sigkill);
       }
+      final code = await process.exitCode;
+      expect(code, anyOf(0, -9), reason: '$when: ${await errors}');
+      await check(copy, when);
+      await close();
+      copy.delete();
+      return code == 0 ? int.parse(await said) : null;
+    }
+
+    final watch = Stopwatch()..start();
+    var most = (await run(1 << 30, 'not killed'))!;
+    final time = watch.elapsedMilliseconds;
+    expect(most, greaterThan(15));
+
+    final (at, between) = storage.isPlain ? (12, 5) : (40, 15);
+    final step = max(1, most ~/ at);
+    // Until a run has come to its end by itself and none had more points.
+    for (var point = 0, isOver = false; !isOver || point < most;) {
+      int? had;
+      // A point that only some runs have is worth another try.
+      for (var tries = 0; tries < 5; tries++) {
+        had = await run(point, 'point $point');
+        if (had == null) break;
+        expect(had, lessThanOrEqualTo(point), reason: 'it was not killed');
+        most = max(most, had);
+      }
+      isOver = had != null;
+      point += step;
+    }
+    final random = Random(1);
+    for (var i = 0; i < between; i++) {
+      final moment = time ~/ 4 + random.nextInt(time * 3 ~/ 4);
+      await run(1 << 30, '$moment ms', moment: moment);
     }
   }
 

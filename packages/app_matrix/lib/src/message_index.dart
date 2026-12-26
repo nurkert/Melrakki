@@ -319,6 +319,9 @@ final class MessageIndex {
   /// The same from [addVotes], which are not among the events or were not.
   final _fetchedVotes = <String, Map<String, _Entry>>{};
   final _pollOfFetched = <String, String>{};
+
+  /// What the user chooses at this moment, see [choose].
+  final _chosen = <String, PollVote>{};
   final _voteStates = <String, PollVotesState>{};
 
   /// Edits of polls that were in time when all votes were here. A gap does not
@@ -505,6 +508,82 @@ final class MessageIndex {
     _dirtyPolls.add(id);
   }
 
+  /// The user has chosen [optionIds] in the poll [id], and that is no event yet.
+  /// Until it is null again it counts as their newest vote.
+  void choose(String id, List<String>? optionIds) {
+    final poll = _now(id);
+    optionIds == null
+        ? _chosen.remove(poll)
+        : _chosen[poll] = PollVote(
+            id: '',
+            senderId: _me,
+            time: DateTime.now(),
+            optionIds: optionIds,
+            isSent: false,
+          );
+    _dirtyPolls.add(poll);
+  }
+
+  /// Own votes for the poll [id] that the server has not accepted.
+  List<Event> unsentVotes(String id) => [
+    for (final entry in _ownRelations(_polled[_now(id)]))
+      if (!entry.status.isSent && entry.ends == null) entry.event,
+  ];
+
+  /// The own word that the poll [id] is over, if the server has not accepted it.
+  Event? unsentEnd(String id) =>
+      _ownRelations(_polled[_now(id)])
+          .where((e) => !e.status.isSent && e.ends != null)
+          .firstOrNull
+          ?.event;
+
+  /// What the own votes say that the server has. Null if nobody here can tell:
+  /// newer ones can be missing, or the newest one does not count.
+  Set<String>? sentChoice(String id) {
+    final (event, poll) = _pollAt(id);
+    if (event == null || poll == null || !_knowsVotes(id)) return null;
+    final protection = _entries[_now(id)]!.shown!.protection;
+    final (:votes, :ends, closedAt: _) = _ballotOf(event, protection);
+    final tally = countPoll(
+      poll,
+      ownId: _me,
+      ofPoll: protection,
+      votes: votes.where((v) => v.isSent && v.senderId == _me),
+      ends: ends,
+    );
+    return tally.ownProblem == null ? tally.ownOptionIds : null;
+  }
+
+  /// What stands against another version of the poll [id].
+  PollBarrier? changeBarrier(String id) {
+    final (event, poll) = _pollAt(id);
+    if (event == null || poll == null) return PollBarrier.unknown;
+    final protection = _entries[_now(id)]!.shown!.protection;
+    final (:votes, :ends, :closedAt) = _ballotOf(event, protection);
+    if (ends.any((end) => end.counts(protection))) return PollBarrier.ended;
+    // An own one that waits will be there before the change.
+    if (closedAt != null || votes.any((vote) => !vote.isSent)) {
+      return PollBarrier.voted;
+    }
+    return _knowsVotes(id) ? null : PollBarrier.unknown;
+  }
+
+  (Event?, PollContent?) _pollAt(String id) {
+    final entry = _entries[_now(id)];
+    return switch (entry?.message?.content) {
+      final PollContent poll => (entry!.event, poll),
+      _ => (null, null),
+    };
+  }
+
+  /// Whether no vote is known to be missing: everything is here that came after
+  /// the poll [id], or the server has named all. While a sync is read there can
+  /// be a gap that nobody knows of yet; a vote can come before a change at any
+  /// moment anyway.
+  bool _knowsVotes(String id) =>
+      (_entries[_now(id)]?.isInRow ?? false) ||
+      votesOf(id) == PollVotesState.complete;
+
   /// Votes may have been left out since they were asked for.
   void doubtVotes() {
     _dirtyPolls.addAll(_voteStates.keys);
@@ -524,7 +603,7 @@ final class MessageIndex {
   /// Takes in [events], newest first, and what is stored to be done. Between
   /// the first [inRow] of them none is missing, which are all without it.
   void update(List<Event> events, {int? inRow}) {
-    if (!_isReadingSync) {
+    if (!_client.isReadingSync) {
       _dirtyPolls.addAll(_undecided);
       _undecided.clear();
     }
@@ -652,6 +731,7 @@ final class MessageIndex {
         final early = relations.remove(transaction);
         if (early != null) (relations[id] ??= {}).addAll(early);
       }
+      if (_chosen.remove(transaction) case final vote?) _chosen[id] = vote;
       for (final other in _threads[id] ?? const <String>{}) {
         _dirty.add(other);
         _touchShowing(other);
@@ -715,10 +795,11 @@ final class MessageIndex {
 
   /// Whether the sender of [entry] has read what is above it in its lane. Only
   /// who writes there has: old messages are changed, deleted and reacted to
-  /// anywhere, and a scheduled one goes out when nobody is there. Without its
-  /// content nobody can tell in which lane it was.
+  /// anywhere, polls ended, and a scheduled one goes out when nobody is there.
+  /// Without its content nobody can tell in which lane it was.
   static bool _showsReading(_Entry entry) =>
       entry.kind == _Kind.message &&
+      entry.ends == null &&
       entry.status.isSent &&
       !entry.isRedacted &&
       delayIdOf(entry.event) == null;
@@ -791,6 +872,12 @@ final class MessageIndex {
           if (_isDeleted(id) || entry.status.isError || _isIgnored(vote)) {
             continue;
           }
+          // What is being chosen takes the place of what waits.
+          if (_chosen.containsKey(event.eventId) &&
+              !entry.status.isSent &&
+              entry.ends == null) {
+            continue;
+          }
           final protection = entry.protection ??= _client.protectionOf(vote);
           if (!pollEndTypes.contains(vote.type)) {
             votes.add(
@@ -814,6 +901,7 @@ final class MessageIndex {
             );
           }
         }
+        if (_chosen[id] case final vote?) votes.add(vote);
         return (
           votes: votes,
           ends: ends,
@@ -835,7 +923,7 @@ final class MessageIndex {
     }
     if (_inTime.contains(edit.eventId)) return true;
     // The events of a sync come before the word that there is a gap.
-    if (_countsVotes && _isReadingSync) {
+    if (_countsVotes && _client.isReadingSync) {
       _undecided.add(id);
       return null;
     }
@@ -848,11 +936,6 @@ final class MessageIndex {
     if (_fetched.containsKey(id)) doubtedPolls.add(id);
     return null;
   }
-
-  bool get _isReadingSync => const {
-    SyncStatus.processing,
-    SyncStatus.cleaningUp,
-  }.contains(_client.onSyncStatus.value?.status);
 
   /// Somebody ignored was here and may have voted. Their membership is asked
   /// for if it is not loaded.
@@ -880,6 +963,10 @@ final class MessageIndex {
       votes: votes,
       ends: ends,
       leavesOutIgnored: _hasIgnored,
+      isEnding: switch (unsentEnd(event.eventId)) {
+        final end? => !end.status.isError,
+        null => false,
+      },
       state: votesOf(event.eventId),
     );
     return poll.withVotes(tally, wasChangedLate: poll.wasChangedLate);
@@ -1304,23 +1391,30 @@ final class MessageIndex {
     for (final (kind, ids) in [
       (ChangeKind.edit, _edits[id]),
       (ChangeKind.reaction, _reactions[id]),
+      // Another choice takes the place of one that failed.
+      if (!_chosen.containsKey(id)) (ChangeKind.vote, _polled[id]),
     ])
       for (final own in ids ?? const <String>{})
         if (_entries[own] case final change?
             when change.event.senderId == _me &&
+                // An end is a message of its own and says it itself.
+                change.kind != _Kind.message &&
                 !change.isRedacted &&
                 !change.status.isSent)
           PendingChange(
             id: own,
             kind: kind,
             delivery: _deliveryOf(change.status),
-            text: change.symbol ?? _wordsOf(_newContent(change.event) ?? {}),
+            text: kind == ChangeKind.vote
+                ? null
+                : change.symbol ?? _wordsOf(_newContent(change.event) ?? {}),
           ),
     ...entry.actions,
   ]);
 
-  static String _wordsOf(Map<String, Object?> content) =>
-      hasAttachment(content) ? captionIn(content) : cleanText(content['body']);
+  static String _wordsOf(Map<String, Object?> content) => hasAttachment(content)
+      ? captionIn(content)
+      : pollIn(content)?.question ?? cleanText(content['body']);
 
   void _readActions() {
     final actions = <String, List<PendingChange>>{};
@@ -1330,7 +1424,7 @@ final class MessageIndex {
         ActionKind.takeBackReaction => ChangeKind.takeBackReaction,
         ActionKind.pin => ChangeKind.pin,
         ActionKind.unpin => ChangeKind.unpin,
-        ActionKind.read || ActionKind.markUnread => null,
+        ActionKind.read || ActionKind.markUnread || ActionKind.vote => null,
       };
       if (kind == null) continue;
       final entry = _entries[action.target];
@@ -1739,9 +1833,13 @@ final class MessageIndex {
         entry.event,
   ];
 
-  /// Own changes of a message that the server has not accepted.
+  /// Own changes of a message that the server has not accepted, and what was
+  /// said about a poll.
   List<Event> unsentRelations(String id, {bool onlyEdits = false}) => [
-    for (final ids in [_edits[_now(id)], if (!onlyEdits) _reactions[_now(id)]])
+    for (final ids in [
+      _edits[_now(id)],
+      if (!onlyEdits) ...[_reactions[_now(id)], _polled[_now(id)]],
+    ])
       for (final entry in _ownRelations(ids))
         if (!entry.status.isSent) entry.event,
   ];

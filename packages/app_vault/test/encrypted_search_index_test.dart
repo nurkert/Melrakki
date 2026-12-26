@@ -140,6 +140,36 @@ void main() {
     ]);
   });
 
+  test('stay in order when the server names another time', () async {
+    DateTime at(int milliseconds) =>
+        start.add(Duration(milliseconds: milliseconds));
+    // The clock of the server is 400 ms ahead of the one here. The first message
+    // comes with its time, the others were written here a moment ago.
+    await index.apply([document('1', 'word', time: at(400))], []);
+    await index.apply([document('2', 'word', time: at(50))], []);
+    await index.apply([document('3', 'word', time: at(90))], []);
+    for (final last in ['2', '3']) {
+      final sent = document(last, 'word', time: at(last == '2' ? 450 : 490));
+      await index.apply([sent], []);
+      expect((await find('word')).first, last);
+    }
+    expect(await find('word'), ['3', '2', '1']);
+  });
+
+  test('nothing moves that is written again as it was', () async {
+    final documents = [
+      for (var i = 0; i < 80; i++) document('$i', 'word', time: start),
+    ];
+    await index.apply(documents, []);
+    Future<List<SearchMatch>> all() =>
+        index.find(SearchQuery('word'), limit: 100);
+    final before = await all();
+    for (final document in documents.reversed) {
+      await index.apply([document], []);
+    }
+    expect(await all(), before);
+  });
+
   test('any number at the same moment, at any time', () async {
     final now = DateTime.now();
     await index.apply([
@@ -227,15 +257,6 @@ void main() {
     );
     expect(await find('before'), isEmpty);
     expect(await find('stays'), isEmpty);
-    expect((await index.find(SearchQuery('after'), limit: 1)), [match]);
-    // The server names a time that is a little later.
-    await index.apply([
-      document(
-        '1',
-        'after',
-        time: start.add(const Duration(minutes: 1, milliseconds: 90)),
-      ),
-    ], []);
     expect((await index.find(SearchQuery('after'), limit: 1)), [match]);
     await index.apply([document('1', 'after', time: DateTime.utc(2027))], []);
     expect(

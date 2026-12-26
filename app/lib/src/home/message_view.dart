@@ -45,6 +45,10 @@ abstract interface class MessageActions {
   /// The way to a map, which first says where it leads.
   void openPlace(PlaceContent place);
 
+  /// Chooses an answer of a poll, or takes it back.
+  void chooseAnswer(Message message, String optionId);
+  void showVotes(Message message);
+
   /// To the poll that a message ends.
   void showPoll(String pollId);
   void reply(Message message);
@@ -88,6 +92,7 @@ class MessageView extends ConsumerWidget {
     this.canStartThread = false,
     this.lane,
     required this.canReact,
+    this.poll,
     required this.arriving,
     this.found,
     this.isCurrentHit = false,
@@ -123,6 +128,9 @@ class MessageView extends ConsumerWidget {
   /// The thread it stands in. Null in the main lane.
   final MessageLane? lane;
   final bool canReact;
+
+  /// Only of a poll.
+  final PollWays? poll;
 
   /// The reaction that is flying here.
   final String? arriving;
@@ -386,7 +394,11 @@ class MessageView extends ConsumerWidget {
                     message,
                     poll,
                     chatId: chatId,
-                    canSend: canReply,
+                    ways:
+                        this.poll ??
+                        (canVote: false, lacksRight: false, answer: null),
+                    onChoose: (id) => actions.chooseAnswer(message, id),
+                    onVotes: () => actions.showVotes(message),
                     onDetails: () => actions.openDetails(message),
                     found: found,
                   )
@@ -472,7 +484,8 @@ class MessageView extends ConsumerWidget {
             onMenu: isGone ? null : (place) => actions.openMenu(message, place),
             menuHint: texts.messageMenu,
             onReply: canReply ? () => actions.reply(message) : null,
-            onDoublePress: canReact && file == null
+            // In a poll two quick presses are two choices.
+            onDoublePress: canReact && file == null && poll == null
                 ? () => actions.toggleReaction(message, heart)
                 : null,
             spokenActions: {
