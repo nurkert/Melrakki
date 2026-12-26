@@ -78,7 +78,7 @@ Names in this list leave out the `App` prefix that the classes carry, such as `A
 - The end of a poll is a quiet line and no news. Until the server has it the poll says that it is waiting to end, and takes no more votes here. A press on it goes to the poll. If it is not from somebody who may end the poll, it says that it is not confirmed and does not repeat the question.
 - Two people with the same name are shown with their Matrix IDs.
 - A link is underlined. A click shows the server and the whole address first; only a second one opens it. A Matrix link stays in the app, see below.
-- What can be done with a message is in its menu: right click, long press, or Enter on the focused message.
+- What can be done with a message is in its menu: right click, long press, or Enter or the space bar on the focused message.
 - A toast at the bottom lifts the newest messages by its height, so that it lies on none of them. Whoever reads further up is not moved.
 - The title, the count of pins and the way back lie on text, so their ground is solid.
 - Somebody who cannot read along is explained in full once, afterwards on one line that opens the explanation.

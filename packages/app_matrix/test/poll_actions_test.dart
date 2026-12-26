@@ -177,6 +177,23 @@ void main() {
       expect(shown(timeline).pending, isEmpty);
     });
 
+    test('waits as long as somebody goes on choosing', () async {
+      final start = _poll();
+      final id = '${start['event_id']}';
+      final timeline = await chat([start]);
+      final presses = <Future<void>>[];
+      for (final answer in ['a', 'b', 'c', 'b']) {
+        presses.add(timeline.polls.vote(id, {answer}));
+        await pause(300);
+        expect(votes(), isEmpty);
+      }
+      await Future.wait(presses);
+      await timeline.shows((_) => !tally(timeline).isOwnSending);
+      expect(votes(), [
+        ['b'],
+      ]);
+    });
+
     test('that ends where it began sends nothing', () async {
       final start = _poll();
       final id = '${start['event_id']}';
@@ -465,6 +482,30 @@ void main() {
           failsWith(AccountFailure.refused),
         );
       }
+      expect(sent('start'), isEmpty);
+    });
+
+    test('needs a right of its own', () async {
+      final timeline = await chat(
+        [],
+        state: [
+          event(
+            'm.room.power_levels',
+            {
+              'users': {bob: 100, userId: 0},
+              'events': {'$_old.start': 50},
+            },
+            stateKey: '',
+            sender: bob,
+          ),
+        ],
+      );
+      expect(timeline.state.rights.canSend, isTrue);
+      expect(timeline.state.rights.canStartPoll, isFalse);
+      await expectLater(
+        timeline.sendNew(_lunch),
+        failsWith(AccountFailure.refused),
+      );
       expect(sent('start'), isEmpty);
     });
 

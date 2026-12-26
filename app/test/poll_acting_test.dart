@@ -10,7 +10,7 @@ import 'package:app/src/polls/votes_dialog.dart';
 import 'package:app/src/start/app_controller.dart';
 import 'package:app_core/app_core.dart';
 import 'package:app_ui/app_ui.dart';
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -440,11 +440,14 @@ void main() {
     testWidgets('two quick presses are no reaction', variant: _mac, (
       tester,
     ) async {
-      final app = await open(tester, [poll(_lunch)]);
-      await tester.tap(find.text('Soup'));
+      final app = await open(tester, [
+        poll(_lunch, votes: [sampleVote(anna, 'b')]),
+      ]);
+      await tester.tap(find.text('Soup'), kind: PointerDeviceKind.mouse);
       await tester.pump(const Duration(milliseconds: 60));
-      await tester.tap(find.text('Soup'));
+      await tester.tap(find.text('Soup'), kind: PointerDeviceKind.mouse);
       await app.settle();
+      expect(acts(), hasLength(2));
       expect(timeline.calls.where((c) => c.startsWith('react')), isEmpty);
     });
 

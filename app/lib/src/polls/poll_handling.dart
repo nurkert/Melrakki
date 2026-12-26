@@ -114,8 +114,9 @@ mixin PollHandling<T extends ConsumerStatefulWidget> on FileSending<T> {
     }
     _vote(
       now,
-      {if (isOwn || poll.choices > 1) ...own, if (!isOwn) optionId}
-        ..removeWhere((id) => isOwn && id == optionId),
+      isOwn
+          ? own.difference({optionId})
+          : {if (poll.choices > 1) ...own, optionId},
     );
   }
 
