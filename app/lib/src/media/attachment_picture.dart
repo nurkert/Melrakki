@@ -132,6 +132,9 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
 
   /// Somebody stopped what loaded by itself.
   bool _isStopped = false;
+
+  /// Whether it could come by itself when it was looked at last.
+  bool _couldCome = true;
   bool _isAtRest = false;
 
   AttachmentContent get _content => widget.message.content as AttachmentContent;
@@ -292,14 +295,17 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
     final failed = message.delivery == Delivery.failed;
     final progress = status?.progress ?? (isOnWay ? full?.progress : null);
     final problem = picture == null ? status?.problem : null;
-    final isStranger =
+    final loadsByItself =
         ref
             .read(timelineProvider(widget.chatId).notifier)
             .attachments
-            ?.isWithStrangers ??
-        false;
+            ?.loadsByItself ??
+        true;
+    // The account allows it since then, or the chat is known by now.
+    if (loadsByItself && !_couldCome) _startLoading();
+    _couldCome = loadsByItself;
     // It comes by itself, a moment later.
-    final comes = !isStranger && !_isStopped && loadsUnasked(content, part);
+    final comes = loadsByItself && !_isStopped && loadsUnasked(content, part);
     final isVideo = content.kind == AttachmentKind.video;
     final canLoad =
         picture == null &&
@@ -357,7 +363,7 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
         onPressed: () => _stop(part),
       );
       // Most are here before anybody could read a ring.
-      middle = comes ? _Late(child: button) : button;
+      middle = comes ? AppearsLate(child: button) : button;
     } else if (_isNone || problem != null) {
       final text = _isNone
           ? texts.notShown(system)
@@ -406,6 +412,7 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
             store: _store,
             file: moving,
             still: picture!.image,
+            pixels: _name!.longest,
             rounds: 3,
             onRest: () => setState(() => _isAtRest = true),
             builder: draw,
@@ -573,16 +580,16 @@ class _AttachmentPictureState extends ConsumerState<AttachmentPicture> {
 }
 
 /// Shows [child] only after a while.
-class _Late extends StatefulWidget {
-  const _Late({required this.child});
+class AppearsLate extends StatefulWidget {
+  const AppearsLate({super.key, required this.child});
 
   final Widget child;
 
   @override
-  State<_Late> createState() => _LateState();
+  State<AppearsLate> createState() => _AppearsLateState();
 }
 
-class _LateState extends State<_Late> {
+class _AppearsLateState extends State<AppearsLate> {
   bool _isLate = false;
   late final Timer _timer;
 

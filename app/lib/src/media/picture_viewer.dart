@@ -765,6 +765,8 @@ class _LargePictureState extends ConsumerState<_LargePicture> {
             store: _store,
             file: full,
             still: large.image,
+            pixels: 4096,
+            isAsked: true,
             isPlaying: widget.isPlaying,
             builder: draw,
           )

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -23,6 +24,8 @@ class AppPressable extends StatefulWidget {
     this.ringGap = 2,
     this.reach = EdgeInsets.zero,
     this.shrinks = true,
+    this.role,
+    this.spokenActions = const {},
     required this.builder,
   });
 
@@ -53,6 +56,12 @@ class AppPressable extends StatefulWidget {
   /// Whether pressing makes it a little smaller. Not for areas that touch an
   /// edge, which would come away from it.
   final bool shrinks;
+
+  /// What a screen reader calls it. Null means a button.
+  final SemanticsRole? role;
+
+  /// Named actions of a screen reader, for what else is a gesture.
+  final Map<String, VoidCallback> spokenActions;
   final Widget Function(BuildContext context, PressableState state) builder;
 
   @override
@@ -116,7 +125,12 @@ class _AppPressableState extends State<AppPressable> {
         : 1.0;
     return Semantics(
       container: true,
-      button: true,
+      role: widget.role,
+      button: widget.role == null,
+      customSemanticsActions: {
+        for (final MapEntry(:key, :value) in widget.spokenActions.entries)
+          CustomSemanticsAction(label: key): value,
+      },
       enabled: _enabled,
       selected: widget.selected,
       label: widget.label,

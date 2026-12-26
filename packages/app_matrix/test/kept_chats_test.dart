@@ -330,7 +330,11 @@ void main() {
 
   test('a chat that the user is not in cannot be chosen', () async {
     await signIn();
-    for (final id in ['!strange:example.test', '!a|b:example.test', 'odd']) {
+    for (final id in [
+      '!strange:example.test',
+      '!a|b:example.test',
+      'an odd ID',
+    ]) {
       await expectLater(
         kept().add(id),
         throwsA(isA<AccountException>()),

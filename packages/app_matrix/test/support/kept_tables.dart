@@ -47,14 +47,14 @@ const List<Kept> keptOnWorkplaceDevice = [
     offered: 'yes',
     stored:
         'local, in the main database: open chat, recordings, notices, '
-        'heard voice messages',
-    goes: 'with the chat; heard ones after the days as well',
+        'heard voice messages, the thread of an empty field',
+    goes: 'with the chat; heard ones and the thread after the days as well',
   ),
   (
     feature: 'Threads, lanes',
     offered: 'yes',
     stored: 'thread_events, thread_state, lanes, lane_columns: IDs and columns',
-    goes: 'with the message or the chat',
+    goes: 'with the message or the chat; notes on lanes after the days',
   ),
   (
     feature: 'Reading of single lanes',
@@ -136,5 +136,7 @@ const keptAccountData = {
   'm.direct',
   'm.push_rules',
   'm.ignored_user_list',
+  // One setting, by the name that Element still uses as well.
   'm.media_preview_config',
+  'io.element.msc4278.media_preview_config',
 };

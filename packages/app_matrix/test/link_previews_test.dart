@@ -310,6 +310,25 @@ void main() {
       },
     );
 
+    test('stays away if the account wants none by themselves', () async {
+      final message = _message(_link, [
+        _entry('A garden', more: await encrypted()),
+      ]);
+      final timeline = await known([message], isEncrypted: true);
+      final id = message['event_id']! as String;
+      server.pushAccountData('m.media_preview_config', {
+        'media_previews': 'off',
+      });
+      await eventually(() async => !timeline.attachments.loadsByItself);
+      expect(await load(timeline, id), isNull);
+      expect(asked(), isEmpty);
+      server.pushAccountData('m.media_preview_config', {
+        'media_previews': 'on',
+      });
+      await eventually(() async => timeline.attachments.loadsByItself);
+      expect(await load(timeline, id), isNotNull);
+    });
+
     test('comes small and still from the own server otherwise', () async {
       server.overrides['/media/thumbnail/'] = (_) => (200, _picture);
       const plain = {'og:image': 'mxc://example.test/plain'};

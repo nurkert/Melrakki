@@ -430,6 +430,23 @@ void main() {
       expect(loads(), isEmpty);
     });
 
+    testWidgets('has no room while the account allows none', (tester) async {
+      final message = linked('', _link, picture: linkPicture(), time: _time);
+      final app = await open(tester, [message]);
+      expect(find.byType(AppPicture), findsOneWidget);
+      timeline.attachments
+        ..addLinkPicture(previewOf(message), pictureFile(Uint8List(500)))
+        ..allow(previews: false);
+      await app.settle();
+      expect(find.byType(AppLinkCard), findsOneWidget);
+      expect(find.byType(AppPicture), findsNothing);
+      final before = loads().length;
+      timeline.attachments.allow(previews: true);
+      await app.settle();
+      expect(find.byType(AppPicture), findsOneWidget);
+      expect(loads().length, greaterThan(before));
+    });
+
     testWidgets('has no room if it is too large', (tester) async {
       await open(tester, [
         linked('', _link, picture: linkPicture(size: 5000001), time: _time),

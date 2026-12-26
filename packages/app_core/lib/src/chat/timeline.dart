@@ -48,6 +48,7 @@ final class RecipientIssue {
 final class ChatRights {
   const ChatRights({
     this.canSend = false,
+    this.canSendStickers = false,
     this.canReact = false,
     this.canDeleteOwn = false,
     this.canDeleteOthers = false,
@@ -57,6 +58,10 @@ final class ChatRights {
   });
 
   final bool canSend;
+
+  /// A chat can allow messages without stickers. Not if it is encrypted: then
+  /// its server cannot tell them apart.
+  final bool canSendStickers;
   final bool canReact;
   final bool canDeleteOwn;
   final bool canDeleteOthers;
@@ -73,6 +78,7 @@ final class ChatRights {
   bool operator ==(Object other) =>
       other is ChatRights &&
       other.canSend == canSend &&
+      other.canSendStickers == canSendStickers &&
       other.canReact == canReact &&
       other.canDeleteOwn == canDeleteOwn &&
       other.canDeleteOthers == canDeleteOthers &&
@@ -83,6 +89,7 @@ final class ChatRights {
   @override
   int get hashCode => Object.hash(
     canSend,
+    canSendStickers,
     canReact,
     canDeleteOwn,
     canDeleteOthers,
@@ -259,6 +266,15 @@ final class TimelineState {
 
   bool canReply(Message message) =>
       rights.canSend && message.content is! RedactedContent;
+
+  /// Whether an answer to [message] can go into its thread, or begin one there.
+  /// The end of a poll belongs to the poll: the server refuses a thread on what
+  /// belongs to something else.
+  bool canReplyInThread(Message message) =>
+      canReply(message) &&
+      (message.threadId != null
+          ? rights.sendsThreads
+          : rights.canStartThread && message.content is! PollEndedContent);
 
   bool canEdit(Message message) =>
       rights.canSend &&

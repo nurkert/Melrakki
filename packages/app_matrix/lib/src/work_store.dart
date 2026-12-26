@@ -58,8 +58,8 @@ final class StoredAction {
 }
 
 /// Our own unfinished work of an account: drafts, what the server has not been
-/// told yet, the chats the user has asked to join, and those that others have
-/// ended.
+/// told yet, the chats the user has asked to join, those that others have ended,
+/// and what is remembered of the lanes.
 final class WorkStore {
   WorkStore._(
     this._db,
@@ -73,7 +73,12 @@ final class WorkStore {
 
   /// New ones go to the end. Their numbers are given at the merge.
   @visibleForTesting
-  static const steps = <SchemaStep>[_createFirst, _shareDrafts, _addLanes];
+  static const steps = <SchemaStep>[
+    _createFirst,
+    _shareDrafts,
+    _addLanes,
+    _rememberLanes,
+  ];
 
   final Database _db;
   final DateTime Function() _now;
@@ -192,6 +197,27 @@ final class WorkStore {
   static Future<void> _addLanes(Transaction t) =>
       t.execute('ALTER TABLE actions ADD COLUMN lane TEXT');
 
+  static Future<void> _rememberLanes(Transaction t) async {
+    // Ready for the encrypted sync, as the drafts were.
+    await t.execute(
+      'CREATE TABLE lanes ('
+      'id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), '
+      'account_id TEXT NOT NULL, chat_id TEXT NOT NULL, '
+      'kind TEXT NOT NULL, lane_key TEXT NOT NULL, '
+      'version INTEGER NOT NULL, changed_at INTEGER NOT NULL, '
+      'device_id TEXT NOT NULL, is_deleted INTEGER NOT NULL, '
+      'finished_after TEXT, UNIQUE (account_id, chat_id, kind, lane_key))',
+    );
+    // How many columns there are depends on the device, so they stay on it.
+    await t.execute(
+      'CREATE TABLE lane_columns ('
+      'account_id TEXT NOT NULL, chat_id TEXT NOT NULL, '
+      'kind TEXT NOT NULL, lane_key TEXT NOT NULL, '
+      'place INTEGER NOT NULL, used_at INTEGER NOT NULL, '
+      'PRIMARY KEY (account_id, chat_id, kind, lane_key))',
+    );
+  }
+
   static SharedPlace _placeOf(String accountId, String chatId) =>
       (accountId: accountId, kind: SharedKind.drafts, key: chatId);
 
@@ -278,6 +304,79 @@ final class WorkStore {
     _hasMoved = true;
   }
 
+  /// How many columns are remembered for one chat. The ones that were stored
+  /// longest ago go first.
+  @visibleForTesting
+  static const mostColumns = 200;
+
+  Future<List<LaneNote>> laneNotes(String accountId, String chatId) async {
+    final finished = <LaneId, String?>{};
+    final columns = <LaneId, int>{};
+    LaneId? laneIn(Map<String, Object?> row) =>
+        switch (LaneKind.values.asNameMap()[row['kind']]) {
+          // Of a newer version of the app.
+          null => null,
+          final kind => LaneId(kind, row['lane_key']! as String),
+        };
+    for (final row in await _db.query(
+      'lanes',
+      where: 'account_id = ? AND chat_id = ? AND is_deleted = 0',
+      whereArgs: [accountId, chatId],
+    )) {
+      if (laneIn(row) case final lane?) {
+        finished[lane] = row['finished_after'] as String?;
+      }
+    }
+    for (final row in await _db.query(
+      'lane_columns',
+      where: 'account_id = ? AND chat_id = ?',
+      whereArgs: [accountId, chatId],
+    )) {
+      if (laneIn(row) case final lane?) columns[lane] = row['place']! as int;
+    }
+    return [
+      for (final lane in {...finished.keys, ...columns.keys})
+        LaneNote(lane, column: columns[lane], finishedAfter: finished[lane]),
+    ];
+  }
+
+  /// What [note] leaves open stays as it is.
+  Future<void> saveLaneNote(String accountId, String chatId, LaneNote note) {
+    final lane = [accountId, chatId, note.lane.kind.name, note.lane.key];
+    final now = _now().millisecondsSinceEpoch;
+    return _db.transaction((t) async {
+      if (note.finishedAfter case final finishedAfter?) {
+        await t.rawInsert(
+          'INSERT INTO lanes (account_id, chat_id, kind, lane_key, version, '
+          'changed_at, device_id, is_deleted, finished_after) '
+          'VALUES (?, ?, ?, ?, 1, ?, ?, 0, ?) '
+          'ON CONFLICT (account_id, chat_id, kind, lane_key) DO UPDATE SET '
+          'version = version + 1, '
+          'changed_at = max(changed_at + 1, excluded.changed_at), '
+          'device_id = excluded.device_id, is_deleted = 0, '
+          'finished_after = excluded.finished_after '
+          'WHERE finished_after IS NOT excluded.finished_after',
+          [...lane, now, shared.device, finishedAfter],
+        );
+      }
+      if (note.column case final column?) {
+        await t.rawInsert(
+          'INSERT OR REPLACE INTO lane_columns '
+          '(account_id, chat_id, kind, lane_key, place, used_at) '
+          'VALUES (?, ?, ?, ?, ?, ?)',
+          [...lane, column, now],
+        );
+        await t.rawDelete(
+          'DELETE FROM lane_columns WHERE rowid IN ('
+          'SELECT rowid FROM lane_columns '
+          'WHERE account_id = ? AND chat_id = ? '
+          'ORDER BY used_at DESC, rowid DESC LIMIT -1 OFFSET $mostColumns)',
+          [accountId, chatId],
+        );
+      }
+    });
+  }
+
   /// Completes when all drafts are written.
   Future<void> finish() => shared.flush();
 
@@ -350,7 +449,12 @@ final class WorkStore {
     asked.remove(chatId);
     await shared.flush(
       within: (t) async {
-        for (final table in ['actions', 'asked_chats']) {
+        for (final table in [
+          'actions',
+          'asked_chats',
+          'lanes',
+          'lane_columns',
+        ]) {
           await t.delete(table, where: 'chat_id = ?', whereArgs: [chatId]);
         }
       },
@@ -370,7 +474,12 @@ final class WorkStore {
     actions.removeWhere((action) => goes(action.chatId));
     asked.removeWhere((chatId, _) => goes(chatId));
     await _db.transaction((t) async {
-      for (final table in const ['actions', 'asked_chats']) {
+      for (final table in const [
+        'actions',
+        'asked_chats',
+        'lanes',
+        'lane_columns',
+      ]) {
         await t.delete(
           table,
           where: 'chat_id NOT IN (SELECT value FROM json_each(?))',
@@ -383,13 +492,18 @@ final class WorkStore {
   });
 
   /// For a workplace device: deletes the drafts that nobody has touched since
-  /// [oldest], and the endings from before.
+  /// [oldest], the endings from before, and what was noted of lanes until then.
   Future<void> dropOld(DateTime oldest) => deleteForGood(_db, () async {
     final time = oldest.millisecondsSinceEpoch;
     await shared.erase(
       (place, stamp) =>
           place.kind == SharedKind.drafts && (stamp?.time ?? 0) < time,
     );
+    // It names messages. A lane that goes on finds a free column.
+    await _db.transaction((t) async {
+      await t.delete('lanes', where: 'changed_at < ?', whereArgs: [time]);
+      await t.delete('lane_columns', where: 'used_at < ?', whereArgs: [time]);
+    });
     for (final ending in [...endings.values]) {
       if (ending.time.isBefore(oldest)) await removeEnding(ending.chatId);
     }
@@ -410,6 +524,8 @@ final class WorkStore {
     await _db.delete('asked_chats');
     endings.clear();
     await _db.delete('ended_chats');
+    await _db.delete('lanes');
+    await _db.delete('lane_columns');
     // Otherwise the old pages stay in the journal for a while.
     await _db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
   }

@@ -1466,6 +1466,64 @@ abstract final class AppIcons {
       fill: false,
     ),
   ]);
+  static final chat = AppIconData('chat', [
+    IconLayer(
+      Path()
+        ..moveTo(7, 5)
+        ..lineTo(17, 5)
+        ..arcToPoint(
+          const Offset(20, 8),
+          radius: const Radius.elliptical(3, 3),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(20, 14)
+        ..arcToPoint(
+          const Offset(17, 17),
+          radius: const Radius.elliptical(3, 3),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(11.5, 17)
+        ..lineTo(7.5, 20)
+        ..lineTo(7.5, 17)
+        ..lineTo(7, 17)
+        ..arcToPoint(
+          const Offset(4, 14),
+          radius: const Radius.elliptical(3, 3),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..lineTo(4, 8)
+        ..arcToPoint(
+          const Offset(7, 5),
+          radius: const Radius.elliptical(3, 3),
+          rotation: 0,
+          largeArc: false,
+          clockwise: true,
+        )
+        ..close(),
+      fill: false,
+    ),
+  ]);
+  static final thread = AppIconData('thread', [
+    IconLayer(
+      Path()
+        ..moveTo(7, 4)
+        ..lineTo(7, 20)
+        ..moveTo(7, 7.5)
+        ..cubicTo(7, 12.5, 17, 10, 17, 15.5),
+      fill: false,
+    ),
+    IconLayer(
+      Path()
+        ..addOval(Rect.fromCircle(center: const Offset(17, 17.8), radius: 2.2)),
+      fill: false,
+    ),
+  ]);
   static final whatsapp = AppIconData('whatsapp', [
     IconLayer(
       Path()

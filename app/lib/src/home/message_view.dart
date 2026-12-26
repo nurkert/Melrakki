@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../chats/emoji.dart';
 import '../chats/timeline_rows.dart';
+import '../lanes/lane_tabs.dart' show MessageLane;
 import '../media/attachment_status.dart';
 import '../media/attachment_texts.dart';
 import '../media/heard_voices.dart';
@@ -16,6 +17,7 @@ import '../messages/link_previews.dart';
 import '../messages/link_view.dart';
 import '../messages/place_view.dart';
 import '../messages/poll_view.dart';
+import '../messages/sticker_view.dart';
 import '../shared/chat_texts.dart';
 
 /// What can be done with the messages of a conversation.
@@ -46,6 +48,9 @@ abstract interface class MessageActions {
   /// To the poll that a message ends.
   void showPoll(String pollId);
   void reply(Message message);
+
+  /// Writes to the thread that begins with this message.
+  void replyInThread(Message message);
   void showAnswered(Message message);
 
   /// Adds the symbol, or takes the own one back.
@@ -80,6 +85,8 @@ class MessageView extends ConsumerWidget {
     required this.sharedNames,
     required this.isMember,
     required this.canReply,
+    this.canStartThread = false,
+    this.lane,
     required this.canReact,
     required this.arriving,
     this.found,
@@ -109,6 +116,12 @@ class MessageView extends ConsumerWidget {
   /// Who is out of the chat can only read.
   final bool isMember;
   final bool canReply;
+
+  /// Whether a thread can branch off here, or goes on from here.
+  final bool canStartThread;
+
+  /// The thread it stands in. Null in the main lane.
+  final MessageLane? lane;
   final bool canReact;
 
   /// The reaction that is flying here.
@@ -142,6 +155,10 @@ class MessageView extends ConsumerWidget {
     };
     final place = switch (message.content) {
       final PlaceContent content when !isGone => content,
+      _ => null,
+    };
+    final sticker = switch (message.content) {
+      final StickerContent content when !isGone => content,
       _ => null,
     };
     final poll = switch (message.content) {
@@ -203,8 +220,12 @@ class MessageView extends ConsumerWidget {
     final origin = isSaid && message.protection == Protection.restored
         ? texts.messageRestored
         : null;
+    // The sticker itself has no room for these words.
+    final open = sticker?.picture.cameUnencrypted ?? false
+        ? texts.attachmentUnencrypted
+        : null;
     final problems = {
-      if (file != null)
+      if (file != null || sticker != null)
         for (final m in refused)
           m: ref
               .watch(
@@ -222,7 +243,7 @@ class MessageView extends ConsumerWidget {
         if (problem == AttachmentProblem.tooLarge) m,
     ];
     final state = failed
-        ? file == null
+        ? problems[refused.first] == null
               ? texts.sendFailed
               : texts.sendProblem(problems[refused.first])
         : isGoing
@@ -287,13 +308,13 @@ class MessageView extends ConsumerWidget {
       texts.personNames(readers.map((r) => r.person), shared: sharedNames),
     );
     final note = AppMessageNote(
-      text: [state ?? time, ?doubt, ?hidden, ?origin].join(' · '),
-      icon: failed || doubt != null || hidden != null
+      text: [state ?? time, ?doubt, ?hidden, ?origin, ?open].join(' · '),
+      icon: failed || doubt != null || hidden != null || open != null
           ? AppIcons.warning
           : state != null
           ? AppIcons.clock
           : null,
-      warns: failed || doubt != null || hidden != null,
+      warns: failed || doubt != null || hidden != null || open != null,
       atEnd: isMine,
       actions: [
         if (failed)
@@ -323,8 +344,8 @@ class MessageView extends ConsumerWidget {
           if (row.startsDay) AppDayLabel(texts.day(message.time, now)),
           if (startsNew) AppNewLabel(texts.newMessages),
           AppBubble(
-            // A place or a poll stands above it.
-            text: place == null && poll == null ? text : '',
+            // A place or a poll stands above it, and a sticker is a picture.
+            text: place == null && poll == null && sticker == null ? text : '',
             isMine: isMine,
             isQuiet: !isPlain,
             isLast: isLast,
@@ -345,7 +366,7 @@ class MessageView extends ConsumerWidget {
                       PlaceContent() => false,
                       _ => true,
                     },
-                    onAccent: isMine && isPlain,
+                    onAccent: isMine && isPlain && sticker == null,
                     onPressed: () => actions.showAnswered(message),
                   ),
             media: isDeleted
@@ -358,6 +379,8 @@ class MessageView extends ConsumerWidget {
                     found: marksFrom(0),
                     onOpen: () => actions.openPlace(place),
                   )
+                : sticker != null
+                ? stickerMedia(message, sticker, chatId: chatId)
                 : poll != null
                 ? pollMedia(
                     message,
@@ -398,7 +421,7 @@ class MessageView extends ConsumerWidget {
             mark: mark,
             onMark: edit == null ? null : () => actions.openDetails(message),
             found: [
-              if (place == null && poll == null)
+              if (place == null && poll == null && sticker == null)
                 if (ChatTexts.wordsIn(message.content) case final words?
                     when text.contains(words))
                   ...marksFrom(text.lastIndexOf(words)),
@@ -439,6 +462,12 @@ class MessageView extends ConsumerWidget {
                   label: texts.actionReply,
                   onPressed: () => actions.reply(message),
                 ),
+              if (canStartThread)
+                AppIconButton(
+                  icon: AppIcon(AppIcons.thread),
+                  label: texts.actionReplyInThread,
+                  onPressed: () => actions.replyInThread(message),
+                ),
             ],
             onMenu: isGone ? null : (place) => actions.openMenu(message, place),
             menuHint: texts.messageMenu,
@@ -448,6 +477,9 @@ class MessageView extends ConsumerWidget {
                 : null,
             spokenActions: {
               if (canReply) texts.actionReply: () => actions.reply(message),
+              if (canStartThread)
+                texts.actionReplyInThread: () => actions.replyInThread(message),
+              if (lane case final lane?) texts.laneToFirst: lane.onPressed,
               if (file != null && !isAlbum)
                 (file.kind == AttachmentKind.video
                     ? texts.playPlay
@@ -472,7 +504,18 @@ class MessageView extends ConsumerWidget {
                     isFirst
                 ? texts.sender(message)
                 : null,
+            lane: switch (lane) {
+              final lane? when isFirst => AppBubbleLane(
+                text: lane.text,
+                color: lane.color,
+                onPressed: lane.onPressed,
+              ),
+              _ => null,
+            },
             semanticLabel: [
+              // With every message, not only above the first: a screen reader
+              // can begin at any of them.
+              ?lane?.text,
               texts.messageSpoken(texts.author(message), time, spoken),
               if (quoted != null)
                 quotedMessage == null
@@ -484,6 +527,7 @@ class MessageView extends ConsumerWidget {
               ?doubt,
               ?hidden,
               ?origin,
+              ?open,
             ].join('. '),
             reactions: reactions.isEmpty
                 ? null
@@ -558,7 +602,8 @@ class MessageView extends ConsumerWidget {
   /// How far the first one is that is on its way. Files take a while.
   String _sending(WidgetRef ref, AppLocalizations texts) {
     for (final m in row.messages) {
-      if (m.delivery != Delivery.sending || m.content is! AttachmentContent) {
+      if (m.delivery != Delivery.sending ||
+          m.content is! AttachmentContent && m.content is! StickerContent) {
         continue;
       }
       final status = ref.watch(

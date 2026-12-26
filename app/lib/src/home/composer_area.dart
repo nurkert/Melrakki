@@ -11,6 +11,9 @@ import '../../l10n/generated/app_localizations.dart';
 import '../chats/drafts.dart';
 import '../chats/session_providers.dart';
 import '../chats/timeline_controller.dart';
+import '../lanes/lane_tabs.dart';
+import '../lanes/lane_texts.dart';
+import '../lanes/lanes_controller.dart';
 import '../media/paste_files.dart';
 import '../media/recording.dart';
 import '../media/voice_field.dart';
@@ -21,7 +24,7 @@ import 'composer_bars.dart';
 import 'issue_note.dart';
 
 /// What the field asks of the conversation around it.
-abstract interface class ComposerActions {
+abstract interface class ComposerActions implements LaneActions {
   void send();
   void edit(Message message);
 
@@ -58,6 +61,7 @@ class ComposerArea extends ConsumerStatefulWidget {
     required this.canAttach,
     required this.isTargetLost,
     required this.actions,
+    this.tabsKey,
   });
 
   final String chatId;
@@ -73,6 +77,9 @@ class ComposerArea extends ConsumerStatefulWidget {
   /// The message that the text is about could not be loaded.
   final bool isTargetLost;
   final ComposerActions actions;
+
+  /// Of the tabs, for whoever has to know where they are.
+  final GlobalKey<AppLaneTabsState>? tabsKey;
 
   @override
   ConsumerState<ComposerArea> createState() => _ComposerAreaState();
@@ -116,6 +123,7 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
         _chatId,
         onAgain: _canSend(view) ? widget.actions.send : null,
       ),
+      ?_threadBar(),
       if (!view.isOpen || view.state.rights.canSend) ?_targetBar(),
       ?issueBar(ref, _chatId),
       ?ignoredBar(
@@ -159,6 +167,38 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
       _afterwards(() => _openBars.close(_chatId));
     }
     return ordered;
+  }
+
+  /// Why nothing can be sent to the lane of the field. An edit does not go
+  /// there.
+  LaneBlock? get _block => _drafts.targetOf(_chatId)?.use == DraftUse.edit
+      ? null
+      : ref.watch(lanesProvider(_chatId).select((lanes) => lanes.block));
+
+  ComposerBar? _threadBar() {
+    final block = _block;
+    if (block == null) return null;
+    final texts = AppLocalizations.of(context);
+    final lanes = ref.read(lanesProvider(_chatId).notifier);
+    return noticeBar(
+      BarRank.blocked,
+      id: 'thread',
+      icon: AppIcons.thread,
+      title: texts.threadBlocked,
+      text: switch (block) {
+        LaneBlock.notAllowed => texts.threadBlockedText,
+        LaneBlock.isGone => texts.threadGoneText,
+      },
+      ways: [
+        switch (block) {
+          LaneBlock.notAllowed => (
+            label: texts.threadAsReply,
+            go: () => lanes.answerPlainly(_drafts.threadOf(_chatId)!),
+          ),
+          LaneBlock.isGone => (label: texts.threadLeave, go: lanes.leaveThread),
+        },
+      ],
+    );
   }
 
   void _afterwards(VoidCallback action) =>
@@ -238,6 +278,7 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
   bool _canSend(TimelineView view) {
     final target = _drafts.targetOf(_chatId);
     return view.canSend &&
+        _block == null &&
         (target == null || view.find(target.messageId) != null);
   }
 
@@ -319,6 +360,8 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
     final actions = widget.actions;
     final isEdit = _drafts.targetOf(_chatId)?.use == DraftUse.edit;
     final ownLast = view.messages.where(view.canEdit).firstOrNull;
+    final lanes = ref.watch(lanesProvider(_chatId));
+    final theme = AppTheme.of(context);
     return VoiceField(
       chatId: _chatId,
       controller: widget.voice,
@@ -347,9 +390,13 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
                   : shortcutOf(context, AppAction.attachFiles),
               controller: widget.controller,
               focusNode: widget.focusNode,
-              label: texts.messageField,
-              sendLabel: isEdit ? texts.editSave : texts.send,
+              // An edit stays with its message, whatever is chosen.
+              label: isEdit ? texts.editTitle : texts.fieldLabel(lanes),
+              sendLabel: isEdit ? texts.editSave : texts.sendLabel(lanes),
               isChanging: isEdit,
+              color: isEdit || lanes.selected == null
+                  ? null
+                  : theme.laneColor(lanes.selected!.column),
               onChanged: (text) {
                 actions.onTyped();
                 if (!isEdit) {
@@ -363,6 +410,7 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
               onSend: _canSend(view) ? actions.send : null,
             ),
           ),
+          tabs: laneTabs(context, lanes, actions, key: widget.tabsKey),
         );
       },
     );
@@ -371,8 +419,9 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
   Widget _area(
     AppLocalizations texts,
     List<ComposerBar> bars,
-    Widget composer,
-  ) {
+    Widget composer, {
+    AppLaneTabs? tabs,
+  }) {
     final waiting = bars.skip(1).map((bar) => bar.bar.name);
     final isOpen = ref.watch(openBarsProvider) == _chatId;
     final step = _step(bars);
@@ -399,6 +448,7 @@ class _ComposerAreaState extends ConsumerState<ComposerArea> {
         },
         child: AppComposerArea(
           composer: composer,
+          tabs: tabs,
           maxHeight: widget.maxHeight,
           bars: [for (final bar in bars) bar.bar],
           isOpen: isOpen,

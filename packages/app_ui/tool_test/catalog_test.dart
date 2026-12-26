@@ -126,6 +126,28 @@ Widget _catalog(Brightness brightness) => AppTheme(
               const SizedBox(height: 16),
               const AppKeyCaps(['⌘', '⇧', 'F']),
               const SizedBox(height: 16),
+              AppLaneTabs(
+                label: 'Spuren',
+                tabs: [
+                  for (final (i, name) in [
+                    'Unterhaltung',
+                    'Kaution',
+                    'Schlitten',
+                  ].indexed)
+                    AppLaneTab(
+                      id: i,
+                      name: name,
+                      label: name,
+                      color: theme.laneColor(i),
+                      icon: i == 0 ? AppIcons.chat : AppIcons.thread,
+                      letter: i == 0 ? null : name[0],
+                      count: i == 2 ? 3 : 0,
+                    ),
+                ],
+                selected: 1,
+                onSelected: (_) {},
+              ),
+              const SizedBox(height: 16),
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
@@ -159,6 +181,8 @@ Widget _catalog(Brightness brightness) => AppTheme(
                     AppIcons.rules,
                     AppIcons.group,
                     AppIcons.link,
+                    AppIcons.chat,
+                    AppIcons.thread,
                   ])
                     AppIcon(icon, size: 24, color: theme.colors.text),
                 ],

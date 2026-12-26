@@ -25,8 +25,34 @@ void main() {
   }
   setUpAll(loadLibrary);
 
+  /// Whether Element goes on asking to verify this device, which it has just
+  /// done. It always asks for a moment, longer on a busy computer. Now and then
+  /// it never notices that it is done until it is loaded again, and that also
+  /// without anything of ours.
+  Future<bool> staysUnverified(ElementWeb element) async {
+    Future<(bool, bool)> look() async {
+      final hints = [
+        for (final line in await element.notices(typePrefix))
+          if (line.startsWith('alert: ')) line,
+      ];
+      const first = 'alert: Verify this device';
+      return (hints.isNotEmpty, hints.any((hint) => hint.startsWith(first)));
+    }
+
+    try {
+      return await eventually(
+        'a hint other than to verify this device',
+        () async => await look() == (true, false) ? false : null,
+      );
+    } on StateError {
+      if (await look() == (true, true)) return true;
+      rethrow;
+    }
+  }
+
   /// What Element shows at each step, for an account with or without sharing.
-  Future<Map<String, List<String>>> live({required bool shares}) async {
+  /// Null if it [staysUnverified].
+  Future<Map<String, List<String>>?> tryLive({required bool shares}) async {
     final name = await register('alice');
     final alice = await signedIn(name);
     final client = alice.sdkClient!;
@@ -100,6 +126,7 @@ void main() {
 
     expect(await element.signIn(name), isTrue);
     await element.confirmWithKey(recovery);
+    if (await staysUnverified(element)) return null;
     await note('signed in');
     await element.reload();
     await note('loaded again');
@@ -153,6 +180,17 @@ void main() {
     await note('hints put away');
     if (shares) await alice.ownIdentity.reaches(IdentityState.changed);
     return shown;
+  }
+
+  /// With a new account if it was the chance of Element. If it were our doing it
+  /// would be so each time.
+  Future<Map<String, List<String>>> live({required bool shares}) async {
+    for (var i = 0; i < 3; i++) {
+      if (await tryLive(shares: shares) case final shown?) return shown;
+      // ignore: avoid_print
+      print('Element stays unverified, ${shares ? 'with' : 'without'} sharing');
+    }
+    fail('Element stays unverified each time, with sharing: $shares');
   }
 
   test('Element shows the same with and without shared state', () async {

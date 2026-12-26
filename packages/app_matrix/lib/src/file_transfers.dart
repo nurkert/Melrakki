@@ -172,11 +172,13 @@ final class FileTransfers {
 
   /// Null if it did not work, see [problemOf]. Unless it [isAsked] for, not
   /// more is loaded than the sender has announced, and what has failed is left
-  /// alone for a while.
+  /// alone for a while. Whether it still [isAllowed] is asked when its turn has
+  /// come.
   Future<StoredFile?> load(
     FileKey key,
     RemotePart? remote, {
     required bool isAsked,
+    bool Function()? isAllowed,
   }) async {
     if (_stopped.isCompleted) return null;
     if (_running[key] case final running?) {
@@ -206,7 +208,13 @@ final class FileTransfers {
     }
     final transfer = _running[key] = _Transfer(remote.size, isAsked: isAsked);
     _setProblem(key, null);
-    return transfer.result = _load(key, remote, transfer, isAsked: isAsked);
+    return transfer.result = _load(
+      key,
+      remote,
+      transfer,
+      isAsked: isAsked,
+      isAllowed: isAllowed,
+    );
   }
 
   Future<StoredFile?> _load(
@@ -214,6 +222,7 @@ final class FileTransfers {
     RemotePart remote,
     _Transfer transfer, {
     required bool isAsked,
+    bool Function()? isAllowed,
   }) async {
     final isPreview = key.part == AttachmentPart.preview;
     final size = remote.size ?? ChatAttachments.largest;
@@ -225,7 +234,11 @@ final class FileTransfers {
       if (!isAsked) {
         return await _unasked.run(
           transfer,
-          () => fetch(isPreview ? _largestPreview : min(size, largestUnasked)),
+          () async => isAllowed?.call() ?? true
+              ? await fetch(
+                  isPreview ? _largestPreview : min(size, largestUnasked),
+                )
+              : null,
         );
       }
       if (isPreview || size <= largestUnasked) {

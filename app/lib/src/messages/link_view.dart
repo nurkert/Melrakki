@@ -31,15 +31,26 @@ class LinkView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final picture = preview.picture;
+    const part = AttachmentPart.linkPicture;
+    if (picture != null) {
+      // Says so when the account allows it since then, or no longer.
+      ref.watch(
+        attachmentStatusProvider((
+          chatId: chatId,
+          messageKey: preview.source,
+          part: part,
+        )),
+      );
+    }
     // Nobody presses a button for this one, so there is no empty room either.
     final comes =
         picture != null &&
-        !(ref
+        (ref
                 .read(timelineProvider(chatId).notifier)
                 .attachments
-                ?.isWithStrangers ??
-            true) &&
-        loadsUnasked(picture, AttachmentPart.linkPicture);
+                ?.loadsByItself ??
+            false) &&
+        loadsUnasked(picture, part);
     return AppLinkCard(
       site: preview.site,
       title: preview.title,

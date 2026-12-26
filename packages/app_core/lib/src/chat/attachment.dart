@@ -153,12 +153,16 @@ abstract interface class ChatAttachments {
   /// and did not create it. Nothing is loaded there without a click.
   bool get isWithStrangers;
 
+  /// Whether anything is loaded here without a click: not from strangers, and
+  /// not where the account forbids it.
+  bool get loadsByItself;
+
   /// Where a part is now, and every change of that. The first one comes at
   /// once. Ends with the timeline.
   Stream<AttachmentStatus> watch(String messageId, AttachmentPart part);
 
-  /// Loads what [loadsUnasked] allows, and never in a chat
-  /// [isWithStrangers]. For everything that becomes visible.
+  /// Loads what [loadsUnasked] allows, and nothing unless [loadsByItself]. For
+  /// everything that becomes visible.
   Future<void> loadUnasked(String messageId, AttachmentPart part);
 
   /// Loads after a click, whatever it is. Returns the file or null; the reason
@@ -201,8 +205,8 @@ const largestUnasked = 5 * 1000 * 1000;
 ///
 /// Matrix has no accepted mark for pictures that were sent together (MSC4274
 /// is only a proposal). So it is told by the same sender, one right after the
-/// other within a minute, without words or an answer in between. The thread
-/// does not matter until lanes show it.
+/// other within a minute in the same lane, without words or an answer in
+/// between.
 bool continuesAlbum(Message older, Message newer) {
   bool isVisual(Message m) => switch (m.content) {
     AttachmentContent(:final kind) =>
@@ -212,6 +216,7 @@ bool continuesAlbum(Message older, Message newer) {
   return isVisual(older) &&
       isVisual(newer) &&
       older.senderId == newer.senderId &&
+      older.threadId == newer.threadId &&
       newer.replyTo == null &&
       (newer.content as AttachmentContent).caption.isEmpty &&
       newer.time.difference(older.time).abs() <= const Duration(minutes: 1);

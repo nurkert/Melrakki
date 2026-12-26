@@ -23,7 +23,9 @@ AppIconData iconOf(AppAction action) => switch (action) {
   AppAction.newConversation || AppAction.editLastMessage => AppIcons.edit,
   AppAction.nextLane ||
   AppAction.previousLane ||
-  AppAction.highlightLane => AppIcons.rules,
+  AppAction.laneMenu ||
+  AppAction.replyInThread ||
+  AppAction.highlightLane => AppIcons.thread,
   AppAction.finishLane => AppIcons.check,
   AppAction.openPins || AppAction.pinMessage => AppIcons.pin,
   AppAction.markUnread => AppIcons.unread,
@@ -33,6 +35,7 @@ AppIconData iconOf(AppAction action) => switch (action) {
   AppAction.openAttachment => AppIcons.open,
   AppAction.saveAttachment => AppIcons.save,
   AppAction.shareAttachment => AppIcons.share,
+  AppAction.forward => AppIcons.forward,
   AppAction.zoomIn => AppIcons.plus,
   AppAction.zoomOut => AppIcons.minus,
   AppAction.zoomToFit => AppIcons.picture,
