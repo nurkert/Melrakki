@@ -250,7 +250,7 @@ const Map<String, Map<String, KeptTable>> keptTables = {
       goes: 'with the chat',
       columns: {
         'k': 'ID of the chat and one of keptChatAccountData',
-        'v': 'the content',
+        'v': 'the content, without what other apps have added',
       },
     ),
     'box_inbound_group_session': (
@@ -280,21 +280,21 @@ const Map<String, Map<String, KeptTable>> keptTables = {
       },
     ),
     'box_user_device_keys': (
-      why: 'devices of the people in chosen chats',
-      goes: 'when nobody shares a chosen chat with them any more',
+      why: 'nothing: only earlier versions of the SDK have used it',
+      goes: 'stays empty',
       columns: {
         'k': 'IDs of the person and the device',
         'v': 'public keys and the name of the device',
       },
     ),
     'box_user_device_keys_outdated': (
-      why: 'whose devices have to be asked for again',
-      goes: 'when nobody shares a chosen chat with them any more',
+      why: 'nothing: only earlier versions of the SDK have used it',
+      goes: 'stays empty',
       columns: {'k': 'ID of the person', 'v': 'yes or no'},
     ),
     'box_cross_signing_keys': (
-      why: 'identities of the people in chosen chats',
-      goes: 'when nobody shares a chosen chat with them any more',
+      why: 'nothing: only earlier versions of the SDK have used it',
+      goes: 'stays empty',
       columns: {
         'k': 'ID of the person and the public key',
         'v': 'public keys with signatures',
@@ -529,7 +529,9 @@ const Map<String, Map<String, KeptTable>> keptTables = {
     ),
     'ended_chats': (
       why: 'to say that others have ended a chosen chat',
-      goes: 'after the days, when dismissed, or at sign-out',
+      goes:
+          'after the days, counted from now if the server names a later time; '
+          'when dismissed, or at sign-out',
       columns: {
         'chat_id': 'the chat',
         'kind': 'how, see keptKinds',
@@ -542,7 +544,9 @@ const Map<String, Map<String, KeptTable>> keptTables = {
     ),
     'shared': (
       why: 'drafts and what else the user has made here; never sent from here',
-      goes: 'once sent or deleted, after the days, or with the chat',
+      goes:
+          'once sent or deleted, after the days, or with the chat; if others '
+          'have ended that, together with ended_chats',
       columns: {
         'id': 'of this row',
         'account_id': 'the account',
@@ -781,7 +785,9 @@ const keptFiles = {
   'vault.lock': 'empty: whether the app is running',
   'vault.unfinished': 'empty: a vault that is being made or erased',
   'brightness': 'light or dark, needed before the vault opens',
-  'copies': 'files opened in another program, not encrypted; until the lock',
+  'copies':
+      'files opened in another program, not encrypted; until any chat is taken '
+      'out, the session ends or the app locks',
 };
 
 /// Whether [file] is one that [name] in [keptFiles] stands for.

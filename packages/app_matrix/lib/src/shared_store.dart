@@ -281,6 +281,34 @@ final class SharedStore {
     places.forEach(_changes.add);
   }
 
+  /// Gives every record from after [now] this time. Only for a device that
+  /// shares nothing: for others it would be an older version.
+  Future<void> dateBack(DateTime now) async {
+    final time = now.millisecondsSinceEpoch;
+    for (final place in [..._rows.keys]) {
+      final row = _rows[place]!;
+      final SharedRecord(:key, :stamp, :value, :seen, :unknown) = row.record;
+      if (stamp.time <= time) continue;
+      final record = SharedRecord(
+        key,
+        Stamp(time, stamp.device),
+        value,
+        seen: seen,
+        unknown: unknown,
+      );
+      put(
+        place,
+        LocalRecord(
+          record,
+          shared: row.shared,
+          others: row.others,
+          known: row.known,
+        ),
+      ).ignore();
+    }
+    await flush();
+  }
+
   /// For when the account goes: nothing is left to share.
   Future<void> clear() async {
     _rows.clear();

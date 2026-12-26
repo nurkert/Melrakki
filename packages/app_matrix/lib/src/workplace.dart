@@ -280,7 +280,35 @@ final class WorkplaceLimits {
   }
 
   static List<BasicEvent>? _ofChat(List<BasicEvent>? data) =>
-      data?.where((d) => chatAccountData.contains(d.type)).toList();
+      data == null ? null : [for (final one in data) ?cutChatData(one)];
+
+  /// What may be stored of [data] about a chosen chat, or null if nothing of
+  /// its kind may be. Other apps could add anything to the four as well.
+  static BasicEvent? cutChatData(BasicEvent data) {
+    if (!chatAccountData.contains(data.type)) return null;
+    final Map<Object?, Object?> content = data.content;
+    return BasicEvent(
+      type: data.type,
+      content: switch (data.type) {
+        'm.fully_read' => {
+          if (content['event_id'] case final String id when isEventId(id))
+            'event_id': id,
+        },
+        'm.tag' => {
+          'tags': {
+            if (content['tags'] case final Map<Object?, Object?> tags)
+              for (final MapEntry(:key, :value) in tags.entries)
+                key! as String: {
+                  if (value case {'order': final num order}) 'order': order,
+                },
+          },
+        },
+        _ => {
+          if (content['unread'] case final bool isUnread) 'unread': isUnread,
+        },
+      },
+    );
+  }
 
   /// What may be stored of [data], or null if nothing of its kind may be.
   BasicEvent? cutAccountData(

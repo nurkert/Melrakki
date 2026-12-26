@@ -57,7 +57,7 @@ final class KeptSweep {
     } else {
       await _dropRest(isRunning: false);
     }
-    await _work.dropOld(_limits.oldest);
+    await _work.dropOld(_limits.oldest, now: _limits.now());
   }
 
   /// After the choice has changed, while the account is open. The chats that
@@ -147,14 +147,20 @@ final class KeptSweep {
       ]) {
         await t.delete(table, where: 'k $isOther', whereArgs: [chosen]);
       }
-      // Stored by an earlier version, which let every kind through.
-      await t.delete(
-        'box_room_account_data',
-        where: "substr(k, instr(k, '|') + 1) $isOther",
-        whereArgs: [
-          jsonEncode([...WorkplaceLimits.chatAccountData]),
-        ],
-      );
+      // Stored by an earlier version, which let everything through.
+      for (final row in await t.query('box_room_account_data')) {
+        final key = row['k']! as String;
+        final part = WorkplaceLimits.cutChatData(
+          BasicEvent.fromJson(
+            jsonDecode(row['v']! as String) as Map<String, Object?>,
+          ),
+        );
+        if (part == null) {
+          await _deleteAll(t, 'box_room_account_data', [key]);
+        } else if (jsonEncode(part.toJson()) != row['v']) {
+          await _write(t, 'box_room_account_data', key, part.toJson());
+        }
+      }
       await _dropPeople(t);
       await _dropQueued(t);
       for (final row in await t.query('box_account_data')) {
@@ -357,6 +363,8 @@ final class KeptSweep {
       final key = jsonDecode(row['v']! as String) as Map<String, Object?>;
       final chat = key['room_id']! as String;
       final note = known[id] ?? (roomId: chat, since: now, first: 0);
+      // Noted while the clock was ahead, which a server has put right since.
+      final since = note.since.isAfter(now) ? now : note.since;
       final part = _MessageKey(key, owner);
       if (!part.isReadable) {
         changed[id] = null;
@@ -384,12 +392,12 @@ final class KeptSweep {
       );
       final isOver =
           from > _lastNumber ||
-          first == null && now.difference(note.since).inMilliseconds >= life;
+          first == null && now.difference(since).inMilliseconds >= life;
       if (isOver || from > part.whole.firstKnownIndex) {
         changed[id] = isOver ? null : part.from(from);
       }
-      if (from != note.first || !known.containsKey(id)) {
-        limited[id] = (roomId: chat, since: note.since, first: from);
+      if (from != note.first || since != note.since || !known.containsKey(id)) {
+        limited[id] = (roomId: chat, since: since, first: from);
       }
     }
     // First, so that it is known whatever happens to what follows.

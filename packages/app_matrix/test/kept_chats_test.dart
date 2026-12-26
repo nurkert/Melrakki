@@ -962,6 +962,133 @@ void main() {
     expect(await storage.traces(mark), isEmpty);
   });
 
+  test(
+    'what others have ended goes with the days or when it is dismissed',
+    () async {
+      await fill();
+      var day = DateTime.now();
+      Future<void> reopen() async {
+        await close();
+        account = await storage.openAccount(
+          profile: const WorkplaceProfile(KeptDays.seven),
+          httpClient: server,
+          now: () => day,
+        );
+        await account!.reaches(AccountState.online);
+        await settled();
+      }
+
+      Future<void> putOut() async {
+        server.pushOther('leave', added, {
+          'timeline': {
+            'events': [
+              event(
+                  'm.room.member',
+                  {'membership': 'leave', 'reason': 'invented $mark'},
+                  sender: dan,
+                  stateKey: userId,
+                )
+                // Anybody who runs a server can say so.
+                ..['origin_server_ts'] = day
+                    .add(const Duration(days: 4000))
+                    .millisecondsSinceEpoch,
+            ],
+          },
+        });
+        await until(kept().changes, () => kept().chosen, (c) => c.length == 1);
+        await settled();
+      }
+
+      await account!.saveDraft(added, const Draft('a $mark draft'));
+      await putOut();
+      expect(account!.directory.entries.endings, hasLength(1));
+      // Typed too late, and it does not stay either.
+      await expectLater(
+        account!.saveDraft(added, const Draft('late')),
+        throwsA(isA<AccountException>()),
+      );
+      day = day.add(const Duration(days: 8));
+      await reopen();
+      expect(account!.directory.entries.endings, isEmpty);
+      expect(await storage.traces(mark), isEmpty);
+    },
+  );
+
+  test(
+    'the draft of a chat that others have ended goes with the note',
+    () async {
+      await fill();
+      await account!.saveDraft(added, const Draft('a $mark draft'));
+      server.pushOther('leave', added, {
+        'timeline': {
+          'events': [
+            event(
+              'm.room.member',
+              {'membership': 'leave'},
+              sender: dan,
+              stateKey: userId,
+            ),
+          ],
+        },
+      });
+      await until(kept().changes, () => kept().chosen, (c) => c.length == 1);
+      await settled();
+      expect(account!.draftOf(added)?.text, 'a $mark draft');
+      await account!.directory.dismissEnding(added);
+      expect(account!.draftOf(added), isNull);
+      expect(await storage.traces(mark), isEmpty);
+    },
+  );
+
+  test('a file that comes after its chat is gone is not stored', () async {
+    await fill();
+    final store = client().files.store;
+    FileKey key(String chat) =>
+        (chatId: chat, messageId: '\$late', part: AttachmentPart.full);
+    await kept().remove(added, loseUnsent: true);
+    await expectLater(
+      store.add(key(added), Stream.value(utf8.encode('$mark late'))),
+      throwsA(isA<AccountException>()),
+    );
+    await store.addWrittenChat(added);
+    await store.cleaned;
+    expect(await storage.traces(mark), isEmpty);
+    await store.add(key(roomId), Stream.value(utf8.encode('badger late')));
+    expect(await store.find(key(roomId)), isNotNull);
+  });
+
+  test('a clock that was ahead keeps no draft longer', () async {
+    var day = DateTime.now().add(const Duration(days: 90));
+    Future<void> reopen() async {
+      await close();
+      account = await storage.openAccount(
+        profile: const WorkplaceProfile(KeptDays.seven),
+        httpClient: server,
+        now: () => day,
+      );
+      await account!.reaches(AccountState.online);
+      await settled();
+    }
+
+    account = await storage.openAccount(
+      profile: const WorkplaceProfile(KeptDays.seven),
+      chosenChats: {added},
+      httpClient: server,
+      now: () => day,
+    );
+    await account!.signInTo(server);
+    await settled();
+    await account!.saveDraft(added, const Draft('typed ahead'));
+    // A server that is right, which counts from the next opening on.
+    server.date = day = DateTime.now();
+    await reopen();
+    await reopen();
+    expect(account!.draftOf(added)?.text, 'typed ahead');
+    server.date = day = day.add(const Duration(days: 8));
+    await reopen();
+    expect(account!.draftOf(added), isNull);
+  });
+
   test('a session that the server ends leaves nothing', () async {
     await fill();
     server.endSession(soft: false);

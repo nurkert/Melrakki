@@ -382,18 +382,28 @@ final class WorkStore {
     });
   });
 
+  /// The user knows that others have ended a chat. On a workplace device its
+  /// draft goes with that, as the chat is not chosen any more.
+  Future<void> dismissForGood(String chatId) => deleteForGood(_db, () async {
+    await removeEnding(chatId);
+    await shared.erase((place, _) => place.key == chatId);
+  }, isSmall: true);
+
   /// For a workplace device: deletes the drafts that nobody has touched since
   /// [oldest], and the endings from before.
-  Future<void> dropOld(DateTime oldest) => deleteForGood(_db, () async {
-    final time = oldest.millisecondsSinceEpoch;
-    await shared.erase(
-      (place, stamp) =>
-          place.kind == SharedKind.drafts && (stamp?.time ?? 0) < time,
-    );
-    for (final ending in [...endings.values]) {
-      if (ending.time.isBefore(oldest)) await removeEnding(ending.chatId);
-    }
-  });
+  Future<void> dropOld(DateTime oldest, {required DateTime now}) =>
+      deleteForGood(_db, () async {
+        // Written while the clock was ahead. From here on they grow old.
+        await shared.dateBack(now);
+        final time = oldest.millisecondsSinceEpoch;
+        await shared.erase(
+          (place, stamp) =>
+              place.kind == SharedKind.drafts && (stamp?.time ?? 0) < time,
+        );
+        for (final ending in [...endings.values]) {
+          if (ending.time.isBefore(oldest)) await removeEnding(ending.chatId);
+        }
+      }, isSmall: true);
 
   Future<void> clearActions() async {
     actions.clear();

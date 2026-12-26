@@ -208,6 +208,7 @@ void main() {
         if (when == 'signed out from elsewhere' || when.endsWith('that')) ...[
           Mark('the user', userId),
           Mark('the token', 'xinvented-token'),
+          for (final id in day.ownIds) Mark('the session', id),
         ],
       ]);
       if (found.isEmpty) return;
@@ -361,5 +362,5 @@ void main() {
 
 /// The last words of the names of what is not a message or a chat.
 const _ofSession = {
-  'receipt', 'tag', 'status', 'foreign', 'pattern', 'aside', //
+  'receipt', 'tag', 'status', 'foreign', 'pattern', 'aside', 'beside', //
 };

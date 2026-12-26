@@ -248,7 +248,11 @@ final class KeptDay {
       'events': [
         {
           'type': 'm.tag',
-          'content': {'tags': <String, Object?>{}},
+          'content': {
+            'tags': <String, Object?>{},
+            // The same into what is taken.
+            if (saysAll) 'note': '${Word.never.plain}beside',
+          },
         },
         // Other apps note anything there, also about other chats.
         if (saysAll)
@@ -299,7 +303,7 @@ final class KeptDay {
     final Word(:plain, :other) = word;
     for (final what in const [
       'invited', 'inviter', 'status', 'foreign', 'pattern', 'asked', //
-      'aside',
+      'aside', 'beside',
     ]) {
       _say(word, what);
     }
@@ -576,6 +580,12 @@ final class KeptDay {
     if (saysAll || !isWorkplace) server.push(_all());
     _sayKeys();
     await settled();
+    ownIds = [
+      client.deviceID!,
+      client.identityKey,
+      client.fingerprintKey,
+      client.homeserver!.host,
+    ];
     await client.updateUserDeviceKeys(
       additionalUsers: {for (final d in _devices.values) d.user},
     );
@@ -717,6 +727,9 @@ final class KeptDay {
     await settled();
     await storage.isIndexed(account);
   }
+
+  /// What names the session itself. Set by [choose].
+  late final List<String> ownIds;
 
   /// Another device signs this one out.
   Future<void> end() async {

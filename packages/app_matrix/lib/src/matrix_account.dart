@@ -229,6 +229,9 @@ final class MatrixAccount implements ChatAccount {
         chosenChats,
         openSearchIndex,
       );
+      if (account._limits case final limits?) {
+        account._files.takes = limits.allows;
+      }
       await account._inTurn(account._resume);
       return account;
     } catch (e) {
@@ -274,7 +277,9 @@ final class MatrixAccount implements ChatAccount {
     if (client.isLogged()) return _started(client);
     // In case it could not be deleted when the user signed out.
     unawaited(search.clear());
-    await _work.clear().onError((_, _) {});
+    await (_limits == null ? _work.clear() : _work.clearForGood()).onError(
+      (_, _) {},
+    );
   }
 
   /// Everything here would go at once if a clock that is wrong counted. So the

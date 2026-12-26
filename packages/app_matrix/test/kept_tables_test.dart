@@ -68,6 +68,20 @@ void main() {
     expect(wrong, isEmpty, reason: wrong.join('\n'));
   });
 
+  test('what is said to stay empty is empty', () async {
+    final empty = [
+      for (final MapEntry(key: database, value: tables) in keptTables.entries)
+        for (final MapEntry(key: table, value: kept) in tables.entries)
+          if (kept.goes == 'stays empty') (database, table),
+    ];
+    expect(empty, contains(('matrix', 'box_ssss_cache')));
+    for (final (database, table) in empty) {
+      expect(await values(database, 'SELECT count(*) FROM $table'), [
+        '0',
+      ], reason: table);
+    }
+  });
+
   test('every kind of account data has a reason', () async {
     expect(WorkplaceLimits.accountData, keptAccountData, reason: howToList);
     expect(
