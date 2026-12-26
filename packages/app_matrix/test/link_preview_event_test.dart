@@ -194,21 +194,24 @@ void main() {
     expect(time.elapsedMilliseconds, lessThan(1500));
   });
 
-  test('one link many times with slow words takes no time', () {
-    // Each looks like an address only after everything else was tried.
-    final slow = '${'!!!!' * 25}${'a:.aa/!!' * 22}';
-    expect(_read({'og:title': slow}), isNull);
-    final time = Stopwatch()..start();
-    for (var i = 0; i < 20; i++) {
-      expect(
-        _find([
-          for (var i = 0; i < 5; i++)
-            _entry(title: slow, more: {'og:description': slow}),
-        ], text: '$_link ' * 20),
-        isNull,
-      );
+  test('one link many times is no more work than once', () {
+    // Each looks like an address only after much else was tried.
+    final slow = '${'!' * 100}${'a.aa/' * 20}${'!' * 99}';
+    int time(int times) {
+      final text = '$_link ' * times;
+      final watch = Stopwatch()..start();
+      for (var i = 0; i < 50; i++) {
+        final entry = _entry(title: slow, more: {'og:description': slow});
+        expect(
+          _find(List.filled(5, entry).map((e) => {...e}).toList(), text: text),
+          isNull,
+        );
+      }
+      return watch.elapsedMicroseconds;
     }
-    expect(time.elapsedMilliseconds, lessThan(3000));
+
+    time(20);
+    expect(time(20), lessThan(time(1) * 6));
   });
 
   test('invalid types show nothing and throw nothing', () {

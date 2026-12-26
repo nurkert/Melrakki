@@ -103,12 +103,10 @@ class _LinkPictureState extends ConsumerState<_LinkPicture> {
       _list = list?..addListener(_look);
     }
     _picture ??= _store.find(_name);
-    // A larger window can show more without any scrolling.
-    MediaQuery.sizeOf(context);
     _lookSoon();
   }
 
-  /// Something above can have come or gone.
+  /// The window can be larger now, or something above can have come or gone.
   @override
   void didUpdateWidget(_LinkPicture old) {
     super.didUpdateWidget(old);

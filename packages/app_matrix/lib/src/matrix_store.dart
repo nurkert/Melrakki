@@ -250,11 +250,7 @@ final class MatrixStore extends MatrixSdkDatabase {
       final room = client.getRoomById(roomId);
       if (isEventId(edited) && isEventId(event.eventId) && room != null) {
         unawaited(
-          _forgetFormerPictures(
-            room,
-            edited!,
-            event.senderId,
-          ).onError((_, _) {}),
+          _forgetFormerPictures(room, edited!, event).onError((_, _) {}),
         );
       }
     }
@@ -304,22 +300,25 @@ final class MatrixStore extends MatrixSdkDatabase {
   Future<void> _forgetFormerPictures(
     Room room,
     String messageId,
-    String sender,
+    MatrixEvent edit,
   ) async {
     if (!await _files.hasLinkPictures(room.id)) return;
+    final sender = edit.senderId;
     // Nobody else can change it.
     if ((await getEventById(EventId(messageId), room))?.senderId != sender) {
       return;
     }
-    final edits = [
-      for (final edit
+    // This one is perhaps not written yet.
+    final times = {
+      for (final other
           in (await editsOf(room, {messageId}))[messageId] ?? <Event>[])
-        if (edit.senderId == sender && isEventId(edit.eventId)) edit,
-    ]..sort((a, b) => a.originServerTs.compareTo(b.originServerTs));
-    for (final id in [
-      messageId,
-      for (final edit in edits.take(edits.length - 1)) edit.eventId,
-    ]) {
+        if (other.senderId == sender) other.eventId: other.originServerTs,
+      edit.eventId: edit.originServerTs,
+    };
+    final newest = times.keys.reduce(
+      (a, b) => times[a]!.isAfter(times[b]!) ? a : b,
+    );
+    for (final id in {messageId, ...times.keys}..remove(newest)) {
       await _files.forget(room.id, id, part: AttachmentPart.linkPicture);
     }
   }
