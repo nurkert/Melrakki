@@ -534,7 +534,7 @@ void main() {
     testApp('only commands that something offers are listed', (tester) async {
       final app = await _open(tester);
       await openEditor(app);
-      expect(find.byKey(const ValueKey(AppAction.nextLane)), findsNothing);
+      expect(find.byKey(const ValueKey(AppAction.highlightLane)), findsNothing);
       expect(find.byKey(const ValueKey(AppAction.searchChat)), findsOneWidget);
       await tester.enterText(find.byType(EditableText).last, 'mute');
       await app.settle();

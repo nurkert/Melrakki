@@ -75,6 +75,8 @@ final class TimelineView {
       : messages.where((m) => m.id == id || m.key == id).firstOrNull;
 
   bool canReply(Message m) => !gone.contains(m.id) && state.canReply(m);
+  bool canReplyInThread(Message m) =>
+      !gone.contains(m.id) && state.canReplyInThread(m);
   bool canEdit(Message m) =>
       !gone.contains(m.id) && canSend && state.canEdit(m);
   bool canReact(Message m) =>
@@ -116,6 +118,11 @@ final class TimelineView {
 
 /// How the search for a message that is not loaded ended.
 enum Search { found, missing, failed, stopped, tooFar }
+
+/// Where something goes, and which answer of the draft is settled with it. What
+/// is prepared for a while notes it when somebody presses Send: a tab that is
+/// chosen meanwhile is about the next one.
+typedef Destination = ({SendTarget target, DraftTarget? answer});
 
 /// The messages of one chat, as long as somebody looks at it.
 final timelineProvider = NotifierProvider.autoDispose
@@ -188,6 +195,27 @@ final class TimelineController extends Notifier<TimelineView> {
     if (state.gone.isNotEmpty) await _delete(state.gone);
   }
 
+  /// Where whatever is sent now goes. Texts, files, voices and everything else
+  /// ask here, and the field shows the same: see [Drafts.sendTargetOf].
+  SendTarget get sendTarget => ref.read(draftsProvider).sendTargetOf(chatId);
+
+  Destination get destination {
+    final target = ref.read(draftsProvider).targetOf(chatId);
+    return (
+      target: sendTarget,
+      answer: target?.use == DraftUse.reply ? target : null,
+    );
+  }
+
+  /// Loads up to a message that this device has, without a word if it has not.
+  Future<void> loadStored(String messageId) async {
+    final timeline = _timeline;
+    if (timeline == null || state.find(messageId) != null) return;
+    await failureIn(
+      () => timeline.loadUntil(messageId, isStopped: () => !ref.mounted),
+    );
+  }
+
   /// The files of the chat. Null until it is open.
   ChatAttachments? get attachments => _timeline?.attachments;
 
@@ -202,6 +230,7 @@ final class TimelineController extends Notifier<TimelineView> {
   Future<bool> sendFiles(
     List<NewAttachment> files,
     String draft, {
+    required Destination to,
     RefusedFiles? insteadOf,
   }) async {
     if (insteadOf != null) {
@@ -216,31 +245,25 @@ final class TimelineController extends Notifier<TimelineView> {
       return isStored;
     }
     final drafts = ref.read(draftsProvider);
-    final target = drafts.targetOf(chatId);
-    final sendTarget = drafts.sendTargetOf(chatId);
-    final isReply = target?.use == DraftUse.reply;
     final isStored = await _change(
-      (t) => t.attachments.send(files, target: sendTarget),
+      (t) => t.attachments.send(files, target: to.target),
     );
-    if (isStored) drafts.onSent(chatId, draft, isReply ? target : null);
+    if (isStored) drafts.onSent(chatId, draft, to.answer);
     return isStored;
   }
 
-  /// Stores a voice message. It answers what the draft answers, and the text of
-  /// the draft stays.
-  Future<bool> sendVoice(NewAttachment voice) => sendFiles([voice], '');
+  /// Stores a voice message. The text of the draft stays.
+  Future<bool> sendVoice(NewAttachment voice, Destination to) =>
+      sendFiles([voice], '', to: to);
 
   /// Stores something new that is neither text nor file, and says why if that
   /// fails. It answers what the draft answers, and the text of the draft stays.
   Future<AccountFailure?> sendNew(NewContent content) async {
     // This controller may be gone when it is stored.
     final drafts = ref.read(draftsProvider);
-    final target = drafts.targetOf(chatId);
-    final sendTarget = drafts.sendTargetOf(chatId);
-    final failure = await _ask((t) => t.sendNew(content, target: sendTarget));
-    if (failure == null) {
-      drafts.onSent(chatId, '', target?.use == DraftUse.reply ? target : null);
-    }
+    final to = destination;
+    final failure = await _ask((t) => t.sendNew(content, target: to.target));
+    if (failure == null) drafts.onSent(chatId, '', to.answer);
     return failure;
   }
 
@@ -306,7 +329,7 @@ final class TimelineController extends Notifier<TimelineView> {
     // This controller may be gone when the message is stored.
     final drafts = ref.read(draftsProvider);
     final target = drafts.targetOf(chatId);
-    final sendTarget = drafts.sendTargetOf(chatId);
+    final sendTarget = this.sendTarget;
     final sent = text.trim();
     final failure = await _ask(
       (t) => switch (target?.use) {

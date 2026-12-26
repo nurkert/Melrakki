@@ -196,8 +196,8 @@ const largestUnasked = 5 * 1000 * 1000;
 ///
 /// Matrix has no accepted mark for pictures that were sent together (MSC4274
 /// is only a proposal). So it is told by the same sender, one right after the
-/// other within a minute, without words or an answer in between. The thread
-/// does not matter until lanes show it.
+/// other within a minute in the same lane, without words or an answer in
+/// between.
 bool continuesAlbum(Message older, Message newer) {
   bool isVisual(Message m) => switch (m.content) {
     AttachmentContent(:final kind) =>
@@ -207,6 +207,7 @@ bool continuesAlbum(Message older, Message newer) {
   return isVisual(older) &&
       isVisual(newer) &&
       older.senderId == newer.senderId &&
+      older.threadId == newer.threadId &&
       newer.replyTo == null &&
       (newer.content as AttachmentContent).caption.isEmpty &&
       newer.time.difference(older.time).abs() <= const Duration(minutes: 1);

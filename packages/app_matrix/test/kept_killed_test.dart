@@ -176,22 +176,28 @@ void main() {
       for (var i = 0; i < between; i++)
         (1 << 30, time ~/ 4 + random.nextInt(time * 3 ~/ 4)),
     ]) {
-      final copy = storage.snapshot();
-      final process = await start(copy, task, point);
-      process.stderr.drain<void>().ignore();
-      process.stdout.drain<void>().ignore();
-      if (moment != null) {
-        await Future<void>.delayed(Duration(milliseconds: moment));
-        process.kill(ProcessSignal.sigkill);
+      // The number of points differs by a few from run to run, so one of the
+      // last can be missed. Then again: every point has to kill once.
+      for (var left = 5, code = 0; moment == null && code != -9 || left == 5;) {
+        final copy = storage.snapshot();
+        final process = await start(copy, task, point);
+        process.stderr.drain<void>().ignore();
+        process.stdout.drain<void>().ignore();
+        if (moment != null) {
+          await Future<void>.delayed(Duration(milliseconds: moment));
+          process.kill(ProcessSignal.sigkill);
+        }
+        code = await process.exitCode;
+        final isLast = --left == 0 || point < points - 6;
+        expect(
+          code,
+          moment == null && isLast ? -9 : anyOf(0, -9),
+          reason: '$point of $points',
+        );
+        await check(copy, moment == null ? 'point $point' : '$moment ms');
+        await close();
+        copy.delete();
       }
-      final code = await process.exitCode;
-      // A timer more or less makes a point more or less, so the last ones may
-      // lie behind the end. Then nothing was killed, and the rest holds too.
-      final isSure = moment == null && point < points - 3;
-      expect(code, isSure ? -9 : anyOf(0, -9), reason: '$point of $points');
-      await check(copy, moment == null ? 'point $point' : '$moment ms');
-      await close();
-      copy.delete();
     }
   }
 

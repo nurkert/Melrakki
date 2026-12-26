@@ -52,14 +52,14 @@ const List<Kept> keptOnWorkplaceDevice = [
     offered: 'yes',
     stored:
         'local, in the main database: open chat, recordings, notices, '
-        'heard voice messages',
-    goes: 'with the chat; heard ones after the days as well',
+        'heard voice messages, the thread of an empty field',
+    goes: 'with the chat; heard ones and the thread after the days as well',
   ),
   (
     feature: 'Threads, lanes',
     offered: 'yes',
     stored: 'thread_events, thread_state, lanes, lane_columns: IDs and columns',
-    goes: 'with the message or the chat',
+    goes: 'with the message or the chat; notes on lanes after the days',
   ),
   (
     feature: 'Reading of single lanes',
@@ -565,6 +565,34 @@ const Map<String, Map<String, KeptTable>> keptTables = {
         'known': 'the same',
       },
     ),
+    'lanes': (
+      why: 'which threads the user has finished',
+      goes: 'after the days or with the chat',
+      columns: {
+        'id': 'of this row',
+        'account_id': 'the account',
+        'chat_id': 'the chat',
+        'kind': 'see keptKinds',
+        'lane_key': 'IDs of the chat and the first message',
+        'version': 'how often it was changed',
+        'changed_at': 'when',
+        'device_id': 'where',
+        'is_deleted': 'yes or no',
+        'finished_after': 'ID of the last message then',
+      },
+    ),
+    'lane_columns': (
+      why: 'so that a thread keeps its column and colour',
+      goes: 'after the days or with the chat',
+      columns: {
+        'account_id': 'the account',
+        'chat_id': 'the chat',
+        'kind': 'see keptKinds',
+        'lane_key': 'IDs of the chat and the first message',
+        'place': 'which column',
+        'used_at': 'when it got it',
+      },
+    ),
     'moved': (
       why: 'so that old drafts are taken over once',
       goes: 'stays: says nothing about anybody',
@@ -743,6 +771,8 @@ const Map<String, Map<String, String>> keptKinds = {
     'pins': 'only of chosen chats',
     'shortcuts': 'not used yet',
   },
+  'matrix_work.lanes': _laneKinds,
+  'matrix_work.lane_columns': _laneKinds,
   'matrix_work.moved': {'drafts': 'they were taken over'},
   'matrix_files.files': {'preview': 'a small picture', 'full': 'the file'},
   'app.profile': {'personal': 'never here', 'workplace': 'always here'},
@@ -766,11 +796,23 @@ const Map<String, Map<String, String>> keptKinds = {
     'notice_ids': 'numbers of shown notices and their chats',
     'issues:': 'which notes on a chat were read',
     'identity_later': 'a note that was put off',
+    'thread:':
+        'ID of the thread that an empty field writes to, and when it was '
+        'chosen, by its chat; goes after the days as well',
     'draft:': 'of an earlier version, never here',
     'draftFor:': 'the same',
     'draftBehind:': 'the same',
     'draftBehindFor:': 'the same',
   },
+};
+
+const _laneKinds = {
+  'main': 'not stored',
+  'service': 'not used yet',
+  'thread': 'a thread',
+  'sender': 'not used yet',
+  'topic': 'not used yet',
+  'order': 'not used yet',
 };
 
 /// The files of the app beside each other: what may lie in the folder of the

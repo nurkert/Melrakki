@@ -132,6 +132,11 @@ void main() {
         'matrix_work.actions',
         ActionKind.values.map((kind) => kind.name),
       ),
+      for (final table in ['lanes', 'lane_columns'])
+        unlistedKinds(
+          'matrix_work.$table',
+          LaneKind.values.map((kind) => kind.name),
+        ),
       unlistedKinds(
         'matrix_work.ended_chats',
         EndingKind.values.map((kind) => kind.name),
@@ -154,6 +159,8 @@ void main() {
         ('matrix_work.shared', 'kind'),
         ('matrix_work.ended_chats', 'kind'),
         ('matrix_work.moved', 'name'),
+        ('matrix_work.lanes', 'kind'),
+        ('matrix_work.lane_columns', 'kind'),
         ('matrix_files.files', 'part'),
       ])
         if (table.split('.') case [final database, final name])

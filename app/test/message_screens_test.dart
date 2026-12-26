@@ -149,7 +149,7 @@ void _pictures(Look look) {
     await app.unlock();
     if (answered != null) {
       (app.phase as Unlocked).content.read(draftsProvider)
-        ..reply('g', answered)
+        ..reply('g', answered, threadId: null)
         ..keep('g', t('I can do that', 'Das kann ich machen'));
     }
     await app.tap(find.text(chat));

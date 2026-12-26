@@ -642,12 +642,19 @@ final class KeptDay {
       ),
     ]);
     await account.saveDraft(chat, Draft(of('draft')));
+    await account.saveLaneNote(chat, _lane(of('lane'), of('finished')));
     await timeline.setTyping(true);
     await account.markRead(chat, tellOthers: true);
     await timeline.close();
     final settings = await account.openSettings(chat);
     await settings.close();
   }
+
+  static LaneNote _lane(String root, String last) => LaneNote(
+    LaneId(LaneKind.thread, '\$$root'),
+    column: 1,
+    finishedAfter: '\$$last',
+  );
 
   /// The day after: the user reads, writes, looks for something and looks at
   /// what is not here, and the server goes on saying everything.
@@ -677,6 +684,10 @@ final class KeptDay {
       await account
           .saveDraft(neverRoom, Draft('${plain}draft'))
           .then((_) {}, onError: (_) {});
+      await account.saveLaneNote(
+        neverRoom,
+        _lane('${plain}lane', '${plain}finished'),
+      );
     }
     if (saysAll || !isWorkplace) server.push(_all());
     _sayKeys();

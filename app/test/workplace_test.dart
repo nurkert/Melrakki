@@ -368,7 +368,10 @@ void main() {
         ..['voices_heard'] =
             '${old.millisecondsSinceEpoch} \$old\n'
             '${fresh.millisecondsSinceEpoch} \$fresh'
-        ..['voices_since'] = '1';
+        ..['voices_since'] = '1'
+        ..['thread:$_ben'] = '\$of-ben ${fresh.millisecondsSinceEpoch}'
+        ..['thread:$_hut'] = '\$chosen ${fresh.millisecondsSinceEpoch}'
+        ..['thread:!old:x'] = '\$long-ago ${old.millisecondsSinceEpoch}';
     }
 
     testWidgets('is gone at the start, on the disk too', (tester) async {
@@ -378,7 +381,7 @@ void main() {
       final all = await _written(before);
       expect(all, allOf(contains(_ben), contains('about ben'), contains(_hut)));
       expect(all, isNot(contains(r'$old')), reason: 'over the limit');
-      expect(all, contains(r'$fresh'));
+      expect(all, allOf(contains(r'$fresh'), contains(r'$of-ben')));
       await before.tester.pumpWidget(const SizedBox());
       await tester.runAsync(before.controller!.vault.release);
       before.container!.dispose();
@@ -389,7 +392,9 @@ void main() {
       final left = await _written(app);
       expect(left, isNot(contains(_ben)));
       expect(left, isNot(contains('about ben')));
+      expect(left, isNot(contains(r'$of-ben')));
       expect(left, allOf(contains(_hut), contains('about the hut')));
+      expect(left, contains(r'$chosen'));
     });
 
     testWidgets('goes with a chat that is taken out', (tester) async {
@@ -495,6 +500,21 @@ void main() {
       expect(all().split('\n').where((l) => l.contains(_hut)), isNotEmpty);
       expect(all().split('\n').length, lessThan(before));
       await store.close();
+      await db.close();
+    });
+
+    test('a chosen thread goes with the days', () async {
+      final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      final store = await LocalStore.open(db);
+      await fill(store);
+      await forgetOthers(store, {_ben, _hut, '!old:x'}, old);
+      expect(store.namesWith('thread:'), hasLength(3));
+      await forgetOthers(store, {
+        _ben,
+        _hut,
+        '!old:x',
+      }, old.add(const Duration(days: 2)));
+      expect(store.namesWith('thread:'), {'thread:$_ben', 'thread:$_hut'});
       await db.close();
     });
 

@@ -53,6 +53,7 @@ final class LocalStore {
     'notice_ids',
     'issues:',
     'identity_later',
+    'thread:',
     // Of earlier versions, see `former_drafts.dart`.
     'draft:',
     'draftFor:',

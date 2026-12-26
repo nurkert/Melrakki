@@ -260,6 +260,15 @@ final class TimelineState {
   bool canReply(Message message) =>
       rights.canSend && message.content is! RedactedContent;
 
+  /// Whether an answer to [message] can go into its thread, or begin one there.
+  /// The end of a poll belongs to the poll: the server refuses a thread on what
+  /// belongs to something else.
+  bool canReplyInThread(Message message) =>
+      canReply(message) &&
+      (message.threadId != null
+          ? rights.sendsThreads
+          : rights.canStartThread && message.content is! PollEndedContent);
+
   bool canEdit(Message message) =>
       rights.canSend &&
       message.isMine &&

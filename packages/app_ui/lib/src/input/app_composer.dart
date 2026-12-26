@@ -6,6 +6,7 @@ import '../controls/app_pressable.dart';
 import '../controls/app_tooltip.dart';
 import '../icons/app_icon.dart';
 import '../icons/icons.g.dart';
+import '../lanes/lane_colors.dart';
 import '../layers/app_glass.dart';
 import '../theme/app_theme.dart';
 import '../tokens.g.dart';
@@ -28,6 +29,7 @@ class AppComposer extends StatefulWidget {
     this.onArrowUp,
     this.onEscape,
     this.isChanging = false,
+    this.color,
     this.onAttach,
     this.attachLabel = '',
     this.attachShortcut = const [],
@@ -51,6 +53,10 @@ class AppComposer extends StatefulWidget {
 
   /// A sent message is changed instead of writing a new one.
   final bool isChanging;
+
+  /// Of the send button: the lane that the text goes to. Never the only sign of
+  /// it, [label] says it in words.
+  final Color? color;
 
   /// Lets somebody choose files. It gets the place of its button on the
   /// screen. Null while none can be sent, such as during a change.
@@ -102,6 +108,8 @@ class _AppComposerState extends State<AppComposer> {
     if (!isEnter ||
         event is KeyUpEvent ||
         HardwareKeyboard.instance.isShiftPressed ||
+        // Of a command that does nothing just now, never of sending.
+        HardwareKeyboard.instance.isAltPressed ||
         // The key accepts a suggestion while a word is being composed.
         _isComposing) {
       return KeyEventResult.ignored;
@@ -127,6 +135,7 @@ class _AppComposerState extends State<AppComposer> {
     ) = widget;
     final theme = AppTheme.of(context);
     final colors = theme.colors;
+    final lane = widget.color ?? colors.accent;
     final panel = voice?.panel;
     final isHeld = voice?.isHeld ?? false;
     final field = Row(
@@ -247,18 +256,19 @@ class _AppComposerState extends State<AppComposer> {
                   : AppPressable(
                       label: sendLabel,
                       onPressed: _canSend(value) ? onSend : null,
-                      builder: (context, state) => Container(
+                      builder: (context, state) => AnimatedContainer(
+                        duration: theme.duration(AppDurations.fast),
                         width: AppControlSizes.touch,
                         height: AppControlSizes.touch,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: colors.accent,
+                          color: lane,
                           shape: BoxShape.circle,
                         ),
                         child: AppIcon(
                           isChanging ? AppIcons.check : AppIcons.send,
                           size: AppTextSizes.heading,
-                          color: colors.onAccent,
+                          color: theme.onLane(lane),
                         ),
                       ),
                     ),

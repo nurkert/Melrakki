@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import 'dart:convert';
 
+import '../chats/drafts.dart';
 import '../media/heard_voices.dart';
 import '../notices/notice_center.dart';
 import '../start/local_store.dart';
@@ -35,5 +36,6 @@ Future<void> forgetOthers(
     store[name] = keptPart(name, store[name]!, chosen);
   }
   HeardVoices.forgetBefore(store, oldest);
+  Drafts.forgetBefore(store, oldest);
   return store.settleForGood();
 }

@@ -23,7 +23,9 @@ AppIconData iconOf(AppAction action) => switch (action) {
   AppAction.newConversation || AppAction.editLastMessage => AppIcons.edit,
   AppAction.nextLane ||
   AppAction.previousLane ||
-  AppAction.highlightLane => AppIcons.rules,
+  AppAction.laneMenu ||
+  AppAction.replyInThread ||
+  AppAction.highlightLane => AppIcons.thread,
   AppAction.finishLane => AppIcons.check,
   AppAction.openPins || AppAction.pinMessage => AppIcons.pin,
   AppAction.markUnread => AppIcons.unread,

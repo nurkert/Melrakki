@@ -20,8 +20,9 @@ void main() {
   );
 
   test('the invented chat sends to a thread only where it may', () async {
-    final timeline = FakeTimeline([other]);
-    final target = SendTarget(replyTo: other.id, threadId: 'root');
+    final answer = message('hello', threadId: 'root');
+    final timeline = FakeTimeline([answer]);
+    final target = SendTarget(replyTo: answer.id, threadId: 'root');
     await expectLater(
       timeline.send('x', target: target),
       throwsA(isA<AccountException>()),
@@ -33,13 +34,21 @@ void main() {
     expect(timeline.state.messages, hasLength(1));
 
     timeline.rights = const ChatRights(canSend: true, sendsThreads: true);
+    // An answer stands where its message does.
+    await expectLater(
+      timeline.send(
+        'x',
+        target: SendTarget(replyTo: answer.id, threadId: 'another'),
+      ),
+      throwsA(isA<AccountException>()),
+    );
     await timeline.send('x', target: target);
     await timeline.attachments.send([file(), file()], target: target);
-    expect(timeline.calls, ['send x > ${other.id} in root']);
-    expect(timeline.attachments.calls, ['send 2 > ${other.id} in root']);
+    expect(timeline.calls, ['send x > ${answer.id} in root']);
+    expect(timeline.attachments.calls, ['send 2 > ${answer.id} in root']);
     final own = timeline.state.messages.take(3);
     expect([for (final m in own) m.threadId], everyElement('root'));
-    expect([for (final m in own) m.replyTo?.id], [null, other.id, other.id]);
+    expect([for (final m in own) m.replyTo?.id], [null, answer.id, answer.id]);
   });
 
   test('the invented chat tells what it knows of its threads', () async {
@@ -69,15 +78,15 @@ void main() {
     expect(seen.last.readUpTo, isNull);
   });
 
-  test('messages of two threads share a block while no lanes are shown', () {
+  test('messages of two lanes never share a block', () {
     final time = DateTime(2026, 3, 3, 12);
     List<MessageRow> rows(String? threadId) => timelineRows([
       message('b', time: time, threadId: threadId),
       message('a', time: time),
     ]);
     expect(rows(null).first.isFirst, isFalse);
-    expect(rows('root').first.isFirst, isFalse);
-    expect(rows('root').last.isLast, isFalse);
+    expect(rows('root').first.isFirst, isTrue);
+    expect(rows('root').last.isLast, isTrue);
   });
 
   testWidgets('files go where the draft or the refused ones were', (
@@ -98,29 +107,43 @@ void main() {
     final drafts = content.read(draftsProvider);
     final calls = timeline.attachments.calls;
 
-    expect(await controller.sendFiles([file()], ''), isTrue);
+    expect(
+      await controller.sendFiles([file()], '', to: controller.destination),
+      isTrue,
+    );
     expect(calls.last, 'send 1');
-    drafts.reply('a', other.id);
-    expect(await controller.sendFiles([file()], ''), isTrue);
+    drafts.reply('a', other.id, threadId: null);
+    expect(
+      await controller.sendFiles([file()], '', to: controller.destination),
+      isTrue,
+    );
     expect(calls.last, 'send 1 > ${other.id}');
     expect(drafts.targetOf('a'), isNull);
 
     drafts.setThread('a', 'root');
-    expect(await controller.sendFiles([file()], ''), isTrue);
+    expect(
+      await controller.sendFiles([file()], '', to: controller.destination),
+      isTrue,
+    );
     expect(calls.last, 'send 1 in root');
     drafts.keep('a', 'a text');
     expect(await controller.send('a text'), isTrue);
     expect(timeline.calls.last, 'send a text in root');
     drafts
       ..setThread('a', null)
-      ..reply('a', other.id);
+      ..reply('a', other.id, threadId: null);
     const refused = (
       messageIds: <String>[],
       caption: '',
       target: SendTarget(threadId: 'root'),
     );
     expect(
-      await controller.sendFiles([file()], '', insteadOf: refused),
+      await controller.sendFiles(
+        [file()],
+        '',
+        to: controller.destination,
+        insteadOf: refused,
+      ),
       isTrue,
     );
     expect(calls.last, 'send 1 in root');

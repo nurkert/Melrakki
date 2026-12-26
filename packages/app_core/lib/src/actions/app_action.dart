@@ -29,6 +29,7 @@ enum AppAction {
   ),
   highlightLane(ActionGroup.conversation, 'alt+S', apple: 'primary+alt+S'),
   finishLane(ActionGroup.conversation, 'alt+Enter'),
+  laneMenu(ActionGroup.conversation, 'alt+L', apple: 'primary+alt+Y'),
 
   scrollUp(ActionGroup.conversation, 'PageUp'),
   scrollDown(ActionGroup.conversation, 'PageDown'),
@@ -59,6 +60,11 @@ enum AppAction {
   copyMessage(ActionGroup.message, 'primary+C'),
   react(ActionGroup.message, 'alt+R', apple: 'primary+alt+R'),
   reply(ActionGroup.message, 'alt+A', apple: 'primary+alt+A'),
+  replyInThread(
+    ActionGroup.message,
+    'alt+shift+A',
+    apple: 'primary+alt+shift+A',
+  ),
   editLastMessage(ActionGroup.message, 'alt+B', apple: 'primary+alt+B'),
   deleteMessage(ActionGroup.message, 'alt+X', apple: 'primary+alt+X'),
   pinMessage(ActionGroup.message, 'alt+T', apple: 'primary+alt+T'),
@@ -115,14 +121,7 @@ enum AppAction {
 
   /// Not built yet. Such an action keeps its keys, but nobody is shown it:
   /// a command that never works would be a promise nobody keeps.
-  static const _planned = {
-    nextLane,
-    previousLane,
-    highlightLane,
-    finishLane,
-    openLastMail,
-    openAppearance,
-  };
+  static const _planned = {highlightLane, openLastMail, openAppearance};
 
   /// Whether some screen has this action.
   bool get isOffered => !_planned.contains(this);
