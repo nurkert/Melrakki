@@ -524,7 +524,7 @@ const Map<String, Map<String, KeptTable>> keptTables = {
         'chat_id': 'the chat',
         'kind': 'what to do, see keptKinds',
         'target': 'ID of the message',
-        'value': 'what for, such as the reaction',
+        'value': 'what for, such as the reason, or the chosen answers',
         'has_failed': 'whether it is tried again',
         'lane': 'the thread, for reading',
       },
@@ -767,6 +767,7 @@ const Map<String, Map<String, String>> keptKinds = {
     'unpin': 'a message',
     'read': 'how far',
     'markUnread': 'the chat',
+    'vote': 'a choice in a poll, for the second in which it can change',
   },
   'matrix_work.ended_chats': {
     'removed': 'by somebody',

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
 
+import 'action_queue.dart';
 import 'links.dart';
 import 'matrix_client.dart';
 import 'message_index.dart';
@@ -22,12 +23,14 @@ final class TimelinePolls implements ChatPolls {
     this._room,
     this._index,
     this._publish, {
+    required ActionQueue queue,
     required TimelineState Function() state,
     required void Function() requireSendable,
   }) : _actions = PollActions(
          _client,
          _room,
          _index,
+         queue,
          state: state,
          requireSendable: requireSendable,
          publish: _publish,

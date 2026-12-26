@@ -4,16 +4,19 @@ import 'dart:async';
 import 'package:app_core/app_core.dart';
 import 'package:matrix/matrix.dart';
 
+import 'action_queue.dart';
 import 'matrix_client.dart';
 import 'message_index.dart';
 import 'poll_event.dart';
+import 'untrusted.dart';
 
 /// Votes, ends and changes of the polls in one open conversation.
 final class PollActions {
   PollActions(
     this._client,
     this._room,
-    this._index, {
+    this._index,
+    this._queue, {
     required this.state,
     required this.requireSendable,
     required this.publish,
@@ -27,6 +30,7 @@ final class PollActions {
   final MatrixClient _client;
   final Room _room;
   final MessageIndex _index;
+  final ActionQueue _queue;
 
   /// What is shown now.
   final TimelineState Function() state;
@@ -37,6 +41,13 @@ final class PollActions {
 
   /// By the ID that the poll had when somebody chose.
   final _choices = <String, _Choice>{};
+
+  /// What is written of them, one after the other.
+  Future<void> _noted = Future.value();
+
+  /// The choices that become events, one after the other: each has to know
+  /// what the one before has left behind.
+  Future<void> _sending = Future.value();
 
   Message _pollAt(String id, bool Function(Message) isPossible) {
     final now = _index.nowOf(id);
@@ -61,15 +72,23 @@ final class PollActions {
     }
     final before = _choiceOf(pollId);
     final id = before?.$1 ?? pollId;
-    final choice = _choices[id] = _Choice(chosen);
+    final choice = _choices[id] = _Choice(
+      _client.generateUniqueTransactionId(),
+      chosen,
+    );
     before?.$2
       ?..timer?.cancel()
       ..done.complete();
     _index.choose(pollId, chosen);
+    _note(() => _queue.holdVote(_room.id, choice.id, id, chosen));
     publish();
     choice.timer = Timer(pause, () => unawaited(_leave(id)));
     return choice.done.future;
   }
+
+  void _note(Future<void> Function() write) =>
+      // Without it the choice is only not safe from the end of the program.
+      _noted = _noted.then((_) => write()).onError((_, _) {});
 
   /// A poll that was not sent when somebody chose has another ID meanwhile.
   (String, _Choice)? _choiceOf(String pollId) {
@@ -80,26 +99,45 @@ final class PollActions {
     return null;
   }
 
-  /// Stores the choice for the poll [id] as an event.
-  Future<void> _leave(String id) async {
+  /// Stores the choice for the poll [id] as an event. With [isClosing] nobody
+  /// could hear why that is not possible. Then it becomes one all the same: the
+  /// client does not let it out, and the poll offers it again.
+  Future<void> _leave(String id, {bool isClosing = false}) async {
     final choice = _choices.remove(id);
     if (choice == null) return;
     choice.timer?.cancel();
+    final turn = _sending.then((_) => _send(id, choice, isClosing: isClosing));
+    _sending = turn.onError((_, _) {});
     try {
-      await _send(id, choice.optionIds);
+      await turn;
       choice.done.complete();
     } catch (e, trace) {
       choice.done.completeError(e, trace);
     } finally {
+      _note(() => _queue.dropVote(choice.id));
       // Another one can have begun meanwhile.
       if (_choiceOf(id) == null) _index.choose(id, null);
       publish();
     }
   }
 
-  Future<void> _send(String id, List<String> optionIds) async {
+  Future<void> _send(
+    String id,
+    _Choice choice, {
+    required bool isClosing,
+  }) async {
+    final optionIds = choice.optionIds;
     final event = _index.messageEvent(id);
-    if (event == null || event.redacted) return; // deleted meanwhile
+    if (event?.redacted ?? false) return; // deleted meanwhile
+    // The answers can have got other words since somebody chose one.
+    if (_index.message(id)?.content case PollContent(:final options)
+        when !{for (final option in options) option.id}
+            .containsAll(optionIds)) {
+      throw _refused;
+    }
+    // After a gap in the sync the poll is not among the messages any more.
+    final poll = event?.eventId ?? _index.nowOf(id);
+    if (event == null && !isEventId(poll)) return; // taken back
     final waiting = _index.unsentVotes(id);
     final sent = _index.sentChoice(id);
     final isSame =
@@ -109,17 +147,20 @@ final class PollActions {
     if (!isSame) {
       // Also after the end, if that has come meanwhile: then everybody sees the
       // same, and the poll says that it was too late.
-      requireSendable();
+      if (!isClosing) requireSendable();
       await _client.post(
         _room,
-        voteContentFor(event.eventId, optionIds),
+        voteContentFor(poll, optionIds),
         type: PollEventContent.responseType,
+        id: choice.id,
       );
     }
     // Afterwards: nothing is lost if the program ends in between.
     for (final vote in waiting) {
       await _client.cancel(_room, vote.eventId);
     }
+    // Before the next one looks at what is there.
+    publish();
   }
 
   Future<void> end(String pollId) async {
@@ -127,6 +168,7 @@ final class PollActions {
     final poll = _pollAt(pollId, state().canEndPoll);
     // An own vote that is still open would be late.
     if (_choiceOf(pollId) case (final id, _)?) await _leave(id);
+    await _sending;
     final failed = _index.unsentEnd(poll.id);
     if (failed != null) {
       if (failed.status.isError) await _client.postAgain(failed);
@@ -195,15 +237,19 @@ final class PollActions {
     for (final MapEntry(key: id, value: choice) in _choices.entries.toList()) {
       // Nobody is there any more who could hear of a failure.
       choice.done.future.ignore();
-      await _leave(id);
+      await _leave(id, isClosing: true);
     }
+    await _sending;
+    await _noted;
   }
 }
 
 /// What somebody chooses at this moment in one poll.
 final class _Choice {
-  _Choice(this.optionIds);
+  _Choice(this.id, this.optionIds);
 
+  /// Of the event that it becomes.
+  final String id;
   final List<String> optionIds;
   final done = Completer<void>();
   Timer? timer;

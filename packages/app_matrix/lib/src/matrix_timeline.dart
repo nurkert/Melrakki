@@ -47,6 +47,7 @@ final class MatrixTimeline implements ChatTimeline {
     _room,
     _index,
     _publish,
+    queue: _queue,
     state: () => state,
     requireSendable: _requireKnownIdentities,
   );

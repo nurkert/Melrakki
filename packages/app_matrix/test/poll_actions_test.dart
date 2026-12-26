@@ -2,8 +2,11 @@
 //
 // Starting, voting, ending and changing: what leaves for the server, when, and
 // what is shown until it has answered.
+import 'dart:async';
+
 import 'package:app_core/app_core.dart';
 import 'package:app_matrix/app_matrix.dart';
+import 'package:app_matrix/src/matrix_client.dart';
 import 'package:app_matrix/src/poll_event.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -139,6 +142,20 @@ void main() {
       shown(timeline, id).content as PollContent;
   PollTally tally(ChatTimeline timeline, [Object? id]) =>
       poll(timeline, id).tally!;
+
+  /// The server has no newer vote than one for [optionIds]: every other one that
+  /// came after it was deleted there.
+  void expectNoneBut(List<String> optionIds) {
+    final ways = [
+      for (final call in server.calls)
+        if (call.path.contains('/redact/'))
+          'deleted'
+        else if (call.path.contains('/send/$_old.response/'))
+          (call.body['$_old.response']! as Map)['answers'],
+    ];
+    final newest = ways.lastOrNull;
+    expect(newest, anyOf(isNull, 'deleted', optionIds), reason: '$ways');
+  }
 
   /// Waits longer than a choice stays open.
   Future<void> pause([int milliseconds = 1300]) =>
@@ -294,6 +311,205 @@ void main() {
         await last;
         expect(tally(timeline).ownOptionIds, {'c'});
         expect(shown(timeline).pending, hasLength(1));
+      },
+    );
+
+    test('outlasts the end of the program right after the press', () async {
+      final start = _poll(most: 2);
+      final id = '${start['event_id']}';
+      final timeline = await chat([start]);
+      final presses = [
+        timeline.polls.vote(id, {'a'}),
+        timeline.polls.vote(id, {'a', 'c'}),
+      ];
+      await pause(200);
+      expect(votes(), isEmpty);
+      final killed = storage.snapshot();
+      // The first one goes on, and its events count for nothing here.
+      await Future.wait(presses);
+      await timeline.shows((_) => !tally(timeline).isOwnSending);
+      final [before] = server.calls
+          .where((c) => c.path.contains('/send/$_old.response/'))
+          .toList();
+      server.calls.clear();
+      await account!.close();
+      storage.delete();
+      storage = killed;
+      account = await storage.openAccount(httpClient: server);
+      final again = await account!.openTimeline(roomId);
+      await again.shows(
+        (_) =>
+            tally(again).ownOptionIds.length == 2 && !tally(again).isOwnSending,
+      );
+      final [after] = server.calls
+          .where((c) => c.path.contains('/send/$_old.response/'))
+          .toList();
+      expect(after.body, before.body);
+      // A server that had it already takes it for the same.
+      expect(after.path, before.path);
+      // And not once more with the next start.
+      final once = await openAgain();
+      await pause(200);
+      expect(tally(once).ownOptionIds, {'a', 'c'});
+      expect(votes(), hasLength(1));
+    });
+
+    test('that was stored leaves nothing for the next start', () async {
+      final start = _poll();
+      final id = '${start['event_id']}';
+      final timeline = await chat([start]);
+      server.goOffline();
+      await timeline.polls.vote(id, {'a'});
+      await timeline.polls.vote(id, {'b'});
+      await account!.close();
+      expect(
+        await storage.inspect('matrix_work', (db) => db.query('actions')),
+        isEmpty,
+      );
+      account = null;
+    });
+
+    test('leaves also when a gap has taken the poll away', () async {
+      final start = _poll();
+      final id = '${start['event_id']}';
+      final timeline = await chat([start]);
+      final vote = timeline.polls.vote(id, {'b'});
+      server.pushRoom(
+        timeline: [_at(text('much later', sender: bob), 500)],
+        gapFrom: 'gap',
+      );
+      await timeline.shows((s) => s.messages.every((m) => m.id != id));
+      await vote;
+      await pause(300);
+      expect(votes(), [
+        ['b'],
+      ]);
+    });
+
+    test('changed back while the last one is being stored counts', () async {
+      final start = _poll();
+      final id = '${start['event_id']}';
+      final timeline = await chat([
+        start,
+        _vote(id, ['a'], sender: userId),
+      ]);
+      // As if a long sync was being written.
+      final written = Completer<void>();
+      final client = account!.sdkClient! as MatrixClient;
+      final writing = client.store.transaction(() => written.future);
+      final presses = [
+        timeline.polls.vote(id, {'b'}),
+      ];
+      await pause();
+      presses.add(timeline.polls.vote(id, {'a'}));
+      await pause();
+      written.complete();
+      await writing;
+      await Future.wait(presses);
+      await pause(500);
+      expect(tally(timeline).ownOptionIds, {'a'});
+      expectNoneBut(['a']);
+    });
+
+    test('changed back while the last one is on its way counts', () async {
+      final start = _poll();
+      final id = '${start['event_id']}';
+      final timeline = await chat([
+        start,
+        _vote(id, ['a'], sender: userId),
+      ]);
+      final path = '/rooms/${Uri.encodeComponent(roomId)}/send/$_old.response';
+      final arrived = Completer<void>();
+      final answers = Completer<void>();
+      server.overrides[path] = (_) async {
+        arrived.complete();
+        server.overrides.remove(path);
+        await answers.future;
+        return null;
+      };
+      await timeline.polls.vote(id, {'b'});
+      await arrived.future;
+      await timeline.polls.vote(id, {'a'});
+      expect(tally(timeline).ownOptionIds, {'a'});
+      answers.complete();
+      await pause(500);
+      expect(tally(timeline).ownOptionIds, {'a'});
+      expectNoneBut(['a']);
+    });
+
+    test('for words that are gone meanwhile is not sent', () async {
+      final start = _poll();
+      final id = '${start['event_id']}';
+      final timeline = await chat([start]);
+      final vote = timeline.polls.vote(id, {'a'});
+      final other = pollContentFor(
+        NewPoll(question: 'Dinner?', options: ['Soup', 'Bread']),
+      );
+      server.pushRoom(
+        timeline: [
+          _at(
+            event('$_old.start', {
+              ...other,
+              'm.new_content': other,
+              'm.relates_to': {'rel_type': 'm.replace', 'event_id': id},
+            }, sender: bob),
+            5,
+          ),
+        ],
+      );
+      await expectLater(vote, failsWith(AccountFailure.refused));
+      expect(poll(timeline).question, 'Dinner?');
+      expect(tally(timeline).ownOptionIds, isEmpty);
+      expect(tally(timeline).ownProblem, isNull);
+      expect(votes(), isEmpty);
+    });
+
+    test(
+      'is offered again if an identity changes and the chat closes',
+      () async {
+        void setIdentity(String key) => server.overrides['/keys/query'] = (_) =>
+            (
+              200,
+              {
+                'device_keys': {bob: <String, Object?>{}},
+                'master_keys': {
+                  bob: {
+                    'user_id': bob,
+                    'usage': ['master'],
+                    'keys': {'ed25519:$key': key},
+                  },
+                },
+              },
+            );
+        setIdentity('A' * 43);
+        final start = _poll();
+        final id = '${start['event_id']}';
+        var timeline = await chat([start], state: [encryption()]);
+        await timeline.shows(
+          (s) => s.issues.any((i) => i.problem == RecipientProblem.noKeys),
+        );
+        final vote = timeline.polls.vote(id, {'a'});
+        setIdentity('B' * 42 + 'A');
+        server.push({
+          'device_lists': {
+            'changed': [bob],
+          },
+        });
+        await timeline.shows(
+          (s) => s.issues.any(
+            (i) => i.problem == RecipientProblem.identityChanged,
+          ),
+        );
+        await timeline.close();
+        await vote.onError((_, _) {});
+        timeline = await account!.openTimeline(roomId);
+        await timeline.shows((_) => shown(timeline).pending.isNotEmpty);
+        final change = shown(timeline).pending.single;
+        expect(change.kind, ChangeKind.vote);
+        await timeline.shows(
+          (_) => shown(timeline).pending.single.delivery == Delivery.failed,
+        );
+        expect(server.calls.where((c) => c.path.contains('/send/')), isEmpty);
       },
     );
 

@@ -1424,7 +1424,7 @@ final class MessageIndex {
         ActionKind.takeBackReaction => ChangeKind.takeBackReaction,
         ActionKind.pin => ChangeKind.pin,
         ActionKind.unpin => ChangeKind.unpin,
-        ActionKind.read || ActionKind.markUnread => null,
+        ActionKind.read || ActionKind.markUnread || ActionKind.vote => null,
       };
       if (kind == null) continue;
       final entry = _entries[action.target];
