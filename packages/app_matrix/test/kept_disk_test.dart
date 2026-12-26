@@ -278,15 +278,21 @@ void main() {
     final folder = day.storage.directory;
     expect(findOnDisk(folder, marks), isEmpty);
 
-    // An earlier version has let every note of other apps through.
-    await day.storage.inspect(
-      'matrix',
-      (db) => db.insert('box_room_account_data', {
+    // An earlier version has let every note of other apps through, and all that
+    // stands in one.
+    await day.storage.inspect('matrix', (db) async {
+      await db.insert('box_room_account_data', {
         'k': '$roomId|org.example.foreign',
         'v': '{"type":"org.example.foreign","content":{"a":"zqvintel"}}',
-      }),
+      });
+      await db.update('box_room_account_data', {
+        'v': '{"type":"m.tag","content":{"tags":{},"a":"жщвинтел"}}',
+      }, where: "k = '$roomId|m.tag'");
+    });
+    expect(
+      findOnDisk(folder, marks).keys,
+      containsAll(['never plain', 'never']),
     );
-    expect(findOnDisk(folder, marks), contains('never plain'));
     await day.open();
     expect(findOnDisk(folder, marks), isEmpty);
     expect(
@@ -313,6 +319,9 @@ void main() {
         };
         for (final line in (await day.storage.dump()).split('\n')) {
           final table = line.split(' ').first;
+          // In how many parts the search has written its words depends on how
+          // much came at once. The texts themselves are counted.
+          if (const {'texts_data', 'texts_idx'}.contains(table)) continue;
           counts[table] = (counts[table] ?? 0) + 1;
         }
         result.add(counts);

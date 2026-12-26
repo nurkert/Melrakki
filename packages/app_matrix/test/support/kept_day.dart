@@ -60,8 +60,10 @@ final class KeptDay {
   final server = FakeServer();
   late MatrixAccount account;
 
-  /// The first morning. The clock of the device only stands still or goes on.
-  DateTime now = DateTime.now();
+  /// The first morning. The clock of the device only stands still or goes on. It
+  /// is a little behind the server, so that whatever comes is from the future:
+  /// with the same time, one event more or less would be by chance.
+  DateTime now = DateTime.now().subtract(const Duration(minutes: 1));
 
   /// Everything single that the server or the user has said of chats that are
   /// never chosen. The control has to find each of them.
