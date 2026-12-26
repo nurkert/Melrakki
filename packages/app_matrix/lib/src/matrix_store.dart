@@ -308,7 +308,9 @@ final class MatrixStore extends MatrixSdkDatabase {
   ) async {
     if (!await _files.hasLinkPictures(room.id)) return;
     // Nobody else can change it.
-    if ((await getEventById(messageId, room))?.senderId != sender) return;
+    if ((await getEventById(EventId(messageId), room))?.senderId != sender) {
+      return;
+    }
     final edits = [
       for (final edit
           in (await editsOf(room, {messageId}))[messageId] ?? <Event>[])
