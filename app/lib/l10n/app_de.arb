@@ -1053,5 +1053,11 @@
   "fewerDaysTitle": "Nachrichten kürzer behalten?",
   "fewerDaysText": "{appName} sperrt sich. Wenn du es wieder öffnest, werden ältere Nachrichten hier gelöscht, auch Texte, die so lange im Feld liegen. Mehr Tage kannst du später nicht wählen.",
   "fewerDaysDo": "Verkürzen und sperren",
-  "removeChatFiles": "{count, plural, =1{1 Datei, die du ausgewählt hast} other{{count} Dateien, die du ausgewählt hast}}"
+  "removeChatFiles": "{count, plural, =1{1 Datei, die du ausgewählt hast} other{{count} Dateien, die du ausgewählt hast}}",
+  "linkPreviewsTitle": "Linkvorschau",
+  "linkPreviewsText": "Wer einen Link sendet, kann eine Vorschau der Seite mitschicken. Dieses Gerät zeigt nur, was in der Nachricht steht, und besucht die Seite dafür nie. Titel und Bild können falsch sein.",
+  "linkPreviewsEncrypted": "In verschlüsselten Unterhaltungen",
+  "linkPreviewsEncryptedText": "Dein Server kann merken, wann du ein Bild lädst.",
+  "linkPreviewsOther": "In anderen Unterhaltungen",
+  "linkPreviewSpoken": "Vorschau des Absenders zu {site}: {text}"
 }

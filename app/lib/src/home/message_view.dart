@@ -12,6 +12,8 @@ import '../media/attachment_texts.dart';
 import '../media/heard_voices.dart';
 import '../media/message_media.dart';
 import '../media/sound_views.dart';
+import '../messages/link_previews.dart';
+import '../messages/link_view.dart';
 import '../messages/place_view.dart';
 import '../messages/poll_view.dart';
 import '../shared/chat_texts.dart';
@@ -158,6 +160,16 @@ class MessageView extends ConsumerWidget {
     final isSaid = !isGone && saysSomething(message.content);
     final isPlain = isText || isSaid && message.content.isNews;
     final isDeleted = isGone || message.content is RedactedContent;
+    // Of a chat that is not known yet, nobody can say that it is not encrypted.
+    final preview = switch (message.content) {
+      TextContent(:final preview?)
+          when !isGone &&
+              ref
+                  .watch(linkPreviewsProvider)
+                  .isShown(isEncrypted: chat?.isEncrypted ?? true) =>
+        preview,
+      _ => null,
+    };
     final refused = [
       for (final m in messages)
         if (m.delivery == Delivery.failed) m,
@@ -375,6 +387,14 @@ class MessageView extends ConsumerWidget {
                       }
                     },
                   ),
+            card: preview == null
+                ? null
+                : LinkView(
+                    chatId: chatId,
+                    preview: preview,
+                    onAccent: isMine,
+                    onOpen: () => actions.openLink(preview.link),
+                  ),
             mark: mark,
             onMark: edit == null ? null : () => actions.openDetails(message),
             found: [
@@ -440,6 +460,8 @@ class MessageView extends ConsumerWidget {
                 texts.pollShow: () => actions.showPoll(endedPoll),
               if (quoted != null)
                 texts.actionShowAnswered: () => actions.showAnswered(message),
+              if (preview != null)
+                texts.openLinkOf(preview): () => actions.openLink(preview.link),
               if (edit != null)
                 texts.versionsTitle: () => actions.openDetails(message),
             },
@@ -456,6 +478,7 @@ class MessageView extends ConsumerWidget {
                 quotedMessage == null
                     ? quoted
                     : texts.quoteSpoken(texts.author(quotedMessage), quoted),
+              if (preview != null) texts.linkPreview(preview),
               ?mark,
               ?state,
               ?doubt,

@@ -2000,5 +2000,21 @@
         "type": "int"
       }
     }
+  },
+  "linkPreviewsTitle": "Link previews",
+  "linkPreviewsText": "Whoever sends a link can add a preview of its page. This device only shows what is in the message and never visits the page for it. A wrong title or picture is possible.",
+  "linkPreviewsEncrypted": "In encrypted chats",
+  "linkPreviewsEncryptedText": "Your server can tell when you load a picture.",
+  "linkPreviewsOther": "In other chats",
+  "linkPreviewSpoken": "The sender's preview of {site}: {text}",
+  "@linkPreviewSpoken": {
+    "placeholders": {
+      "site": {
+        "type": "String"
+      },
+      "text": {
+        "type": "String"
+      }
+    }
   }
 }
