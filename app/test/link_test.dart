@@ -341,6 +341,35 @@ void main() {
       expect(loads().length, lessThan(40));
     });
 
+    for (final isLarger in [true, false]) {
+      final why = isLarger ? 'in a larger window' : 'below others that go';
+      testWidgets('comes when the card gets into sight $why', (tester) async {
+        final talk = [
+          for (var i = 0; i < 40; i++)
+            linked('', '$_link/$i', picture: linkPicture(), time: _time),
+        ];
+        final app = await open(tester, talk, size: const Size(1100, 560));
+        final before = loads().length;
+        if (isLarger) {
+          tester.view.physicalSize = const Size(1100, 740) * 2;
+        } else {
+          timeline.messages = talk.sublist(2);
+        }
+        await app.settle();
+        final list = tester.getRect(find.byType(CustomScrollView));
+        final inSight = find
+            .byType(LinkView)
+            .evaluate()
+            .where(
+              (e) => tester.getRect(find.byWidget(e.widget)).overlaps(list),
+            )
+            .length;
+        expect(before, greaterThan(0));
+        expect(loads().length, before + (isLarger ? inSight - before : 2));
+        expect(inSight, greaterThan(isLarger ? before : 0));
+      });
+    }
+
     testWidgets('comes when the card is scrolled into sight', (tester) async {
       final sampled = (await tester.runAsync(
         () => sample(Scene.lake, 300, 300),
